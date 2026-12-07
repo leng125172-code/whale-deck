@@ -1,7 +1,9 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WhaleDeck.Application.Abstractions;
@@ -40,11 +42,50 @@ public sealed partial class ContainerUploadHttpTests
         if (!exerciseGrants) return;
 
         using var developer = await fixture.Client("developer-subject", false);
-        var download = $"/api/v1/development/workspaces/{workspace:D}/runs/{run:D}/report/json";
+        var reportPath = $"/api/v1/development/workspaces/{workspace:D}/runs/{run:D}/report";
+        var download = reportPath + "/json";
+        var diagnostics = reportPath + "/diagnostics";
+        using var archiveResponse = await client.GetAsync(diagnostics);
+        Assert.Equal(HttpStatusCode.OK, archiveResponse.StatusCode);
+        Assert.Equal("application/zip", archiveResponse.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", archiveResponse.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal($"workspace-run-{run:D}-diagnostics.zip", archiveResponse.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.True(archiveResponse.Headers.CacheControl?.NoStore);
+        Assert.Equal("nosniff", Assert.Single(archiveResponse.Headers.GetValues("X-Content-Type-Options")));
+        var bundle = await archiveResponse.Content.ReadAsByteArrayAsync();
+        Assert.InRange(bundle.Length, 1, WorkspaceRunReportExport.MaximumBundleBytes);
+        Assert.Equal(Hash(bundle), Assert.Single(archiveResponse.Headers.GetValues("X-Content-SHA256")));
+        using var zip = new ZipArchive(new MemoryStream(bundle), ZipArchiveMode.Read);
+        Assert.Collection(zip.Entries,
+            entry => Assert.Equal("report.json", entry.FullName),
+            entry => Assert.Equal("report.md", entry.FullName),
+            entry => Assert.Equal("manifest.json", entry.FullName));
+        var json = Read(zip.Entries[0]);
+        var markdown = Read(zip.Entries[1]);
+        Assert.Equal(stored.Content, json);
+        Assert.Equal(await client.GetByteArrayAsync(reportPath + "/markdown"), markdown);
+        using var manifest = JsonDocument.Parse(Read(zip.Entries[2]));
+        Assert.Equal(1, manifest.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(workspace, manifest.RootElement.GetProperty("workspaceId").GetGuid());
+        Assert.Equal(run, manifest.RootElement.GetProperty("runId").GetGuid());
+        Assert.Equal(stored.RetainUntilUtc, manifest.RootElement.GetProperty("retainUntilUtc").GetDateTimeOffset());
+        Assert.Equal("StructuredWorkspaceReport", manifest.RootElement.GetProperty("contentScope").GetString());
+        Assert.Equal(2, manifest.RootElement.GetProperty("entries").GetArrayLength());
+        foreach (var ((entry, payload), listed) in new[] { ("report.json", json), ("report.md", markdown) }
+                     .Zip(manifest.RootElement.GetProperty("entries").EnumerateArray()))
+        {
+            Assert.Equal(entry, listed.GetProperty("name").GetString());
+            Assert.Equal(payload.Length, listed.GetProperty("sizeBytes").GetInt32());
+            Assert.Equal(Hash(payload), listed.GetProperty("sha256").GetString());
+        }
+        using var wrongBundle = await client.GetAsync($"/api/v1/development/workspaces/{Guid.NewGuid():D}/runs/{run:D}/report/diagnostics");
+        Assert.Equal(HttpStatusCode.NotFound, wrongBundle.StatusCode);
         var access = $"/api/v1/development/workspaces/{workspace:D}/report-access/{directory.Group:D}";
         var csrf = await Csrf(client);
         using (var before = await developer.GetAsync(download))
             Assert.Equal(HttpStatusCode.Forbidden, before.StatusCode);
+        using (var beforeBundle = await developer.GetAsync(diagnostics))
+            Assert.Equal(HttpStatusCode.Forbidden, beforeBundle.StatusCode);
         using (var put = Write(client, HttpMethod.Put, access, csrf, JsonContent.Create(new { enabled = true, expectedVersion = 0 })))
         using (var granted = await client.SendAsync(put))
             Assert.Equal(1, (await granted.Content.ReadFromJsonAsync<WorkspaceReportGrant>())!.Version);
@@ -53,11 +94,18 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
             Assert.Equal(stored.Content, await allowed.Content.ReadAsByteArrayAsync());
         }
+        using (var delegatedBundle = await developer.GetAsync(diagnostics))
+        {
+            Assert.Equal(HttpStatusCode.OK, delegatedBundle.StatusCode);
+            Assert.Equal(bundle, await delegatedBundle.Content.ReadAsByteArrayAsync());
+        }
         using (var foreignScope = await developer.GetAsync($"/api/v1/development/workspaces/{Guid.NewGuid():D}/runs/{run:D}/report/json"))
             Assert.Equal(HttpStatusCode.Forbidden, foreignScope.StatusCode);
         directory.LiveMembership = false;
         using (var removed = await developer.GetAsync(download))
             Assert.Equal(HttpStatusCode.Forbidden, removed.StatusCode);
+        using (var removedBundle = await developer.GetAsync(diagnostics))
+            Assert.Equal(HttpStatusCode.Forbidden, removedBundle.StatusCode);
         directory.LiveMembership = true;
         using (var put = Write(client, HttpMethod.Put, access, csrf, JsonContent.Create(new { enabled = false, expectedVersion = 1 })))
         using (var revoked = await client.SendAsync(put))
@@ -65,11 +113,23 @@ public sealed partial class ContainerUploadHttpTests
                 await revoked.Content.ReadFromJsonAsync<WorkspaceReportGrant>());
         using (var denied = await developer.GetAsync(download))
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var deniedBundle = await developer.GetAsync(diagnostics))
+            Assert.Equal(HttpStatusCode.Forbidden, deniedBundle.StatusCode);
         using (var put = Write(client, HttpMethod.Put, access, csrf, JsonContent.Create(new { enabled = true, expectedVersion = 0 })))
         using (var stale = await client.SendAsync(put))
             Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         using var manager = await developer.GetAsync(access);
         Assert.Equal(HttpStatusCode.Forbidden, manager.StatusCode);
+
+        static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+        static byte[] Read(ZipArchiveEntry entry)
+        {
+            using var content = entry.Open();
+            using var copied = new MemoryStream();
+            content.CopyTo(copied);
+            return copied.ToArray();
+        }
     }
 
     [Theory]

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,6 +9,9 @@ namespace WhaleDeck.Application.Development;
 
 public static class WorkspaceRunReportExport
 {
+    public const int MaximumReportBytes = 512 * 1024;
+    public const int MaximumBundleBytes = 2 * MaximumReportBytes + 4 * 1024;
+    private static readonly DateTimeOffset ZipEntryTime = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -14,6 +19,48 @@ public static class WorkspaceRunReportExport
     };
 
     public static byte[] ToJson(WorkspaceRunReport report) => JsonSerializer.SerializeToUtf8Bytes(report, Json);
+
+    public static WorkspaceReportDownload ToDiagnosticsBundle(Guid workspaceId, Guid runId, int reportSchemaVersion,
+        DateTimeOffset finalizedAtUtc, WorkspaceReportDownload json, WorkspaceReportDownload markdown)
+    {
+        if (json.RetainUntilUtc != markdown.RetainUntilUtc ||
+            json.Content.Length is 0 or > MaximumReportBytes || markdown.Content.Length is 0 or > MaximumReportBytes)
+            throw new InvalidDataException("WORKSPACE_REPORT_STORAGE_INTEGRITY");
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 1,
+            workspaceId,
+            runId,
+            reportSchemaVersion,
+            finalizedAtUtc,
+            retainUntilUtc = json.RetainUntilUtc,
+            contentScope = "StructuredWorkspaceReport",
+            entries = new[]
+            {
+                new { name = "report.json", sizeBytes = json.Content.Length, sha256 = json.Sha256 },
+                new { name = "report.md", sizeBytes = markdown.Content.Length, sha256 = markdown.Sha256 }
+            }
+        }, Json);
+        using var output = new MemoryStream();
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Add("report.json", json.Content);
+            Add("report.md", markdown.Content);
+            Add("manifest.json", manifest);
+
+            void Add(string name, byte[] content)
+            {
+                var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
+                entry.LastWriteTime = ZipEntryTime;
+                using var stream = entry.Open();
+                stream.Write(content);
+            }
+        }
+        if (output.Length > MaximumBundleBytes)
+            throw new InvalidDataException("WORKSPACE_REPORT_EXPORT_LIMIT");
+        var bytes = output.ToArray();
+        return new(bytes, Convert.ToHexStringLower(SHA256.HashData(bytes)), json.RetainUntilUtc);
+    }
 
     public static string ToMarkdown(WorkspaceRunReport report)
     {

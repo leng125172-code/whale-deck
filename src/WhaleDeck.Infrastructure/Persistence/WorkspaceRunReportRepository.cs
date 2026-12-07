@@ -9,7 +9,6 @@ namespace WhaleDeck.Infrastructure.Persistence;
 
 public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvider clock) : IWorkspaceRunReportStore, IWorkspaceCollectedReportStore
 {
-    private const int MaxExportBytes = 512 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public Task<WorkspaceReportWriteState> SaveAsync(WorkspaceRunReport report, CancellationToken cancellationToken) =>
@@ -47,7 +46,8 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
         };
         var json = WorkspaceRunReportExport.ToJson(report);
         var markdown = Encoding.UTF8.GetBytes(WorkspaceRunReportExport.ToMarkdown(report));
-        if (json.Length is 0 or > MaxExportBytes || markdown.Length is 0 or > MaxExportBytes)
+        if (json.Length is 0 or > WorkspaceRunReportExport.MaximumReportBytes ||
+            markdown.Length is 0 or > WorkspaceRunReportExport.MaximumReportBytes)
             throw new ArgumentException("WORKSPACE_REPORT_EXPORT_LIMIT");
         var jsonHash = Hash(json);
         var markdownHash = Hash(markdown);
@@ -179,21 +179,39 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
     {
         if (!Enum.IsDefined(format)) throw new ArgumentOutOfRangeException(nameof(format));
         if (workspaceId == Guid.Empty || runId == Guid.Empty) return null;
-        var markdown = format == WorkspaceReportFormat.Markdown;
         var now = clock.GetUtcNow();
-        var row = await db.WorkspaceRunReports.AsNoTracking()
+        var available = db.WorkspaceRunReports.AsNoTracking()
             .Where(row => row.RunId == runId && row.WorkspaceId == workspaceId &&
-                row.RetainUntilUtc > now && row.ExpiredAtUtc == null)
-            .Select(row => new
+                row.RetainUntilUtc > now && row.ExpiredAtUtc == null);
+        if (format == WorkspaceReportFormat.Diagnostics)
+        {
+            var snapshot = await available.Select(row => new
+            {
+                row.SchemaVersion, row.FinalizedAtUtc, row.RetainUntilUtc,
+                row.JsonContent, row.JsonSha256, row.MarkdownContent, row.MarkdownSha256
+            }).SingleOrDefaultAsync(cancellationToken);
+            if (snapshot is null || snapshot.RetainUntilUtc <= clock.GetUtcNow()) return null;
+            return WorkspaceRunReportExport.ToDiagnosticsBundle(workspaceId, runId, snapshot.SchemaVersion, snapshot.FinalizedAtUtc,
+                VerifiedDownload(snapshot.JsonContent, snapshot.JsonSha256, snapshot.RetainUntilUtc),
+                VerifiedDownload(snapshot.MarkdownContent, snapshot.MarkdownSha256, snapshot.RetainUntilUtc));
+        }
+
+        var markdown = format == WorkspaceReportFormat.Markdown;
+        var row = await available.Select(row => new
             {
                 Content = markdown ? row.MarkdownContent : row.JsonContent,
                 Sha256 = markdown ? row.MarkdownSha256 : row.JsonSha256,
                 row.RetainUntilUtc
             }).SingleOrDefaultAsync(cancellationToken);
         if (row is null || row.RetainUntilUtc <= clock.GetUtcNow()) return null;
-        if (row.Content is not { Length: > 0 and <= MaxExportBytes } || Hash(row.Content) != row.Sha256)
+        return VerifiedDownload(row.Content, row.Sha256, row.RetainUntilUtc);
+    }
+
+    private static WorkspaceReportDownload VerifiedDownload(byte[]? content, string sha256, DateTimeOffset retainUntilUtc)
+    {
+        if (content is not { Length: > 0 and <= WorkspaceRunReportExport.MaximumReportBytes } || Hash(content) != sha256)
             throw new InvalidDataException("WORKSPACE_REPORT_STORAGE_INTEGRITY");
-        return new(row.Content, row.Sha256, row.RetainUntilUtc);
+        return new(content, sha256, retainUntilUtc);
     }
 
     public Task<int> ExpireAsync(int limit, CancellationToken cancellationToken)

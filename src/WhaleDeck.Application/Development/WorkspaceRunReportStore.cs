@@ -13,7 +13,7 @@ public sealed record WorkspaceRunJobBinding(
 }
 
 public enum WorkspaceReportWriteState { Created, AlreadyStored, Conflict, SourceUnavailable, Expired }
-public enum WorkspaceReportFormat { Json, Markdown }
+public enum WorkspaceReportFormat { Json, Markdown, Diagnostics }
 public sealed record WorkspaceReportDownload(byte[] Content, string Sha256, DateTimeOffset RetainUntilUtc);
 
 /// <summary>Server-side report storage. The caller must establish workspace authorization before reads.</summary>

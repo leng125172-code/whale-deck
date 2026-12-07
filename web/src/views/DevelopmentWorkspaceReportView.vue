@@ -9,6 +9,7 @@ import {
   workspaceError,
   workspacePath,
   type RunReport,
+  type RunReportFormat,
 } from '@/services/developmentWorkspaces'
 
 const route = useRoute()
@@ -81,7 +82,13 @@ async function load() {
   }
 }
 
-async function download(format: 'json' | 'markdown') {
+const reportAttachments: Record<RunReportFormat, { type: string; suffix: string }> = {
+  json: { type: 'application/json', suffix: '.json' },
+  markdown: { type: 'text/markdown;charset=utf-8', suffix: '.md' },
+  diagnostics: { type: 'application/zip', suffix: '-diagnostics.zip' },
+}
+
+async function download(format: RunReportFormat) {
   if (downloading.value || !report.value) return
   const signal = lifetime.signal
   const target = runId.value
@@ -90,14 +97,11 @@ async function download(format: 'json' | 'markdown') {
   try {
     const result = await readRunReport(id.value, target, format, signal)
     if (signal.aborted) return
-    const url = URL.createObjectURL(
-      new Blob([result.bytes], {
-        type: format === 'json' ? 'application/json' : 'text/markdown;charset=utf-8',
-      }),
-    )
+    const { type, suffix } = reportAttachments[format]
+    const url = URL.createObjectURL(new Blob([result.bytes], { type }))
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `workspace-run-${target}.${format === 'json' ? 'json' : 'md'}`
+    anchor.download = `workspace-run-${target}${suffix}`
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch (reason) {
@@ -206,6 +210,7 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
         <div class="report-actions">
           <el-button :disabled="downloading" @click="download('json')">下载 JSON</el-button>
           <el-button :disabled="downloading" @click="download('markdown')">下载 Markdown</el-button>
+          <el-button :disabled="downloading" @click="download('diagnostics')">下载诊断包</el-button>
         </div>
       </el-card>
 

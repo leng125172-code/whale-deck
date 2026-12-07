@@ -148,13 +148,14 @@ async function fixture(page: Page, developer = true) {
       if (suffix.startsWith(`/${id}/runs/${runId}/report/`)) {
         if (!state.reportAllowed) return fulfill({ code: 'WORKSPACE_REPORT_READER_REQUIRED' }, 403)
         const isJson = suffix.endsWith('/json')
-        const body = isJson ? state.reportJson : markdown
+        const isBundle = suffix.endsWith('/diagnostics')
+        const body = isBundle ? sampleZip(0x44) : isJson ? state.reportJson : markdown
         const hash = state.badDigest
           ? '0'.repeat(64)
           : createHash('sha256').update(body).digest('hex')
         return route.fulfill({
           body,
-          contentType: isJson ? 'application/json' : 'text/markdown',
+          contentType: isBundle ? 'application/zip' : isJson ? 'application/json' : 'text/markdown',
           headers: { 'X-Content-SHA256': hash },
         })
       }
@@ -769,6 +770,11 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
     expect(saved.suggestedFilename()).toBe(`workspace-run-${runId}.${extension}`)
     expect(await readFile((await saved.path())!, 'utf8')).toBe(expected)
   }
+  const bundleDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载诊断包', exact: true }).click()
+  const bundle = await bundleDownload
+  expect(bundle.suggestedFilename()).toBe(`workspace-run-${runId}-diagnostics.zip`)
+  expect(await readFile((await bundle.path())!)).toEqual(sampleZip(0x44))
   await page.screenshot({ path: info.outputPath('workspace-report-desktop.png') })
 })
 
@@ -798,7 +804,7 @@ test('guards the workspace and verifies delegated report downloads on a narrow v
   await expect(page.getByText('运行结论')).toBeVisible()
   await page.screenshot({ path: info.outputPath('workspace-report-mobile-dark.png') })
   state.reportAllowed = false
-  await page.getByRole('button', { name: '下载 Markdown' }).click()
+  await page.getByRole('button', { name: '下载诊断包', exact: true }).click()
   await expect(page.getByText(/当前账号没有这项开发空间权限/)).toBeVisible()
   await expect(page.getByText('运行结论')).toHaveCount(0)
 })

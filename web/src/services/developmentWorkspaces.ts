@@ -280,10 +280,12 @@ export function redeemWorkspaceSession(
   }
 }
 
+export type RunReportFormat = 'json' | 'markdown' | 'diagnostics'
+
 export async function readRunReport(
   id: string,
   runId: string,
-  format: 'json' | 'markdown',
+  format: RunReportFormat,
   signal: AbortSignal,
 ) {
   const response = await fetch(apiUrl(`${runScope(id, runId)}/report/${format}`), {
@@ -296,13 +298,14 @@ export async function readRunReport(
   const reader = response.body?.getReader()
   if (!reader || !/^[a-f0-9]{64}$/.test(digest)) throw new Error('报告完整性核验失败。')
   const chunks: Uint8Array[] = []
+  const limit = format === 'diagnostics' ? 2 * reportLimit + 4 * 1024 : reportLimit
   let length = 0
   try {
     while (true) {
       const chunk = await reader.read()
       if (chunk.done) break
       length += chunk.value.length
-      if (length > reportLimit) throw new Error('报告超过下载上限。')
+      if (length > limit) throw new Error('报告超过下载上限。')
       chunks.push(chunk.value)
     }
   } finally {

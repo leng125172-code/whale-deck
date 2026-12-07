@@ -104,6 +104,7 @@ public sealed partial class NativeNotificationDispatchTests
         Assert.Equal(0, await store.ExpireAsync(1, default));
         clock.UtcNow = later.RetainUntilUtc.AddMilliseconds(1);
         Assert.Null(await store.ReadAsync(workspace, report.RunId, WorkspaceReportFormat.Json, default));
+        Assert.Null(await store.ReadAsync(workspace, report.RunId, WorkspaceReportFormat.Diagnostics, default));
         Assert.Equal(1, await store.ExpireAsync(1, default));
         var expired = await db.WorkspaceRunReports.AsNoTracking().SingleAsync(row => row.RunId == report.RunId);
         Assert.NotNull(expired.ExpiredAtUtc);
@@ -131,6 +132,17 @@ public sealed partial class NativeNotificationDispatchTests
         var stored = await store.ReadAsync(workspace, delegatedRun.RunId, WorkspaceReportFormat.Json, default);
         Assert.NotNull(stored);
         await ContainerUploadHttpTests.DownloadWorkspaceReportsFromPostgres(options, workspace, delegatedRun.RunId, stored, exerciseGrants: true);
+        var bundleAudits = await db.AuditEvents.AsNoTracking()
+            .Where(row => row.Action == "development.workspace.report-download" && row.TargetId == delegatedRun.RunId.ToString("D"))
+            .ToListAsync();
+        var bundleReaders = bundleAudits.Where(row =>
+        {
+            using var detail = JsonDocument.Parse(row.DetailJson!);
+            return detail.RootElement.GetProperty("format").GetString() == "Diagnostics";
+        }).Select(row => row.ActorSubject).Order(StringComparer.Ordinal);
+        Assert.Collection(bundleReaders,
+            subject => Assert.Equal("admin-subject", subject),
+            subject => Assert.Equal("developer-subject", subject));
         var grant = await db.WorkspaceReportGrants.AsNoTracking().SingleAsync(row => row.WorkspaceId == workspace);
         Assert.False(grant.Enabled);
         Assert.Equal(2, grant.Version);
@@ -142,6 +154,7 @@ public sealed partial class NativeNotificationDispatchTests
         Console.WriteLine("INBOX_PHASE=workspace-report-developer-live-group-grant-revoke-version-audit");
         Assert.False(db.Database.HasPendingModelChanges());
         Console.WriteLine("INBOX_PHASE=workspace-report-postgres-scope-two-formats-idempotency-expiry-downgrade");
+        Console.WriteLine("INBOX_PHASE=workspace-diagnostics-bundle-real-http-postgres-bytes-scope-grants-and-expiry");
 
         WorkspaceRunReportEvidence Evidence(DateTimeOffset finalized) => new(
             workspace, Guid.NewGuid(), Guid.NewGuid(), new('a', 32), "workspace-qa-subject",

@@ -22,18 +22,18 @@ public sealed class WorkspaceRunReportsController(WorkspaceRunReportDownloads do
             return BadRequest();
         var reportFormat = format switch
         {
-            "json" => WorkspaceReportFormat.Json,
-            "markdown" => WorkspaceReportFormat.Markdown,
-            _ => (WorkspaceReportFormat?)null
+            "json" => (WorkspaceReportFormat.Json, "application/json; charset=utf-8", ".json"),
+            "markdown" => (WorkspaceReportFormat.Markdown, "text/markdown; charset=utf-8", ".md"),
+            "diagnostics" => (WorkspaceReportFormat.Diagnostics, "application/zip", "-diagnostics.zip"),
+            _ => ((WorkspaceReportFormat, string, string)?)null
         };
-        if (reportFormat is not { } selected) return NotFound();
+        if (reportFormat is not { } export) return NotFound();
 
         var actor = (await identity.ReadAsync(HttpContext)).Actor;
+        var (selected, mimeType, suffix) = export;
         var result = await downloads.ReadAsync(actor, workspaceId, runId, selected, cancellationToken);
-        var json = selected == WorkspaceReportFormat.Json;
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers["X-Content-SHA256"] = result.Sha256;
-        return File(result.Content, json ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
-            $"workspace-run-{runId:D}.{(json ? "json" : "md")}", enableRangeProcessing: false);
+        return File(result.Content, mimeType, $"workspace-run-{runId:D}{suffix}", enableRangeProcessing: false);
     }
 }
