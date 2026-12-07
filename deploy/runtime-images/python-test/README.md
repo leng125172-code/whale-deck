@@ -12,11 +12,12 @@ python3.13 -m pip --isolated download --index-url https://pypi.org/simple \
 bash deploy/runtime-images/python-test/build.sh "$input_dir" "$output_dir"
 ```
 
-Import `whaledeck-python-test.oci.tar` using the [development image importer](../../install/README.md) and register the pinned task runtime.
+From the checked-out release on the workstation, run the installer as its administrator.
 
-```text
-DevelopmentWorkspaces__Runtimes__python__Version=3.13.18-pytest9.2.0
-DevelopmentWorkspaces__Runtimes__python__Image=whaledeck/python-test@sha256:a10794623a496700504fa58c137b88217d3a79cf35c944628657ae1a224bc1ed
+```bash
+sudo python3 -I -B deploy/runtime-images/python-test/install.py "$output_dir/whaledeck-python-test.oci.tar"
 ```
+
+The installer verifies and imports the pinned image through the existing development image cache. It then writes `/etc/whaledeck/development-workspaces-python.env` with owner root and mode `0600`. It accepts a repeat of the same policy and reports conflicting copies of that file. The standard platform update applies this optional file to API and Worker. Explicit runtime settings in the main `development-workspaces.env` file take precedence.
 
 Select `python` when registering the intended workspace. Agent 1.92 and later can run its pytest task and collect a JUnit report and a Cobertura line and branch report. The task runs from the workspace root under the existing CPU, memory, deadline and network limits. Project dependencies must be present in the workspace or in an approved pinned image. Pytest discovery uses the workspace contents and its normal test configuration.
