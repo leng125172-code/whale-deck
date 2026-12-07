@@ -78,6 +78,12 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 
 16 份私有证据位于 `deploy/artifacts/development-workspace-diagnostics-79f445b8.ILhepmcj`，清单 SHA256 为 `de5bcfab144b2802affb6e69da40bb1b00460db854ad659b38d4559aab146d45`。继续准确提交的 CI、工作站更新、安装态报告和 HTTPS IDE、文件行号及调用栈等诊断证据。
 
+### 工作站实装诊断摘要
+
+`79f445b8` 的[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47906440601) 13 项全部通过。标准维护入口触发实际更新单元，观察到运行并正常退出，维护状态恢复 `healthy`。六个组件的来源一致，HTTP 返回匹配来源，11 个核心容器健康。8 个数据库平台依赖实例、已有数据核验、监听和私有配置边界保持。620 个观测样本无连接错误或超过 3 秒的响应，含 20 个维护期间的 HTTP 503。提交发布的临时管理员已清理。安装态 .NET 测试报告另行验收。
+
+7 份私有事实证据位于 `deploy/artifacts/development-workspace-diagnostics-release-79f445b8.JvWoOKFz`，清单 SHA256 为 `d3309deced2b663fbd37006cf0ba6c19043166bc5c8935a46164e6de24e8c96e`。
+
 ## 编译诊断文件与坐标
 
 2026-12-08，`aa5da96b` 的 Agent 1.88 将编译错误的位置加入签名 .NET 执行回执。来自工作负载输出的位置是诊断线索。报告最多携带八个通过检查的位置，每个位置仅含工作树相对文件名、行、列和错误码。宿主排除受保护路径、凭据格式、符号链接、跨挂载路径和未经验证的文件。普通文本与宿主绝对路径不写入报告。
