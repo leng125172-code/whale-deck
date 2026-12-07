@@ -29,6 +29,11 @@ class RunnerIsolationTests(unittest.TestCase):
         self.assertIn('DOTNET_ROOT=/usr/share/dotnet', dotnet_ide)
         self.assertIn('DOTNET_PROCESSOR_COUNT=2', dotnet_ide)
         self.assertIn('NUGET_PACKAGES=/work/.nuget/packages', dotnet_ide)
+        self.assertIn('UseSharedCompilation=false', dotnet_ide)
+        self.assertIn('MSBUILDDISABLENODEREUSE=1', dotnet_ide)
+        dotnet_job = isolation.runtime_environment(['/usr/share/dotnet/dotnet'], 1500)
+        self.assertNotIn('UseSharedCompilation=false', dotnet_job)
+        self.assertNotIn('MSBUILDDISABLENODEREUSE=1', dotnet_job)
 
     def test_profile_blocks_quota_mutation_and_namespace_creation(self):
         profile = isolation.seccomp_profile()

@@ -204,7 +204,10 @@ def runtime_environment(argv, cpu_millis, *, dotnet_toolchain=False):
     environment = ['PATH=/usr/local/bin:/usr/bin:/bin', 'HOME=/tmp', 'TMPDIR=/tmp',
                    'DOTNET_CLI_HOME=/tmp', 'DOTNET_CLI_TELEMETRY_OPTOUT=1', 'DOTNET_NOLOGO=1']
     if dotnet_toolchain:
-        environment.append('DOTNET_ROOT=/usr/share/dotnet')
+        # The IDE and compiler share the task limit. Do not retain build
+        # workers while the debugger and its target are running.
+        environment += ['DOTNET_ROOT=/usr/share/dotnet', 'UseSharedCompilation=false',
+                        'MSBUILDDISABLENODEREUSE=1']
     if dotnet_toolchain or argv[0] == '/usr/share/dotnet/dotnet':
         # The sandbox deliberately exposes no host cgroup filesystem. Without
         # an explicit count the CLR sees host CPUs and can exhaust pids.max
