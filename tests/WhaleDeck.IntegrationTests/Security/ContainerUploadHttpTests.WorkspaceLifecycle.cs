@@ -30,7 +30,11 @@ public sealed partial class ContainerUploadHttpTests
         var policy = new WorkspaceRegistrationPolicy
         {
             StorageRootIds = [original.StorageRootId], CreateGroupIds = [directory.Group],
-            Runtimes = new(StringComparer.Ordinal) { ["node"] = new("22", "registry.example/node@sha256:" + new string('a', 64)) },
+            Runtimes = new(StringComparer.Ordinal)
+            {
+                ["node"] = new("22", "registry.example/node@sha256:" + new string('a', 64)),
+                ["code-server"] = new("4.146.0", "registry.example/code-server@sha256:" + new string('b', 64))
+            },
             GitRepositories = new(StringComparer.Ordinal) { ["lifecycle-repo"] = new(["developer-subject"]) }
         };
         await using var server = await Fixture.Start(services =>
@@ -47,6 +51,10 @@ public sealed partial class ContainerUploadHttpTests
             services.AddSingleton<IWorkspaceStorageGateway>(new LifecycleStorage());
             services.AddScoped<WorkspaceRuns>();
             services.AddScoped<IWorkspaceRunStore, WorkspaceRunRepository>();
+            services.AddScoped<WorkspaceRunDispatcher>();
+            services.AddScoped<IWorkspaceSessionStore, WorkspaceSessionRepository>();
+            services.AddScoped<WorkspaceSessions>();
+            services.AddSingleton<IWorkspaceRunnerGateway>(reports);
             services.AddScoped<IWorkspaceRunReportWork, WorkspaceRunRepository>();
             services.AddScoped<IWorkspaceCollectedReportStore, WorkspaceRunReportRepository>();
             services.AddSingleton<IWorkspaceTestArtifactGateway>(reports);
@@ -68,7 +76,7 @@ public sealed partial class ContainerUploadHttpTests
         var ownerCsrf = await Csrf(owner); var adminCsrf = await Csrf(admin); var recoveryCsrf = await Csrf(recovery);
         using var registration = await Send(owner, HttpMethod.Post, "/api/v1/development/workspaces", ownerCsrf,
             new WorkspaceRegistrationCommand("lifecycle-" + Guid.NewGuid().ToString("N")[..16], original.StorageRootId,
-                ["node"], new(100, 128, 256)), Guid.NewGuid());
+                ["node", "code-server"], new(100, 128, 256)), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
         var registered = (await registration.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace;
         var path = $"/api/v1/development/workspaces/{registered.Id:D}";
@@ -251,6 +259,103 @@ public sealed partial class ContainerUploadHttpTests
             row.Action == "development.workspace.lifecycle.reauthorize" && row.ActorSubject == "recovery-admin"));
         Assert.Equal("admin-subject", (await inspection.OperationJobs.AsNoTracking().SingleAsync(row => row.Id == intent.OperationId)).ActorSubject);
         Console.WriteLine("INBOX_PHASE=workspace-idle-lifecycle-real-http-postgres-fence-replay-lost-reply-admin-recovery");
+
+        var ideInput = new WorkspaceRunInput("code-server", "ide");
+        var firstIde = await QueueIde();
+        var firstPlan = (await recovery.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=stop"))!;
+        Assert.Equal(firstIde.RunId, firstPlan.IdeRunId);
+        using (var cancel = await Send(owner, HttpMethod.Post, path + $"/runs/{firstIde.RunId:D}/cancel", ownerCsrf))
+            Assert.Equal(HttpStatusCode.Accepted, cancel.StatusCode);
+        var nextIde = await QueueIde();
+        using (var stale = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
+                   new WorkspaceLifecycleCommand("stop", firstPlan.PlanSha256), Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+        WorkspaceSessionLease lease;
+        var target = new WorkspaceSessionTarget(registered.Id, "ide", "code-server", nextIde.RunId, nextIde.RunId,
+            "https://ide-lifecycle.example.test");
+        await using (var scope = server.Scope())
+        {
+            var queue = scope.ServiceProvider.GetRequiredService<IWorkspaceRunStore>();
+            var ideClaim = (await queue.ClaimAsync(CancellationToken.None))!;
+            Assert.Equal(nextIde.RunId, ideClaim.Run.RunId);
+            Assert.Null(ideClaim.Command.ReportRetentionDays);
+            Assert.True(await queue.EnterDispatchAsync(ideClaim, CancellationToken.None));
+            await queue.DeferAsync(ideClaim, CancellationToken.None);
+            var sessions = scope.ServiceProvider.GetRequiredService<WorkspaceSessions>();
+            var admission = await sessions.IssueAsync(ideClaim.Actor, target, CancellationToken.None);
+            lease = await sessions.ClaimAsync(ideClaim.Actor, target, target.Origin, admission.SessionId, admission.Ticket,
+                CancellationToken.None);
+        }
+
+        var ideStop = (await recovery.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=stop"))!;
+        Assert.Equal(nextIde.RunId, ideStop.IdeRunId);
+        Assert.NotEqual(firstPlan.PlanSha256, ideStop.PlanSha256);
+        var ideStopKey = Guid.NewGuid();
+        using var stopping = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
+            new WorkspaceLifecycleCommand("stop", ideStop.PlanSha256), ideStopKey);
+        Assert.Equal(HttpStatusCode.Accepted, stopping.StatusCode);
+        var stoppingOp = (await stopping.Content.ReadFromJsonAsync<WorkspaceLifecycleView>())!;
+        using (var replay = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
+                   new WorkspaceLifecycleCommand("stop", ideStop.PlanSha256), ideStopKey))
+            Assert.Equal(stoppingOp.OperationId, (await replay.Content.ReadFromJsonAsync<WorkspaceLifecycleView>())!.OperationId);
+        Assert.Equal("Stopping", (await owner.GetFromJsonAsync<WorkspaceDefinition>(path))!.LifecycleState);
+        var revoked = await inspection.WorkspaceSessions.AsNoTracking().SingleAsync(row => row.Id == lease.SessionId);
+        Assert.Equal(WorkspaceSessions.Revoked, revoked.CloseCode);
+        Assert.Null(revoked.LeaseUntilUtc);
+        Assert.True((await owner.GetFromJsonAsync<WorkspaceRunView>(path + $"/runs/{nextIde.RunId:D}"))!.CancellationRequested);
+
+        await Tick<WorkspaceLifecycleDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        Assert.Equal(2, host.Effects);
+        var waiting = (await recovery.GetFromJsonAsync<WorkspaceLifecycleView>(path + $"/lifecycle/{stoppingOp.OperationId:D}"))!;
+        Assert.Equal(WorkspaceLifecycle.IdeDraining, waiting.Code);
+        Assert.Equal("WaitingForIde", waiting.Phase);
+        Assert.Null(waiting.CompletedAtUtc);
+        reports.LoseCancelReply = true;
+        await Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        clock.Advance(6);
+        await Tick<WorkspaceLifecycleDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        Assert.Equal(2, host.Effects);
+        Assert.Equal("Stopping", (await owner.GetFromJsonAsync<WorkspaceDefinition>(path))!.LifecycleState);
+        Assert.Equal(1, await inspection.OperationJobEvents.CountAsync(row => row.JobId == stoppingOp.OperationId &&
+            row.MessageCode == WorkspaceLifecycle.IdeDraining));
+        await Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        Assert.Equal(2, reports.Cancels);
+        var closed = (await owner.GetFromJsonAsync<WorkspaceRunView>(path + $"/runs/{nextIde.RunId:D}"))!;
+        Assert.Equal("Cancelled", closed.HostStatus);
+        Assert.Null(closed.ReportStatus);
+        clock.Advance(6);
+        await Tick<WorkspaceLifecycleDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        Assert.Equal(3, host.Effects);
+        Assert.Equal("Stopped", (await owner.GetFromJsonAsync<WorkspaceDefinition>(path))!.LifecycleState);
+
+        var reopen = (await recovery.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=resume"))!;
+        using (var reopened = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
+                   new WorkspaceLifecycleCommand("resume", reopen.PlanSha256), Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.Accepted, reopened.StatusCode);
+        await Tick<WorkspaceLifecycleDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        var queuedIde = await QueueIde();
+        var pendingPlan = (await recovery.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=stop"))!;
+        Assert.Equal(queuedIde.RunId, pendingPlan.IdeRunId);
+        using (var stoppedBeforeDispatch = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
+                   new WorkspaceLifecycleCommand("stop", pendingPlan.PlanSha256), Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.Accepted, stoppedBeforeDispatch.StatusCode);
+        var neverStarted = (await owner.GetFromJsonAsync<WorkspaceRunView>(path + $"/runs/{queuedIde.RunId:D}"))!;
+        Assert.Equal("CanceledBeforeDispatch", neverStarted.Phase);
+        Assert.True(neverStarted.CancellationRequested);
+        Assert.Null(neverStarted.HostStatus);
+        await Tick<WorkspaceLifecycleDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+        Assert.Equal("Stopped", (await owner.GetFromJsonAsync<WorkspaceDefinition>(path))!.LifecycleState);
+        Assert.Equal(2, reports.Cancels);
+        Assert.Equal(5, host.Effects);
+        Console.WriteLine("INBOX_PHASE=workspace-lifecycle-ide-drain-exact-plan-atomic-revoke-and-host-receipt");
+
+        async Task<WorkspaceRunView> QueueIde()
+        {
+            using var response = await Send(owner, HttpMethod.Post, path + "/runs", ownerCsrf, ideInput, Guid.NewGuid());
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<WorkspaceRunView>())!;
+        }
 
         async Task Tick<T>(Func<T, Task> action) where T : notnull
         {

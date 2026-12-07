@@ -49,8 +49,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         };
         db.OperationJobs.Add(job);
         db.WorkspaceRunIntents.Add(row);
-        Event(job, "WORKSPACE_RUN_QUEUED", now);
-        Audit(actor, row, "development.workspace.run.enqueue", "Accepted", now);
+        Event(db, job, "WORKSPACE_RUN_QUEUED", now);
+        Audit(db, actor, row, "development.workspace.run.enqueue", "Accepted", now);
         try
         {
             await db.SaveChangesAsync(token);
@@ -123,24 +123,44 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         ChangeAsync(runId, (row, job) =>
         {
             if (row.WorkspaceId != workspaceId || job.ActorSubject != actor.Subject) throw NotFound();
-            if (row.FinishedAtUtc is not null || job.CancelRequestedAtUtc is not null) return View(row, job);
-            var now = clock.GetUtcNow();
-            job.CancelRequestedAtUtc = now;
-            job.Version++;
-            if (job.StartedAtUtc is null)
-            {
-                job.State = "Canceled";
-                job.Phase = "CanceledBeforeDispatch";
-                job.CompletedAtUtc = row.FinishedAtUtc = now;
-                row.Lease = null;
-                row.LeaseUntilUtc = null;
-                QueueReport(row, SnapshotOf(row).Command, now);
-            }
-            else row.AvailableAtUtc = now;
-            Event(job, "WORKSPACE_RUN_CANCEL_REQUESTED", now);
-            Audit(actor, row, "development.workspace.run.cancel", "Accepted", now);
+            RequestCancellation(db, row, job, actor, clock.GetUtcNow());
             return View(row, job);
         }, token);
+
+    internal static async Task CancelIdeForStopAsync(PlatformDbContext db, WorkspaceDefinition workspace, Guid runId,
+        TerminalActor actor, DateTimeOffset now, CancellationToken token)
+    {
+        // The lifecycle transaction holds the workspace mutation fence. The
+        // same intent lock serializes cancellation with the dispatch commit.
+        var row = (await db.WorkspaceRunIntents.FromSqlInterpolated($"""
+            SELECT * FROM development_workspace_runs WHERE id = {runId} AND workspace_id = {workspace.Id} FOR UPDATE
+            """).ToArrayAsync(token)).SingleOrDefault();
+        var job = await db.OperationJobs.SingleOrDefaultAsync(item => item.Id == runId && item.JobType == WorkspaceRuns.JobType &&
+            item.ResourceId == workspace.Id && item.ActorSubject == workspace.OwnerSubject, token);
+        if (row is not { Runtime: "code-server", Task: "ide" } || job is null)
+            throw new InvalidOperationException("WORKSPACE_LIFECYCLE_PLAN_CHANGED");
+        RequestCancellation(db, row, job, actor, now);
+    }
+
+    private static void RequestCancellation(PlatformDbContext db, WorkspaceRunIntent row, OperationJob job,
+        TerminalActor actor, DateTimeOffset now)
+    {
+        if (row.FinishedAtUtc is not null || job.CancelRequestedAtUtc is not null) return;
+        job.CancelRequestedAtUtc = now;
+        job.Version++;
+        if (job.StartedAtUtc is null)
+        {
+            job.State = "Canceled";
+            job.Phase = "CanceledBeforeDispatch";
+            job.CompletedAtUtc = row.FinishedAtUtc = now;
+            row.Lease = null;
+            row.LeaseUntilUtc = null;
+            QueueReport(row, SnapshotOf(row).Command, now);
+        }
+        else row.AvailableAtUtc = now;
+        Event(db, job, "WORKSPACE_RUN_CANCEL_REQUESTED", now);
+        Audit(db, actor, row, "development.workspace.run.cancel", "Accepted", now);
+    }
 
     public async Task<WorkspaceRunClaim?> ClaimAsync(CancellationToken token) =>
         (await ClaimCoreAsync(report: false, token))?.Execution;
@@ -190,7 +210,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             job.State = "Running";
             job.Phase = "DispatchCommitted";
             job.Version++;
-            Event(job, "WORKSPACE_RUN_DISPATCH_COMMITTED", now);
+            Event(db, job, "WORKSPACE_RUN_DISPATCH_COMMITTED", now);
             return true;
         }, token);
 
@@ -218,8 +238,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         row.Lease = null;
         row.LeaseUntilUtc = null;
         QueueReport(row, claim.Command, now);
-        Event(job, errorCode ?? "WORKSPACE_RUN_SETTLED", now);
-        Audit(claim.Actor, row, "development.workspace.run.settle", state, now);
+        Event(db, job, errorCode ?? "WORKSPACE_RUN_SETTLED", now);
+        Audit(db, claim.Actor, row, "development.workspace.run.settle", state, now);
         return true;
     }, token);
 
@@ -234,7 +254,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
                 if ((claim.Stage, terminalStage) is not (("Retire", "Complete") or ("Retire", "Attention") or ("Collect", "Attention")))
                     throw new ArgumentException("WORKSPACE_REPORT_STAGE_INVALID");
                 row.ReportStage = terminalStage;
-                Audit(claim.Execution.Actor, row, claim.Stage == "Retire" ? "development.workspace.report.retire" :
+                Audit(db, claim.Execution.Actor, row, claim.Stage == "Retire" ? "development.workspace.report.retire" :
                     "development.workspace.report.collect", terminalStage, now);
             }
             else row.AvailableAtUtc = now.AddSeconds(15);
@@ -275,12 +295,12 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     private static bool Owns(WorkspaceRunIntent row, WorkspaceRunClaim claim, DateTimeOffset now) =>
         row.FinishedAtUtc is null && row.Lease == claim.Lease && row.LeaseUntilUtc > now;
 
-    private void Event(OperationJob job, string code, DateTimeOffset now) => db.OperationJobEvents.Add(new()
+    private static void Event(PlatformDbContext db, OperationJob job, string code, DateTimeOffset now) => db.OperationJobEvents.Add(new()
     {
         JobId = job.Id, Sequence = job.Version + 1, State = job.State, Phase = job.Phase, MessageCode = code, OccurredAtUtc = now
     });
 
-    private void Audit(TerminalActor actor, WorkspaceRunIntent row, string action, string result, DateTimeOffset now) =>
+    private static void Audit(PlatformDbContext db, TerminalActor actor, WorkspaceRunIntent row, string action, string result, DateTimeOffset now) =>
         db.AuditEvents.Add(new()
         {
             ActorSubject = actor.Subject, Action = action, TargetType = "workspace", TargetId = row.WorkspaceId.ToString("D"),

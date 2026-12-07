@@ -338,6 +338,7 @@ public sealed partial class ContainerUploadHttpTests
         public int Cancels { get; private set; }
         public bool InterruptOnObserve { get; set; }
         public bool ObserveFinished { get; set; }
+        public bool LoseCancelReply { get; set; }
         public bool CorruptArtifact { get; set; }
         public bool LoseRetirementReply { get; set; }
         public int ArtifactReads { get; private set; }
@@ -372,6 +373,11 @@ public sealed partial class ContainerUploadHttpTests
         public Task<WorkspaceRunnerReceipt> CancelAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {
             Cancels++;
+            if (LoseCancelReply)
+            {
+                LoseCancelReply = false;
+                throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable);
+            }
             return Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('b', 64), "Cancelled", null));
         }
 

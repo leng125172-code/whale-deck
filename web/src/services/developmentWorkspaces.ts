@@ -61,6 +61,7 @@ export interface LifecyclePlan {
   retainsData: boolean
   reservesBudget: boolean
   requiresIdle: boolean
+  ideRunId?: string
 }
 export interface LifecycleOperation {
   operationId: string

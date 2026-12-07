@@ -43,7 +43,7 @@ sudo systemctl enable --now 'run-whaledeck-workspace\x2dide.mount'
 findmnt --mountpoint /run/whaledeck/workspace-ide
 ```
 
-On the workspace run page, select the Web IDE task. The launch button appears after the trusted host runner publishes the healthy instance. Cancel the IDE run and wait for cancellation to settle before stopping the workspace itself.
+On the workspace run page, select the Web IDE task. The launch button appears after the trusted host runner publishes the healthy instance. Confirming a workspace stop plan that names an IDE run revokes workspace sessions and requests cancellation of that run. The workspace remains in the stopping state until the run has settled and the host confirms the workspace stop.
 
 This installer currently targets Ubuntu/Debian with systemd, `/data` and `/dataNvme`. Source checks report HTTP response latency; they do not automatically switch to an untrusted package mirror. An existing signed apt source is reused. A fresh Docker source is signed with the official key. Interactive mirror setup prompts `Y/n`; unattended runs preserve the current configuration unless explicitly configured. A mirror change merges unknown Docker settings, validates the candidate, waits for Docker and restores the original on failure.
 

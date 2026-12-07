@@ -84,6 +84,7 @@ async function fixture(page: Page, developer = true) {
     loseArchiveConfirmation: false,
     loseArchiveCancel: false,
     lifecycleAuthorization: false,
+    lifecycleIdeDraining: false,
     lifecycleOperation: null as null | {
       operationId: string
       workspaceId: string
@@ -310,6 +311,7 @@ async function fixture(page: Page, developer = true) {
           retainsData: true,
           reservesBudget: true,
           requiresIdle: true,
+          ideRunId: action === 'stop' && state.lifecycleIdeDraining ? runId : undefined,
         })
       }
       if (suffix === `/${id}/lifecycle` && request.method() === 'POST') {
@@ -326,11 +328,13 @@ async function fixture(page: Page, developer = true) {
             workspaceId: id,
             action: body.action,
             state: 'Running',
-            phase: 'HostConfirmation',
+            phase: state.lifecycleIdeDraining ? 'WaitingForIde' : 'HostConfirmation',
             completedAtUtc: null,
             code: state.lifecycleAuthorization
               ? 'WORKSPACE_LIFECYCLE_AUTHORIZATION_REQUIRED'
-              : null,
+              : state.lifecycleIdeDraining
+                ? 'WORKSPACE_LIFECYCLE_IDE_DRAINING'
+                : null,
           }
         }
         if (state.loseLifecycleReply) {
@@ -346,10 +350,11 @@ async function fixture(page: Page, developer = true) {
       }
       if (suffix === `/${id}/lifecycle` || suffix === `/${id}/lifecycle/${runId}`) {
         const operation = state.lifecycleOperation
-        if (operation && !state.lifecycleAuthorization) {
+        if (operation && !state.lifecycleAuthorization && !state.lifecycleIdeDraining) {
           state.lifecycleState = operation.action === 'stop' ? 'Stopped' : 'Active'
           operation.state = 'Succeeded'
           operation.phase = state.lifecycleState
+          operation.code = null
           operation.completedAtUtc = '2026-11-10T06:00:00Z'
         }
         return fulfill(operation)
@@ -533,6 +538,27 @@ test('Web IDE task waits for the registered origin on the run page', async ({ pa
   state.ideOrigin = null
   await expect(open).toHaveCount(0, { timeout: 10_000 })
   expect(state.queueKeys).toHaveLength(1)
+})
+
+test('workspace stop confirms IDE cancellation and waits for the host', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = state.lifecycleIdeDraining = true
+  state.ideOrigin = 'https://ide.example.test'
+  await page.goto(`${workspacePath}/${id}/environment`)
+  const open = page.getByRole('button', { name: '打开 Web IDE' })
+  await expect(open).toBeVisible()
+  await page.getByRole('button', { name: '核对停用计划' }).click()
+  await expect(
+    page.getByText('确认后会撤销 Web IDE 会话，等待宿主确认任务结束，再停用空间。'),
+  ).toBeVisible()
+  await page.locator('.workspace-lifecycle label.el-checkbox').click()
+  await page.getByRole('button', { name: '确认停用空间' }).click()
+  await expect(page.getByText('Web IDE 会话已撤销，正在等待宿主确认 IDE 已关闭。')).toBeVisible()
+  await expect(page.getByText('停用确认中', { exact: true })).toBeVisible()
+  await expect(open).toHaveCount(0)
+  state.lifecycleIdeDraining = false
+  await expect(page.getByText('已停用', { exact: true })).toBeVisible({ timeout: 10_000 })
+  expect(state.lifecycleKeys).toHaveLength(1)
 })
 
 test('workspace HDD archive: lost replies recover the original operation and cancellation retains the fence until settled', async ({

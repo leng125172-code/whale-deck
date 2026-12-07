@@ -11,7 +11,13 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Snapshot(WorkspaceDefinition Workspace, WorkspaceLifecyclePlan Plan);
 
-    public async Task RequireIdleAsync(Guid workspaceId, CancellationToken token)
+    public Task RequireIdleAsync(Guid workspaceId, CancellationToken token) =>
+        InspectIdleAsync(workspaceId, allowIde: false, token);
+
+    public Task<Guid?> GetStopIdeRunAsync(Guid workspaceId, CancellationToken token) =>
+        InspectIdleAsync(workspaceId, allowIde: true, token);
+
+    private async Task<Guid?> InspectIdleAsync(Guid workspaceId, bool allowIde, CancellationToken token)
     {
         if (await db.WorkspaceArchiveIntents.AnyAsync(row => row.WorkspaceId == workspaceId && row.FinishedAtUtc == null, token))
             throw new InvalidOperationException("WORKSPACE_ARCHIVE_NOT_SETTLED");
@@ -23,16 +29,21 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
             row.GitRepositoryId != null && row.State == WorkspaceSources.Canceled && row.FinishedAtUtc > drainBefore, token))
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_GIT_DRAINING");
         // Unknown dispatch is a database terminal, not a host stop receipt.
-        if (await (from run in db.WorkspaceRunIntents
+        var blockers = await (from run in db.WorkspaceRunIntents
                    join job in db.OperationJobs on run.Id equals job.Id
                    where run.WorkspaceId == workspaceId &&
                     (run.FinishedAtUtc == null || run.Lease != null || run.ReportStage == "Collect" || run.ReportStage == "Retire" ||
                      job.Phase == "ResultUnknown" || job.StartedAtUtc != null && job.ResultJson == null &&
                         job.Phase != "CanceledBeforeDispatch" && job.Phase != "AgentUnavailable")
-                   select run.Id).AnyAsync(token) ||
+                   select new { run.Id, IsLiveIde = run.FinishedAtUtc == null && run.Runtime == "code-server" &&
+                       run.Task == "ide" && job.JobType == WorkspaceRuns.JobType && job.ResourceId == workspaceId })
+            .Take(2).ToArrayAsync(token);
+        var ideRunId = allowIde && blockers.Length == 1 && blockers[0].IsLiveIde ? blockers[0].Id : (Guid?)null;
+        if (blockers.Length != 0 && ideRunId is null ||
             await db.WorkspaceSourceIntents.AnyAsync(row => row.WorkspaceId == workspaceId &&
                 (row.FinishedAtUtc == null || row.Lease != null), token))
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_NOT_IDLE");
+        return ideRunId;
     }
 
     public async Task<WorkspaceLifecycleView?> ReplayAsync(TerminalActor actor, Guid workspaceId, Guid key,
@@ -61,7 +72,8 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
             current.StorageRootId != workspace.StorageRootId || plan.WorkspaceId != workspace.Id || plan.Action != command.Action ||
             plan.PlanSha256 != command.PlanSha256 || current.LifecycleState != (command.Action == "stop" ? "Active" : "Stopped"))
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_PLAN_CHANGED");
-        await RequireIdleAsync(workspace.Id, token);
+        var ideRunId = await InspectIdleAsync(workspace.Id, allowIde: command.Action == "stop", token);
+        if (ideRunId != plan.IdeRunId) throw new InvalidOperationException("WORKSPACE_LIFECYCLE_PLAN_CHANGED");
         if (await db.WorkspaceLifecycleIntents.AnyAsync(row => row.WorkspaceId == workspace.Id && row.FinishedAtUtc == null, token))
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_ALREADY_PENDING");
         var now = clock.GetUtcNow();
@@ -79,7 +91,11 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
         current.LifecycleState = command.Action == "stop" ? WorkspaceLifecycle.Stopping : WorkspaceLifecycle.Resuming;
         current.LifecycleVersion++;
         if (command.Action == "stop")
+        {
+            if (ideRunId is { } runId)
+                await WorkspaceRunRepository.CancelIdeForStopAsync(db, workspace, runId, actor, now, token);
             await WorkspaceSessionRepository.RevokeWorkspaceAsync(db, workspace.Id, now, token);
+        }
         db.OperationJobs.Add(job);
         db.WorkspaceLifecycleIntents.Add(row);
         Event(job, "WORKSPACE_LIFECYCLE_QUEUED", now);
@@ -138,10 +154,14 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
         row.Lease = lease;
         row.LeaseUntilUtc = now.AddSeconds(90);
         job.StartedAtUtc ??= now;
-        job.State = "Running";
-        job.Phase = "HostConfirmation";
-        job.Version++;
-        Event(job, "WORKSPACE_LIFECYCLE_HOST_CONFIRMATION", now);
+        // Repeat checks of the same pending IDE drain only renew the lease.
+        if (job.ErrorCode != WorkspaceLifecycle.IdeDraining)
+        {
+            job.State = "Running";
+            job.Phase = "HostConfirmation";
+            job.Version++;
+            Event(job, "WORKSPACE_LIFECYCLE_HOST_CONFIRMATION", now);
+        }
         return new(View(row, job), snapshot.Workspace, snapshot.Plan,
             new(row.ExecutionSubject, null, [], row.LoginBinding, row.Id.ToString("N"), null), lease);
     }, token);
@@ -181,9 +201,16 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
         var row = await LockIntentAsync(claim.Workspace.Id, claim.View.OperationId, token);
         if (!Owns(row, claim)) return false;
         var job = await JobAsync(row, token);
+        var now = clock.GetUtcNow();
         row.Lease = null;
         row.LeaseUntilUtc = null;
-        row.AvailableAtUtc = clock.GetUtcNow().AddSeconds(5);
+        row.AvailableAtUtc = now.AddSeconds(5);
+        if (code == WorkspaceLifecycle.IdeDraining && job.ErrorCode != code)
+        {
+            job.Phase = "WaitingForIde";
+            job.Version++;
+            Event(job, code, now);
+        }
         job.ErrorCode = code;
         return true;
     }, token);
@@ -207,7 +234,8 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
         if (snapshot.Workspace.Id != row.WorkspaceId || snapshot.Workspace.LifecycleVersion != row.ExpectedVersion ||
             snapshot.Plan.ExpectedVersion != row.ExpectedVersion || snapshot.Plan.WorkspaceId != row.WorkspaceId || snapshot.Plan.Action != row.Action ||
             WorkspaceLifecycle.BuildPlan(snapshot.Workspace, new(row.WorkspaceId, row.Action, row.ExpectedVersion,
-                snapshot.Workspace.LifecycleState, snapshot.Plan.HostPlanSha256, snapshot.Plan.StorageProofSha256)) != snapshot.Plan)
+                snapshot.Workspace.LifecycleState, snapshot.Plan.HostPlanSha256, snapshot.Plan.StorageProofSha256),
+                snapshot.Plan.IdeRunId) != snapshot.Plan)
             throw new InvalidDataException("WORKSPACE_LIFECYCLE_SNAPSHOT_INVALID");
         return snapshot;
     }

@@ -37,6 +37,16 @@ const waiting = computed(
     ['Stopping', 'Resuming'].includes(state.value) ||
     (!!operation.value && !operation.value.completedAtUtc),
 )
+const operationWarning = computed(() => {
+  switch (operation.value?.code) {
+    case 'WORKSPACE_LIFECYCLE_AUTHORIZATION_REQUIRED':
+      return '登录或管理权限发生变化，请重新授权继续确认。'
+    case 'WORKSPACE_LIFECYCLE_IDE_DRAINING':
+      return 'Web IDE 会话已撤销，正在等待宿主确认 IDE 已关闭。'
+    default:
+      return '尚未取得宿主确认，空间保持当前状态，后台将继续核对。'
+  }
+})
 
 watch(
   () => props.workspace.id,
@@ -141,7 +151,7 @@ function closePlan() {
       正在核对或执行退役。完成前空间保持隔离并占用预算；源码可能已开始删除，请以退役回执为准。
     </p>
     <p v-else>
-      停用只阻止新任务和源码写入，源码、历史与磁盘配额继续保留。请先完成或取消正在处理的任务。
+      停用会关闭正在运行的 Web IDE，并保留源码、历史与磁盘配额。请先完成或取消其他正在处理的任务。
     </p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <div class="lifecycle-actions">
@@ -160,11 +170,11 @@ function closePlan() {
     <p v-if="retirementPending">退役请求尚未结束，空间继续隔离，预算仍保留。</p>
     <template v-if="plan">
       <p>
-        {{
-          plan.action === 'stop'
-            ? '停用闲置空间，保留原工作树和配额。'
-            : '核对原存储和配额后恢复任务提交。'
-        }}
+        <template v-if="plan.action === 'resume'">核对原存储和配额后恢复任务提交。</template>
+        <template v-else-if="plan.ideRunId"
+          >确认后会撤销 Web IDE 会话，等待宿主确认任务结束，再停用空间。</template
+        >
+        <template v-else>停用闲置空间，保留原工作树和配额。</template>
       </p>
       <p class="plan-digest">
         <code>{{ plan.planSha256 }}</code>
@@ -186,11 +196,7 @@ function closePlan() {
       <p v-if="!operation.completedAtUtc">等待确认，源码与配额继续保留。</p>
       <el-alert
         v-if="operation.code"
-        :title="
-          operation.code === 'WORKSPACE_LIFECYCLE_AUTHORIZATION_REQUIRED'
-            ? '登录或管理权限发生变化，请重新授权继续确认。'
-            : '尚未取得宿主确认，空间保持当前状态，后台将继续核对。'
-        "
+        :title="operationWarning"
         type="warning"
         :closable="false"
         show-icon

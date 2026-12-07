@@ -8,7 +8,8 @@ namespace WhaleDeck.Application.Development;
 public sealed record WorkspaceLifecycleHostProof(Guid WorkspaceId, string Action, long Epoch, string State,
     string PlanSha256, string StorageProofSha256);
 public sealed record WorkspaceLifecyclePlan(Guid WorkspaceId, string Action, long ExpectedVersion,
-    string HostPlanSha256, string StorageProofSha256, string PlanSha256)
+    string HostPlanSha256, string StorageProofSha256, string PlanSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? IdeRunId = null)
 {
     public bool RetainsData { get; } = true;
     public bool ReservesBudget { get; } = true;
@@ -34,6 +35,7 @@ public interface IWorkspaceLifecycleGateway
 public interface IWorkspaceLifecycleStore
 {
     Task RequireIdleAsync(Guid workspaceId, CancellationToken token);
+    Task<Guid?> GetStopIdeRunAsync(Guid workspaceId, CancellationToken token);
     Task<WorkspaceLifecycleView?> ReplayAsync(TerminalActor actor, Guid workspaceId, Guid key, WorkspaceLifecycleCommand command, CancellationToken token);
     Task<WorkspaceLifecycleView> AdmitAsync(TerminalActor actor, WorkspaceDefinition workspace, Guid key,
         WorkspaceLifecycleCommand command, WorkspaceLifecyclePlan plan, CancellationToken token);
@@ -54,6 +56,7 @@ public sealed class WorkspaceLifecycle(WorkspaceReportAuthorization authorizatio
     public const string Stopping = "Stopping";
     public const string Stopped = "Stopped";
     public const string Resuming = "Resuming";
+    public const string IdeDraining = "WORKSPACE_LIFECYCLE_IDE_DRAINING";
 
     public async Task<WorkspaceLifecyclePlan> PlanAsync(TerminalActor actor, Guid id, string action, CancellationToken token)
     {
@@ -63,12 +66,14 @@ public sealed class WorkspaceLifecycle(WorkspaceReportAuthorization authorizatio
         if (workspace.State != WorkspaceStorageAllocation.Allocated || workspace.LifecycleState != expected ||
             workspace.LifecycleVersion is < 1 or >= long.MaxValue - 2)
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_STATE_CHANGED");
-        await store.RequireIdleAsync(id, token);
+        Guid? ideRunId = null;
+        if (action == "stop") ideRunId = await store.GetStopIdeRunAsync(id, token);
+        else await store.RequireIdleAsync(id, token);
         var proof = await gateway.PlanAsync(actor, workspace, action, token);
         if (proof.WorkspaceId != id || proof.Action != action || proof.Epoch != workspace.LifecycleVersion ||
             proof.State != expected || !Digest(proof.PlanSha256) || !Digest(proof.StorageProofSha256))
             throw new WorkspaceLifecycleException(WorkspaceLifecycleFailure.Integrity);
-        return BuildPlan(workspace, proof);
+        return BuildPlan(workspace, proof, ideRunId);
     }
 
     public async Task<WorkspaceLifecycleView> ApplyAsync(TerminalActor actor, Guid id, Guid key,
@@ -114,7 +119,8 @@ public sealed class WorkspaceLifecycle(WorkspaceReportAuthorization authorizatio
         return workspace;
     }
 
-    public static WorkspaceLifecyclePlan BuildPlan(WorkspaceDefinition workspace, WorkspaceLifecycleHostProof proof)
+    public static WorkspaceLifecyclePlan BuildPlan(WorkspaceDefinition workspace, WorkspaceLifecycleHostProof proof,
+        Guid? ideRunId = null)
     {
         var raw = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -122,8 +128,18 @@ public sealed class WorkspaceLifecycle(WorkspaceReportAuthorization authorizatio
             workspace.Version, workspace.EnvironmentSha256, workspace.Budget, workspace.LifecycleState, workspace.LifecycleVersion,
             proof.Action, proof.PlanSha256, proof.StorageProofSha256
         });
+        var digest = Convert.ToHexStringLower(SHA256.HashData(raw));
+        if (ideRunId is not null)
+        {
+            if (ideRunId == Guid.Empty || proof.Action != "stop")
+                throw new InvalidDataException("WORKSPACE_LIFECYCLE_PLAN_INVALID");
+            digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schema = "whaledeck-workspace-ide-stop-v1", idlePlanSha256 = digest, ideRunId
+            })));
+        }
         return new(workspace.Id, proof.Action, workspace.LifecycleVersion, proof.PlanSha256, proof.StorageProofSha256,
-            Convert.ToHexStringLower(SHA256.HashData(raw)));
+            digest, ideRunId);
     }
     private static void ValidateAction(string action)
     {
