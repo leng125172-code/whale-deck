@@ -354,7 +354,7 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
         {
             var row = await LoadAsync(claim.Import.ImportId, token);
             if (!Release(row, claim) || row.State != claim.Import.State) return false;
-            if (row.State != Canceling) row.Code = code;
+            if (row.State != Canceling && (row.State != Publishing || row.Code != AuthorizationEndedCode)) row.Code = code;
             row.AvailableAtUtc = clock.GetUtcNow().AddSeconds(5);
             return true;
         }, token);

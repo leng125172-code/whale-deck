@@ -124,6 +124,7 @@ const conflictErrors: Record<string, string> = {
   WORKSPACE_SOURCE_MERGE_INCOMPLETE: '合并回执未通过核验。',
   WORKSPACE_SOURCE_MERGE_UNAVAILABLE: '合并确认暂不可用。',
   WORKSPACE_SOURCE_CAPACITY: '空间配额不足。释放空间后会重试同一预案。',
+  WORKSPACE_SOURCE_AUTHORIZATION_ENDED: '导入授权已结束。',
 }
 const changeLabels = { added: '新增', removed: '删除', changed: '修改' }
 const textDiffLabels = {

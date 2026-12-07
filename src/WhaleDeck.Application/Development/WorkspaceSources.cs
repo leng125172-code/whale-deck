@@ -95,6 +95,7 @@ public sealed partial class WorkspaceSources(WorkspaceRuns access, IWorkspaceSou
     public const string CleanOnly = "clean-only";
     public const string RetainAndReplace = "retain-and-replace";
     public const string SelectiveMerge = "selective-merge";
+    public const string AuthorizationEndedCode = "WORKSPACE_SOURCE_AUTHORIZATION_ENDED";
 
     public async Task<WorkspaceSourceView> BeginAsync(TerminalActor actor, Guid workspaceId, Guid importId, WorkspaceSourceInput input,
         CancellationToken token)

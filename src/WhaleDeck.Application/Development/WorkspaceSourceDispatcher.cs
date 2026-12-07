@@ -32,7 +32,7 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
         }
         catch (UnauthorizedAccessException) when (claim.Import.State == WorkspaceSources.Acquiring)
         {
-            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, WorkspaceSources.AuthorizationEndedCode, token);
         }
         catch (WorkspaceSourceException error) when (claim.Import.State == WorkspaceSources.Acquiring &&
             error.Failure is WorkspaceSourceFailure.Rejected or WorkspaceSourceFailure.Conflict or WorkspaceSourceFailure.Integrity)
@@ -73,7 +73,7 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
     {
         if (!await AuthorizedAsync(claim, token))
         {
-            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, WorkspaceSources.AuthorizationEndedCode, token);
             return;
         }
         using var acquisition = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -85,7 +85,7 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
                 (proof, lifetime) => WithDatabaseAsync(async () =>
                 {
                     if (!await AuthorizedAsync(claim, lifetime))
-                        throw new UnauthorizedAccessException("WORKSPACE_SOURCE_AUTHORIZATION_ENDED");
+                        throw new UnauthorizedAccessException(WorkspaceSources.AuthorizationEndedCode);
                     await store.BindGitAsync(claim, proof, lifetime);
                 }, lifetime),
                 (offset, bytes, lifetime) => WithDatabaseAsync(() => store.AppendGitAsync(claim, offset, bytes, lifetime), lifetime),
@@ -98,7 +98,7 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
             catch (OperationCanceledException) when (acquisition.IsCancellationRequested) { }
         }
         if (await AuthorizedAsync(claim, token)) await store.CompleteGitAsync(claim, token);
-        else await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+        else await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, WorkspaceSources.AuthorizationEndedCode, token);
 
         async Task WatchAsync()
         {
@@ -127,7 +127,7 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
     {
         if (!await AuthorizedAsync(claim, token))
         {
-            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, WorkspaceSources.AuthorizationEndedCode, token);
             return;
         }
         var observed = await InspectAsync(claim, token);
@@ -135,7 +135,7 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
         {
             if (!await AuthorizedAsync(claim, token))
             {
-                await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+                await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, WorkspaceSources.AuthorizationEndedCode, token);
                 return;
             }
             if (!await store.IsCurrentAsync(claim, token)) { await store.DeferAsync(claim, null, token); return; }
@@ -162,11 +162,11 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
             return;
         }
         if (observed.State is not (WorkspaceSources.Staged or "PublishUnconfirmed")) throw Integrity();
-        if (!await AuthorizedAsync(claim, token))
+        if (claim.Import.Code == WorkspaceSources.AuthorizationEndedCode || !await AuthorizedAsync(claim, token))
         {
             if (observed.State == WorkspaceSources.Staged)
             {
-                await store.AdvanceAsync(claim, WorkspaceSources.Canceling, expected, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+                await store.AdvanceAsync(claim, WorkspaceSources.Canceling, expected, WorkspaceSources.AuthorizationEndedCode, token);
                 return;
             }
             if (claim.Merge is null) throw Integrity();
@@ -175,9 +175,55 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
             claim = claim with { RecoverMergeOnly = true };
         }
         if (!await store.IsCurrentAsync(claim, token)) { await store.DeferAsync(claim, null, token); return; }
-        var result = await gateway.PublishSourceAsync(claim, expected, token);
+        var result = claim.Merge is not null && !claim.RecoverMergeOnly
+            ? await PublishAuthorizedMergeAsync(claim, expected, token)
+            : await gateway.PublishSourceAsync(claim, expected, token);
+        if (result is null) return;
         if (result.State != WorkspaceSources.Published || result.Plan != expected || result.MergeSha256 != mergeSha) throw Integrity();
         await store.AdvanceAsync(claim, WorkspaceSources.Published, expected, null, token);
+    }
+
+    private async Task<WorkspaceSourceObservation?> PublishAuthorizedMergeAsync(WorkspaceSourceClaim claim, WorkspaceSourcePlan expected,
+        CancellationToken token)
+    {
+        using var publication = CancellationTokenSource.CreateLinkedTokenSource(token);
+        string? interruption = null;
+        var watch = WatchAsync();
+        try
+        {
+            return await gateway.PublishSourceAsync(claim, expected, publication.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && publication.IsCancellationRequested)
+        {
+            // The host may already have exchanged the trees. Defer to inspection
+            // before deciding whether to discard or complete the admitted action.
+        }
+        finally
+        {
+            await publication.CancelAsync();
+            try { await watch; }
+            catch (OperationCanceledException) when (publication.IsCancellationRequested) { }
+        }
+        await store.DeferAsync(claim, interruption, token);
+        return null;
+
+        async Task WatchAsync()
+        {
+            using var poll = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            try
+            {
+                while (await poll.WaitForNextTickAsync(publication.Token))
+                {
+                    // This is the only consumer of the scoped DbContext until the
+                    // host call and the watch have both finished.
+                    if (!await store.IsCurrentAsync(claim, publication.Token)) return;
+                    if (await AuthorizedAsync(claim, publication.Token)) continue;
+                    interruption = WorkspaceSources.AuthorizationEndedCode;
+                    return;
+                }
+            }
+            finally { await publication.CancelAsync(); }
+        }
     }
 
     private async Task CancelAsync(WorkspaceSourceClaim claim, CancellationToken token)

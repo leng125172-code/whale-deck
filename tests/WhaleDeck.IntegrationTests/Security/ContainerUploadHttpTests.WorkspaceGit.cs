@@ -386,17 +386,52 @@ public sealed partial class ContainerUploadHttpTests
             Assert.All(exportAudits, row => Assert.Equal("developer-subject", row.ActorSubject));
             Console.WriteLine("INBOX_PHASE=workspace-git-previous-real-http-uds-postgres-owner-audit-verified-completion-and-revocation");
 
-            var mergeId = Guid.NewGuid();
-            var mergePlan = await BeginUpdate(mergeId, replacement, publishedUpdate.Plan!.ContentSha256);
-            var mergePublication = Url(mergeId) + "/publish-merge";
             var approvedSha = new string('f', 64);
-            JsonContent ApproveMerge(string sha, string path = "src/源码.cjs") =>
-                JsonContent.Create(new { planSha256 = mergePlan.PlanSha256, mergeSha256 = sha, keepLocal = new[] { path } });
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(approvedSha), HttpStatusCode.BadRequest, owner, null);
+            var revokedMerge = Guid.NewGuid();
+            var revokedPlan = await BeginUpdate(revokedMerge, replacement, publishedUpdate.Plan!.ContentSha256);
+            await Expect(HttpMethod.Post, Url(revokedMerge) + "/publish-merge", ApproveMerge(revokedPlan, approvedSha),
+                HttpStatusCode.Accepted, owner, csrf);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            updateHost.BeforeMergeExchange = async token =>
+            {
+                entered.SetResult();
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                finally { stopped.SetResult(); }
+            };
+            var runningMerge = Tick();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            identities.LiveMembership = false;
+            await runningMerge.WaitAsync(TimeSpan.FromSeconds(15));
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            identities.LiveMembership = true;
+            updateHost.BeforeMergeExchange = null;
+            Assert.Equal(WorkspaceSources.AuthorizationEndedCode, (await Read(revokedMerge)).Code);
+            Assert.Equal(1, updateHost.Exchanges);
+            // A transient inspection failure must not erase the already-observed revocation.
+            clock.Advance(6);
+            updateHost.MergeInspectionUnavailable = true;
+            await Tick();
+            updateHost.MergeInspectionUnavailable = false;
+            Assert.Equal(WorkspaceSources.AuthorizationEndedCode, (await Read(revokedMerge)).Code);
+            clock.Advance(6);
+            await Tick();
+            await Tick();
+            Assert.Equal(WorkspaceSources.Canceled, (await Read(revokedMerge)).State);
+            Assert.Equal(replacement, (await PublishedHead()).ImportId);
+            Assert.Equal(1, updateHost.Exchanges);
+            Console.WriteLine("INBOX_PHASE=workspace-source-inflight-merge-revocation-cancels-rpc-and-survives-inspection-failure");
+
+            var mergeId = Guid.NewGuid();
+            var mergePlan = await BeginUpdate(mergeId, replacement, publishedUpdate.Plan.ContentSha256);
+            var mergePublication = Url(mergeId) + "/publish-merge";
+            static JsonContent ApproveMerge(WorkspaceSourcePlan plan, string sha, string path = "src/源码.cjs") =>
+                JsonContent.Create(new { planSha256 = plan.PlanSha256, mergeSha256 = sha, keepLocal = new[] { path } });
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, approvedSha), HttpStatusCode.BadRequest, owner, null);
             await ConfirmUpdate(mergeId, mergePlan.PlanSha256, WorkspaceSources.SelectiveMerge, HttpStatusCode.BadRequest);
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(new string('e', 64)), HttpStatusCode.Conflict, owner, csrf);
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, new string('e', 64)), HttpStatusCode.Conflict, owner, csrf);
             updateHost.AfterDiff = () => identities.LiveMembership = false;
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(approvedSha), HttpStatusCode.Forbidden, owner, csrf);
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, approvedSha), HttpStatusCode.Forbidden, owner, csrf);
             updateHost.AfterDiff = null;
             identities.LiveMembership = true;
             Assert.Equal(WorkspaceSources.Staged, (await Read(mergeId)).State);
@@ -406,10 +441,10 @@ public sealed partial class ContainerUploadHttpTests
                 WHERE id = {mergeId}
                 """));
             Assert.Equal("ck_workspace_source_merge", invalidSelection.ConstraintName);
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(approvedSha), HttpStatusCode.Accepted, owner, csrf);
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(approvedSha), HttpStatusCode.Accepted, owner, csrf);
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(approvedSha, "other.cjs"), HttpStatusCode.Conflict, owner, csrf);
-            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(new string('e', 64)), HttpStatusCode.Conflict, owner, csrf);
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, approvedSha), HttpStatusCode.Accepted, owner, csrf);
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, approvedSha), HttpStatusCode.Accepted, owner, csrf);
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, approvedSha, "other.cjs"), HttpStatusCode.Conflict, owner, csrf);
+            await Expect(HttpMethod.Post, mergePublication, ApproveMerge(mergePlan, new string('e', 64)), HttpStatusCode.Conflict, owner, csrf);
             Assert.Equal(approvedSha, (await Read(mergeId)).MergeSha256);
             updateHost.MergeCapacity = true;
             await Tick();
@@ -441,7 +476,7 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal(WorkspaceSources.SelectiveMerge, merged.ConflictResolution);
             Assert.Equal(2, updateHost.Exchanges);
             Assert.Collection(updateHost.MergeRequests, item => Assert.False(item.RecoverOnly),
-                item => Assert.False(item.RecoverOnly), item => Assert.True(item.RecoverOnly));
+                item => Assert.False(item.RecoverOnly), item => Assert.False(item.RecoverOnly), item => Assert.True(item.RecoverOnly));
             Assert.All(updateHost.MergeRequests, item =>
             {
                 Assert.Equal(approvedSha, item.MergeSha256);
@@ -452,7 +487,7 @@ public sealed partial class ContainerUploadHttpTests
                 db.GetService<IMigrator>().MigrateAsync("20261109150125_DevelopmentWorkspaceSourceImports"));
             Assert.Equal("workspace_source_merge_history_present", mergeDowngrade.MessageText);
             // Remove this test's extra successor so the shared suite can check the older migration barriers.
-            Assert.Equal(1, await db.WorkspaceSourceIntents.Where(row => row.Id == mergeId).ExecuteDeleteAsync());
+            Assert.Equal(2, await db.WorkspaceSourceIntents.Where(row => row.Id == mergeId || row.Id == revokedMerge).ExecuteDeleteAsync());
             Console.WriteLine("INBOX_PHASE=workspace-source-merge-publication-real-http-uds-postgres-choice-quota-receipt-recovery");
 
             async Task Incomplete(string mode)
@@ -522,6 +557,8 @@ public sealed partial class ContainerUploadHttpTests
         public bool MergeCapacity { get; set; }
         public bool LoseMergeReceipt { get; set; }
         public bool WrongMergeObservation { get; set; }
+        public bool MergeInspectionUnavailable { get; set; }
+        public Func<CancellationToken, Task>? BeforeMergeExchange { get; set; }
 
         public override Task<WorkspaceSourceMergePreview> PreviewMerge(WorkspaceSourceMergeRequest request, ServerCallContext context)
         {
@@ -643,12 +680,14 @@ public sealed partial class ContainerUploadHttpTests
         public override Task<WorkspaceSourceReceipt> InspectUpdate(WorkspaceSourceRequest request, ServerCallContext context)
         {
             Authorize(request, context);
+            if (MergeInspectionUnavailable)
+                throw new RpcException(new Status(StatusCode.Unavailable, "controlled inspection interruption"));
             var receipt = Find(request).Clone();
             if (WrongMergeObservation) receipt.MergeSha256 = new string('e', 64);
             return Task.FromResult(receipt);
         }
 
-        public override Task<WorkspaceSourceReceipt> PublishMerge(WorkspaceSourceMergeRequest request, ServerCallContext context)
+        public override async Task<WorkspaceSourceReceipt> PublishMerge(WorkspaceSourceMergeRequest request, ServerCallContext context)
         {
             Assert.True(DevelopmentSourceDiffBinding.IsValidMergePublication(request));
             Authorize(DevelopmentSourceDiffBinding.Hash(request), context);
@@ -663,6 +702,7 @@ public sealed partial class ContainerUploadHttpTests
             }
             if (receipt.State == "Staged")
             {
+                if (BeforeMergeExchange is { } before) await before(context.CancellationToken);
                 Exchanges++;
                 receipt.MergeSha256 = request.MergeSha256;
                 receipt.State = "PublishUnconfirmed";
@@ -680,7 +720,7 @@ public sealed partial class ContainerUploadHttpTests
                 LoseMergeReceipt = false;
                 throw new RpcException(new Status(StatusCode.Unavailable, "controlled lost publication receipt"));
             }
-            return Task.FromResult(receipt.Clone());
+            return receipt.Clone();
         }
 
         public override Task<WorkspaceSourceReceipt> PublishUpdate(WorkspaceSourceRequest request, ServerCallContext context)
