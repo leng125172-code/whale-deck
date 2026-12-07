@@ -38,9 +38,11 @@ trap cleanup_source EXIT
 git -c "safe.directory=$repo_root" -C "$repo_root" archive "$source_revision" | tar -xf - -C "$public_source"
 
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$public_source,dst=/src,readonly" \
   --mount "type=bind,src=$artifacts_root,dst=/out" \
   --workdir /src \
+  --env HOME=/tmp/dotnet \
   --env DOTNET_CLI_HOME=/tmp/dotnet \
   --env WHALEDECK_BUILD_REVISION="$source_revision" \
   "$sdk_image" sh -ec '
