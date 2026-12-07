@@ -214,6 +214,16 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
           <dd>
             <code>{{ report.environment.digest }}</code>
           </dd>
+          <template v-for="tool in report.environment.tools" :key="tool.name">
+            <dt>{{ tool.name }} 版本</dt>
+            <dd>{{ tool.version }}</dd>
+            <template v-if="tool.imageDigest">
+              <dt>{{ tool.name }} 锁定镜像</dt>
+              <dd>
+                <code>{{ tool.imageDigest }}</code>
+              </dd>
+            </template>
+          </template>
           <dt>报告 SHA-256</dt>
           <dd>
             <code>{{ digest }}</code>

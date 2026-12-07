@@ -27,7 +27,7 @@ const report = {
   finalizedAtUtc: '2026-11-09T13:00:00Z',
   retainUntilUtc: '2026-11-23T13:00:00Z',
   source: { fingerprint: null, gitCommit: null },
-  environment: { digest, version: 3 },
+  environment: { digest, version: 3, tools: [{ name: 'node', version: '22' }] },
   steps: [
     {
       stepId: runId,
@@ -730,8 +730,10 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
 }, info) => {
   const state = await fixture(page)
   const reproduction = 'node --test --test-reporter=spec --test-reporter-destination=stderr'
+  const imageDigest = 'sha256:' + 'd'.repeat(64)
   state.reportJson = JSON.stringify({
     ...report,
+    environment: { ...report.environment, tools: [{ name: 'node', version: '22', imageDigest }] },
     reproduction: {
       runtime: 'node',
       task: 'test',
@@ -772,6 +774,8 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
   await page.getByRole('link', { name: '运行报告', exact: true }).click()
   await expect(page.getByRole('heading', { name: '运行报告' })).toBeVisible()
   await expect(page.getByText('已取消', { exact: true })).toBeVisible()
+  await expect(page.getByText('node 锁定镜像', { exact: true })).toBeVisible()
+  await expect(page.getByText(imageDigest, { exact: true })).toBeVisible()
   await expect(page.locator('.reproduction-command')).toHaveText(reproduction)
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.getByRole('button', { name: '复制复现命令', exact: true }).click()
@@ -810,6 +814,8 @@ test('guards the workspace and verifies delegated report downloads on a narrow v
   state.badDigest = false
   await page.getByRole('button', { name: '重新读取' }).click()
   await expect(page.getByText('运行结论')).toBeVisible()
+  await expect(page.getByText('node 版本', { exact: true })).toBeVisible()
+  await expect(page.getByText('node 锁定镜像', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '复制复现命令', exact: true })).toHaveCount(0)
   const viewport = await page.evaluate(() => ({
     width: window.innerWidth,

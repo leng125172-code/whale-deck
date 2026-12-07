@@ -121,7 +121,11 @@ export interface RunReport {
     dirty?: boolean | null
     changedDuringRun?: boolean | null
   }
-  environment: { digest: string; version: number }
+  environment: {
+    digest: string
+    version: number
+    tools?: { name: string; version: string; imageDigest?: string }[]
+  }
   reproduction?: {
     runtime: string
     task: string

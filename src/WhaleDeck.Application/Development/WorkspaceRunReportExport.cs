@@ -86,7 +86,11 @@ public static class WorkspaceRunReportExport
         Field(output, "环境摘要", report.Environment.Digest);
         Field(output, "环境版本", Number(report.Environment.Version));
         foreach (var tool in report.Environment.Tools)
+        {
             Field(output, "工具 " + Code(tool.Name), tool.Version);
+            if (tool.ImageDigest is { } imageDigest)
+                Field(output, "锁定镜像 " + Code(tool.Name), imageDigest);
+        }
 
         if (report.Reproduction is { } reproduction)
         {

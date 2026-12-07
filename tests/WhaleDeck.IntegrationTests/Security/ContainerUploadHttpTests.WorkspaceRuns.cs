@@ -26,6 +26,7 @@ public sealed partial class ContainerUploadHttpTests
         await using var inspection = new PlatformDbContext(options);
         var workspace = await inspection.DevelopmentWorkspaces.AsNoTracking()
             .SingleAsync(row => row.OwnerSubject == "developer-subject" && row.State == WorkspaceStorageAllocation.Allocated);
+        var registeredEnvironment = DevelopmentWorkspaces.DecodeEnvironment(workspace.EnvironmentJson, workspace.EnvironmentSha256);
         var policy = new WorkspaceRegistrationPolicy { StorageRootIds = [workspace.StorageRootId], CreateGroupIds = [directory.Group] };
         void Configure(IServiceCollection services)
         {
@@ -309,6 +310,14 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal("Complete", await Stage(coverageRun.RunId));
             var reportPath = $"{path}/{coverageRun.RunId:D}/report";
             var reportJson = await developer.GetFromJsonAsync<JsonElement>(reportPath + "/json");
+            var environment = reportJson.GetProperty("environment");
+            Assert.Equal(workspace.EnvironmentSha256, environment.GetProperty("digest").GetString());
+            Assert.Equal(workspace.Version, environment.GetProperty("version").GetInt64());
+            var runtimeTools = environment.GetProperty("tools").EnumerateArray().ToArray();
+            Assert.Equal(registeredEnvironment.Runtimes.Select(pin => (pin.Key, pin.Version, pin.Image.Split('@')[1])),
+                runtimeTools.Select(tool => (tool.GetProperty("name").GetString()!, tool.GetProperty("version").GetString()!,
+                    tool.GetProperty("imageDigest").GetString()!)));
+            Assert.All(registeredEnvironment.Runtimes, pin => Assert.DoesNotContain(pin.Image, environment.GetRawText()));
             var reproduction = reportJson.GetProperty("reproduction");
             Assert.Equal(runtime, reproduction.GetProperty("runtime").GetString());
             Assert.Equal("test", reproduction.GetProperty("task").GetString());
@@ -360,6 +369,11 @@ public sealed partial class ContainerUploadHttpTests
             }
             Assert.DoesNotContain("coverage-fixture-private", reportJson.GetRawText());
             var markdown = await developer.GetStringAsync(reportPath + "/markdown");
+            Assert.All(registeredEnvironment.Runtimes, pin =>
+            {
+                Assert.Contains(pin.Image.Split('@')[1], markdown);
+                Assert.DoesNotContain(pin.Image, markdown);
+            });
             Assert.Contains("## 空间内复现", markdown);
             Assert.Contains(script, markdown);
             Console.WriteLine($"WORKSPACE_REPRODUCTION_{runtime.ToUpperInvariant()}={Convert.ToBase64String(Encoding.UTF8.GetBytes(script))}");
@@ -405,6 +419,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-stack-frames-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-node-stack-frames-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-reproduction-real-http-postgres-export");
+        Console.WriteLine("INBOX_PHASE=workspace-runtime-pins-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();

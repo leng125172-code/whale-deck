@@ -121,6 +121,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
         var receipt = claim.Receipt is null ? null : JsonSerializer.Serialize(claim.Receipt, Json);
         var baseline = claim.Execution.Command.SourceBaseline is { } source ? JsonSerializer.Serialize(source, Json) : null;
         var arguments = JsonSerializer.Serialize(claim.Execution.Command.Arguments, Json);
+        var environment = DevelopmentWorkspaces.EncodeEnvironment(claim.Execution.Workspace.Environment);
         return db.Database.SqlQuery<Guid>($"""
             SELECT job.id AS "Value"
             FROM development_workspace_runs run
@@ -130,6 +131,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
               AND run.finished_at_utc = {report.FinalizedAtUtc}
               AND run.snapshot_json -> 'workspace' ->> 'environmentSha256' = {report.Environment.Digest}
               AND (run.snapshot_json -> 'workspace' ->> 'version')::bigint = {report.Environment.Version}
+              AND run.snapshot_json -> 'workspace' -> 'environment' = CAST({environment} AS jsonb)
               AND (run.snapshot_json -> 'command' ->> 'reportRetentionDays')::integer = {claim.Execution.Command.ReportRetentionDays}
               AND run.runtime = {claim.Execution.Run.Runtime} AND run.task = {claim.Execution.Run.Task}
               AND run.snapshot_json -> 'command' -> 'arguments' = CAST({arguments} AS jsonb)
@@ -155,11 +157,14 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
     private static void ValidateCollected(WorkspaceRunReportClaim claim, WorkspaceRunReport report, int retentionDays)
     {
         var execution = claim.Execution;
+        var environment = WorkspaceRunReportPipeline.EnvironmentFromSnapshot(execution.Workspace);
         if (claim.Stage != "Collect" || report.RunId != report.JobId ||
             report.RunId != execution.Run.RunId || report.WorkspaceId != execution.Run.WorkspaceId ||
             report.TraceId != execution.Actor.TraceId || report.ActorSubject != execution.Actor.Subject ||
             report.Outcome != WorkspaceRunReportPipeline.Outcome(execution.Run) || report.ExitCode != claim.Receipt?.RuntimeExitCode ||
             report.Source != WorkspaceRunReportPipeline.Source(claim) ||
+            report.Environment.Digest != environment.Digest || report.Environment.Version != environment.Version ||
+            !report.Environment.Tools.SequenceEqual(environment.Tools) ||
             report.Reproduction != WorkspaceRunReportPipeline.Reproduction(claim) ||
             JsonSerializer.Serialize(report.Diagnostics, Json) != JsonSerializer.Serialize(WorkspaceRunReportPipeline.Diagnostics(claim), Json) ||
             retentionDays != execution.Command.ReportRetentionDays)

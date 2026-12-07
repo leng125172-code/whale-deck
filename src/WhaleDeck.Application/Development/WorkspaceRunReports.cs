@@ -8,7 +8,8 @@ public enum WorkspaceArtifactIntegrity { Missing, Unverified, Mismatch, Matched 
 
 public sealed record WorkspaceReportSource(
     string? Fingerprint, string? GitCommit, bool? Dirty, bool? ChangedDuringRun);
-public sealed record WorkspaceReportTool(string Name, string Version);
+public sealed record WorkspaceReportTool(string Name, string Version,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageDigest = null);
 public sealed record WorkspaceReportEnvironment(
     string Digest, long Version, ImmutableArray<WorkspaceReportTool> Tools);
 public sealed record WorkspaceReportTestSlot(Guid ArtifactId, WorkspaceTestFormat Format, WorkspaceArtifactCollectionState? Collection = null);
@@ -142,7 +143,10 @@ public sealed class WorkspaceRunReports(IWorkspaceReportArtifactReader reader)
         var tools = new HashSet<string>(StringComparer.Ordinal);
         foreach (var tool in run.Environment.Tools)
         {
-            if (tool is null || !Token(tool.Name) || !Token(tool.Version) || !tools.Add(tool.Name)) throw Invalid();
+            if (tool is null || !Token(tool.Name) || !Token(tool.Version) || !tools.Add(tool.Name) ||
+                tool.ImageDigest is { } digest &&
+                (!digest.StartsWith("sha256:", StringComparison.Ordinal) || !Hex(digest[7..], 64)))
+                throw Invalid();
         }
 
         var stepIds = new HashSet<Guid>();

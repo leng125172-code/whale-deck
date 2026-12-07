@@ -136,11 +136,9 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
         var step = new WorkspaceReportStepEvidence(stepId, run.Runtime + "-" + run.Task,
             hasHostResult ? outcome : WorkspaceRunOutcome.Skipped, hasHostResult ? dispatched : null,
             hasHostResult ? completed : null, receipt?.RuntimeExitCode, [.. slots]);
-        var environment = new WorkspaceReportEnvironment(workspace.EnvironmentSha256, workspace.Version,
-            [.. workspace.Environment.Runtimes.Select(runtime => new WorkspaceReportTool(runtime.Key, runtime.Version))]);
         var input = new WorkspaceRunReportEvidence(run.WorkspaceId, run.RunId, run.RunId, actor.TraceId, actor.Subject,
             started, completed, completed.AddDays(Retention(command)), outcome, receipt?.RuntimeExitCode,
-            Source(claim), environment, [step]);
+            Source(claim), EnvironmentFromSnapshot(workspace), [step]);
         var report = await new WorkspaceRunReports(new CollectedArtifacts(artifacts)).BuildAsync(input, [.. artifacts.Keys], token);
         return report with
         {
@@ -161,6 +159,11 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
 
     public static WorkspaceReportReproduction? Reproduction(WorkspaceRunReportClaim claim) =>
         WorkspaceRuns.Reproduction(claim.Execution.Run, claim.Execution.Command);
+
+    public static WorkspaceReportEnvironment EnvironmentFromSnapshot(WorkspaceDefinition workspace) =>
+        new(workspace.EnvironmentSha256, workspace.Version,
+            [.. workspace.Environment.Runtimes.Select(runtime => new WorkspaceReportTool(runtime.Key, runtime.Version,
+                runtime.Image[(runtime.Image.IndexOf('@', StringComparison.Ordinal) + 1)..]))]);
 
     public static WorkspaceReportSource Source(WorkspaceRunReportClaim claim)
     {
