@@ -114,7 +114,9 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
         var request = context.Request;
         var isUpgrade = context.WebSockets.IsWebSocketRequest;
         var readOnly = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
-        if ((!readOnly && !HttpMethods.IsPost(request.Method)) ||
+        // Kestrel represents an HTTP/2 WebSocket as an extended CONNECT.
+        // Only its validated WebSocket feature may bypass the HTTP verb list.
+        if ((!isUpgrade && !readOnly && !HttpMethods.IsPost(request.Method)) ||
             ((isUpgrade || !readOnly || request.Headers.Origin.Count > 0) && !OriginMatches(request, target.Origin)) ||
             request.Headers["Sec-Fetch-Site"].Any(value => value is "cross-site" or "same-site") ||
             request.Path.StartsWithSegments("/proxy", StringComparison.OrdinalIgnoreCase) ||
