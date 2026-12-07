@@ -163,6 +163,12 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 
 8 份私有证据位于 `deploy/artifacts/development-workspace-diagnostics-bundle-6a6c4fa4.fxBrTTEu`，清单 SHA256 为 `cbc88f116d29c05b53f6246dd5e7215fe6ee84ca24625572f6ae96bed3f6ae33`。继续同提交 CI 与工作站的真实 Authentik ZIP 下载验收。
 
+### 诊断 ZIP 的工作站验收
+
+`6a6c4fa4` 同提交 13 项 CI 和工作站标准更新通过。维护单元正常退出，六个组件与 HTTP 回传来源一致，11 个核心容器健康。672 个维护采样包括 489 个 HTTP 200、163 个预期登录 302、20 个维护页 503，连接错误和超过 3 秒的响应均为零。7 份部署证据位于 `deploy/artifacts/development-workspace-diagnostics-bundle-release-6a6c4fa4.lGLJbM8e`，清单 SHA-256 为 `dccbda5b7f735f146d3f2da83e27b57417fffe4e4b1298fb4b8a7ad37e2ee260`。 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47931413944)
+
+真实 Authentik 管理员从已停用的 Node.js 验收空间下载 7,291 字节的诊断 ZIP。独立打开归档核对空间、运行、文件大小及摘要，JSON 与 Markdown 和原单独下载逐字节一致。浏览器下载摘要与响应及本地计算一致，普通账号被拒绝，两名临时身份清理。9 份安装态证据位于 `deploy/artifacts/workspace-installed-diagnostics-bundle-6a6c4fa4.i1Ulw2M6`，清单 SHA-256 为 `b36d21f3c3c1021b3933c554413a1728115979c4b27ed45d7e8917c7c0f3d4bd`。
+
 ## 报告内的空间复现命令
 
 `225643eb` 从入队时的固定运行时、任务和参数生成复现脚本，和原任务 CPU、内存、超时一起写入 JSON、Markdown 和报告页。报告落库时将复现配置与同一运行快照核对。工作空间根目录执行，测试结果进入新建的临时目录。Node.js 脚本保留固定报告器，.NET 脚本保留覆盖率和并行限制参数，并使用原 CPU 预算换算出的处理器数量提示。

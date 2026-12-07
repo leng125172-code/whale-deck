@@ -1,6 +1,6 @@
 # Whale Deck 开发空间与开发环境
 
-对应完整目标 P3-13–P3-18。当前实现覆盖空间登记、运行时锁定、预算、签名存储分配，以及 Node 和 .NET 固定任务的持久运行、历史分页和取消。报告 Worker 采集 JUnit/TRX、持久化脱敏 JSON/Markdown 后退役原件。Vue 已提供上述工作流的操作与报告查看下载。Agent 1.85 起可自动采集 Cobertura 与 LCOV，报告展示已测行和分支。Agent 1.86 起采集运行启动时的工作树指纹与结束观测。继续 IDE/预览和物理工作站验收。[完整目标](GOAL_P0_P5.md) · [Vue 验证](qa/DEVELOPMENT_WORKSPACE_VUE.md) · [报告委派验证](qa/DEVELOPMENT_WORKSPACE_REPORT_GRANTS.md)
+对应完整目标 P3-13–P3-18。当前实现覆盖空间登记、运行时锁定、预算、签名存储分配，以及 Node/.NET 固定任务和 Python 测试的持久运行、历史分页与取消。报告 Worker 采集 JUnit/TRX、持久化脱敏 JSON/Markdown 后退役原件。Vue 已提供上述工作流的操作与报告查看下载。Agent 1.85 起可自动采集 Cobertura 与 LCOV，报告展示已测行和分支。Agent 1.86 起采集运行启动时的工作树指纹与结束观测。Agent 1.92 支持固定 pytest 任务，已通过隔离签名 KVM，继续工作站运行时登记与真实身份验收。[完整目标](GOAL_P0_P5.md) · [Vue 验证](qa/DEVELOPMENT_WORKSPACE_VUE.md) · [报告委派验证](qa/DEVELOPMENT_WORKSPACE_REPORT_GRANTS.md)
 
 2026-10-21修订：六项开发空间需求完整保留，按[单工作站实用版](SCOPE_SINGLE_WORKSTATION.md)实施。不依赖tenant/node/套餐/VM；保留资源上限、空间所有者和显式开发授权。以下“配额”仅指主机安全预算，不是商业订阅。
 

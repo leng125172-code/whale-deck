@@ -43,3 +43,13 @@ Release 默认集成 822 项通过，7 项按原生依赖条件跳过。8 项范
 2026-12-08，工作站运行检出从 `e211fafb` 快进到 `e2e7f3dd`，本次 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47895676220) 的 13 项全部通过。使用临时 Authentik 管理员登录，由已安装的平台维护页对应的 BFF 提交一次更新。任务完成后继续等到更新单元退出，维护入口回到 `Ready/healthy`。已复核六个组件均来自该提交、11 个核心容器健康、Worker 心跳和指标推进、8 个依赖容器及已有数据保留。临时 Authentik 管理员已移除。
 
 维护窗口 616 个 HTTP 样本包含 444 个 200、148 个预期登录重定向和 24 个维护 503，零连接错误，零超过 3 秒。14 份私有证据位于 `deploy/artifacts/development-workspace-installed-e2e7f3dd.c6Mjjup7`，清单 SHA256 为 `62ce7d7ee7e0db0986286968530dfa383ad53a33a77c1df4ae2bdafd599341a8`。工作站 HTTPS IDE 与页面内多项目报告的交互验收仍待进行。
+
+## Python 测试与覆盖率
+
+`09b8a771` 通过 Agent 1.92 协商 Python 测试。请求使用固定 pytest 参数，按工作空间根目录发现测试，复用共享任务预算及签名工件读取与退役。JUnit 和单份 Cobertura 共用已有有界收集包，报告显示行与分支计数，并可导出固定任务的复现脚本。镜像以 CPython 3.13.18、pytest 9.2.0、pytest-cov 7.1.0 和 coverage.py 7.18.0 构建，两个无缓存 OCI 构建和正式构建脚本生成相同字节。 [固定镜像与登记说明](../../runtime-images/python-test/README.md)
+
+真实签名 KVM 启动固定镜像，执行正例 2 通过以及预置反例 1 通过、1 失败。两次各采集真实 JUnit 与 Cobertura，行覆盖均为 11/11，分支均为 2/2。关机后独立读回启动快照、终态、工件退役和原始 XML，重新构造收集包并匹配两次报告摘要。首次隔离客户端构建重复声明取消令牌，修正夹具后复验。标准宿主包两组件同源，包含固定解包工具的 708 个文件摘要一致。
+
+真实 PostgreSQL/HTTP 回归记录 149 个阶段标记，其中 136 个不同，核对旧 Agent 拒绝 Python 入队、授权报告、撤权和工件退役。直接执行真实持久化报告中导出的同一份脚本，两轮复现出相同测试统计和 2/2 分支。Chrome 三场景通过，包含 Python 选项与提交请求。6,294 项 .NET 单测通过。桌面扩展 `0fce2908` 的 0.7.0 VSIX 两次打包一致，在独立 VS Code 配置安装后核对已安装版本与源文件。VSIX SHA-256 为 `d1e817c811ef6cd855378ff7673326b2cee6b2e6866c6c535c687d24a44e7949`。
+
+38 份私有证据位于 `deploy/artifacts/development-workspace-python-09b8a771.FjkcMCyH`，含 OCI 镜像和 VSIX。清单 SHA-256 为 `d4b9f302eb960a7a9abc4a1e677c7579247174eb0278b9bb428d9f32e62ea587`。工作站当前缺少 `python` 运行时登记，待按发布顺序启用镜像并验收已安装平台和桌面入口。

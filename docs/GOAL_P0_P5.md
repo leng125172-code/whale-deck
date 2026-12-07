@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，`09b8a771` 接入固定 Python 测试、JUnit 与 Cobertura。签名 KVM 内真实 pytest 正例 2 通过，预置失败为 1 通过、1 失败，关机后读回原工件复核摘要，两次行覆盖 11/11、分支 2/2。真实 PostgreSQL/HTTP、Chrome、6,294 项单测与标准打包通过，报告导出的原脚本可复跑。桌面扩展 0.7.0 已独立安装核对，工作站仍待登记固定 Python 运行时并验收。见[Python 测试与覆盖率](qa/DEVELOPMENT_WORKSPACE_TEST_REPORTS.md#python-测试与覆盖率)。
+
 2026-12-08，`6e4636f5` 针对 `269d5881` 标准更新中一次 `/health/live` 约 5.023 秒的响应缩短专用路由等待。正式发布包在断网容器内实跑，三次上游无响应分别约 2.024、2.004 和 2.004 秒返回维护页。上游恢复后的 GET、HEAD 和 8081 身份入口转发验证通过。65 项维护测试、6,292 项单测与标准宿主打包通过，待同提交 CI 和工作站发布后复验 P0-05 的三秒门槛。见[维护期间的存活检查响应](qa/STANDARD_UPDATE_HTTP_OBSERVER_RELEASE.md#维护期间的存活检查响应)。
 
 2026-12-08，`9685f33e` 在签名运行启动快照中读取受支持的依赖锁文件摘要，并写入 JSON、Markdown 与网页报告。隔离 KVM 两次真实运行均读回两个锁文件及工件退役回执，真实 PostgreSQL/HTTP、Chrome、6,291 项单测和标准宿主包校验通过。继续同提交 CI 和工作站实装。见[报告中的依赖锁文件](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告中的依赖锁文件)。
@@ -43,7 +45,7 @@
 
 2026-12-08，`225643eb` 让运行报告导出并复制基于冻结任务的空间内复现脚本。真实 PostgreSQL/HTTP 持久化的导出脚本以固定 Node.js 和 .NET SDK 在离线容器复跑正反例，均复现实际测试结果及覆盖率。Chrome、单测与标准打包通过，继续同提交 CI 和工作站验收。见[报告内的空间复现命令](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告内的空间复现命令)。
 
-2026-12-08，`6a6c4fa4` 增加带逐文件摘要及保留期限的诊断 ZIP。真实 PostgreSQL/HTTP 与 Chrome 验证报告字节、下载摘要、授权、撤权及到期，正式宿主打包校验通过。继续同提交 CI 与工作站实装。见[受控诊断 ZIP 下载](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#受控诊断-zip-下载)。
+2026-12-08，`6a6c4fa4` 的诊断 ZIP 通过 13 项同提交 CI、工作站标准更新和真实 Authentik 验收。672 次维护采样无连接错误及超过 3 秒的响应。从已停用空间下载 ZIP 后，单独核对归档整体摘要、清单和双格式报告字节，普通账号被拒绝，临时身份清理。复现命令候选已推送 dev 并启动 CI。见[诊断 ZIP 的工作站验收](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#诊断-zip-的工作站验收)。
 
 2026-12-08，`269d5881` 的 Node.js 异常栈通过同提交 13 项 CI、工作站标准更新及真实 Authentik 验收，网页与 JSON/Markdown 均核对两处失败位置、测试统计、LCOV、下载摘要和普通用户拒绝。维护采样 632 次、零连接错误，`/health/live` 一次约 5.023 秒返回维护页，三秒门槛未通过。诊断 ZIP 候选已推送并启动同提交 CI。见[Node.js 异常栈版的工作站更新](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#nodejs-异常栈版的工作站更新)。
 
