@@ -28,8 +28,12 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.ReportStage).HasMaxLength(12);
             entity.HasOne<OperationJob>().WithOne().HasForeignKey<WorkspaceRunIntent>(row => row.Id).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<DevelopmentWorkspaceRecord>().WithMany().HasForeignKey(row => row.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
-            entity.HasIndex(row => row.WorkspaceId).IsUnique().HasFilter("finished_at_utc IS NULL")
-                .HasDatabaseName("uq_workspace_run_pending");
+            entity.Property(row => row.UseSharedBudget).HasDefaultValue(false);
+            // An exclusive run is present in both indexes, including rows inserted by an older API.
+            entity.HasIndex(row => row.WorkspaceId, "uq_workspace_run_pending_ide").IsUnique()
+                .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR (runtime = 'code-server' AND task = 'ide'))");
+            entity.HasIndex(row => row.WorkspaceId, "uq_workspace_run_pending_task").IsUnique()
+                .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide'))");
             entity.HasIndex(row => new { row.AvailableAtUtc, row.Id }).HasFilter("finished_at_utc IS NULL");
             entity.HasIndex(row => new { row.ReportStage, row.AvailableAtUtc, row.Id })
                 .HasFilter("report_stage IN ('Collect', 'Retire')");

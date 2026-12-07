@@ -11,11 +11,10 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     : IWorkspaceRunStore, IWorkspaceRunReportWork
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const string PendingIndex = "uq_workspace_run_pending";
     private sealed record Snapshot(WorkspaceDefinition Workspace, WorkspaceRunCommand Command);
 
     public Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key,
-        WorkspaceRunInput input, CancellationToken token) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        WorkspaceRunInput input, CancellationToken token, bool useSharedBudget = false) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(token);
@@ -43,8 +42,9 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         var row = new WorkspaceRunIntent
         {
             Id = job.Id, WorkspaceId = workspace.Id, Runtime = input.Runtime, Task = input.Task,
+            UseSharedBudget = useSharedBudget,
             SnapshotJson = JsonSerializer.Serialize(new Snapshot(workspace,
-                WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays)), Json),
+                WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays, useSharedBudget)), Json),
             LoginBinding = actor.LoginBinding, AvailableAtUtc = now
         };
         db.OperationJobs.Add(job);
@@ -62,7 +62,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             db.ChangeTracker.Clear();
             var winner = await ReplayAsync(actor.Subject, idempotency, request, token);
             if (winner is not null) return winner;
-            if (postgres.ConstraintName == PendingIndex) throw new InvalidOperationException("WORKSPACE_RUN_ALREADY_PENDING");
+            if (postgres.ConstraintName is "uq_workspace_run_pending_ide" or "uq_workspace_run_pending_task")
+                throw new InvalidOperationException("WORKSPACE_RUN_ALREADY_PENDING");
             throw;
         }
         return View(row, job);
@@ -193,6 +194,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             var (workspace, command) = snapshot;
             if (workspace.Id != row.WorkspaceId || workspace.OwnerSubject != job.ActorSubject || job.ResourceId != row.WorkspaceId ||
                 command.RunId != job.Id || command.Runtime != row.Runtime || !command.RequireControl ||
+                command.UseSharedBudget != row.UseSharedBudget ||
                 command.CpuMillis != workspace.Budget.CpuMillis || command.MemoryMiB != workspace.Budget.MemoryMiB ||
                 command.DeadlineSeconds is < 1 or > 3600 || command.ReportRetentionDays is < 1 or > 365 ||
                 (report && command.ReportRetentionDays is null))

@@ -12,6 +12,19 @@ namespace WhaleDeck.Infrastructure.Agent;
 
 public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTestArtifactGateway
 {
+    public async Task<bool> SupportsSharedBudgetAsync(CancellationToken token)
+    {
+        try
+        {
+            var caps = await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
+            return DevelopmentRunnerBinding.SupportsSharedBudget(caps);
+        }
+        catch (RpcException) when (!token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     public Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token) => WorkspaceRunAsync(actor, workspace, command, DevelopmentRunnerBinding.Start, token);
 
@@ -46,6 +59,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
     {
         var request = CreateWorkspaceRunRequest(actor, workspace, command);
         var caps = await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
+        if (method == DevelopmentRunnerBinding.Start && command.UseSharedBudget && !DevelopmentRunnerBinding.SupportsSharedBudget(caps))
+            throw new WorkspaceRunnerException(WorkspaceRunnerFailure.SharedBudgetRequired);
         if (DevelopmentRunnerBinding.RequiresRestoreSupport(request) && !DevelopmentRunnerBinding.SupportsRestore(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.RestoreRequired);
         if (!DevelopmentRunnerBinding.IsSupported(caps, method) ||

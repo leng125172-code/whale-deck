@@ -9648,22 +9648,31 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("task");
 
+                    b.Property<bool>("UseSharedBudget")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("use_shared_budget");
+
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uuid")
                         .HasColumnName("workspace_id");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("WorkspaceId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_workspace_run_pending")
-                        .HasFilter("finished_at_utc IS NULL");
-
                     b.HasIndex("AvailableAtUtc", "Id")
                         .HasFilter("finished_at_utc IS NULL");
 
                     b.HasIndex("ReportStage", "AvailableAtUtc", "Id")
                         .HasFilter("report_stage IN ('Collect', 'Retire')");
+
+                    b.HasIndex(new[] { "WorkspaceId" }, "uq_workspace_run_pending_ide")
+                        .IsUnique()
+                        .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR (runtime = 'code-server' AND task = 'ide'))");
+
+                    b.HasIndex(new[] { "WorkspaceId" }, "uq_workspace_run_pending_task")
+                        .IsUnique()
+                        .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide'))");
 
                     b.ToTable("development_workspace_runs", null, t =>
                         {

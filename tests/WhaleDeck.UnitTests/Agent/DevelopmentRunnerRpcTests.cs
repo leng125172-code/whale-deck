@@ -190,6 +190,26 @@ public sealed class DevelopmentRunnerRpcTests
             capabilities.RestoreEnabled = true;
             Assert.Equal("Succeeded", (await gateway.StartAsync(Actor, dotnetWorkspace, dotnetBuild, timeout.Token)).Status);
             Assert.Equal(beforeRestore + 1, receiver.Calls);
+
+            var shared = command with { RequireControl = true, UseSharedBudget = true };
+            capabilities.IdeEnabled = true;
+            var beforeShared = receiver.Calls;
+            foreach (var (minor, enabled) in new[] { (82u, true), (83u, false) })
+            {
+                capabilities.Minor = minor;
+                capabilities.SharedBudgetEnabled = enabled;
+                Assert.False(await gateway.SupportsSharedBudgetAsync(timeout.Token));
+                var unavailable = await Assert.ThrowsAsync<WorkspaceRunnerException>(() =>
+                    gateway.StartAsync(Actor, workspace, shared, timeout.Token));
+                Assert.Equal(WorkspaceRunnerFailure.SharedBudgetRequired, unavailable.Failure);
+                Assert.Equal(beforeShared, receiver.Calls);
+            }
+            Assert.Equal(started, await gateway.ObserveAsync(Actor, workspace, shared, timeout.Token));
+            Assert.Equal(started, await gateway.CancelAsync(Actor, workspace, shared, timeout.Token));
+            capabilities.SharedBudgetEnabled = true;
+            Assert.True(await gateway.SupportsSharedBudgetAsync(timeout.Token));
+            Assert.Equal(started, await gateway.StartAsync(Actor, workspace, shared, timeout.Token));
+            Assert.Equal(beforeShared + 3, receiver.Calls);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -256,6 +276,8 @@ public sealed class DevelopmentRunnerRpcTests
     {
         public bool TransferEnabled { get; set; } = true;
         public bool RestoreEnabled { get; set; }
+        public bool IdeEnabled { get; set; }
+        public bool SharedBudgetEnabled { get; set; }
         public uint? Minor { get; set; }
 
         public override Task<CapabilitiesResponse> GetCapabilities(Google.Protobuf.WellKnownTypes.Empty request, ServerCallContext context)
@@ -269,6 +291,8 @@ public sealed class DevelopmentRunnerRpcTests
                 DevelopmentRunnerBinding.ReportCapability]);
             if (TransferEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.ArtifactTransferCapability);
             if (RestoreEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.RestoreCapability);
+            if (IdeEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.IdeCapability);
+            if (SharedBudgetEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.SharedBudgetCapability);
             return Task.FromResult(result);
         }
     }

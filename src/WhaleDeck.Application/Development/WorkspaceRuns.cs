@@ -17,7 +17,7 @@ public interface IWorkspaceRunStore
     Task<WorkspaceRunView?> ReplayAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token);
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
-        CancellationToken token);
+        CancellationToken token, bool useSharedBudget = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false);
@@ -30,7 +30,7 @@ public interface IWorkspaceRunStore
 }
 
 public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWorkspaceRegistry registry,
-    WorkspaceRegistrationPolicy policy, IWorkspaceRunStore queue)
+    WorkspaceRegistrationPolicy policy, IWorkspaceRunStore queue, IWorkspaceRunnerGateway? runner = null)
 {
     public const string JobType = "development.workspace.run";
     public const int DeadlineSeconds = 180;
@@ -46,7 +46,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         if (workspace.State != WorkspaceStorageAllocation.Allocated ||
             !workspace.Environment.Runtimes.Any(pin => pin.Key == input.Runtime))
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
-        return await queue.EnqueueAsync(workspace, actor, key, input, token);
+        var shared = runner is not null && await runner.SupportsSharedBudgetAsync(token);
+        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared);
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
@@ -81,10 +82,11 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         return workspace;
     }
 
-    public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays) =>
+    public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays,
+        bool useSharedBudget = false) =>
         new(runId, input.Runtime, Arguments(input), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
             input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
-            ReportRetentionDays: input.Task == "ide" ? null : retentionDays);
+            ReportRetentionDays: input.Task == "ide" ? null : retentionDays, UseSharedBudget: useSharedBudget);
 
     private static string[] Arguments(WorkspaceRunInput input) => (input.Runtime, input.Task) switch
     {

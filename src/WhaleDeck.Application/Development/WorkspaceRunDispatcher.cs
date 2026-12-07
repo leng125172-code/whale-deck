@@ -53,6 +53,10 @@ public sealed class WorkspaceRunDispatcher(IWorkspaceRunStore queue, WorkspaceRu
         {
             await queue.FinishAsync(claim, "Failed", "AgentUnavailable", "WORKSPACE_RUN_AGENT_RESTORE_REQUIRED", null, token);
         }
+        catch (WorkspaceRunnerException error) when (claim.DispatchedAtUtc is null && error.Failure == WorkspaceRunnerFailure.SharedBudgetRequired)
+        {
+            await queue.FinishAsync(claim, "Failed", "AgentUnavailable", "WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED", null, token);
+        }
         catch (WorkspaceRunnerException error) when (claim.DispatchedAtUtc is null && error.Failure == WorkspaceRunnerFailure.Unsupported)
         {
             var code = claim.Run.Task switch

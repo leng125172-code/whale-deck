@@ -341,18 +341,31 @@ public sealed partial class ContainerUploadHttpTests
         public bool LoseCancelReply { get; set; }
         public bool CorruptArtifact { get; set; }
         public bool LoseRetirementReply { get; set; }
+        public bool SharedBudgetEnabled { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
         public int RetireEffects { get; private set; }
         public Func<Guid, Task>? RetireProbe { get; set; }
         private readonly byte[] _artifact = Encoding.UTF8.GetBytes(Report);
 
+        public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(SharedBudgetEnabled);
+
         public Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {
             Assert.True(command.RequireControl);
-            Assert.Equal(14, command.ReportRetentionDays);
-            Assert.Equal(["/usr/local/bin/node", "--test", "--test-reporter=junit",
-                "--test-reporter-destination=/tmp/whaledeck-results/tests.xml"], command.Arguments);
+            if (command.UseSharedBudget && !SharedBudgetEnabled)
+                throw new WorkspaceRunnerException(WorkspaceRunnerFailure.SharedBudgetRequired);
+            if (command.Runtime == "code-server")
+            {
+                Assert.Null(command.ReportRetentionDays);
+                Assert.Equal("/usr/bin/code-server", command.Arguments[0]);
+            }
+            else
+            {
+                Assert.Equal(14, command.ReportRetentionDays);
+                Assert.Equal(["/usr/local/bin/node", "--test", "--test-reporter=junit",
+                    "--test-reporter-destination=/tmp/whaledeck-results/tests.xml"], command.Arguments);
+            }
             Assert.Equal(workspace.OwnerSubject, actor.Subject);
             Interlocked.Increment(ref _starts);
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable);

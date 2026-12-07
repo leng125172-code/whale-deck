@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
@@ -81,7 +83,7 @@ public sealed partial class ContainerUploadHttpTests
         var ownerCsrf = await Csrf(owner); var adminCsrf = await Csrf(admin); var recoveryCsrf = await Csrf(recovery);
         using var registration = await Send(owner, HttpMethod.Post, "/api/v1/development/workspaces", ownerCsrf,
             new WorkspaceRegistrationCommand("lifecycle-" + Guid.NewGuid().ToString("N")[..16], original.StorageRootId,
-                verifyIdeDrain ? ["code-server"] : ["node"], new(100, 128, 256)), Guid.NewGuid());
+                verifyIdeDrain ? ["code-server", "node"] : ["node"], new(100, 128, 256)), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
         var registered = (await registration.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace;
         var path = $"/api/v1/development/workspaces/{registered.Id:D}";
@@ -95,6 +97,7 @@ public sealed partial class ContainerUploadHttpTests
         if (verifyIdeDrain)
         {
             await VerifyIdeDrain();
+            await VerifySharedBudgetAdmission();
             return;
         }
 
@@ -369,6 +372,101 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
                 return (await response.Content.ReadFromJsonAsync<WorkspaceRunView>())!;
             }
+        }
+
+        async Task VerifySharedBudgetAdmission()
+        {
+            var resume = (await recovery.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=resume"))!;
+            using (var resumed = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
+                       new WorkspaceLifecycleCommand("resume", resume.PlanSha256), Guid.NewGuid()))
+                Assert.Equal(HttpStatusCode.Accepted, resumed.StatusCode);
+            await Tick<WorkspaceLifecycleDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+
+            var ide = new WorkspaceRunInput("code-server", "ide");
+            var test = new WorkspaceRunInput("node", "test");
+            var exclusiveKey = Guid.NewGuid();
+            var exclusive = await Queue(ide, exclusiveKey);
+            Assert.False(await inspection.WorkspaceRunIntents.Where(row => row.Id == exclusive.RunId)
+                .Select(row => row.UseSharedBudget).SingleAsync());
+            reports.SharedBudgetEnabled = true;
+            using (var busy = await Submit(test, Guid.NewGuid()))
+                Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
+            Assert.Equal(exclusive.RunId, (await Queue(ide, exclusiveKey)).RunId);
+            Assert.Equal("CanceledBeforeDispatch", (await Cancel(exclusive.RunId)).Phase);
+
+            var requests = await Task.WhenAll(Submit(ide, Guid.NewGuid()), Submit(test, Guid.NewGuid()),
+                Submit(ide, Guid.NewGuid()), Submit(test, Guid.NewGuid()));
+            WorkspaceRunView[] accepted;
+            try
+            {
+                Assert.Equal(2, requests.Count(result => result.StatusCode == HttpStatusCode.Conflict));
+                accepted = await Task.WhenAll(requests.Where(result => result.StatusCode == HttpStatusCode.Accepted)
+                    .Select(async result => Assert.IsType<WorkspaceRunView>(await result.Content.ReadFromJsonAsync<WorkspaceRunView>())));
+            }
+            finally
+            {
+                foreach (var response in requests) response.Dispose();
+            }
+            var activeIde = Assert.Single(accepted, item => item.Task == "ide");
+            var activeTest = Assert.Single(accepted, item => item.Task == "test");
+            var activeIds = new[] { activeIde.RunId, activeTest.RunId };
+            Assert.Equal(2, await inspection.WorkspaceRunIntents.CountAsync(row =>
+                activeIds.Contains(row.Id) && row.UseSharedBudget && row.FinishedAtUtc == null));
+            var migrator = inspection.GetService<IMigrator>();
+            var refusedDowngrade = await Assert.ThrowsAsync<PostgresException>(
+                () => migrator.MigrateAsync("20261207093038_DevelopmentWorkspaceSessions"));
+            Assert.Equal("workspace_parallel_runs_active", refusedDowngrade.MessageText);
+
+            await Task.WhenAll(Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None)),
+                Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None)));
+            Assert.Equal(2, reports.Starts);
+            Assert.Equal("Running", (await Read(activeIde.RunId)).State);
+            Assert.Equal("Running", (await Read(activeTest.RunId)).State);
+            using (var stop = await recovery.GetAsync(path + "/lifecycle/plan?action=stop"))
+                Assert.Equal(HttpStatusCode.Conflict, stop.StatusCode);
+
+            Assert.True((await Cancel(activeTest.RunId)).CancellationRequested);
+            await Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+            Assert.Equal("Cancelled", (await Read(activeTest.RunId)).HostStatus);
+            Assert.False((await Read(activeIde.RunId)).CancellationRequested);
+
+            var beforeDowngrade = await Queue(test, Guid.NewGuid());
+            reports.SharedBudgetEnabled = false;
+            await Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+            Assert.Equal("WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED", (await Read(beforeDowngrade.RunId)).ErrorCode);
+            Assert.Equal(2, reports.Starts);
+            using (var exclusiveConflict = await Submit(test, Guid.NewGuid()))
+                Assert.Equal(HttpStatusCode.Conflict, exclusiveConflict.StatusCode);
+            Assert.True((await Cancel(activeIde.RunId)).CancellationRequested);
+            await Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
+            Assert.Equal("Cancelled", (await Read(activeIde.RunId)).HostStatus);
+
+            await migrator.MigrateAsync("20261207093038_DevelopmentWorkspaceSessions");
+            await inspection.Database.MigrateAsync();
+            Assert.Equal(2, await inspection.WorkspaceRunIntents.CountAsync(row =>
+                activeIds.Contains(row.Id) && row.UseSharedBudget && row.FinishedAtUtc != null));
+            Assert.False(inspection.Database.HasPendingModelChanges());
+            Console.WriteLine("INBOX_PHASE=workspace-run-shared-budget-real-http-postgres-parallel-legacy-downgrade-and-cancel");
+
+            Task<HttpResponseMessage> Submit(WorkspaceRunInput input, Guid key) =>
+                Send(owner, HttpMethod.Post, path + "/runs", ownerCsrf, input, key);
+
+            async Task<WorkspaceRunView> Queue(WorkspaceRunInput input, Guid key)
+            {
+                using var response = await Submit(input, key);
+                Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+                return Assert.IsType<WorkspaceRunView>(await response.Content.ReadFromJsonAsync<WorkspaceRunView>());
+            }
+
+            async Task<WorkspaceRunView> Cancel(Guid id)
+            {
+                using var response = await Send(owner, HttpMethod.Post, path + $"/runs/{id:D}/cancel", ownerCsrf);
+                Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+                return Assert.IsType<WorkspaceRunView>(await response.Content.ReadFromJsonAsync<WorkspaceRunView>());
+            }
+
+            async Task<WorkspaceRunView> Read(Guid id) =>
+                Assert.IsType<WorkspaceRunView>(await owner.GetFromJsonAsync<WorkspaceRunView>(path + $"/runs/{id:D}"));
         }
 
         async Task Tick<T>(Func<T, Task> action) where T : notnull
