@@ -365,6 +365,37 @@ public sealed class DevelopmentRunnerRpcTests
         Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
     }
 
+    [Fact]
+    public void DiagnosticLocationsAreBoundToTheRequestAndValidated()
+    {
+        var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",
+            CaptureDiagnostics = true, CaptureDiagnosticLocations = true };
+        string Reply(string file = "源码/Program.cs", int line = 8, int column = 12) => JsonSerializer.Serialize(new
+        {
+            runId = request.RunId, requestSha256 = new string('a', 64),
+            inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+            status = "Failed", runtimeExitCode = 1,
+            diagnostics = new
+            {
+                outputBytes = 289, scannedBytes = 289, scanLimitBytes = 1048576, scanLimited = false,
+                untrustedErrorCodes = Array.Empty<string>(), errorCodesLimited = false,
+                untrustedCategories = Array.Empty<string>(), resourceSamples = 0,
+                resourceMaxima = new Dictionary<string, ulong>(),
+                locations = new { items = new[] { new { file, line, column, code = "CS0103" } }, limited = false }
+            }
+        });
+        var position = Assert.Single(DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()).Diagnostics.Locations.Items);
+        Assert.Equal("源码/Program.cs", position.File);
+        Assert.Equal(8u, position.Line);
+        Assert.Equal(12u, position.Column);
+        foreach (var invalid in new[] { Reply("../../Program.cs"), Reply("/etc/Program.cs"), Reply("fake.txt"), Reply(line: 0),
+                                       Reply(column: 1000001), Reply("bad\nProgram.cs") })
+            Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, invalid));
+        request.CaptureDiagnosticLocations = false;
+        Assert.DoesNotContain("captureDiagnosticLocations", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
+    }
+
     private static Metadata Headers(string value) => new() { { "x-whaledeck-capability", value } };
 
     [Theory]

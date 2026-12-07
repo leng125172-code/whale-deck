@@ -133,6 +133,10 @@ export interface RunReport {
       untrustedCategories: string[]
       resourceSamples: number
       resourceMaxima: Record<string, number>
+      locations?: {
+        items: { file: string; line: number; column: number; code: string }[]
+        limited: boolean
+      }
     } | null
   }
   steps: {

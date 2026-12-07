@@ -310,15 +310,19 @@ public sealed partial class ContainerUploadHttpTests
             var reportPath = $"{path}/{coverageRun.RunId:D}/report";
             var reportJson = await developer.GetFromJsonAsync<JsonElement>(reportPath + "/json");
             var observed = reportJson.GetProperty("diagnostics").GetProperty("observations");
-            if (runtime == "node")
+            Assert.Equal(2_000_000, observed.GetProperty("outputBytes").GetInt64());
+            Assert.True(observed.GetProperty("scanLimited").GetBoolean());
+            Assert.Equal(123456, observed.GetProperty("resourceMaxima").GetProperty("memory.peak:bytes").GetInt64());
+            Assert.Equal("CS0103", observed.GetProperty("untrustedErrorCodes")[0].GetString());
+            if (runtime == "dotnet")
             {
-                Assert.Equal(2_000_000, observed.GetProperty("outputBytes").GetInt64());
-                Assert.True(observed.GetProperty("scanLimited").GetBoolean());
-                Assert.Equal(123456, observed.GetProperty("resourceMaxima").GetProperty("memory.peak:bytes").GetInt64());
-                Assert.Equal("CS0103", observed.GetProperty("untrustedErrorCodes")[0].GetString());
+                var position = observed.GetProperty("locations").GetProperty("items")[0];
+                Assert.Equal("src/源码.cs", position.GetProperty("file").GetString());
+                Assert.Equal(21, position.GetProperty("line").GetInt32());
+                Assert.Equal(4, position.GetProperty("column").GetInt32());
             }
             else
-                Assert.Equal(JsonValueKind.Null, observed.ValueKind);
+                Assert.False(observed.TryGetProperty("locations", out _));
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
             Assert.True(source.GetProperty("changedDuringRun").GetBoolean());
@@ -342,7 +346,8 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Contains("覆盖率工件", markdown);
             Assert.Contains("行覆盖", markdown);
             Assert.Contains("运行诊断", markdown);
-            Assert.Contains(runtime == "node" ? "CS0103" : "诊断观测 未知", markdown);
+            Assert.Contains("CS0103", markdown);
+            if (runtime == "dotnet") Assert.Contains("src/源码.cs:21:4", markdown);
             Assert.DoesNotContain("coverage-fixture-private", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
@@ -356,6 +361,7 @@ public sealed partial class ContainerUploadHttpTests
         }
 
         runner.CorruptArtifact = true;
+        runner.OmitDiagnostics = true;
         var corruptCoverage = await NewRun();
         await Tick(restarted.CreateAsyncScope());
         clock.Advance(5);
@@ -363,12 +369,14 @@ public sealed partial class ContainerUploadHttpTests
         await TickReport(restarted.CreateAsyncScope());
         Assert.Equal("Attention", await Stage(corruptCoverage.RunId));
         var corruptReport = await developer.GetFromJsonAsync<JsonElement>($"{path}/{corruptCoverage.RunId:D}/report/json");
+        Assert.Equal(JsonValueKind.Null, corruptReport.GetProperty("diagnostics").GetProperty("observations").ValueKind);
         var corruptStep = corruptReport.GetProperty("steps")[0];
         Assert.False(corruptStep.TryGetProperty("collectionSha256", out _));
         Assert.All(corruptStep.GetProperty("tests").EnumerateArray(), item =>
             Assert.Equal("IntegrityFailure", item.GetProperty("collection").GetString()));
         Console.WriteLine("INBOX_PHASE=workspace-coverage-real-http-postgres-owner-download-and-retirement");
         Console.WriteLine("INBOX_PHASE=workspace-diagnostics-real-http-postgres-bounded-and-unavailable");
+        Console.WriteLine("INBOX_PHASE=workspace-diagnostic-locations-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -452,6 +460,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool CoverageEnabled { get; set; }
         public bool SourceEnabled { get; set; }
         public bool DiagnosticsEnabled { get; set; }
+        public bool OmitDiagnostics { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
@@ -462,6 +471,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
             SharedBudgetProbe?.Invoke(token) ?? Task.FromResult(SharedBudgetEnabled);
+
+        public Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
@@ -509,9 +520,10 @@ public sealed partial class ContainerUploadHttpTests
             ObserveFinished
                 ? Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('c', 64), "Failed", 1,
                     Manifest(command), command.CaptureSource ? new(new string('d', 64), true) : null,
-                    command.CaptureDiagnostics && command.Runtime == "node"
+                    command.CaptureDiagnostics && !OmitDiagnostics
                         ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
-                            ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456))
+                            ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456),
+                            command.CaptureDiagnosticLocations ? new([new("src/源码.cs", 21, 4, "CS0103")], false) : null)
                         : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 

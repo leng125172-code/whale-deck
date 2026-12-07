@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using WhaleDeck.Contracts.Agent.V1;
 
@@ -5,11 +6,14 @@ namespace WhaleDeck.Contracts;
 
 public static partial class DevelopmentRunDiagnosticsBinding
 {
-    public const int MaximumReceiptBytes = 4096;
+    public const int MaximumReceiptBytes = 8192;
     private const ulong MaximumExactNumber = 9_007_199_254_740_991;
     private const uint ScanLimitBytes = 1024 * 1024;
     private const uint MaximumResourceSamples = 20_000;
     private const int MaximumErrorCodes = 32;
+    private const int MaximumLocations = 8;
+    private const int MaximumPathBytes = 192;
+    private static readonly string[] SourceSuffixes = [".cs", ".fs", ".vb", ".razor", ".cshtml", ".csproj", ".fsproj", ".vbproj"];
 
     private static readonly HashSet<string> Categories =
         ["NoSpace", "QuotaExceeded", "OutOfMemory", "RuntimeStartupFailure", "PermissionDenied", "ResourceUnavailable"];
@@ -18,7 +22,7 @@ public static partial class DevelopmentRunDiagnosticsBinding
         ["memory.events:oom", "memory.events:oom_kill", "memory.events:max", "pids.events:max",
             "cpu.stat:usage_usec", "cpu.stat:nr_throttled", "cpu.stat:throttled_usec", "memory.peak:bytes"];
 
-    public static bool IsValid(WorkspaceRunDiagnostics value) =>
+    public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false) =>
         value.OutputBytes <= MaximumExactNumber && value.ScanLimitBytes == ScanLimitBytes &&
         value.ScannedBytes == Math.Min(value.OutputBytes, ScanLimitBytes) &&
         value.ScanLimited == (value.OutputBytes > value.ScannedBytes) &&
@@ -29,7 +33,30 @@ public static partial class DevelopmentRunDiagnosticsBinding
         SortedUnique(value.UntrustedCategories, Categories.Contains) &&
         value.ResourceSamples <= MaximumResourceSamples &&
         (value.ResourceSamples == 0) == (value.ResourceMaxima.Count == 0) &&
-        value.ResourceMaxima.All(item => ResourceFields.Contains(item.Key) && item.Value <= MaximumExactNumber);
+        value.ResourceMaxima.All(item => ResourceFields.Contains(item.Key) && item.Value <= MaximumExactNumber) &&
+        (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null);
+
+    private static bool ValidLocations(WorkspaceRunDiagnosticLocations locations)
+    {
+        if (locations.Items.Count > MaximumLocations) return false;
+        var seen = new HashSet<(string File, uint Line, uint Column, string Code)>();
+        foreach (var position in locations.Items)
+        {
+            if (position.Line is < 1 or > 1_000_000 || position.Column is < 1 or > 1_000_000 ||
+                !ErrorCode().IsMatch(position.Code) || !ValidPath(position.File) ||
+                !seen.Add((position.File, position.Line, position.Column, position.Code)))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ValidPath(string path) =>
+        Encoding.UTF8.GetByteCount(path) <= MaximumPathBytes &&
+        SourceSuffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) &&
+        path.EnumerateRunes().All(character => Rune.IsLetterOrDigit(character) || Rune.IsNumber(character) ||
+            character.Value is ' ' or '/' or '.' or '_' or '-' or '+' or '(' or ')') &&
+        path.Split('/').All(part => part.Length != 0 && part is not ("." or "..") &&
+            part[0] != ' ' && part[^1] != ' ');
 
     private static bool SortedUnique(IEnumerable<string> values, Func<string, bool> allowed)
     {

@@ -87,7 +87,8 @@ public sealed partial class AgentGateway
             DevelopmentRunnerBinding.IsTrxBundle(run) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(run) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             run.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
-            run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps))
+            run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
+            run.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
     }
 

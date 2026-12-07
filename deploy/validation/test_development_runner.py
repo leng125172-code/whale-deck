@@ -56,6 +56,45 @@ class RunnerTests(unittest.TestCase):
                 self.assertFalse(runner.valid_diagnostics_summary(summary | change))
             self.assertNotIn('qa-private-content', json.dumps(summary))
 
+    @unittest.skipUnless(os.geteuid() == 0, 'Requires workload file ownership in the fixture')
+    def test_compiler_locations_keep_only_existing_workspace_files_with_bounded_coordinates(self):
+        with tempfile.TemporaryDirectory() as parent:
+            work = Path(parent) / 'work'
+            work.mkdir()
+            sample = work / '源文件.cs'
+            sample.write_text('class Program {}')
+            os.chown(sample, runner.RUN_UID, runner.RUN_UID)
+            (work / 'link.cs').symlink_to(sample)
+            protected = work / '.ssh'
+            protected.mkdir()
+            protected_file = protected / 'private.cs'
+            protected_file.write_text('class Program {}')
+            os.chown(protected_file, runner.RUN_UID, runner.RUN_UID)
+            diagnostic = runner.ExecutionDiagnostics(capture_locations=True)
+            line = ' /work/源文件.cs(7,11): error CS0103: private output\n'.encode('utf-8')
+            diagnostic.consume(line[:10])
+            diagnostic.consume(line[10:])
+            diagnostic.consume(b'/etc/private.cs(1,2): error CS0103: private\n'
+                               b'/work/link.cs(1,2): error CS0103: private\n'
+                               b'/work/.ssh/private.cs(1,2): error CS0103: private\n'
+                               b'/work/missing.cs(1,2): error CS0103: private\n'
+                               b'/work/../outside.cs(1,2): error CS0103: private\n')
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                result = diagnostic.verified_locations(self.driver, fd, source)
+                self.assertEqual({'items': [{'file': '源文件.cs', 'line': 7, 'column': 11, 'code': 'CS0103'}],
+                                  'limited': False}, result)
+                summary = diagnostic.summary() | {'locations': result}
+                self.assertTrue(runner.valid_diagnostics_summary(summary, capture_locations=True))
+                self.assertNotIn('private', json.dumps(summary))
+                for number in range(10, 32):
+                    diagnostic.consume(f'/work/源文件.cs({number},1): error CS0103: x\n'.encode('utf-8'))
+                limited = diagnostic.verified_locations(self.driver, fd, source)
+                self.assertTrue(limited['limited'])
+                self.assertLessEqual(len(limited['items']), runner.DIAGNOSTIC_LOCATION_LIMIT)
+            finally:
+                os.close(fd)
+
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:
             work = Path(parent) / 'work'

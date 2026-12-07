@@ -526,6 +526,7 @@ message WorkspaceRunRequest {
   uint32 deadline_seconds = 8;
   bool capture_source = 9;
   bool capture_diagnostics = 10;
+  bool capture_diagnostic_locations = 11;
 }
 
 message WorkspaceRunReceipt {
@@ -554,6 +555,19 @@ message WorkspaceRunDiagnostics {
   repeated string untrusted_categories = 7;
   uint32 resource_samples = 8;
   map<string, uint64> resource_maxima = 9;
+  WorkspaceRunDiagnosticLocations locations = 10;
+}
+
+message WorkspaceRunDiagnosticLocations {
+  repeated WorkspaceRunDiagnosticLocation items = 1;
+  bool limited = 2;
+}
+
+message WorkspaceRunDiagnosticLocation {
+  string file = 1;
+  uint32 line = 2;
+  uint32 column = 3;
+  string code = 4;
 }
 
 message WorkspaceTestArtifactManifest {

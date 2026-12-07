@@ -229,6 +229,17 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
                 }}
               </dd>
             </template>
+            <template v-if="diagnostics.locations?.items.length">
+              <dt>输出中的诊断位置</dt>
+              <dd>
+                <ul class="diagnostic-locations">
+                  <li v-for="(location, index) in diagnostics.locations.items" :key="index">
+                    {{ location.code }}
+                    <code>{{ location.file }}:{{ location.line }}:{{ location.column }}</code>
+                  </li>
+                </ul>
+              </dd>
+            </template>
             <dt>资源采样次数</dt>
             <dd>{{ diagnostics.resourceSamples || '未知' }}</dd>
             <template v-for="(value, name) in diagnostics.resourceMaxima" :key="name">
@@ -240,6 +251,7 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
             达到扫描上限（{{ diagnostics.scanLimitBytes }} 字节）。
           </p>
           <p v-if="diagnostics.errorCodesLimited">错误代码列表已截断。</p>
+          <p v-if="diagnostics.locations?.limited">诊断位置候选已截断。</p>
           <p v-if="report.outcome === 'TimedOut'">以上为超时前已采集的观测。</p>
         </template>
         <p v-else>没有可用的诊断观测。</p>
@@ -305,6 +317,10 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
 }
 .report-actions > .el-button {
   margin-left: 0;
+}
+.diagnostic-locations {
+  margin: 0;
+  padding-inline-start: 1em;
 }
 .report-test p {
   flex-basis: 100%;

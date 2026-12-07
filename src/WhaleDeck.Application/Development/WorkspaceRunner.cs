@@ -9,12 +9,16 @@ public sealed record WorkspaceRunCommand(Guid RunId, string Runtime, string[] Ar
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool UseCoverage = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureSource = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRunSourceBaseline? SourceBaseline = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnostics = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnostics = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnosticLocations = false);
 public sealed record WorkspaceRunSourceBaseline(string Fingerprint, string? GitCommit);
 public sealed record WorkspaceRunnerSourceSnapshot(string Fingerprint, bool? ChangedDuringRun);
 public sealed record WorkspaceRunnerDiagnostics(long OutputBytes, int ScannedBytes, int ScanLimitBytes,
     bool ScanLimited, ImmutableArray<string> UntrustedErrorCodes, bool ErrorCodesLimited,
-    ImmutableArray<string> UntrustedCategories, int ResourceSamples, ImmutableSortedDictionary<string, long> ResourceMaxima);
+    ImmutableArray<string> UntrustedCategories, int ResourceSamples, ImmutableSortedDictionary<string, long> ResourceMaxima,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRunnerDiagnosticLocations? Locations = null);
+public sealed record WorkspaceRunnerDiagnosticLocations(ImmutableArray<WorkspaceRunnerDiagnosticLocation> Items, bool Limited);
+public sealed record WorkspaceRunnerDiagnosticLocation(string File, int Line, int Column, string Code);
 public sealed record WorkspaceRunnerArtifact(WorkspaceTestFormat Format, string State, int Size, string Sha256);
 public sealed record WorkspaceRunnerReceipt(Guid RunId, string RequestSha256, string Status, int? RuntimeExitCode,
     WorkspaceRunnerArtifact? TestReport = null,
@@ -26,7 +30,8 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
     public WorkspaceRunnerFailure Failure { get; } = failure;
 }
 
-public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source, bool Diagnostics);
+public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
+    bool Diagnostics, bool DiagnosticLocations);
 
 public interface IWorkspaceRunnerGateway
 {
@@ -37,11 +42,13 @@ public interface IWorkspaceRunnerGateway
         var trx = !coverage && input is { Runtime: "dotnet", Task: "test" } && await SupportsTrxBundleAsync(token);
         var source = input.Task != "ide" && await SupportsSourceAsync(token);
         var diagnostics = input.Task != "ide" && await SupportsDiagnosticsAsync(token);
-        return new(shared, trx, coverage, source, diagnostics);
+        var diagnosticLocations = diagnostics && input.Runtime == "dotnet" && await SupportsDiagnosticLocationsAsync(token);
+        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations);
     }
 
 
     Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(false);

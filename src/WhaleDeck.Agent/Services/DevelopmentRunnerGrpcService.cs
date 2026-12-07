@@ -144,7 +144,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
         try
         {
             if (output.Length > DevelopmentRunDiagnosticsBinding.MaximumReceiptBytes) throw new JsonException();
-            using var document = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 4 });
+            using var document = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 6 });
             var root = document.RootElement;
             var hasReport = root.TryGetProperty("testReport", out var manifest);
             var hasSource = root.TryGetProperty("source", out var source);
@@ -189,7 +189,8 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
 
     private static WorkspaceRunDiagnostics ParseDiagnostics(JsonElement source)
     {
-        if (source.EnumerateObject().Count() != 9) throw new JsonException();
+        var hasLocations = source.TryGetProperty("locations", out var locations);
+        if (source.EnumerateObject().Count() != (hasLocations ? 10 : 9)) throw new JsonException();
         var result = new WorkspaceRunDiagnostics
         {
             OutputBytes = source.GetProperty("outputBytes").GetUInt64(),
@@ -205,6 +206,22 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             .Select(item => item.GetString() ?? throw new JsonException()));
         foreach (var item in source.GetProperty("resourceMaxima").EnumerateObject())
             result.ResourceMaxima.Add(item.Name, item.Value.GetUInt64());
+        if (hasLocations)
+        {
+            if (locations.EnumerateObject().Count() != 2) throw new JsonException();
+            result.Locations = new() { Limited = locations.GetProperty("limited").GetBoolean() };
+            foreach (var item in locations.GetProperty("items").EnumerateArray())
+            {
+                if (item.EnumerateObject().Count() != 4) throw new JsonException();
+                result.Locations.Items.Add(new WorkspaceRunDiagnosticLocation
+                {
+                    File = item.GetProperty("file").GetString()!,
+                    Line = item.GetProperty("line").GetUInt32(),
+                    Column = item.GetProperty("column").GetUInt32(),
+                    Code = item.GetProperty("code").GetString()!
+                });
+            }
+        }
         return result;
     }
 

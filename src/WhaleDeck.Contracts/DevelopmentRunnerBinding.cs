@@ -21,6 +21,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint CoverageProtocolMinor = 85;
     public const uint SourceProtocolMinor = 86;
     public const uint DiagnosticsProtocolMinor = 87;
+    public const uint DiagnosticLocationsProtocolMinor = 88;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -32,6 +33,7 @@ public static partial class DevelopmentRunnerBinding
     public const string CoverageCapability = "development.run.test-coverage";
     public const string SourceCapability = "development.run.source-snapshot";
     public const string DiagnosticsCapability = "development.run.diagnostics";
+    public const string DiagnosticLocationsCapability = "development.run.diagnostic-locations";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -80,6 +82,9 @@ public static partial class DevelopmentRunnerBinding
         _ => false
     };
 
+    public static bool SupportsDiagnosticLocations(CapabilitiesResponse value) => SupportsDiagnostics(value) &&
+        value.ProtocolMinor >= DiagnosticLocationsProtocolMinor && value.Capabilities.Contains(DiagnosticLocationsCapability);
+
     public static bool SupportsDiagnostics(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
         value.ProtocolMinor >= DiagnosticsProtocolMinor && value.Capabilities.Contains(DiagnosticsCapability);
 
@@ -125,6 +130,7 @@ public static partial class DevelopmentRunnerBinding
             request.DeadlineSeconds is < 1 or > 3600 || request.Argv.Count is < 1 or > 64 ||
             request.Argv.Any(arg => arg.Length > 4096 || arg.Contains('\0') || Encoding.UTF8.GetByteCount(arg) > 4096) ||
             request.Argv.Sum(arg => Encoding.UTF8.GetByteCount(arg) + 1) > 16384 ||
+            request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
             (request.CaptureSource || request.CaptureDiagnostics) && ReportFormat(request) is null &&
                 !(request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetBuild)))
             return false;
@@ -145,7 +151,8 @@ public static partial class DevelopmentRunnerBinding
         environment = request.EnvironmentJson, runtime = request.Runtime, argv = request.Argv,
         cpuMillis = request.CpuMillis, memoryMiB = request.MemoryMib, deadlineSeconds = request.DeadlineSeconds,
         captureSource = request.CaptureSource ? true : (bool?)null,
-        captureDiagnostics = request.CaptureDiagnostics ? true : (bool?)null
+        captureDiagnostics = request.CaptureDiagnostics ? true : (bool?)null,
+        captureDiagnosticLocations = request.CaptureDiagnosticLocations ? true : (bool?)null
     }, HostRequestJson);
 
     public static string HostInput(WorkspaceTestArtifactRequest request)
@@ -183,7 +190,8 @@ public static partial class DevelopmentRunnerBinding
         (receipt.Source is null || request.CaptureSource && IsDigest(receipt.Source.Fingerprint) &&
             (!receipt.Source.HasChangedDuringRun || receipt.Status is "Succeeded" or "Failed" or "TimedOut")) &&
         (receipt.Diagnostics is null || request.CaptureDiagnostics &&
-            receipt.Status is "Succeeded" or "Failed" or "TimedOut" && DevelopmentRunDiagnosticsBinding.IsValid(receipt.Diagnostics)) &&
+            receipt.Status is "Succeeded" or "Failed" or "TimedOut" &&
+            DevelopmentRunDiagnosticsBinding.IsValid(receipt.Diagnostics, request.CaptureDiagnosticLocations)) &&
         (receipt.Status switch
         {
             "Succeeded" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode == 0,

@@ -859,7 +859,10 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
   await expect(page.getByText('达到扫描上限（1048576 字节）。')).toBeVisible()
   await expect(page.getByText('123456', { exact: true })).toBeVisible()
   const present = JSON.parse(state.reportJson)
-  present.diagnostics.observations = null
+  present.diagnostics.observations.locations = {
+    items: [{ file: 'src/源码.cs', line: 21, column: 4, code: 'CS0103' }],
+    limited: true,
+  }
   present.steps[0].key = 'dotnet-test'
   present.steps[0].tests = [
     {
@@ -870,6 +873,11 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
       result: null,
     },
   ]
+  state.reportJson = JSON.stringify(present)
+  await page.reload()
+  await expect(page.getByText('src/源码.cs:21:4', { exact: true })).toBeVisible()
+  await expect(page.getByText('诊断位置候选已截断。')).toBeVisible()
+  present.diagnostics.observations = null
   state.reportJson = JSON.stringify(present)
   await page.reload()
   await expect(page.getByText('没有可用的诊断观测。')).toBeVisible()

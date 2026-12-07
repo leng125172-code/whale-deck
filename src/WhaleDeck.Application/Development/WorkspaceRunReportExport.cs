@@ -95,6 +95,13 @@ public static class WorkspaceRunReportExport
                 Field(output, "错误代码列表截断", Fact(observed.ErrorCodesLimited));
                 foreach (var code in observed.UntrustedErrorCodes) Field(output, "输出中的错误代码", code);
                 foreach (var category in observed.UntrustedCategories) Field(output, "输出线索", category);
+                if (observed.Locations is { } locations)
+                {
+                    foreach (var location in locations.Items)
+                        Field(output, "输出中的诊断位置",
+                            FormattableString.Invariant($"{location.File}:{location.Line}:{location.Column} {location.Code}"));
+                    if (locations.Limited) output.Append("- 诊断位置候选已截断。\n");
+                }
                 Field(output, "资源采样次数", observed.ResourceSamples > 0 ? Number(observed.ResourceSamples) : null);
                 foreach (var metric in observed.ResourceMaxima) Field(output, "资源采样最大值 " + Code(metric.Key), Number(metric.Value));
             }
