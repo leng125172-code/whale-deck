@@ -11,6 +11,9 @@ const debuggers = {
   python: { label: 'Python', commandSuffix: 'Python', programPrompt: 'Path to the Python script relative to /work',
     programExample: 'app.py', attachKey: 'port', attachPrompt: 'Loopback debugpy port in the Web IDE',
     attachExample: '5678', attachMinimum: 1024, attachMaximum: 65535 },
+  node: { label: 'Node.js', commandSuffix: 'Node', programPrompt: 'Path to the Node.js entry file relative to /work',
+    programExample: 'src/index.js', attachKey: 'port', attachPrompt: 'Loopback Node.js Inspector port in the Web IDE',
+    attachExample: '9229', attachMinimum: 1024, attachMaximum: 65535 },
 }
 
 function mapSources(value, map) {
@@ -71,6 +74,7 @@ class RemoteAdapter {
           DEBUG_ADAPTER_UNAVAILABLE: 'This IDE runtime has no matching desktop debug adapter.',
           DEBUG_PROGRAM_INVALID: this.debuggerConfig.programPrompt + '.',
           DEBUG_PROCESS_OUTSIDE_WORKSPACE: 'Choose a running .NET process from this workspace.',
+          DEBUG_PORT_INVALID: 'Choose a loopback debugger port between 1024 and 65535.',
           DEBUG_ATTACHED_PROCESS_MUST_BE_DETACHED: 'Detach from the running process to end debugging.',
         }
         if (!this.closed) this.events.fire({ type: 'response', seq: 0, request_seq: message.seq,
@@ -122,8 +126,8 @@ function registerLanguage(context, current, language, config) {
       let channel
       try {
         const attach = session.configuration.request === 'attach'
-        if (language === 'python' && attach && !validAttach(String(session.configuration.port)))
-          throw new Error('Enter a debugpy port between 1024 and 65535.')
+        if (config.attachKey === 'port' && attach && !validAttach(String(session.configuration.port)))
+          throw new Error('Enter a loopback debugger port between 1024 and 65535.')
         const started = await connected.transport.request('debug', { op: 'start', client: randomUUID(), language,
           ...(language === 'python' && attach ? { port: Number(session.configuration.port) } : {}) })
         channel = started.channel

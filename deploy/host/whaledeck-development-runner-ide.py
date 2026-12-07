@@ -15,7 +15,8 @@ import uuid
 IMAGE = 'sha256:d79d40986afbbfc859d9879536f3e22f03135b69886d378b54067ab3a5d50d1f'
 PYTHON_IMAGE = 'sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c6802ae8'
 DOTNET_IMAGE = 'sha256:3aea9039bf65db1139e30795840422850bc461e50767f1bee927a2f162cb28da'
-APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE, DOTNET_IMAGE))
+NODE_IMAGE = 'sha256:b983699e50e3dfb70a9a69202a257f9729c13c45d1fadeb790b4f5da99796b17'
+APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE, DOTNET_IMAGE, NODE_IMAGE))
 MOUNT = '/tmp/whaledeck-ide'
 OPTIONAL_FILES = (
     ('whaledeck-development-preview.cjs', 'whaledeck-preview'),
@@ -38,6 +39,10 @@ PREVIEW_INTERVAL = 3
 
 
 def configure_debugger(config, digest):
+    if digest not in (PYTHON_IMAGE, DOTNET_IMAGE, NODE_IMAGE):
+        return
+    # Leave room for language tooling and the debuggee under pids.max.
+    config['process']['env'].extend(('UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'))
     if digest == PYTHON_IMAGE:
         # The Python extension keeps its per-session rendezvous files here.
         destination, capacity = DEBUGPY_ENDPOINTS, '1m'
@@ -47,8 +52,6 @@ def configure_debugger(config, digest):
     else:
         return
 
-    # Leave room for language tooling and the debuggee under pids.max.
-    config['process']['env'].extend(('UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'))
     user = config['process']['user']
     config['mounts'].append({
         'destination': destination, 'type': 'tmpfs', 'source': 'tmpfs',

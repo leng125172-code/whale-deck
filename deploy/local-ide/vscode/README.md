@@ -8,7 +8,7 @@ Build and install a local extension package from this directory with the followi
 
 ```bash
 python3 ../build-vsix.py
-code --install-extension workspace-desktop-0.3.0.vsix
+code --install-extension workspace-desktop-0.4.0.vsix
 ```
 
 The extension opens regular files up to 512 KiB. It checks the revision read from the remote tree before saving and reports conflicts. Choose **Whale Deck: Refresh workspace files** to refresh Explorer after changes in the Web IDE. Use the Web IDE for directory renaming and deletion.
@@ -32,5 +32,18 @@ cd /work
 ```
 
 Run **Whale Deck: Attach to workspace Python process** and enter `5678`. The address stays within the IDE workload. The desktop extension connects through the existing HTTPS pairing. [debugpy command line](https://github.com/microsoft/debugpy/wiki/Command-Line-Reference)
+
+## Debug Node.js from the desktop
+
+Choose the pinned [Node.js Web IDE runtime](../../runtime-images/code-server-node/README.md). Open a JavaScript or TypeScript source file from **Whale Deck Workspace** and set breakpoints. Run **Whale Deck: Debug workspace Node.js program** and enter the entry file relative to `/work`. For compiled TypeScript, enter the generated JavaScript file and keep its source maps in the workspace.
+
+To attach to an existing process, start it in the Web IDE terminal with the Inspector on workspace loopback. Choose a port between 1024 and 65535.
+
+```bash
+cd /work
+node --inspect-brk=127.0.0.1:9229 app.js
+```
+
+Run **Whale Deck: Attach to workspace Node.js process** and enter `9229`. The desktop debugger uses the existing HTTPS session and controls the selected Node.js process. [Node.js debugging](https://code.visualstudio.com/docs/nodejs/nodejs-debugging)
 
 A debug channel ends after eight seconds without traffic or when the workspace revokes access. Detaching leaves a previously running process available. Ending a launched session terminates the launched program.

@@ -173,6 +173,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(python, bind(python, ide.ARGV.copy())[0])
         dotnet = 'whaledeck/code-server-dotnet@' + ide.DOTNET_IMAGE
         self.assertEqual(dotnet, bind(dotnet, ide.ARGV.copy())[0])
+        node = 'whaledeck/code-server-node@' + ide.NODE_IMAGE
+        self.assertEqual(node, bind(node, ide.ARGV.copy())[0])
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
             bind(self.image, ide.ARGV.copy())
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
@@ -183,6 +185,11 @@ class RunnerTests(unittest.TestCase):
         ide.configure_debugger(config, ide.IMAGE)
         self.assertEqual([], config['mounts'])
         self.assertEqual([], config['process']['env'])
+
+        ide.configure_debugger(config, ide.NODE_IMAGE)
+        self.assertEqual([], config['mounts'])
+        self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
+        config['process']['env'].clear()
 
         ide.configure_debugger(config, ide.DOTNET_IMAGE)
         self.assertEqual([{
