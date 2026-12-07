@@ -1,11 +1,17 @@
 'use strict'
 
 const vscode = require('vscode')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { challenge, redeem } = require('./transport.cjs')
 const { registerDebug } = require('./debug.cjs')
 
 const scheme = 'whaledeck-workspace'
+const reportScheme = 'whaledeck-workspace-report'
+const runIdPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+const reportPath = new RegExp('^/test-(' + runIdPattern + ')\\.json$')
+const runtimeNames = { node: 'Node.js', dotnet: '.NET' }
+const reportStates = { Available: 'Report ready', Pending: 'Report pending',
+  ArtifactAttention: 'Artifact needs attention', Expired: 'Report expired' }
 
 function activate(context) {
   let session
@@ -135,12 +141,83 @@ function activate(context) {
     },
   }
 
+  async function testRequest(connected, operation, body) {
+    const result = await connected.transport.request(operation, body)
+    if (session !== connected) throw new Error('The Whale Deck pairing changed.')
+    return result
+  }
+
+  const reportProvider = {
+    async provideTextDocumentContent(uri, token) {
+      const connected = session
+      const runId = reportPath.exec(uri.path)?.[1]
+      if (!connected || uri.authority !== connected.authority || !runId)
+        throw new Error('Pair with the workspace before opening its test report.')
+      let packet
+      try { packet = await testRequest(connected, 'test-report', { runId }) }
+      catch (error) {
+        if (error.status === 403) forget(connected)
+        if (error.status === 404) throw new Error('Test report unavailable.')
+        throw error
+      }
+      if (token.isCancellationRequested) return undefined
+      if (typeof packet?.content !== 'string' || !/^[a-f0-9]{64}$/.test(packet.sha256) ||
+          !(Date.parse(packet.retainUntilUtc) > Date.now())) throw new Error('Invalid or expired test report.')
+      const content = Buffer.from(packet.content, 'base64')
+      if (!content.length || content.toString('base64') !== packet.content ||
+          createHash('sha256').update(content).digest('hex') !== packet.sha256)
+        throw new Error('The test report did not match its stored digest.')
+      return content.toString('utf8')
+    },
+  }
+
+  async function showTestRuns() {
+    const connected = session
+    if (!connected) return vscode.window.showWarningMessage('Pair with Whale Deck to view workspace test runs.')
+    let after = null
+    try {
+      while (session === connected) {
+        const page = await testRequest(connected, 'test-runs', { after })
+        if (!Array.isArray(page?.items)) throw new Error('Invalid test run list.')
+        if (!page.items.length) return vscode.window.showInformationMessage('There are no test runs on this page.')
+        const items = page.items.map(run => ({
+          label: (Object.hasOwn(runtimeNames, run.runtime) ? runtimeNames[run.runtime] : run.runtime) + ' · ' + run.state,
+          description: new Date(run.createdAtUtc).toLocaleString(),
+          detail: (reportStates[run.reportStatus] ?? 'Report unavailable') + ' · ' + run.runId,
+          runId: run.runId,
+        }))
+        if (page.nextAfter) items.push({ label: 'Older test runs', older: true })
+        const selection = await vscode.window.showQuickPick(items, {
+          title: 'Whale Deck workspace tests', placeHolder: 'Choose a test run to open its report', matchOnDetail: true,
+        })
+        if (!selection || session !== connected) return
+        if (selection.older) {
+          after = page.nextAfter
+          continue
+        }
+        const uri = vscode.Uri.from({ scheme: reportScheme, authority: connected.authority,
+          path: '/test-' + selection.runId + '.json', query: randomUUID() })
+        const document = await vscode.workspace.openTextDocument(uri)
+        if (session === connected) await vscode.window.showTextDocument(document, { preview: true })
+        return
+      }
+    } catch (error) {
+      if (error.status === 403) forget(connected)
+      const message = error.status === 404 || error.message.includes('Test report unavailable.')
+        ? 'This test report is pending, expired, or unavailable.'
+        : 'Could not read workspace tests. Check the pairing and try again.'
+      void vscode.window.showWarningMessage(message)
+    }
+  }
+
   context.subscriptions.push(filesChanged, treeChanged,
     vscode.workspace.registerFileSystemProvider(scheme, fsProvider, { isCaseSensitive: true }),
+    vscode.workspace.registerTextDocumentContentProvider(reportScheme, reportProvider),
     vscode.window.registerTreeDataProvider('whaledeckWorkspaceFiles', treeProvider),
     vscode.commands.registerCommand('whaledeck.workspace.connect', connectFromPanel),
     vscode.commands.registerCommand('whaledeck.workspace.disconnect', disconnect),
     vscode.commands.registerCommand('whaledeck.workspace.refresh', () => treeChanged.fire(undefined)),
+    vscode.commands.registerCommand('whaledeck.workspace.showTestRuns', showTestRuns),
     new vscode.Disposable(() => { if (session) forget(session) }),
   )
   registerDebug(context, () => session)

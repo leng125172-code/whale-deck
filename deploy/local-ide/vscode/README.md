@@ -8,10 +8,14 @@ Build and install a local extension package from this directory with the followi
 
 ```bash
 python3 ../build-vsix.py
-code --install-extension workspace-desktop-0.4.0.vsix
+code --install-extension workspace-desktop-0.5.0.vsix
 ```
 
 The extension opens regular files up to 512 KiB. It checks the revision read from the remote tree before saving and reports conflicts. Choose **Whale Deck: Refresh workspace files** to refresh Explorer after changes in the Web IDE. Use the Web IDE for directory renaming and deletion.
+
+## View workspace test runs
+
+After pairing, run **Whale Deck: View workspace test runs**. Choose a Node.js or .NET test run to open its stored JSON report in a read-only editor. Select **Older test runs** to page through the run history. Each report open checks the live pairing and verifies the report's SHA-256 before displaying it.
 
 ## Debug .NET from the desktop
 

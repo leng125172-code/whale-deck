@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Features;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Development;
+using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Api.Development;
 
@@ -15,6 +16,8 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
     private const string Debug = Prefix + "/debug";
     private const string Status = Prefix + "/status";
     private const string Close = Prefix + "/close";
+    private const string TestRuns = Prefix + "/test-runs";
+    private const string TestReport = Prefix + "/test-report";
 
     public async Task InvokeAsync(HttpContext context, WorkspaceSessionTarget target)
     {
@@ -22,8 +25,8 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
         var path = request.Path.Value;
         var cancellation = context.RequestAborted;
         var response = context.Response;
-        var bodyLimit = path switch { Files => 1024 * 1024, Debug => 256 * 1024, _ => 8192 };
-        if (path is not (Redeem or Files or Debug or Status or Close) || !HttpMethods.IsPost(request.Method) ||
+        var bodyLimit = path switch { Files => 1024 * 1024, Debug => 256 * 1024, TestRuns or TestReport => 1024, _ => 8192 };
+        if (path is not (Redeem or Files or Debug or Status or Close or TestRuns or TestReport) || !HttpMethods.IsPost(request.Method) ||
             request.QueryString.HasValue || request.Headers.ContainsKey("Origin") || request.Headers.ContainsKey("Cookie") ||
             request.Headers.ContainsKey("Sec-Fetch-Site") || request.Headers.ContainsKey("Content-Encoding") ||
             request.ContentLength is not > 0 || request.ContentLength > bodyLimit ||
@@ -84,9 +87,56 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var remaining = current.LeaseUntilUtc - clock.GetUtcNow();
         operation.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 0, 12000)));
+        if (path is TestRuns or TestReport)
+        {
+            object result;
+            try { result = await ReadTestsAsync(context, login.Actor, target.WorkspaceId, path, operation.Token); }
+            catch (KeyNotFoundException)
+            {
+                response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+            var renewed = await sessions.RenewAsync(login.Actor, target, target.Origin, access.SessionId, operation.Token);
+            var routes = context.RequestServices.GetRequiredService<WorkspaceIdeRoutes>();
+            if (renewed is null || renewed.LeaseUntilUtc <= clock.GetUtcNow() || access.ExpiresAtUtc <= clock.GetUtcNow() ||
+                routes.ForLocalIde(target.WorkspaceId) != target)
+            {
+                response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            await response.WriteAsJsonAsync(result, operation.Token);
+            return;
+        }
         await proxy.HttpAsync(context, target, operation.Token, path == Debug ? access.SessionId : null);
+    }
+
+    private static async Task<object> ReadTestsAsync(HttpContext context, TerminalActor actor,
+        Guid workspaceId, string path, CancellationToken cancellation)
+    {
+        var runs = context.RequestServices.GetRequiredService<WorkspaceRuns>();
+        try
+        {
+            if (path == TestRuns)
+            {
+                var input = await context.Request.ReadFromJsonAsync<TestRunsBody>(cancellation);
+                if (input is null || input.After == Guid.Empty) throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
+                return await runs.ListAsync(actor, workspaceId, input.After, 30, cancellation, testsOnly: true);
+            }
+            var report = await context.Request.ReadFromJsonAsync<TestReportBody>(cancellation);
+            if (report is null || report.RunId == Guid.Empty) throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
+            _ = await runs.GetAsync(actor, workspaceId, report.RunId, cancellation, testsOnly: true);
+            var downloads = context.RequestServices.GetRequiredService<WorkspaceRunReportDownloads>();
+            return await downloads.ReadAsync(actor, workspaceId, report.RunId, WorkspaceReportFormat.Json, cancellation);
+        }
+        catch (JsonException) { throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID"); }
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record RedeemBody(string? PairingCode, string? Verifier);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record TestRunsBody(Guid? After = null);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record TestReportBody(Guid RunId);
 }

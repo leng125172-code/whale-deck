@@ -93,15 +93,18 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         return pair is null ? null : View(pair.row, pair.job);
     }
 
-    public async Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token)
+    public async Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take,
+        CancellationToken token, bool testsOnly = false)
     {
         var jobs = db.OperationJobs.AsNoTracking()
             .Where(job => job.ResourceId == workspaceId && job.ActorSubject == owner && job.JobType == WorkspaceRuns.JobType);
+        var runs = db.WorkspaceRunIntents.AsNoTracking()
+            .Where(run => run.WorkspaceId == workspaceId && (!testsOnly || run.Task == "test"));
         if (after is { } id)
         {
             var cursor = await (from job in jobs
-                                join row in db.WorkspaceRunIntents on job.Id equals row.Id
-                                where row.WorkspaceId == workspaceId && job.Id == id
+                                join row in runs on job.Id equals row.Id
+                                where job.Id == id
                                 select new { job.Id, job.CreatedAtUtc }).SingleOrDefaultAsync(token)
                 ?? throw new KeyNotFoundException("WORKSPACE_RUN_CURSOR_NOT_FOUND");
             jobs = db.OperationJobs.FromSqlInterpolated($"""
@@ -111,8 +114,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
                 """).AsNoTracking();
         }
         var items = await (from job in jobs
-                           join row in db.WorkspaceRunIntents.AsNoTracking() on job.Id equals row.Id
-                           where row.WorkspaceId == workspaceId
+                           join row in runs on job.Id equals row.Id
                            orderby job.CreatedAtUtc descending, job.Id descending
                            select new { row, job }).Take(take + 1).ToArrayAsync(token);
         return new([.. items.Take(take).Select(item => View(item.row, item.job))],

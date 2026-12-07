@@ -84,6 +84,8 @@ REST 前缀为 `/api/v1/development/workspaces`，资源、会话和报告 ID �
 
 Webhook 引入时沿用签名/防重放/固定仓库约束；本功能可先手动 Git 导入，不依赖 GitLab 服务部署。
 
+桌面 VS Code 配对后可在命令面板查看工作空间的测试运行。桌面域名的 `test-runs` 接口返回本工作空间测试历史及游标，`test-report` 返回所选测试的脱敏 JSON、SHA-256 和保留时间。BFF 在读取前后复核所绑定的活动 IDE、登录、工作空间授权和配对会话。报告读取纳入原下载审计。在桌面直接发起测试之前，需要在保持 IDE 会话时为工作空间内的运行共享 CPU、内存和进程预算，并保持停用、源码发布和回收的宿主互斥。
+
 ## 6. Agent/Worker 契约
 
 专用能力命名 `development.*`，gRPC 保持 `whaledeck.agent.v1` 并按次版本协商新增方法。

@@ -19,7 +19,8 @@ public interface IWorkspaceRunStore
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
-    Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token);
+    Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
+        bool testsOnly = false);
     Task<WorkspaceRunView> CancelAsync(Guid workspaceId, Guid runId, TerminalActor actor, CancellationToken token);
     Task<WorkspaceRunClaim?> ClaimAsync(CancellationToken token);
     Task<bool> EnterDispatchAsync(WorkspaceRunClaim claim, CancellationToken token);
@@ -48,17 +49,21 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         return await queue.EnqueueAsync(workspace, actor, key, input, token);
     }
 
-    public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token)
+    public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
+        bool testsOnly = false)
     {
         _ = await RequireAsync(actor, id, token);
-        return await queue.GetAsync(id, runId, actor.Subject, token) ?? throw new KeyNotFoundException("WORKSPACE_RUN_NOT_FOUND");
+        var run = await queue.GetAsync(id, runId, actor.Subject, token);
+        if (run is null || testsOnly && run.Task != "test") throw new KeyNotFoundException("WORKSPACE_RUN_NOT_FOUND");
+        return run;
     }
 
-    public async Task<WorkspaceRunPage> ListAsync(TerminalActor actor, Guid id, Guid? after, int take, CancellationToken token)
+    public async Task<WorkspaceRunPage> ListAsync(TerminalActor actor, Guid id, Guid? after, int take,
+        CancellationToken token, bool testsOnly = false)
     {
         if (after == Guid.Empty || take is < 1 or > 100) throw new ArgumentException("WORKSPACE_RUN_PAGE_INVALID");
         _ = await RequireAsync(actor, id, token);
-        return await queue.ListAsync(id, actor.Subject, after, take, token);
+        return await queue.ListAsync(id, actor.Subject, after, take, token, testsOnly);
     }
 
     public async Task<WorkspaceRunView> CancelAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token)
