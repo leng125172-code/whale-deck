@@ -140,3 +140,11 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 真实 PostgreSQL/HTTP 验证 144 个阶段标记，覆盖报告的 JSON/Markdown 位置、授权与撤权。Chrome 三项报告用例、6,287 项 .NET 单测和 28 项宿主测试通过。两个标准发布包均绑定 `269d5881`，707 份文件摘要核对通过。继续同提交 CI、工作站实装报告、其他运行时及受控诊断包。
 
 17 份私有证据位于 `deploy/artifacts/development-workspace-node-stack-269d5881.4N1bNK3G`，清单 SHA256 为 `33416b3e36c7a5d8f08ce591c4bfac3798cf688b17f1adb03084ee4a02828bbe`。
+
+## 受控诊断 ZIP 下载
+
+`6a6c4fa4` 增加运行报告的诊断 ZIP。服务端在同一次工作空间和运行查询中读取两份存档，核对各自 SHA-256，生成包含 `report.json`、`report.md` 和 `manifest.json` 的 ZIP。清单记录文件大小与 SHA-256、空间和运行关联、报告版本、结算时间、保留期限和结构化报告范围。浏览器核验整个 ZIP 的 SHA-256 后保存。重复下载可生成相同字节。下载沿用当前用户、工作空间授权、授权撤销、到期拒绝和审计。
+
+真实 PostgreSQL/HTTP 验收包含 145 个阶段标记。管理员与受委托开发者读回同一 ZIP，独立核对两份报告与单独下载字节一致、清单中文件摘要及整体响应摘要。普通访问、错空间、移组、撤销授权和到期均经过验证。Chrome 三个报告场景覆盖二进制保存、超过单份报告上限的有效 ZIP 和撤权后的下载拒绝。6,287 项 .NET 单测通过，标准宿主包两组件同源且 707 个文件摘要一致。首轮集成构建被两处测试常量数组的 `CA1861` 拒绝，断言改为集合校验后复验通过。
+
+8 份私有证据位于 `deploy/artifacts/development-workspace-diagnostics-bundle-6a6c4fa4.fxBrTTEu`，清单 SHA256 为 `cbc88f116d29c05b53f6246dd5e7215fe6ee84ca24625572f6ae96bed3f6ae33`。继续同提交 CI 与工作站的真实 Authentik ZIP 下载验收。
