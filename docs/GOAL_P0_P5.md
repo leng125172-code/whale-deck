@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-07，P3-15 在 `80ae614e` 与 `a1d20da8` 增加固定摘要的 .NET IDE 镜像并限制常驻编译线程。真实 Chrome、KVM systemd/runc 与项目配额工作树验证 .NET 构建、启动和附加调试、源码断点、单步，以及签名取消与宿主停用。两次调试的工作树结果均为 `42`，128 个任务上限记录零次触顶。物理工作站、真实 Authentik、本地 IDE、私有预览及 C# 和 Vue 组合验收仍待完成。见[.NET 调试验收](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#net-启动和附加调试的-kvm-验收)。
+
 2026-12-07，P3-15 增加固定摘要的 Python IDE 镜像，`b1bff927` 修正扩展宿主线程分配触顶。真实 Chrome、KVM systemd/runc 与实际项目配额工作树验证 Python 启动和附加调试、断点、单步、继续及签名取消回收。独立 DAP 复验设置断点及实际程序输出。物理工作站、真实 Authentik、本地 IDE、.NET 调试和私有预览仍待验收。见[Python 调试验收](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#python-启动和附加调试的-kvm-验收)。
 
 2026-12-07，P3-15 用 `33f9005b` 在正式 Runner 的 KVM 环境实测 Node.js 启动和附加调试。Chrome 验证暂停、单步和继续，来宾读回两次运行结果并确认 Inspector 只监听工作负载回环。IDE 的代理路径拒绝访问 Inspector，签名取消回收调试进程。上一批终端修复的 13 项 CI 任务均通过。物理工作站、真实 Authentik、本地 IDE、.NET/Python 调试和私有预览仍待验收。见[Node.js 调试验收](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#nodejs-启动和附加调试的-kvm-验收)。
@@ -847,7 +849,7 @@ P0-07 指标子项 2026-10-13 在运行时 `3b5b3d9` 已验证：336 小时/8413
 | P3-12 | 站点/应用级备份恢复与迁移导入 | 待实现 | 站点配置+文件+数据库一致性集，隔离验证和跨空环境恢复 |
 | P3-13 | 开发空间、组合式多语言环境与可重复模板 | 部分实现 | 已接入注册、镜像锁定、版本和预算；同一实机硬配额空间已运行固定 Node/.NET 构建与真实测试。继续可重复组合模板、Node/Vue 项目依赖、CPU/内存约束及独立测试服务 |
 | P3-14 | Git 分支/ref 导入与更新、文件/目录/归档上传 | 部分实现 | 已验证上传、Git 首次导入及历史、签名更新、Worker/BFF 恢复和 Vue 冲突选择。旧树下载、逐文件和逐行差异、选择性合并的业务确认、持久发布、在途撤权与恢复已分层验收。9999 小文件边界及 376 个实际项目文件实测通过，继续安装态物理工作站验收 |
-| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测 BFF、工作台编辑保存、WebSocket Origin 与撤权断开；已联测 Vue、HTTPS Gateway 和停用 IDE 业务收尾；KVM 实测 systemd/runc 签名启停、Chrome 私有终端、Node.js 和 Python 启动与附加调试及进程回收；继续物理工作站、真实 Authentik、本地 IDE、.NET 调试和私有预览；宿主 SSH/Docker/Agent Socket 保持隔离 |
+| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测 BFF、工作台编辑保存、WebSocket Origin 与撤权断开。已联测 Vue、HTTPS Gateway 和停用 IDE 业务收尾。KVM 实测 systemd/runc 签名启停、Chrome 私有终端，以及 Node.js、Python 和 .NET 的启动与附加调试及进程回收。物理工作站、真实 Authentik、本地 IDE、私有预览及 C# 和 Vue 组合验收继续。宿主 SSH/Docker/Agent Socket 保持隔离。 |
 | P3-16 | 构建/测试/运行任务、流水线与运行历史 | 部分实现 | 固定任务、持久运行、取消、恢复和 Vue 历史已分项验收；实机 Node 测试2/2、.NET构建及测试2/2通过。继续项目级多服务依赖、流水线、实时日志与资源趋势 |
 | P3-17 | 调试信息自动收集、测试/覆盖率解析与可用报告 | 部分实现 | 实机 JUnit/TRX 采集、授权转移和工件退役、Worker 双格式入库、Vue 查看与摘要匹配下载通过。继续真实源码来源、多项目 TRX、Cobertura/LCOV 自动采集、错误栈和指标关联 |
 | P3-18 | 开发空间启停/重建/快照/清理、隔离与完整验收 | 待实现 | 空闲停机保留代码、删空间不误删他人/生产资源；NVMe 运行/HDD 备份、配额/保留/敏感信息/跨用户拒绝、两语言真实调试报告闭环 |

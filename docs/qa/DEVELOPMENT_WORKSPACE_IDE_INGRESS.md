@@ -92,4 +92,14 @@ Chrome 经仅绑定工作站回环的验收转发进入实际登记的 Unix Sock
 
 首轮暴露了 debugpy 的端点目录写入需求。Python 镜像的 Runner 只在该目录挂载一个 1 MiB、128 inode 的私有 tmpfs。KVM 验证了所有者、挂载限制及只读根文件系统。另一轮记录了 11 次进程或线程分配触顶和零 OOM。`b1bff927` 限制此配置的 Node 辅助线程池，在 2 vCPU、2 GiB 和 128 个任务上限下通过完整验收，`pids.events` 记录零次触顶。浏览器夹具改用调用栈行号确认单步。22 项本地 Runner 测试中通过 17 项，5 项需要宿主特权的用例跳过。
 
+## .NET 启动和附加调试的 KVM 验收
+
+`80ae614e` 增加 Linux x86-64 的可选 .NET Web IDE，锁定 code-server 4.146.0、.NET SDK 10.0.402 和 NetCoreDbg 3.2.0。正常构建入口与独立无缓存构建生成逐字节相同的 OCI 归档，并拒绝损坏的调试器输入。OCI 清单摘要为 `sha256:3aea9039bf65db1139e30795840422850bc461e50767f1bee927a2f162cb28da`，归档 SHA-256 为 `cdd3a92716829104137b564ab9109f4abde29fb5850bd88464113e8294f93da2`。Python 镜像迁移到同一导出脚本后，归档摘要仍与原验收一致。[.NET 镜像构建、导入与配置](../../deploy/runtime-images/code-server-dotnet/README.md)
+
+真实 Chrome 在 KVM 中访问由签名 Agent 和正式 systemd/runc Runner 启动的工作台，从私有终端构建实际项目并生成 DLL 与 Portable PDB。启动与附加分别在第 17 行暂停、单步到第 18 行。执行前两个断点均拦住结果写入，继续后 KVM 从工作树读到 `42`、`zh-CN` 和文件所有者 UID 10001。附加目标已在同一工作负载 PID 命名空间内运行。运行中宿主拒绝直接停用。签名取消及回执重放通过，目标进程、cgroup、Socket、活动登记和运行束已清理。随后签名停用并复核原工作树内容。
+
+基础镜像缺 ICU 时，SDK 无法运行托管构建。补入同一固定 SDK 镜像的 ICU 库后，真实构建及区域设置通过。移除 `/dev/shm` 的独立用例复现启动调试错误 `0x80070490`。正式运行器为该镜像挂载 4 MiB、128 inode、模式 `0700` 的私有 `/dev/shm`，KVM 核对了挂载限制、UID 10001、只读根文件系统、仅回环网络和零有效 capability。随后一轮默认构建启动常驻编译器并触碰任务上限。`a1d20da8` 使 .NET IDE 默认使用直接编译并关闭 MSBuild 节点复用。最后一轮在 2 vCPU、2 GiB、128 个任务上限下记录零次触顶。一次镜像解包和启动耗时超过夹具观察窗口，增大验收等待时间后完成整链。22 项本地 Runner 测试中通过 17 项，5 项需要宿主特权的用例跳过。上一轮 Python Runner 的 13 项 CI 全部通过。[.NET 提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47830770752) · [Python 提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47824096413)
+
+本地私有证据位于 `deploy/artifacts/development-workspace-ide-dotnet-a1d20da879507683179e061a4e333748234b77cc/`。34 个文件通过 SHA-256 校验，清单 SHA-256 为 `a66302fbb80664d44d423f4e983c2b117de2760212a92bf2af1ff4ee040173df`。物理工作站、真实 Authentik、受控本地 IDE、私有预览及同一空间的 C# 和 Vue 组合验收仍待完成。
+
 31 份私有证据位于 `deploy/artifacts/development-workspace-ide-python-b1bff92742b09bd8a481f5b4c3131ff77a3de5d8/`，SHA-256 清单摘要为 `81057158f4fb1285c8e8323f25e97313fbc1868382a0ae5bacb12979689f87ff`。物理工作站、真实 Authentik、本地 IDE、.NET 调试和私有预览仍待验收。
