@@ -60,7 +60,7 @@ Runner 只在独立、有容量上限的注册挂载内准备 Socket。内核对
 
 签名 Gateway 通过 Agent Unix Socket 启动 IDE。面板运行 UID 和受信组组合通过登记的 Unix Socket 读取到真实工作台。内核回读验证了 UID/GID 10001、实际工作负载 cgroup、CPU 与内存限额、`NoNewPrivs=1`、零有效 capability 和仅有回环接口。IDE 仍在执行时，宿主拒绝停用。签名取消后，原 cgroup、Socket、登记和 bundle 均消失，重复查询、取消及启动重放返回原取消回执。随后实际宿主停用返回 `Stopped` 和 epoch 2，原工作树内容保持。来宾正常关机。
 
-上一批完整原生 PostgreSQL 检查发现，新增 IDE 夹具先写入会话历史，使旧的生命周期降级检查提前触发会话历史保护。`ebc6e793` 将 IDE 停用场景移到旧降级检查之后。聚焦 PostgreSQL 回归分别通过生命周期与会话历史两道降级保护，并保留 IDE 排队取消、正在运行的 IDE 回执和取消后停用的验收。精确修复提交的完整 CI 和原生回归另行核对。[原失败 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47810321241) · [修复 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47811913080)
+上一批完整原生 PostgreSQL 检查发现，新增 IDE 夹具先写入会话历史，使旧的生命周期降级检查提前触发会话历史保护。`ebc6e793` 将 IDE 停用场景移到旧降级检查之后。聚焦 PostgreSQL 回归分别通过生命周期与会话历史两道降级保护，并保留 IDE 排队取消、正在运行的 IDE 回执和取消后停用的验收。修复提交的 GitHub Actions 原生 PostgreSQL 任务实际执行 1 项并通过，执行数和清理均已核对。[原失败 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47810321241) · [修复后的原生 PostgreSQL CI](https://github.com/leng125172-code/whale-deck/actions/runs/47811913080/job/146604210534)
 
 本地私有证据位于 `deploy/artifacts/development-workspace-ide-kvm-ed362c2ccb2393674410e4e0ec4412ba967ad4bf/`。22 个文件通过 SHA-256 校验，清单摘要为 `f782639aa20797b1c5450dceabbcf243fdaa87fd4393bf7666948133b6fcff67`。保留了夹具缓存位置、导入超时、Socket 探针转义和缓存重用的首次失败。
 
