@@ -49,3 +49,11 @@
 首轮定位并修复了调试器的内置模块事件挤满队列、会话结束后适配器仍占用通道，以及子会话未就绪就返回成功的问题。短时 TypeScript 编译产物通过在入口处等待 Source Map 完成来绑定断点。上一批 Python 改动的 CI 13 项任务全部通过。本轮通过 848 项 .NET 集成测试和 15 项 Runner 测试，分别跳过 7 项专用依赖和 4 项需宿主权限的用例。两份独立 OCI 产物及两份 VSIX 各自字节一致。目标工作站与真实 Authentik、桌面远程测试和 C# 与 Vue 组合验收仍需继续。[上一批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47847117982) · [镜像与导入说明](../../deploy/runtime-images/code-server-node/README.md)
 
 33 份私有证据位于 `deploy/artifacts/development-workspace-desktop-node-5961c326d1034f04e87022cf4c2f4edd2f6ed090/`，清单 SHA-256 为 `7a128ba796236167551cafaf33f17f6a58b3a7c84e452bc5540ef0014253d237`。`workspace-desktop-0.4.0.vsix` 的 SHA-256 为 `563e60a1bcd6760b4dbea905eb38d085b0edb2dedb110e75b1552073dd66d211`，已在隔离的 VS Code 配置中安装并核实版本。OCI 归档的 SHA-256 为 `aff82cd011a686a484ca6f5735769d9afd21f821dd5825dbf077666e6ccb65c6`，镜像清单摘要为 `sha256:b983699e50e3dfb70a9a69202a257f9729c13c45d1fadeb790b4f5da99796b17`。
+
+## 桌面测试历史与报告
+
+2026-12-07，`21e9eb16` 增加 **Whale Deck: View workspace test runs**。真实桌面 VS Code 1.149.0 通过 HTTPS Gateway、Kestrel 和独立 PostgreSQL 列出当前配对工作空间的测试运行，支持历史分页并用只读编辑器打开报告。打开前核验 JSON 内容的 SHA-256。实际测得相邻页无重复，IDE 与构建记录未进入测试列表，其他空间、非测试运行、缺少报告的运行、浏览器请求头及 IDE 撤权后的访问均被拒绝。三次有效报告读取各有一条审计记录。
+
+在无网络隔离容器内实际执行一项通过、一项失败的 Node.js 测试并生成 JUnit。另执行 22 项现有 .NET 测试并生成 TRX。验收夹具把真实工件交给产品报告处理链入库，配对使用合成身份。读取验证成功和失败计数、失败用例序号、工件完整性及输出摘要，报告保留结构化结果。桌面发起及取消测试仍需保留原 IDE 会话的并行 Runner，当前数据库与宿主锁实行每空间单活动运行。
+
+848 项 .NET 集成测试通过，7 项专用依赖测试跳过。两次构建的 `workspace-desktop-0.5.0.vsix` 字节一致并在隔离 VS Code 中安装成功，SHA-256 为 `d5c026fef9185af4c98899f16673efda3816d99019dda02d307442dd0fa8de0d`。16 份私有证据位于 `deploy/artifacts/development-workspace-desktop-test-reports-21e9eb169265cfcf986c0c1e95fe8334bcd05f4c/`，清单 SHA-256 为 `ebfb8f45b6e85bc3444d3d4601542a45a0904eb81f5df9d323d587c87beb593e`。[安装与使用](../../deploy/local-ide/vscode/README.md)
