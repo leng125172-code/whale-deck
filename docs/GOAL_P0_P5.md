@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，P3-15 在 `cc14179e` 和 `ee52c558` 增加同一工作空间的 .NET/Node.js 组合 IDE 镜像及精确摘要准入。真实签名 Agent、systemd 和 runc 验证启动与取消。隔离容器实测 C# 与 Vue 同工作树离线构建，Chrome 经预览 Socket 渲染实际 API 数据。四份真实通过及失败报告经产品处理链入 PostgreSQL，桌面读回并核对摘要与审计。签名来宾在活动 IDE 内并行和串行构建均触及任务数上限，继续使用同一空间的签名任务验证完整流程、调试与恢复，并完成实际 Authentik 和工作站部署。见[组合运行时验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#c-与-vue-组合运行时)。
+
 2026-12-08，P3-15 在 `547fcc7c` 接通桌面 VS Code 发起及取消测试。真实已安装扩展、Chrome、HTTPS Gateway、Kestrel、产品 Worker 和 PostgreSQL 在隔离身份与 Runner 传输夹具中验证失去回执后幂等重试、取消保留 IDE、绑定运行撤销后拒绝读写。真实 PostgreSQL 复验配对在请求途中关闭后拒绝入队和取消，完整原生回归含 137 个验收标记。继续 C# 和 Vue 同工作空间全流程、物理工作站和真实 Authentik 安装态。见[桌面发起及取消测试](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#桌面发起及取消测试)。
 
 2026-12-08，P3-15 在 `cb4f3e36` 接通 PostgreSQL 双槽准入和 Agent 协议 1.83 能力协商。真实 HTTP 与隔离 PostgreSQL 验证四请求只接受一个 IDE 和一个测试、旧运行独占、取消测试保持 IDE、派发前宿主降级拒绝、双运行拒绝数据库降级及排空后重升保留历史标记。修正验收迁移顺序后完整原生套件 136 个阶段标记通过，KVM 复验实际 Agent 1.83 协商后签名并行、取消和 JUnit。继续接通桌面发起和取消，完成 C# 与 Vue 组合及物理工作站与 Authentik 验收。见[并行准入和降级验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#postgresql-并行准入和-agent-能力)。

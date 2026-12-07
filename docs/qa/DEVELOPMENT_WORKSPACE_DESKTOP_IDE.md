@@ -93,3 +93,15 @@
 - **回归与范围。** 普通 .NET 集成测试 848 项通过、7 项独立依赖入口跳过。完整原生 PostgreSQL 回归 1 项通过，含 137 个验收标记。桌面读取通过和失败的真实 Node.js JUnit 及 .NET TRX、摘要校验和三条下载审计继续通过。本次桌面联测使用隔离身份与 Agent 传输夹具，实际签名 Agent 1.83 并行执行、取消和 JUnit 证据见上节。C# 与 Vue 同工作空间全流程及物理工作站与真实 Authentik 验收继续。
 
 两次使用仓库打包命令生成的 VSIX 字节相同，且安装文件与包内代码一致。VSIX SHA-256 为 `06532afd300fba6995c4f6b81cc44ea1842c2c73a773a0631fb18afd46e54c55`。12 份私有验收文件逐项通过 SHA-256 核对，清单摘要为 `8400b4b8b850422037c29a4a92ec2ae996b98c2791c7767a602ed58c3d4b75a6`，路径为 `deploy/artifacts/development-workspace-desktop-test-control-547fcc7c34ac0e6d482f84b6909913a58ada3621/`。[桌面命令](../../deploy/local-ide/vscode/README.md) · [提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47872513981)
+
+## C# 与 Vue 组合运行时
+
+2026-12-08，`cc14179e` 增加可选组合 IDE 镜像，`ee52c558` 为宿主登记精确 OCI 摘要并启用既有 .NET 线程及调试共享内存配置。一个 IDE 可同时使用 .NET SDK 10.0.402、Node.js 24.22.1、npm 11.19.1、NetCoreDbg 及 js-debug。两次构建的组合 OCI 归档字节相同，原 .NET 归档与此前正式归档逐字节一致。篡改 JavaScript 调试器输入时，构建在打包前拒绝并且不生成输出。定向宿主测试 19 项通过，5 项受权限条件限制跳过。[组合镜像构建和导入](../../deploy/runtime-images/code-server-dotnet/README.md#use-net-and-nodejs-in-the-same-ide)
+
+将同一个 C# API 与 Vue 项目放入 UID 10001 的隔离容器。根文件系统只读，网络隔离，依赖从固定的 NuGet 和 npm 缓存恢复。两端真实构建成功。Chrome 通过测试转接访问产品预览 Unix Socket，Vue 页面显示 Kestrel 返回的 `42`。分别执行平台固定的 `dotnet test` 和 `node --test` 命令，用通过与预置失败各一项生成四份 TRX/JUnit，逐一核对原始结果。首轮夹具的 `/work` tmpfs 默认禁止执行，调整夹具为与产品工作树一致后复验通过。
+
+四份实际报告通过产品报告处理链写入 PostgreSQL，再通过 HTTPS Gateway 和 BFF 由已安装的 VS Code 扩展读回。有界报告中的通过及失败计数、内容摘要、四条读取审计和撤权均已核对。这段联测使用隔离身份和 Agent 传输夹具。
+
+组合镜像导入独立 KVM 后，真实签名 Agent 1.83、systemd 和 runc 在带项目配额的工作树启动 IDE。核对只读根文件系统、私有 PTY、受限 `/dev/shm`、仅回环网络以及实际工作负载所属 cgroup。首轮宿主拒绝未登记摘要，加入精确摘要后通过启动和签名取消回执重放。在活动 IDE 内，并行和串行 .NET 构建两轮均观察到 `pids.events` 触顶及 SDK 报告 `Out of memory`。继续通过同一工作树的签名构建任务验证两端预览、断点、现场报告与恢复。[宿主变更 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47875945904)
+
+组合 OCI manifest 摘要为 `sha256:9569d0f664e3f897efea29c4cf90ee41fdbc514016939d0ed5515a06603eadef`，归档 SHA-256 为 `d48d59b99f9e363cef58f3e9044c9b14b393218fd477259158e947811d471837`。22 份私有文件位于 `deploy/artifacts/development-workspace-fullstack-ide-ee52c558f7c09fba86f1319937a5a5583324d599/`，均通过 SHA-256 核对，清单摘要 `4247ab4fa68a8f15801a8f57e9b495f664fbc358f2c3ffc7ccf0ecd53a46e322`。
