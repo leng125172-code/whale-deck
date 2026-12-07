@@ -104,3 +104,13 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 真实 PostgreSQL 与产品 HTTP 验证 142 个阶段标记，包含位置的授权报告下载与撤权。Chrome 三项报告用例、6,284 项 .NET 单测和 26 项宿主测试通过。标准宿主发布包的 Agent 与 MaintenanceHost 内置来源均为 `aa5da96bba4a01be0000ec545617927d29a1be84`，707 份文件校验通过。继续该提交的同源 CI、工作站安装态位置与异常栈验收。
 
 13 份私有证据位于 `deploy/artifacts/development-workspace-diagnostic-locations-aa5da96b.g1GB7KX0`，清单 SHA256 为 `6814925ff671c5891d8a69a82965c87764428c650cdd9087d7c4e18927cd3e80`。
+
+## .NET 异常栈中的源码位置
+
+`ded5d1cd` 的 Agent 1.89 在签名请求授权后，从工作负载输出保留最多八处经工作树校验的相对文件和行号。报告按观察顺序显示位置并单独标记截断，输出正文、方法名和参数留在采集范围之外。工作树位置继续使用现有报告访问权限。
+
+实际签名 KVM 通过固定 .NET 运行时、工作树和两个测试项目验收。正例 TRX 为 2 通过，回执的栈位置为空。预置失败 TRX 为 1 通过、1 失败，回执返回 `TestTwo/Case.cs:10`。两次都复读同一签名运行并读取、校验及退役 TRX。关机后从来宾磁盘独立读回两个终态回执。首轮正例的实际运行和回执成功，验收脚本把合并覆盖率工件当作单独 TRX 解析而提前停止，已保留失败日志与原回执。调整夹具使用正式多项目 TRX 工件后，两种运行均通过。
+
+真实 PostgreSQL/HTTP 验证 143 个阶段标记，覆盖栈位置的网页报告数据、JSON/Markdown 权限和撤权路径。Chrome 三项报告用例、6,285 项 .NET 单测和 27 项宿主测试通过。Agent 与 MaintenanceHost 的标准发布包同源，707 份文件校验通过。继续此版本的同源 CI 和工作站安装态验收，以及其他运行时与诊断包。
+
+13 份私有证据位于 `deploy/artifacts/development-workspace-stack-frames-ded5d1cd.OxuPmsH7`，清单 SHA256 为 `bc00d395f826818626f4ab97977cd6c3136d0e884ef95d0b625d8e77ec47033f`。
