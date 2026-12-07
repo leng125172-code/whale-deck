@@ -27,3 +27,11 @@
 关键收据：`batch-acceptance.json`、`final-data-closure.json`、`preflight-verified/deployment-assessment.json`、`preflight-verified/http-samples.json`、`preflight-verified/provenance.json`、`preflight-verified/actual-ui/accepted.json`和两个控制单元收尾收据。
 
 本次只签后续标准升级及上述真实回归子门槛，不签P0-05或P3-18整项。真实身份Interrupted/Stopped恢复、恢复专属撤权与其余完整矩阵，以及59项/ST272/PET6/供应商Live2D16继续；完整主任务仍0/59，17项移出不恢复、不计完成。验收记录新提交须自身准确CI；不为纯记录提交重复发布。
+
+## 维护期间的存活检查响应
+
+2026-12-08，标准更新 `269d5881` 的 632 个样本中，`/health/live` 一次在 5.023 秒后返回维护页。该请求的连接建立约用 0.00024 秒，慢响应与通用代理的五秒上游等待吻合。原观察记录的有界可用性通过，三秒门槛未通过。原样本和终态保存在 `deploy/artifacts/development-workspace-node-release-269d5881.qx7ahoD2`。
+
+`6e4636f5` 给网关的 `/health/live` GET 和 HEAD 使用两秒上游空闲等待。代理遇到本路径的故障后直接返回维护页，避免等待第二次上游探测。上游健康响应继续由网关转发，8081 身份入口按原路由优先处理。
+
+将该提交的正式 `MaintenanceHost` 发布包放入断网容器，通过真实端口和独立 Kestrel 上游验收。连续三次静默上游分别于 2.024256、2.004189、2.003592 秒返回 HTTP 503 维护页。上游日志核对共收到三次请求。恢复后 GET 返回 `Healthy`、HEAD 返回 200、8081 返回独立身份夹具响应。65 项维护测试、6,292 项 .NET 单测通过，标准宿主两组件同源，707 个文件摘要一致。16 份证据位于 `deploy/artifacts/maintenance-liveness-budget-6e4636f5.aaJrXS2p`，清单 SHA256 为 `6a06262bb95e160afb7673da7bce7ef999cc85a50d1535df80a585814b9f4581`。继续同提交 CI 和工作站真实升级窗口复验。
