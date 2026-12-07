@@ -79,5 +79,8 @@ public sealed partial class NativeNotificationDispatchTests
         await ContainerUploadHttpTests.ExecuteWorkspaceRetirementInPostgres(options);
         await ContainerUploadHttpTests.RetireWorkspaceOverHttpInPostgres(options);
         await ContainerUploadHttpTests.AdmitWorkspaceSessionsInPostgres(options);
+        // The IDE drain test preserves session history. Seed it after the
+        // migration rollback checks that must reach the older lifecycle guard.
+        await ContainerUploadHttpTests.WorkspaceLifecycleIdeDrainInPostgres(options);
     }
 }
