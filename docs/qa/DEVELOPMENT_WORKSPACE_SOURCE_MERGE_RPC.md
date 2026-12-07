@@ -16,8 +16,10 @@ Agent 1.79 提供 `development.source.merge-preview`。签名绑定所选路径�
 
 生产构建通过真实 Chrome、HTTP 与隔离 PostgreSQL 验证。浏览器测试使用隔离身份和宿主回执夹具，分别核对实际查询参数、回执范围、当前发布基线、320px 暗色布局、错误回执和清除选择后恢复原更新入口。首轮浏览器脚本的摘要定位器未命中，改为直接核对摘要节点后通过。最终截图已查看，隔离容器和网络已清理。项目固定的 Node 24.15.0 通过 75 个文件的 1496 项单测，类型、格式、lint 和生产构建均通过。首轮用系统 Node 26 运行单测时，16 项 storage 测试失败，保留日志。
 
-首轮独立 PostgreSQL 调度套件的 TRX 已核对 1 项执行通过，随后验收脚本因重复的公开阶段标记超过上限而未写成合格回执，临时库及容器均已清理。已修正阶段标记去重，并加入合并预案专用阶段断言，等待复跑回执。
+首轮独立 PostgreSQL 调度套件的 TRX 核对 1 项执行通过，随后验收脚本因重复的公开阶段标记超过上限而未写成合格回执，临时库及容器均已清理。修正阶段标记去重并加入预案专用断言后，精确 `03ee3e8b` 复跑完成。原生测试 1 项执行、1 项通过，记录 118 个不同阶段，专用标记证实实际 HTTP、Unix Socket 与 PostgreSQL 中的 CSRF、工作树回执绑定及实时撤权用例均通过。临时数据库与 SDK 容器清理，外部投递 0。后端全量 6278 项单测通过。
 
 私有浏览器证据包 `deploy/artifacts/development-workspace-source-merge-ui-03ee3e8bc93aa3c6558264a13f9de0dda7f1154d/` 含 14 个文件。清单 SHA-256 为 `2bd4459fb85cfaf4cbe50a5d108d3fadc0a000f82cdde7a387dc0a560aa11ace`，逐文件复验通过。
+
+私有原生复验证据包 `deploy/artifacts/development-workspace-source-merge-native-03ee3e8bc93aa3c6558264a13f9de0dda7f1154d/` 含 3 个文件。清单 SHA-256 为 `c224908dcfd2d999aa05534018368f48884db12445952005d3b3ed33fdcb2672`，逐文件复验通过。
 
 后续验收覆盖按预案摘要发布、事务中断与接续、大工作树性能和实机部署。
