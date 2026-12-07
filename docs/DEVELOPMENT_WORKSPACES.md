@@ -97,7 +97,7 @@ Webhook 引入时沿用签名/防重放/固定仓库约束；本功能可先手�
 | RPC-DEV-003 | Agent 1.64 `development.run` 的 Start / Observe | 绑定空间、运行 ID、环境摘要、受控 argv 和预算。Worker 使用快照中的固定命令，要求 Agent 同时支持签名运行控制 |
 | RPC-DEV-004 | Agent 1.65 `development.run.control` 的 Cancel / Reclaim | 绑定原运行请求和目标 cgroup 身份，只结束或回收对应运行 |
 | RPC-DEV-005 | OpenWorkspaceSession / CloseWorkspaceSession | 类型 IDE/terminal/debug/preview、主体/空间/目标、一次性 capability 和过期 |
-| RPC-DEV-006 | 1.66 支持宿主采集与回执清单，1.67 增加 `development.run.test-artifact.transfer` | 从固定输出槽封存 JUnit/TRX，读取及退役绑定原运行、摘要和字节数。Worker 提交脱敏报告后才退役摘要匹配的原件 |
+| RPC-DEV-006 | 1.66 支持宿主采集与回执清单，1.67 增加 `development.run.test-artifact.transfer`，1.84 增加 `development.run.trx-bundle` | 从固定输出槽封存 JUnit/TRX，多项目 .NET 运行封存最多 64 份 TRX，封装计入 16 MiB 总上限。读取及退役绑定原运行、摘要和字节数。Worker 提交脱敏报告后才退役摘要匹配的原件 |
 | RPC-DEV-007 | ManageWorkspaceLifecycle | 登记空间/计划、start/stop/rebuild/snapshot/delete 枚举及数据保留策略 |
 | RPC-DEV-008 | Agent 1.77内部归档 Start/Observe/Cancel；持久 Plan/确认/Capture/Verify | 原task/archive、完整storage/停机epoch/phase/plan和服务端原capture摘要绑定；单次nonce签名。本地真实PG、准确CI及b46f1bbc标准部署后的真实身份Plan取消/确认/Capture/独立Verify/恢复通过；当前授权、重授权和旧Resume围栏已实现，真实故障/撤权矩阵继续，不能删除源码/释放配额。见[实盘协议](qa/DEVELOPMENT_ARCHIVE_RPC.md)及[持久业务实机证据](qa/DEVELOPMENT_WORKSPACE_ARCHIVE_WORKFLOW.md) |
 

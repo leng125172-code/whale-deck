@@ -26,3 +26,13 @@ Release 默认集成 822 项通过，7 项按原生依赖条件跳过。8 项范
 2026-12-08，用固定 .NET SDK 10.0.402 和离线 xUnit 依赖运行包含两个 `net10.0` 测试项目的同一个解决方案。两个项目分别有 1 个、2 个用例，都实际执行成功。当前 Runner 使用的固定文件名 `trx;LogFileName=tests.trx` 最终只留下 1 个用例。用 `trx` 或 `trx;LogFilePrefix=tests` 各重跑一次，两份文件分别保留 1 个、2 个用例。改为预置一个失败用例后，实际测试退出码为 1，两份 TRX 合计 2 个通过、1 个失败。Microsoft 文档也记录了固定文件名在多目标框架下覆盖结果的行为。 [VSTest 的 dotnet test 文档](https://learn.microsoft.com/zh-cn/dotnet/core/tools/dotnet-test-vstest)
 
 现有 TRX、JUnit、Cobertura 和 LCOV 解析专项共 38 项通过。多项目还需 Runner 封存同次运行的完整有界工件集，Worker 核验、解析后持久化，Vue 与桌面报告读回覆盖所有项目。14 个私有证据文件位于 `deploy/artifacts/development-workspace-multi-trx-baseline.4uhdpghh/`，清单 SHA-256 为 `4010355f90a930f84b1d67b53196c0079fd00bc2fc0a6cf7631155fce62a06fc`。
+
+### 多项目签名采集与持久化
+
+2026-12-08，`16a8e03f` 通过 Agent 1.84 协商多项目采集能力。新任务将固定测试命令写进运行快照，VSTest 按前缀生成独立 TRX，项目和目标框架按顺序执行。宿主将固定输出槽内最多 64 份 TRX 按确定顺序封存为一个有界工件，16 MiB 上限包括封装开销。Worker 复用原有签名下载、摘要验证、透明的解析状态与报告提交后的退役流程。原单份 TRX 和旧运行快照仍可读取。[VSTest 日志文件命名](https://github.com/microsoft/vstest/blob/main/docs/commandline.md#loggers-data-collection-and-results)
+
+真实签名 KVM 在 IDE 和两路预览仍在线时运行包含两个 .NET 测试项目的解决方案。正例返回 2 通过，预置失败组返回 1 通过、1 失败。两组都经签名 Agent 完整读回，原始包与宿主回执 SHA-256 一致。重复退役幂等，退役后的读取被拒绝。Chrome、签名调试、两次 Node.js 报告和重建 IDE 的整套 13 项回归通过。首轮夹具在正例退役后仍尝试读取旧的单份 XML，复验更新了断言并保留失败日志。
+
+独立 PostgreSQL 18.6 回归执行 1 项并通过，125 个阶段包含真实 HTTP 入队、汇总持久化、授权下载、撤权和工件退役。该持久化回归使用双 TRX 测试工件。首轮回归误把有全局报告权限的管理员当成拒绝用例，复验改用已撤去分组授权的开发者。另通过 6,281 项后端单测和 33 项隔离宿主专项检查。23 个私有文件位于 `deploy/artifacts/development-multi-trx-16a8e03f.pcyy7i8r/`，清单 SHA-256 为 `e64251de0e2df05db38bfb97a8faae0dc4314929a80fd748f46aadaa88c8c47d`。
+
+`e2e7f3dd` 修正宿主标准发布的文件归属。使用普通工作站账号按同一标准脚本生成 Agent、MaintenanceHost 和固定 umoci，708 个文件的校验和全部通过，两个实际程序报告的源码提交一致。初次普通账号构建产物的两个 `appsettings.json` 归容器 root 持有，导致发布脚本在生成校验清单时退出。修复后的标准流程直接完成产物生成与复核。多项目报告仍待物理工作站安装态验收。
