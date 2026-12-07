@@ -200,6 +200,37 @@ class DevelopmentSourceTests(unittest.TestCase):
                 with self.assertRaises((source.SourceError, files.Rejected)):
                     self.extract(body, fmt, directory)
 
+    def test_accepts_only_leading_git_commit_comments_for_source_imports(self):
+        entries = [('src/main.py', tarfile.REGTYPE, 0o600, b'print(42)\n')]
+        plain = tar_bytes(entries)
+
+        def global_header(payload):
+            header = tarfile.TarInfo('pax_global_header')
+            header.type = tarfile.XGLTYPE
+            header.size = len(payload)
+            return header.tobuf(format=tarfile.USTAR_FORMAT) + payload + bytes(-len(payload) % tarfile.BLOCKSIZE)
+
+        with tempfile.TemporaryDirectory() as directory:
+            expected = self.extract(plain, 'tar', directory)
+        for length, fmt in ((40, 'tar'), (64, 'tar.gz')):
+            with self.subTest(length=length, format=fmt), tempfile.TemporaryDirectory() as directory:
+                decorated = global_header(f'{12 + length} comment='.encode() + b'ab' * (length // 2) + b'\n') + plain
+                data = gzip.compress(decorated) if fmt == 'tar.gz' else decorated
+                self.assertEqual(expected, self.extract(data, fmt, directory))
+                with tempfile.NamedTemporaryFile() as staged:
+                    staged.write(data)
+                    staged.flush()
+                    with self.assertRaisesRegex(files.Rejected, 'FILES_ARCHIVE_SPECIAL_OBJECT'):
+                        archive.TreeArchive(files, None).inspect(staged.fileno(), fmt)
+        comment = b'52 comment=' + b'a' * 40 + b'\n'
+        leading = global_header(comment)
+        for decorated in (global_header(b'52 comment=' + b'n' * 40 + b'\n') + plain,
+                          global_header(comment + b'17 path=override\n') + plain,
+                          plain[:1024] + leading + plain[1024:], leading + leading + plain):
+            with self.subTest(archive_length=len(decorated)), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(source.SourceError, 'WORKSPACE_SOURCE_TAR_INVALID'):
+                    self.extract(decorated, 'tar', directory)
+
     def test_entry_size_expansion_limit_and_trailing_zip_bytes(self):
         sparse = b'0' * (1024 * 1024)
         cases = [

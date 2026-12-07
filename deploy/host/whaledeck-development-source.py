@@ -45,6 +45,7 @@ TEXT_DIFF_REQUEST_BYTES = 10 * 1024
 MERGE_REQUEST_BYTES = 24 * 1024
 MERGE_PATH_LIMIT = 32
 DIGEST = re.compile(r'[a-f0-9]{64}\Z')
+GIT_ARCHIVE_COMMENT = re.compile(rb'(?:52 comment=[a-f0-9]{40}|76 comment=[a-f0-9]{64})\n')
 TOKEN = re.compile(
     rb'-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|'
     rb'gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}|'
@@ -517,6 +518,13 @@ def extract_tar(archive_module, descriptor, fmt, tree, maximum):
     class SourceTar(archive_module.TreeArchive):
         def path(self, name, directory):
             return source_path(self.f, name, directory)
+
+        def leading_global_pax(self, header):
+            # Git writes this informational commit ID before ordinary entries.
+            # It does not supply provenance or change any member metadata.
+            if header.name == 'pax_global_header' and header.size in (52, 76):
+                return GIT_ARCHIVE_COMMENT
+            return None
 
     reader = SourceTar(tree.files, None, max_bytes=maximum, max_archive_bytes=MAX_ARCHIVE,
                        max_entries=MAX_ENTRIES, max_depth=32)

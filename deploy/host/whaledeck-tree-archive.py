@@ -116,6 +116,9 @@ class TreeArchive:
             values[key] = value; position = end
         return values
 
+    def leading_global_pax(self, header):
+        return None
+
     def create(self, command, manifest_sha256, output, archive_format='tar.gz'):
         self.format(archive_format); check = self.guard()
         inventory_engine = self.manifest_type(self.f, max_entries=self.max_entries, max_bytes=self.max_bytes,
@@ -256,7 +259,8 @@ class TreeArchive:
                     if headers > self.max_entries * 2 + 8: self.reject('FILES_TREE_ENTRY_LIMIT')
                     try: info = tarfile.TarInfo.frombuf(block, encoding='utf-8', errors='strict')
                     except (tarfile.HeaderError, UnicodeError, ValueError): self.reject('FILES_ARCHIVE_CORRUPT')
-                    if info.type in (tarfile.XHDTYPE, tarfile.GNUTYPE_LONGNAME):
+                    global_pax = self.leading_global_pax(info) if headers == 1 and info.type == tarfile.XGLTYPE else None
+                    if global_pax is not None or info.type in (tarfile.XHDTYPE, tarfile.GNUTYPE_LONGNAME):
                         if pending or not 0 < info.size <= self.MEMBER_METADATA: self.reject('FILES_ARCHIVE_METADATA_LIMIT')
                         payload = exact(stream, (info.size + 511) // 512 * 512)
                         if any(payload[info.size:]): self.reject('FILES_ARCHIVE_CORRUPT')
@@ -264,6 +268,8 @@ class TreeArchive:
                         if metadata_bytes > self.MAX_METADATA: self.reject('FILES_ARCHIVE_METADATA_LIMIT')
                         if info.type == tarfile.XHDTYPE:
                             pending = self.pax(payload[:info.size])
+                        elif global_pax is not None:
+                            if not global_pax.fullmatch(payload[:info.size]): self.reject('FILES_ARCHIVE_METADATA_INVALID')
                         else:
                             # GNU long names are one bounded UTF-8 string, not
                             # permission to process long links/sparse/global
