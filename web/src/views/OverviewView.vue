@@ -19,6 +19,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import TelemetryChart from '@/components/overview/TelemetryChart.vue'
+import { copyText } from '@/services/clipboard'
 import {
   createEmptyWorkstationOverview,
   fetchWorkstationOverview,
@@ -174,18 +175,7 @@ function showDeferredAction(action: 'details' | 'install' | 'manage', app: Recom
 
 async function copySystemValue(label: string, value: string) {
   try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value)
-    } else {
-      const textarea = document.createElement('textarea')
-      textarea.value = value
-      textarea.style.position = 'fixed'
-      textarea.style.opacity = '0'
-      document.body.appendChild(textarea)
-      textarea.select()
-      document.execCommand('copy')
-      textarea.remove()
-    }
+    await copyText(value)
     ElMessage.success(`${label}已复制`)
   } catch {
     ElMessage.error(`${label}复制失败`)

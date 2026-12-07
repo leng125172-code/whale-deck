@@ -729,6 +729,18 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
   page,
 }, info) => {
   const state = await fixture(page)
+  const reproduction = 'node --test --test-reporter=spec --test-reporter-destination=stderr'
+  state.reportJson = JSON.stringify({
+    ...report,
+    reproduction: {
+      runtime: 'node',
+      task: 'test',
+      script: reproduction,
+      cpuMillis: 1000,
+      memoryMiB: 2048,
+      deadlineSeconds: 180,
+    },
+  })
   await page.goto(workspacePath)
   await expect(page.getByText('暂无可见的开发空间')).toBeVisible()
   await page.getByRole('link', { name: '登记开发空间', exact: true }).click()
@@ -760,8 +772,13 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
   await page.getByRole('link', { name: '运行报告', exact: true }).click()
   await expect(page.getByRole('heading', { name: '运行报告' })).toBeVisible()
   await expect(page.getByText('已取消', { exact: true })).toBeVisible()
+  await expect(page.locator('.reproduction-command')).toHaveText(reproduction)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: '复制复现命令', exact: true }).click()
+  await expect(page.getByText('复现命令已复制', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(reproduction)
   for (const [label, extension, expected] of [
-    ['JSON', 'json', json],
+    ['JSON', 'json', state.reportJson],
     ['Markdown', 'md', markdown],
   ]) {
     const download = page.waitForEvent('download')
@@ -793,6 +810,7 @@ test('guards the workspace and verifies delegated report downloads on a narrow v
   state.badDigest = false
   await page.getByRole('button', { name: '重新读取' }).click()
   await expect(page.getByText('运行结论')).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制复现命令', exact: true })).toHaveCount(0)
   const viewport = await page.evaluate(() => ({
     width: window.innerWidth,
     content: document.documentElement.scrollWidth,

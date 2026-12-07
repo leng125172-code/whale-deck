@@ -309,6 +309,13 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal("Complete", await Stage(coverageRun.RunId));
             var reportPath = $"{path}/{coverageRun.RunId:D}/report";
             var reportJson = await developer.GetFromJsonAsync<JsonElement>(reportPath + "/json");
+            var reproduction = reportJson.GetProperty("reproduction");
+            Assert.Equal(runtime, reproduction.GetProperty("runtime").GetString());
+            Assert.Equal("test", reproduction.GetProperty("task").GetString());
+            var script = Assert.IsType<string>(reproduction.GetProperty("script").GetString());
+            Assert.Contains("wd_result_dir=\"$(mktemp -d)\"", script);
+            Assert.DoesNotContain("/tmp/whaledeck-results", script);
+            Assert.Contains(runtime == "node" ? "--test-reporter=lcov" : "--collect 'XPlat Code Coverage'", script);
             var observed = reportJson.GetProperty("diagnostics").GetProperty("observations");
             Assert.Equal(2_000_000, observed.GetProperty("outputBytes").GetInt64());
             Assert.True(observed.GetProperty("scanLimited").GetBoolean());
@@ -353,6 +360,9 @@ public sealed partial class ContainerUploadHttpTests
             }
             Assert.DoesNotContain("coverage-fixture-private", reportJson.GetRawText());
             var markdown = await developer.GetStringAsync(reportPath + "/markdown");
+            Assert.Contains("## 空间内复现", markdown);
+            Assert.Contains(script, markdown);
+            Console.WriteLine($"WORKSPACE_REPRODUCTION_{runtime.ToUpperInvariant()}={Convert.ToBase64String(Encoding.UTF8.GetBytes(script))}");
             Assert.Contains("覆盖率工件", markdown);
             Assert.Contains("行覆盖", markdown);
             Assert.Contains("运行诊断", markdown);
@@ -394,6 +404,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-diagnostic-locations-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-stack-frames-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-node-stack-frames-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-reproduction-real-http-postgres-export");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();

@@ -122,6 +122,14 @@ export interface RunReport {
     changedDuringRun?: boolean | null
   }
   environment: { digest: string; version: number }
+  reproduction?: {
+    runtime: string
+    task: string
+    script: string
+    cpuMillis: number
+    memoryMiB: number
+    deadlineSeconds: number
+  }
   diagnostics?: {
     observations: {
       outputBytes: number

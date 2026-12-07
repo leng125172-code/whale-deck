@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElCard } from 'element-plus'
+import { ElCard, ElMessage } from 'element-plus'
 import { ApiError } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
+import { copyText } from '@/services/clipboard'
 import {
   readRunReport,
   workspaceError,
@@ -111,6 +112,17 @@ async function download(format: RunReportFormat) {
   }
 }
 
+async function copyReproduction() {
+  const script = report.value?.reproduction?.script
+  if (!script) return
+  try {
+    await copyText(script)
+    ElMessage.success('复现命令已复制')
+  } catch {
+    ElMessage.error('剪贴板不可用，请选中命令手动复制。')
+  }
+}
+
 const states: Record<string, string> = {
   Succeeded: '成功',
   Failed: '失败',
@@ -212,6 +224,22 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
           <el-button :disabled="downloading" @click="download('markdown')">下载 Markdown</el-button>
           <el-button :disabled="downloading" @click="download('diagnostics')">下载诊断包</el-button>
         </div>
+      </el-card>
+
+      <el-card v-if="report.reproduction" shadow="never">
+        <template #header><strong>空间内复现</strong></template>
+        <p>核对源码指纹与环境摘要后，从开发空间根目录执行。</p>
+        <dl>
+          <dt>原任务</dt>
+          <dd>{{ report.reproduction.runtime }} · {{ report.reproduction.task }}</dd>
+          <dt>原任务预算</dt>
+          <dd>
+            {{ report.reproduction.cpuMillis }} 毫核 · {{ report.reproduction.memoryMiB }} MiB ·
+            {{ report.reproduction.deadlineSeconds }} 秒
+          </dd>
+        </dl>
+        <pre class="reproduction-command"><code>{{ report.reproduction.script }}</code></pre>
+        <el-button @click="copyReproduction">复制复现命令</el-button>
       </el-card>
 
       <el-card v-if="report.diagnostics" shadow="never">
@@ -343,6 +371,13 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
 .diagnostic-locations {
   margin: 0;
   padding-inline-start: 1em;
+}
+.reproduction-command {
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--el-fill-color-light);
+  border-radius: var(--el-border-radius-base);
 }
 .report-test p {
   flex-basis: 100%;

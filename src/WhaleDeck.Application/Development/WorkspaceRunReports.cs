@@ -48,6 +48,8 @@ public sealed record WorkspaceReportStep(
         ? (decimal)(end - start).Ticks / TimeSpan.TicksPerMillisecond : null;
 }
 public sealed record WorkspaceReportDiagnostics(WorkspaceRunnerDiagnostics? Observations);
+public sealed record WorkspaceReportReproduction(string Runtime, string Task, string Script,
+    int CpuMillis, int MemoryMiB, int DeadlineSeconds);
 public sealed record WorkspaceRunReport(
     int SchemaVersion, Guid WorkspaceId, Guid RunId, Guid JobId, string TraceId, string ActorSubject,
     DateTimeOffset StartedAtUtc, DateTimeOffset FinalizedAtUtc, DateTimeOffset RetainUntilUtc,
@@ -56,6 +58,8 @@ public sealed record WorkspaceRunReport(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkspaceReportDiagnostics? Diagnostics { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceReportReproduction? Reproduction { get; init; }
 }
 
 /// <summary>Composes a report from the scheduler's finalized run snapshot and trusted artifact registration.</summary>

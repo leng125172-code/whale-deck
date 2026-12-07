@@ -120,6 +120,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
         var now = clock.GetUtcNow();
         var receipt = claim.Receipt is null ? null : JsonSerializer.Serialize(claim.Receipt, Json);
         var baseline = claim.Execution.Command.SourceBaseline is { } source ? JsonSerializer.Serialize(source, Json) : null;
+        var arguments = JsonSerializer.Serialize(claim.Execution.Command.Arguments, Json);
         return db.Database.SqlQuery<Guid>($"""
             SELECT job.id AS "Value"
             FROM development_workspace_runs run
@@ -130,6 +131,12 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
               AND run.snapshot_json -> 'workspace' ->> 'environmentSha256' = {report.Environment.Digest}
               AND (run.snapshot_json -> 'workspace' ->> 'version')::bigint = {report.Environment.Version}
               AND (run.snapshot_json -> 'command' ->> 'reportRetentionDays')::integer = {claim.Execution.Command.ReportRetentionDays}
+              AND run.runtime = {claim.Execution.Run.Runtime} AND run.task = {claim.Execution.Run.Task}
+              AND run.snapshot_json -> 'command' -> 'arguments' = CAST({arguments} AS jsonb)
+              AND (run.snapshot_json -> 'command' ->> 'cpuMillis')::integer = {claim.Execution.Command.CpuMillis}
+              AND (run.snapshot_json -> 'command' ->> 'memoryMiB')::integer = {claim.Execution.Command.MemoryMiB}
+              AND (run.snapshot_json -> 'command' ->> 'deadlineSeconds')::integer = {claim.Execution.Command.DeadlineSeconds}
+              AND COALESCE((run.snapshot_json -> 'command' ->> 'useCoverage')::boolean, false) = {claim.Execution.Command.UseCoverage}
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureSource')::boolean, false) = {claim.Execution.Command.CaptureSource}
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureDiagnostics')::boolean, false) = {claim.Execution.Command.CaptureDiagnostics}
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureDiagnosticLocations')::boolean, false) = {claim.Execution.Command.CaptureDiagnosticLocations}
@@ -153,6 +160,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
             report.TraceId != execution.Actor.TraceId || report.ActorSubject != execution.Actor.Subject ||
             report.Outcome != WorkspaceRunReportPipeline.Outcome(execution.Run) || report.ExitCode != claim.Receipt?.RuntimeExitCode ||
             report.Source != WorkspaceRunReportPipeline.Source(claim) ||
+            report.Reproduction != WorkspaceRunReportPipeline.Reproduction(claim) ||
             JsonSerializer.Serialize(report.Diagnostics, Json) != JsonSerializer.Serialize(WorkspaceRunReportPipeline.Diagnostics(claim), Json) ||
             retentionDays != execution.Command.ReportRetentionDays)
             throw new ArgumentException("WORKSPACE_REPORT_STORAGE_EVIDENCE_INVALID");

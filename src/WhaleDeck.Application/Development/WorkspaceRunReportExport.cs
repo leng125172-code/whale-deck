@@ -88,6 +88,17 @@ public static class WorkspaceRunReportExport
         foreach (var tool in report.Environment.Tools)
             Field(output, "工具 " + Code(tool.Name), tool.Version);
 
+        if (report.Reproduction is { } reproduction)
+        {
+            output.Append("\n## 空间内复现\n\n请核对上面的源码指纹和环境摘要，再从开发空间根目录执行。\n\n");
+            Field(output, "运行时", reproduction.Runtime);
+            Field(output, "任务类型", reproduction.Task);
+            Field(output, "原任务 CPU 毫核", Number(reproduction.CpuMillis));
+            Field(output, "原任务内存 MiB", Number(reproduction.MemoryMiB));
+            Field(output, "原任务超时秒", Number(reproduction.DeadlineSeconds));
+            output.Append("\n```sh\n").Append(reproduction.Script).Append("\n```\n");
+        }
+
         output.Append("\n## 步骤与测试\n");
         if (report.Steps.IsEmpty) output.Append("\n暂无步骤记录。\n");
         foreach (var step in report.Steps)

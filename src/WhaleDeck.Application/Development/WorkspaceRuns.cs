@@ -42,6 +42,10 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     private static readonly string[] DotnetBundleArguments =
         ["/usr/share/dotnet/dotnet", "test", "--results-directory", "/tmp/whaledeck-results",
             "--logger", "trx;LogFilePrefix=tests", "-maxcpucount:1", "-p:TestTfmsInParallel=false", "--disable-build-servers"];
+    private static readonly string[] DotnetTestArguments =
+        ["/usr/share/dotnet/dotnet", "test", "--results-directory", "/tmp/whaledeck-results", "--logger", "trx;LogFileName=tests.trx"];
+    private static readonly string[] LegacyDotnetTestArguments =
+        [.. DotnetTestArguments[..2], "--no-restore", .. DotnetTestArguments[2..]];
 
     public Task<WorkspaceRunView> EnqueueAsync(TerminalActor actor, Guid id, Guid key, WorkspaceRunInput input, CancellationToken token) =>
         EnqueueCoreAsync(actor, id, key, input, token);
@@ -146,8 +150,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         ("node", "test") => NodeTestArguments(useCoverage, nodeStackFrames),
         ("dotnet", "build") => ["/usr/share/dotnet/dotnet", "build"],
         ("dotnet", "test") when useTrxBundle => [.. DotnetBundleArguments],
-        ("dotnet", "test") => ["/usr/share/dotnet/dotnet", "test", "--results-directory",
-            "/tmp/whaledeck-results", "--logger", "trx;LogFileName=tests.trx"],
+        ("dotnet", "test") => [.. DotnetTestArguments],
         ("code-server", "ide") => ["/usr/bin/code-server", "--socket", "/tmp/whaledeck-ide/ide.sock",
             "--socket-mode", "0600", "--auth", "none", "--disable-telemetry", "--disable-update-check",
             "--disable-proxy", "--disable-file-downloads", "--user-data-dir", "/tmp/whaledeck-code-server/data",
@@ -163,5 +166,45 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         if (coverage) arguments.AddRange(["--test-reporter=lcov", "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov"]);
         if (stackFrames) arguments.AddRange(["--test-reporter=spec", "--test-reporter-destination=stderr"]);
         return [.. arguments];
+    }
+
+    internal static WorkspaceReportReproduction? Reproduction(WorkspaceRunView run, WorkspaceRunCommand command)
+    {
+        if (run.RunId != command.RunId || run.Runtime != command.Runtime ||
+            command.CpuMillis is < 100 or > 64000 || command.MemoryMiB is < 128 or > 1048576 ||
+            command.DeadlineSeconds is < 1 or > 3600 || command.Arguments is not { Length: > 0 })
+            return null;
+
+        var input = new WorkspaceRunInput(run.Runtime, run.Task);
+        var approved = input switch
+        {
+            { Runtime: "node", Task: "test" } => command.Arguments.SequenceEqual(
+                Arguments(input, useCoverage: command.UseCoverage, nodeStackFrames: command.CaptureStackFrames)),
+            { Runtime: "dotnet", Task: "build" } => !command.UseCoverage && command.Arguments.SequenceEqual(Arguments(input)),
+            { Runtime: "dotnet", Task: "test" } when command.UseCoverage =>
+                command.Arguments.SequenceEqual(Arguments(input, useCoverage: true)),
+            { Runtime: "dotnet", Task: "test" } => command.Arguments.SequenceEqual(DotnetTestArguments) ||
+                command.Arguments.SequenceEqual(DotnetBundleArguments) || command.Arguments.SequenceEqual(LegacyDotnetTestArguments),
+            _ => false
+        };
+        if (!approved) return null;
+
+        var tool = run.Runtime == "dotnet"
+            ? FormattableString.Invariant($"DOTNET_PROCESSOR_COUNT={(command.CpuMillis + 999) / 1000} dotnet")
+            : "node";
+        var invocation = tool + " " + string.Join(' ', command.Arguments.Skip(1).Select(ShellArgument));
+        var script = run.Task == "test"
+            ? "(\n  set -e\n  wd_result_dir=\"$(mktemp -d)\"\n  printf '%s\\n' \"$wd_result_dir\"\n  " + invocation + "\n)"
+            : invocation;
+        return new(run.Runtime, run.Task, script, command.CpuMillis, command.MemoryMiB, command.DeadlineSeconds);
+
+        static string ShellArgument(string argument) => argument switch
+        {
+            "/tmp/whaledeck-results" => "\"$wd_result_dir\"",
+            "--test-reporter-destination=/tmp/whaledeck-results/tests.xml" => "--test-reporter-destination=\"$wd_result_dir/tests.xml\"",
+            "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov" => "--test-reporter-destination=\"$wd_result_dir/coverage.lcov\"",
+            _ when argument.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '=') => argument,
+            _ => "'" + argument.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'"
+        };
     }
 }

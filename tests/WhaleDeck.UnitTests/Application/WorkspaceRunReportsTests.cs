@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using WhaleDeck.Application.Development;
+using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.UnitTests.Application;
 
@@ -14,6 +15,38 @@ public sealed class WorkspaceRunReportsTests
           <testcase name="hidden-case"><failure>private-stack</failure></testcase>
         </testsuite>
         """;
+
+    [Theory]
+    [InlineData("node", "test", true, "--test-reporter-destination=\"$wd_result_dir/coverage.lcov\"")]
+    [InlineData("dotnet", "test", true, "--collect 'XPlat Code Coverage'")]
+    [InlineData("dotnet", "build", false, "DOTNET_PROCESSOR_COUNT=2 dotnet build")]
+    public void ReproductionUsesOnlyTheApprovedRunArguments(string runtime, string task, bool coverage, string expected)
+    {
+        var ids = Run();
+        var view = new WorkspaceRunView(ids.RunId, ids.WorkspaceId, runtime, task, "Failed", "TaskFailed",
+            Start, Start.AddSeconds(1), false, null, "Failed");
+        var workspace = new WorkspaceDefinition(ids.WorkspaceId, "qa-report", ids.ActorSubject, "qa-root",
+            WorkspaceStorageAllocation.Allocated, 1, new(1500, 2048, 4096), new(1, []), ids.Environment.Digest, Start);
+        var command = WorkspaceRuns.BindCommand(ids.RunId, workspace, new(runtime, task), 14, useCoverage: coverage,
+            captureDiagnostics: true, captureDiagnosticLocations: runtime == "dotnet", captureStackFrames: runtime == "node");
+        var actor = new TerminalActor(ids.ActorSubject, null, [], new string('b', 64), ids.TraceId, null);
+        var execution = new WorkspaceRunClaim(view, workspace, actor, Guid.NewGuid(), command, Start);
+        var claim = new WorkspaceRunReportClaim(execution, "Collect", null);
+        var reproduction = Assert.IsType<WorkspaceReportReproduction>(WorkspaceRunReportPipeline.Reproduction(claim));
+        Assert.Equal(runtime, reproduction.Runtime);
+        Assert.Equal(task, reproduction.Task);
+        Assert.Equal(1500, reproduction.CpuMillis);
+        Assert.Equal(2048, reproduction.MemoryMiB);
+        Assert.Equal(WorkspaceRuns.DeadlineSeconds, reproduction.DeadlineSeconds);
+        Assert.Contains(expected, reproduction.Script, StringComparison.Ordinal);
+        Assert.DoesNotContain("/tmp/whaledeck-results", reproduction.Script, StringComparison.Ordinal);
+        if (task == "test") Assert.Contains("wd_result_dir=\"$(mktemp -d)\"", reproduction.Script, StringComparison.Ordinal);
+        if (runtime == "node") Assert.Contains("--test-reporter-destination=stderr", reproduction.Script, StringComparison.Ordinal);
+
+        var unexpected = execution with { Command = command with { Arguments = [.. command.Arguments, "unapproved-fixture-value"] } };
+        Assert.Null(WorkspaceRunReportPipeline.Reproduction(claim with { Execution = unexpected }));
+        Assert.Null(WorkspaceRunReportPipeline.Reproduction(claim with { Execution = execution with { Run = view with { RunId = Guid.NewGuid() } } }));
+    }
 
     [Fact]
     public async Task JoinsExactStepAndArtifactAndExportsSameTerminalFacts()

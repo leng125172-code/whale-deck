@@ -145,6 +145,7 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
         return report with
         {
             Diagnostics = Diagnostics(claim),
+            Reproduction = Reproduction(claim),
             Steps = collectionSha256 is null ? report.Steps : [report.Steps[0] with { CollectionSha256 = collectionSha256 }]
         };
 
@@ -157,6 +158,9 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
 
     public static WorkspaceReportDiagnostics? Diagnostics(WorkspaceRunReportClaim claim) =>
         claim.Execution.Command.CaptureDiagnostics ? new(claim.Receipt?.Diagnostics) : null;
+
+    public static WorkspaceReportReproduction? Reproduction(WorkspaceRunReportClaim claim) =>
+        WorkspaceRuns.Reproduction(claim.Execution.Run, claim.Execution.Command);
 
     public static WorkspaceReportSource Source(WorkspaceRunReportClaim claim)
     {
