@@ -105,6 +105,14 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 
 13 份私有证据位于 `deploy/artifacts/development-workspace-diagnostic-locations-aa5da96b.g1GB7KX0`，清单 SHA256 为 `6814925ff671c5891d8a69a82965c87764428c650cdd9087d7c4e18927cd3e80`。
 
+### 编译位置版的工作站更新
+
+`aa5da96b` 的同提交 CI 13 项通过。工作站标准维护单元实际运行并正常退出，六个组件与 HTTP 回传来源均匹配，11 个核心容器健康，8 个数据库平台依赖实例和维护边界保持。600 个维护采样无连接错误及超过 3 秒的响应，其中 20 个样本为维护期间的 HTTP 503。 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47910981580)
+
+首轮安装态编译验收在注册阶段被容量检查拒绝。API 日志记录 `WORKSPACE_REGISTRATION_CAPACITY`，只读总量核对确认 8,000 毫核登记预算已满。两个临时验收身份已清理，保留失败记录。另行通过产品归档与退役流程处理已完成的合成 QA 空间，以校验保留报告并释放预算。
+
+7 份部署证据位于 `deploy/artifacts/development-workspace-diagnostic-locations-release-aa5da96b.tZT2GtVE`，清单 SHA256 为 `d5904c5ff880894437580192aa89a3b6817a26f80843adad55c35c82aa2bf13d`。
+
 ## .NET 异常栈中的源码位置
 
 `ded5d1cd` 的 Agent 1.89 在签名请求授权后，从工作负载输出保留最多八处经工作树校验的相对文件和行号。报告按观察顺序显示位置并单独标记截断，输出正文、方法名和参数留在采集范围之外。工作树位置继续使用现有报告访问权限。
