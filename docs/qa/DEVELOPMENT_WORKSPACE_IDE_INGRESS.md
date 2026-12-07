@@ -75,3 +75,11 @@ Runner 只在独立、有容量上限的注册挂载内准备 Socket。内核对
 Chrome 经仅绑定工作站回环的验收转发进入实际登记的 Unix Socket。信任隔离夹具目录后，从集成终端在项目配额工作树写入回执。来宾读回 `10001 /dev/pts/0`，确认文件所有者为 UID 10001，且当时仍运行的测试命令位于该 IDE 的 cgroup。工作负载活跃时，宿主拒绝直接停用。随后签名取消回收终端进程、cgroup、Socket、登记和 bundle。停用重试成功，原工作树内容保持。Chrome 与 QEMU 均正常退出，回环转发关闭。转发只用于这次 KVM 验收。工作站安装态的 HTTPS Gateway 与真实 Authentik 联测仍待进行。
 
 本地 Runner 测试实际通过 16 项，5 项依赖宿主特权的用例跳过。独立容器加载相同 seccomp 配置，镜像随包 node-pty 启动后也返回 UID 10001 和 `/dev/pts/0`。修正了浏览器夹具未等待目录信任弹窗、来宾在终端写完前读到空回执的问题。私有证据位于 `deploy/artifacts/development-workspace-ide-pty-59b60440dc338ef5c8c7e2258c366d9de66f4f3b/`。21 个文件通过 SHA-256 核验，清单摘要为 `85488b5e086b34330a41f5e56d6e123931997ed639fbd35b6de9aa1cfe8c9435`。[候选提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47815352156)
+
+## Node.js 启动和附加调试的 KVM 验收
+
+用 `33f9005b` 复验签名 Agent、systemd/runc、固定摘要 code-server 和实际 ext4 项目配额工作树。Chrome 通过工作站回环的验收转发进入登记的 Unix Socket。镜像随包 JavaScript 调试器启动 Node.js 进程，Chrome 在手动设置的断点处暂停，单步后写入仍未发生，继续后由来宾独立读回结果 `42` 和 UID `10001`。
+
+附加测试先从集成终端启动 Node.js，再从 Chrome 选择附加配置。来宾先观察到工作负载回环监听，随后确认该命名空间内的 Inspector 连接就绪，浏览器才触发目标代码。程序在源码的 `debugger` 语句处暂停，单步移动后继续执行，来宾再次读回 `42` 和 UID `10001`。Chrome 验证 IDE 的两个代理路径均返回 403。Inspector 监听只出现在该工作负载的网络命名空间。签名取消回收实际调试进程、cgroup 和 Socket，宿主随后完成停用，原工作树内容通过核对。Chrome 和 QEMU 均正常退出，验收转发已关闭。
+
+首轮附加在确认断点前就执行了目标代码，后续夹具增加了连接就绪门槛和源码暂停点。浏览器探针也修正了点击编辑器装饰层及瞬时不可见时读取暂停位置的问题。20 份私有证据文件位于 `deploy/artifacts/development-workspace-ide-node-debug-33f9005b5ba0dba7d7b29c638ed61f4eb8f8eb8b/`，SHA-256 清单摘要为 `867011f8c1c1577d212faac257644c41ecf35886b574612721e891a548abbd3c`。终端修复提交 `59b60440` 的 13 项 CI 任务均通过。物理工作站、真实 Authentik、本地 IDE、.NET/Python 调试和私有预览仍待验收。[终端修复 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47815352156)
