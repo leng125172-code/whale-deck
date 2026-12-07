@@ -13,7 +13,7 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
         {
             AgentVersion = typeof(AgentGrpcService).Assembly.GetName().Version?.ToString() ?? "0.1.0",
             ProtocolMajor = 1,
-            ProtocolMinor = DevelopmentSourceBinding.MergeReceiptProtocolMinor,
+            ProtocolMinor = DevelopmentRunnerBinding.IdeProtocolMinor,
             OperatingSystem = System.Runtime.InteropServices.RuntimeInformation.OSDescription
         };
         response.Capabilities.AddRange([
@@ -24,6 +24,7 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
             DevelopmentRunnerBinding.ReportCapability,
             DevelopmentRunnerBinding.ArtifactTransferCapability,
             DevelopmentRunnerBinding.RestoreCapability,
+            DevelopmentRunnerBinding.IdeCapability,
             DevelopmentLifecycleBinding.Capability,
             DevelopmentArchiveBinding.Capability,
             DevelopmentRetirementBinding.Capability,

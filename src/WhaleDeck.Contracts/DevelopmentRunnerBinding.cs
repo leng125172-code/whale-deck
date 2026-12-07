@@ -15,11 +15,13 @@ public static partial class DevelopmentRunnerBinding
     public const uint ReportProtocolMinor = 66;
     public const uint ArtifactTransferProtocolMinor = 67;
     public const uint RestoreProtocolMinor = 75;
+    public const uint IdeProtocolMinor = 82;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
     public const string ArtifactTransferCapability = "development.run.test-artifact.transfer";
     public const string RestoreCapability = "development.run.dotnet-restore";
+    public const string IdeCapability = "development.run.ide";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -48,6 +50,9 @@ public static partial class DevelopmentRunnerBinding
 
     public static bool SupportsRestore(CapabilitiesResponse value) => IsSupported(value) &&
         value.ProtocolMinor >= RestoreProtocolMinor && value.Capabilities.Contains(RestoreCapability);
+
+    public static bool SupportsIde(CapabilitiesResponse value) => IsSupported(value) &&
+        value.ProtocolMinor >= IdeProtocolMinor && value.Capabilities.Contains(IdeCapability);
 
     public static bool IsSupported(CapabilitiesResponse value, string method = Start) => value.ProtocolMajor == 1 &&
         value.ProtocolMinor >= ProtocolMinor && value.Capabilities.Contains(Capability) &&

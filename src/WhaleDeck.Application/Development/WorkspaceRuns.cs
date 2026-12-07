@@ -78,7 +78,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
 
     public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays) =>
         new(runId, input.Runtime, Arguments(input), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
-            DeadlineSeconds, RequireControl: true, ReportRetentionDays: retentionDays);
+            input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
+            ReportRetentionDays: input.Task == "ide" ? null : retentionDays);
 
     private static string[] Arguments(WorkspaceRunInput input) => (input.Runtime, input.Task) switch
     {
@@ -87,6 +88,10 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         ("dotnet", "build") => ["/usr/share/dotnet/dotnet", "build"],
         ("dotnet", "test") => ["/usr/share/dotnet/dotnet", "test", "--results-directory",
             "/tmp/whaledeck-results", "--logger", "trx;LogFileName=tests.trx"],
+        ("code-server", "ide") => ["/usr/bin/code-server", "--socket", "/tmp/whaledeck-ide/ide.sock",
+            "--socket-mode", "0600", "--auth", "none", "--disable-telemetry", "--disable-update-check",
+            "--disable-proxy", "--disable-file-downloads", "--user-data-dir", "/tmp/whaledeck-code-server/data",
+            "--extensions-dir", "/tmp/whaledeck-code-server/extensions", "/work"],
         _ => throw new ArgumentException("WORKSPACE_RUN_TASK_INVALID")
     };
 }

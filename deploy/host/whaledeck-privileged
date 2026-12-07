@@ -193,6 +193,7 @@ case "$action" in
   development-run-start|development-run-observe|development-run-cancel|development-run-reclaim|development-run-readtest|development-run-retiretest)
     [[ ${2:-} =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     runner_mode=service-${action##*-}
+    runner_write_paths=/var/lib/whaledeck-development
     runner_properties=(--property=RuntimeMaxSec=15 --property=TasksMax=4 --property=MemoryMax=96M
       --property=ProtectControlGroups=yes --property=RestrictNamespaces=yes
       --property=CapabilityBoundingSet=CAP_SYS_ADMIN --property=RestrictAddressFamilies=AF_UNIX
@@ -200,6 +201,7 @@ case "$action" in
     if [[ $action == development-run-start ]]; then
       [[ $# -eq 3 && "$3" =~ ^[1-9][0-9]{2,3}$ ]] && (( $3 >= 291 && $3 <= 3890 )) || exit 2
       runner_mode=service-start
+      runner_write_paths+=' -/run/whaledeck/workspace-ide'
       # systemd drops SETUID while applying its root service seccomp setup
       # unless retained explicitly. runc clears ambient caps in both OCI payloads.
       runner_properties=(--property="RuntimeMaxSec=$3" --property=TasksMax=192
@@ -209,6 +211,7 @@ case "$action" in
     else
       [[ $# -eq 2 ]] || exit 2
       if [[ $action == development-run-cancel || $action == development-run-reclaim ]]; then
+        runner_write_paths+=' -/run/whaledeck/workspace-ide'
         runner_properties=(--property=RuntimeMaxSec=40 --property=TasksMax=4 --property=MemoryMax=96M
           --property=RestrictNamespaces=yes --property=RestrictAddressFamilies=AF_UNIX
           --property="CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_FOWNER"
@@ -227,7 +230,7 @@ case "$action" in
       --property=Restart=no --property=TimeoutStopSec=5 --property=KillMode=control-group \
       --property=LimitCORE=0 --property=SystemCallArchitectures=native \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
-      --property=ReadWritePaths=/var/lib/whaledeck-development "${runner_properties[@]}" \
+      --property="ReadWritePaths=$runner_write_paths" "${runner_properties[@]}" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-runner.py "$runner_mode"
     ;;
   development-lifecycle-plan|development-lifecycle-apply)

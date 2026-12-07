@@ -1,0 +1,16 @@
+[Unit]
+Description=Whale Deck bounded workspace IDE socket registry
+DefaultDependencies=no
+Wants=systemd-tmpfiles-setup.service
+After=systemd-tmpfiles-setup.service
+Before=docker.service whaledeck-agent.service umount.target
+Conflicts=umount.target
+
+[Mount]
+What=tmpfs
+Where=/run/whaledeck/workspace-ide
+Type=tmpfs
+Options=size=8M,nr_inodes=4096,mode=0755,nosuid,nodev,noexec
+
+[Install]
+WantedBy=multi-user.target

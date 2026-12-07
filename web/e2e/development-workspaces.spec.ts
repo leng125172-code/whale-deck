@@ -59,6 +59,7 @@ async function fixture(page: Page, developer = true) {
     allocated: false,
     ideOrigin: null as string | null,
     ideAction: null as string | null,
+    ideRuntime: false,
     queued: false,
     canceled: false,
     loseQueueReply: true,
@@ -94,6 +95,8 @@ async function fixture(page: Page, developer = true) {
     },
   }
   const runtime = { key: 'node', version: '22', image: 'registry.example/node@sha256:' + digest }
+  const workspaceTask = () =>
+    state.ideRuntime ? { runtime: 'code-server', task: 'ide' } : { runtime: 'node', task: 'test' }
   const budget = { cpuMillis: 500, memoryMiB: 512, diskMiB: 1024 }
   const workspace = () => ({
     id,
@@ -105,14 +108,24 @@ async function fixture(page: Page, developer = true) {
     lifecycleState: state.lifecycleState,
     lifecycleVersion: state.lifecycleVersion,
     budget,
-    environment: { version: 1, runtimes: [runtime] },
+    environment: {
+      version: 1,
+      runtimes: state.ideRuntime
+        ? [
+            {
+              key: 'code-server',
+              version: '4.146.0',
+              image: 'registry.example/code-server@sha256:' + digest,
+            },
+          ]
+        : [runtime],
+    },
     environmentSha256: digest,
   })
   const run = () => ({
     workspaceId: id,
     runId,
-    runtime: 'node',
-    task: 'test',
+    ...workspaceTask(),
     state: state.canceled ? 'Canceled' : 'Running',
     phase: state.canceled ? 'CanceledAtHost' : 'DispatchCommitted',
     createdAtUtc: '2026-11-09T12:58:00Z',
@@ -364,7 +377,7 @@ async function fixture(page: Page, developer = true) {
         if (request.method() === 'GET')
           return fulfill({ items: state.queued ? [run()] : [], nextAfter: null })
         state.queueKeys.push(request.headers()['idempotency-key'] ?? '')
-        expect(request.postDataJSON()).toEqual({ runtime: 'node', task: 'test' })
+        expect(request.postDataJSON()).toEqual(workspaceTask())
         state.queued = true
         if (state.loseQueueReply) {
           state.loseQueueReply = false
@@ -502,6 +515,24 @@ test('Web IDE keeps the handoff on the workspace page when the destination chang
   await expect(page.getByText('IDE 启动地址已变更或票据已过期，请刷新后重新打开。')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(detail + '$'))
   expect(submissions).toBe(0)
+})
+
+test('Web IDE task waits for the registered origin on the run page', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = state.ideRuntime = true
+  state.loseQueueReply = false
+  await page.goto(`${workspacePath}/${id}/runs`)
+  const open = page.getByRole('button', { name: '打开 Web IDE' })
+  await expect(page.getByRole('main').getByText('启动 Web IDE', { exact: true })).toBeVisible()
+  await expect(open).toHaveCount(0)
+  await page.getByRole('button', { name: '提交运行' }).click()
+  await expect(page.getByText('code-server · ide', { exact: true })).toBeVisible()
+  await expect(open).toHaveCount(0)
+  state.ideOrigin = 'https://ide.example.test'
+  await expect(open).toBeVisible({ timeout: 10_000 })
+  state.ideOrigin = null
+  await expect(open).toHaveCount(0, { timeout: 10_000 })
+  expect(state.queueKeys).toHaveLength(1)
 })
 
 test('workspace HDD archive: lost replies recover the original operation and cancellation retains the fence until settled', async ({

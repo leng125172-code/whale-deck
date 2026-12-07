@@ -86,7 +86,7 @@ def enforce_staging_quota():
         refuse('QUOTA_CAPABILITY_UNAVAILABLE')
 
 
-def request_binding(driver, isolation, rootfs, request):
+def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if set(request) != {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}:
         refuse('REQUEST_INVALID')
     run_id = request['runId']
@@ -118,6 +118,9 @@ def request_binding(driver, isolation, rootfs, request):
     selected = request['runtime']
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
+    if selected == 'code-server' and (ide is None or request['argv'] != ide.ARGV or
+                                      rootfs.reference_digest(pins[selected]) != ide.IMAGE):
+        refuse('IDE_PIN_INVALID')
     fingerprint = hashlib.sha256(rootfs.canonical(request)).hexdigest()
     return pins[selected], {'runId': run_id, 'requestSha256': fingerprint}
 
@@ -294,18 +297,23 @@ class ExecutionDiagnostics:
                 'resourceSamples': self.samples, 'resourceMaxima': self.resources}
 
 
-def monitored_process(argv, deadline, diagnostics, group, options):
+def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=None):
     process = subprocess.Popen(argv, **(options | {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT}))
     try:
         os.set_blocking(process.stdout.fileno(), False)
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
             end, next_sample = time.monotonic() + deadline, 0
+            ready_until = min(end, time.monotonic() + 20)
             while selector.get_map() or process.poll() is None:
                 now = time.monotonic()
                 if now >= next_sample:
                     diagnostics.sample(group)
                     next_sample = now + 0.2
+                    if readiness is not None and not readiness.ready and process.poll() is None:
+                        if now >= ready_until:
+                            raise subprocess.TimeoutExpired(argv, deadline)
+                        readiness.publish_if_ready(str(group).removeprefix('/sys/fs/cgroup'))
                 if now >= end:
                     raise subprocess.TimeoutExpired(argv, deadline)
                 for key, _ in selector.select(min(0.1, end - now)):
@@ -336,7 +344,7 @@ def persist_diagnostics(rootfs, directory, binding, status, code, diagnostics):
     return True
 
 
-def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_parent=None):
+def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_parent=None, readiness=None):
     state = bundle / '.runner-state'
     state.mkdir(mode=0o700)
     name = 'whaledeck-dev-' + workspace_id.replace('-', '') + '-' + run_id
@@ -347,16 +355,30 @@ def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_
     if cgroup_parent is not None and not SERVICE_CGROUP.fullmatch('0::' + cgroup_parent + '/launcher'):
         refuse('DELEGATION_UNAVAILABLE')
     group = Path('/sys/fs/cgroup' + cgroup_parent) / 'workload' if cgroup_parent is not None else None
-    try:
-        job = monitored_process(prefix + ['run', '--bundle', str(bundle), name], deadline, diagnostics, group, options)
-    except subprocess.TimeoutExpired:
+    if readiness is not None and group is None:
+        refuse('DELEGATION_UNAVAILABLE')
+
+    def delete_runtime():
         try:
             subprocess.run(prefix + ['delete', '--force', name], timeout=15, check=True, **options)
         except (OSError, subprocess.SubprocessError):
             refuse('CLEANUP_UNCONFIRMED')
+
+    try:
+        job = monitored_process(prefix + ['run', '--bundle', str(bundle), name], deadline, diagnostics, group,
+                                options, readiness=readiness)
+    except subprocess.TimeoutExpired:
+        delete_runtime()
         status, code = 'TimedOut', None
+    except OSError:
+        if readiness is not None:
+            delete_runtime()
+        raise
     else:
-        status, code = ('Succeeded' if job.returncode == 0 else 'Failed'), job.returncode
+        code = job.returncode
+        if code == 0 and readiness is not None and not readiness.ready:
+            code = 1
+        status = 'Succeeded' if code == 0 else 'Failed'
     if (code is not None and code < 0) or any(state.iterdir()):
         refuse('CLEANUP_UNCONFIRMED')
     return status, code
@@ -465,8 +487,8 @@ def discard_bundle(driver, rootfs, directory, name='bundle'):
     os.fsync(directory)
 
 
-def observe(driver, isolation, rootfs, request):
-    _, binding = request_binding(driver, isolation, rootfs, request)
+def observe(driver, isolation, rootfs, request, *, ide=None):
+    _, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
     with driver.attested_payload(request['storage']) as (payload, _):
         try:
             fcntl.flock(payload, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -549,8 +571,8 @@ def same_report_file(before, after):
             and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns)
 
 
-def reconcile(driver, isolation, rootfs, control, request, *, stop):
-    _, binding = request_binding(driver, isolation, rootfs, request)
+def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
+    _, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
     with driver.attested_payload(request['storage']) as (payload, _):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
@@ -559,6 +581,8 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop):
             if result is not None:
                 return result
             status = control.settle(driver, directory, stop=stop, refuse=refuse)
+            if ide is not None:
+                ide.withdraw(request['storage']['workspaceId'], binding['runId'])
             discard_bundle(driver, rootfs, directory)
             if spec:
                 for name in os.listdir(directory):
@@ -568,8 +592,10 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop):
             return persist_result(driver, rootfs, directory, binding, status, report=report_unavailable(spec))
 
 
-def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, control=None):
-    image, binding = request_binding(driver, isolation, rootfs, request)
+def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, control=None, ide=None):
+    image, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
+    if ide is not None and (cgroup_parent is None or control is None):
+        refuse('DELEGATION_UNAVAILABLE')
     spec = report_spec(request)
     run_id = binding['runId']
     enforce_staging_quota()
@@ -627,10 +653,16 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 })
             if cgroup_parent:
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
-            rootfs.write_metadata(bundle, 'config.json', config)
             diagnostics = ExecutionDiagnostics()
-            status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
-                                   run_id, request['deadlineSeconds'], diagnostics=diagnostics, cgroup_parent=cgroup_parent)
+            with contextlib.ExitStack() as execution:
+                readiness = None
+                if ide is not None:
+                    readiness = execution.enter_context(ide.stage(proof['workspaceId'], run_id, RUN_UID))
+                    readiness.configure(config)
+                rootfs.write_metadata(bundle, 'config.json', config)
+                status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
+                                       run_id, request['deadlineSeconds'], diagnostics=diagnostics,
+                                       cgroup_parent=cgroup_parent, readiness=readiness)
         with lock_run(directory, wait=True):
             existing = terminal_result(driver, directory, binding, spec)
             if existing is not None:
@@ -691,18 +723,19 @@ def main():
             refuse('REQUEST_INVALID')
         driver = storage.WorkspaceStorage(files, quota=quota, sandboxed=mode.startswith('service-'))
         request = rootfs.decode(raw)
+        ide = load('whaledeck-development-runner-ide.py') if request.get('runtime') == 'code-server' else None
         if mode in ('service-readtest', 'service-retiretest'):
             result = artifact(driver, isolation, rootfs, request, retire=mode == 'service-retiretest')
             if mode == 'service-readtest':
                 sys.stdout.buffer.write(result)
                 return 0
         elif mode in ('observe', 'service-observe'):
-            result = observe(driver, isolation, rootfs, request)
+            result = observe(driver, isolation, rootfs, request, ide=ide)
         elif mode in ('service-cancel', 'service-reclaim'):
-            result = reconcile(driver, isolation, rootfs, control, request, stop=mode == 'service-cancel')
+            result = reconcile(driver, isolation, rootfs, control, request, stop=mode == 'service-cancel', ide=ide)
         else:
             parent = delegated_parent() if mode == 'service-start' else None
-            result = start(driver, isolation, rootfs, unpacker, request, cgroup_parent=parent, control=control)
+            result = start(driver, isolation, rootfs, unpacker, request, cgroup_parent=parent, control=control, ide=ide)
         print(json.dumps(dict(result, inputSha256=hashlib.sha256(raw).hexdigest()), separators=(',', ':')))
         return 0
     except (RunError, files.Rejected, rootfs.RootfsError, unpacker.UnpackError) as error:

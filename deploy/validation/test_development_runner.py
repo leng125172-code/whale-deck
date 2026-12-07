@@ -20,6 +20,7 @@ def load(filename):
 
 
 runner = load('whaledeck-development-runner.py')
+ide = load('whaledeck-development-runner-ide.py')
 rootfs = load('whaledeck-development-rootfs.py')
 isolation = load('whaledeck-development-runner-isolation.py')
 storage = load('whaledeck-development-storage.py')
@@ -153,6 +154,23 @@ class RunnerTests(unittest.TestCase):
             self.binding(self.request | {'runtime': 'dotnet'})
         with self.assertRaises(ValueError):
             self.binding(self.request | {'argv': ['relative-command']})
+
+    def test_ide_registration_requires_the_pinned_image_and_fixed_arguments(self):
+        def bind(reference, arguments):
+            environment = json.dumps({'version': 1, 'runtimes': [
+                {'key': 'code-server', 'version': '4.146.0', 'image': reference},
+            ]}, separators=(',', ':'))
+            request = self.request | {'runtime': 'code-server', 'environment': environment, 'argv': arguments,
+                                      'storage': self.request['storage'] | {
+                                          'environmentSha256': hashlib.sha256(environment.encode()).hexdigest()}}
+            return runner.request_binding(self.driver, isolation, rootfs, request, ide=ide)
+
+        pinned = 'codercom/code-server@' + ide.IMAGE
+        self.assertEqual(pinned, bind(pinned, ide.ARGV.copy())[0])
+        with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
+            bind(self.image, ide.ARGV.copy())
+        with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
+            bind(pinned, ['/usr/bin/code-server', '--bind-addr', '0.0.0.0:8080'])
 
     @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
     def test_report_slot_refuses_indirection_and_seals_only_bounded_workload_output(self):

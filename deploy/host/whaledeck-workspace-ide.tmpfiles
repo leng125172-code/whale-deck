@@ -1,0 +1,2 @@
+d /run/whaledeck 0770 whaledeck-agent whaledeck -
+d /run/whaledeck/workspace-ide 0755 root root -

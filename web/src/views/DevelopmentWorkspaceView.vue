@@ -53,6 +53,14 @@ const tasks = computed(() =>
         { key: 'dotnet-build', label: '.NET 构建', input: { runtime: 'dotnet', task: 'build' } },
         { key: 'dotnet-test', label: '.NET 测试', input: { runtime: 'dotnet', task: 'test' } },
       ]
+    if (pin.key === 'code-server')
+      return [
+        {
+          key: 'code-server-ide',
+          label: '启动 Web IDE',
+          input: { runtime: 'code-server', task: 'ide' },
+        },
+      ]
     return []
   }),
 )
@@ -188,6 +196,14 @@ async function loadRuns(after?: string, background = false) {
   loading.value = true
   try {
     await fetchRuns(signal, after, background)
+    if (
+      !signal.aborted &&
+      background &&
+      tasks.value.some((task) => task.key === 'code-server-ide')
+    ) {
+      const current = await api.get(id.value, signal)
+      if (!signal.aborted) workspace.value = current
+    }
     if (!signal.aborted) error.value = ''
   } catch (failure) {
     fail(failure, signal)
@@ -449,7 +465,7 @@ function cancel(run: WorkspaceRun) {
           />
           <p v-if="!allocated">分配存储后可执行开发任务。</p>
           <p v-else-if="!enabled">空间已停用或正在切换状态，恢复后可提交新任务。</p>
-          <p v-else-if="!tasks.length">这个空间没有可用的固定构建或测试任务。</p>
+          <p v-else-if="!tasks.length">这个空间没有可运行的开发任务。</p>
           <div v-else class="workspace-actions">
             <el-select v-model="selection" aria-label="开发任务" :disabled="!!pending || !!action">
               <el-option

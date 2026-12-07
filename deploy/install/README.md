@@ -35,6 +35,16 @@ Git source imports require Agent protocol 1.70. Register each approved HTTPS rep
 
 The optional workspace IDE HTTPS Gateway uses the root-owned mode-`0600` file `/etc/whaledeck/https/gateway.env` to enable its Compose overlay during installation and platform updates. Prepare the approved panel and IDE DNS names, browser certificate, internal API certificate and API trust chain before enabling it. The [HTTPS Gateway setup](../../docs/qa/DEVELOPMENT_WORKSPACE_IDE_GATEWAY.md) lists the certificate paths and instance registration settings.
 
+For runner-managed IDE instances, configure a `ManagedTargets` entry under `DevelopmentWorkspaceIde`, pin `DevelopmentWorkspaces__Runtimes__code-server__Version` to `4.146.0`, and pin the image to `codercom/code-server@sha256:d79d40986afbbfc859d9879536f3e22f03135b69886d378b54067ab3a5d50d1f`. Import the pinned image into the host runner cache and assign it to the intended workspace. Managed IDE runs require Agent protocol 1.82 and the bounded registry mount installed with the host components. For a fresh registry, the path `/run/whaledeck/workspace-ide` must be empty before starting the mount. Coordinate any existing manually registered sockets before switching that path. Enable the mount before recreating the API so its read-only bind includes the registry.
+
+```bash
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/whaledeck-workspace-ide.conf
+sudo systemctl enable --now 'run-whaledeck-workspace\x2dide.mount'
+findmnt --mountpoint /run/whaledeck/workspace-ide
+```
+
+On the workspace run page, select the Web IDE task. The launch button appears after the trusted host runner publishes the healthy instance. Cancel the IDE run and wait for cancellation to settle before stopping the workspace itself.
+
 This installer currently targets Ubuntu/Debian with systemd, `/data` and `/dataNvme`. Source checks report HTTP response latency; they do not automatically switch to an untrusted package mirror. An existing signed apt source is reused. A fresh Docker source is signed with the official key. Interactive mirror setup prompts `Y/n`; unattended runs preserve the current configuration unless explicitly configured. A mirror change merges unknown Docker settings, validates the candidate, waits for Docker and restores the original on failure.
 
 The installer never accepts arbitrary commands or script paths. An existing repository must be clean and its origin must match before it is fast-forwarded. It does not delete database bind mounts, replace an existing Docker configuration wholesale, or expose database ports. Migration from the legacy running stack is an explicit separate operation; the dependency installer detects conflicting data mounts and stops.
