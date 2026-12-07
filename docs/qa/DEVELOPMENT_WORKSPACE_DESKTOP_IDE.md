@@ -127,3 +127,13 @@
 同轮两次并行 .NET 测试均在测试进程启动前返回 `WORKSPACE_UNPACK_FAILED`，C# 附加也未在该轮命中断点。两个 .NET 测试失败前后的共享内存峰值约为 2.75 GiB，`oom` 和 `oom_kill` 为 0，进程数限制事件存在。相同 SDK 归档可以在独立的 768 MiB 解包环境完整解包。并行故障的具体触发条件继续核查。
 
 工作站证据包 `deploy/artifacts/development-workspace-installed-f19b1d81.jun9eqml/` 含 17 个文件，清单 SHA-256 为 `43570d7a7d1198c92311fbc6a4a5057bc1deca18399ef4441a316e6c33c4974f`。组合空间及重启证据位于上节的证据包。
+
+### 组合 IDE 预算复验
+
+2026-12-08，`82c6a747` 在确认 rootfs 封存和 inode 后释放校验过的 OCI 输入副本，源镜像保留。固定组合镜像的 17 个压缩层合计 686,930,888 字节。真实签名 IDE 运行中确认暂存目录已消失，工作树仍可读写。第一次复验只启用该改动时，前端预览未登记，另一预览进程日志记录线程创建失败。随后 `92d17499` 将组合镜像的 IDE 子上限从 128 调为 144，工作空间总上限 192 保持，真实来宾在两路预览就绪时采样到 IDE 使用 131 个任务，子级触顶事件为 0。
+
+Chrome 通过真实登记的两路 Unix Socket 命中 Vue 源码断点并读到 Kestrel 返回的 `42`。同一签名工作负载内使用 NetCoreDbg 附加到 Kestrel，命中 `Program.cs` 的实际断点，继续和分离后 API 仍可读。Node.js 正例和预置失败测试都生成 JUnit；重启其中一路预览时另一路保持在线。签名取消撤下两路预览，再停用、恢复至 epoch 3 并启动新 IDE，C#、Vue 源码和 C# 构建产物的 inode 与字节均保持。
+
+两次 .NET 测试均越过解包。正例实际退出 1 且报告缺失，预置失败测试超时且报告不可用。产品记录两次 `MSB4018`，工作空间任务数上限累计触发 3 次，内存峰值约 2.28 GiB，OOM 计数为 0。用相同版本的 .NET SDK 在独立容器中设置 80 个任务上限，复现 MSBuild Copy 创建线程失败，同时内存 OOM 计数为 0。继续验证 Copy 并行度设置及签名 .NET 的正负 TRX。工作站已部署版本仍为 `f19b1d81`。 [MSBuild Copy 实现](https://github.com/dotnet/msbuild/blob/main/src/Tasks/Copy.cs)
+
+11 个私有证据文件位于 `deploy/artifacts/combined-ide-budget-92d17499.wb406_qs/`，清单 SHA-256 为 `fea949791f54d95439e843282d8134a31e4fe2e245c2c0e12616491d289d86b9`。

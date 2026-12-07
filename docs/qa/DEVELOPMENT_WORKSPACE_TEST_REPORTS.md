@@ -20,3 +20,9 @@ Release 默认集成 822 项通过，7 项按原生依赖条件跳过。8 项范
 ## 待接入
 
 将解析结果绑定开发空间的 run、步骤和工件身份，再接持久化、覆盖率与脱敏诊断、授权下载和 Vue 报告页。工作站端到端验收应从同一隔离空间执行真实 C# 与 Node 任务，核对源码和环境版本、退出结果及下载报告。
+
+## 多项目 TRX 的实测
+
+2026-12-08，用固定 .NET SDK 10.0.402 和离线 xUnit 依赖运行包含两个 `net10.0` 测试项目的同一个解决方案。两个项目分别有 1 个、2 个用例，都实际执行成功。当前 Runner 使用的固定文件名 `trx;LogFileName=tests.trx` 最终只留下 1 个用例。用 `trx` 或 `trx;LogFilePrefix=tests` 各重跑一次，两份文件分别保留 1 个、2 个用例。改为预置一个失败用例后，实际测试退出码为 1，两份 TRX 合计 2 个通过、1 个失败。Microsoft 文档也记录了固定文件名在多目标框架下覆盖结果的行为。 [VSTest 的 dotnet test 文档](https://learn.microsoft.com/zh-cn/dotnet/core/tools/dotnet-test-vstest)
+
+现有 TRX、JUnit、Cobertura 和 LCOV 解析专项共 38 项通过。多项目还需 Runner 封存同次运行的完整有界工件集，Worker 核验、解析后持久化，Vue 与桌面报告读回覆盖所有项目。14 个私有证据文件位于 `deploy/artifacts/development-workspace-multi-trx-baseline.4uhdpghh/`，清单 SHA-256 为 `4010355f90a930f84b1d67b53196c0079fd00bc2fc0a6cf7631155fce62a06fc`。
