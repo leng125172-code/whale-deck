@@ -109,7 +109,11 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 
 `aa5da96b` 的同提交 CI 13 项通过。工作站标准维护单元实际运行并正常退出，六个组件与 HTTP 回传来源均匹配，11 个核心容器健康，8 个数据库平台依赖实例和维护边界保持。600 个维护采样无连接错误及超过 3 秒的响应，其中 20 个样本为维护期间的 HTTP 503。 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47910981580)
 
-首轮安装态编译验收在注册阶段被容量检查拒绝。API 日志记录 `WORKSPACE_REGISTRATION_CAPACITY`，只读总量核对确认 8,000 毫核登记预算已满。两个临时验收身份已清理，保留失败记录。另行通过产品归档与退役流程处理已完成的合成 QA 空间，以校验保留报告并释放预算。
+首轮安装态编译验收在注册阶段被容量检查拒绝。API 日志记录 `WORKSPACE_REGISTRATION_CAPACITY`，只读总量核对确认 8,000 毫核登记预算已满。两个临时验收身份已清理，保留失败记录。
+
+通过产品流程确认上一个已完成的合成 .NET 验收空间的 HDD 归档。捕获和独立校验的摘要一致后，按该空间和归档 ID 核对退役计划、显式确认退役。只读 PostgreSQL 确认退役账本存在。退役释放 1,000 毫核、2,048 MiB 内存和 4,096 MiB 存储登记预算。两次旧测试的 JSON/Markdown 下载在退役前后字节一致。13 份退役证据位于 `deploy/artifacts/workspace-retirement-diagnostics-fixture.QZN6MF1j`，清单 SHA256 为 `85274ea46d03e3c30e4ea5ef5c00a70efbca99ac646541c4a107f53e2098fa6c`。
+
+用腾出的额度新建独立 QA 空间。真实 Authentik 管理员跑进预置 `.NET` 编译失败，退出码为 1。网页与 JSON/Markdown 显示 `Invalid.cs` 第 1 至 8 行、第 8 列的八处 `CS1029`，带截断标记。两份下载摘要和发布指纹核对通过，普通账号返回 HTTP 403，新空间已停用，两名临时验收用户均已清理。24 份验收和失败证据位于 `deploy/artifacts/workspace-installed-locations-aa5da96b.90vPNlv8`，清单 SHA256 为 `2d1967d6b6bdaad051b0001ac11b98eb40166f0e7bdf22c44418450b3ad834b6`。
 
 7 份部署证据位于 `deploy/artifacts/development-workspace-diagnostic-locations-release-aa5da96b.tZT2GtVE`，清单 SHA256 为 `d5904c5ff880894437580192aa89a3b6817a26f80843adad55c35c82aa2bf13d`。
 
