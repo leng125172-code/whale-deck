@@ -15,7 +15,10 @@ public static class DevelopmentSourceDiffBinding
     public const int MaximumHostPageBytes = 49 * 1024;
     public const int MaximumHostTextReplyBytes = 58 * 1024;
     public const int MaximumPatchBytes = 48 * 1024;
+    public const int MaximumMergePaths = 32;
+    public const int MaximumHostMergeReplyBytes = 26 * 1024;
     private const int MaximumTextRequestBytes = 10 * 1024;
+    private const int MaximumMergeRequestBytes = 24 * 1024;
     private static readonly JsonSerializerOptions HostTextJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static string Hash(WorkspaceSourceDiffRequest request) =>
@@ -23,6 +26,40 @@ public static class DevelopmentSourceDiffBinding
 
     public static string Hash(WorkspaceSourceTextDiffRequest request) =>
         Convert.ToHexString(SHA256.HashData(request.ToByteArray()));
+
+    public static string Hash(WorkspaceSourceMergeRequest request) =>
+        Convert.ToHexString(SHA256.HashData(request.ToByteArray()));
+
+    public static bool IsValid(WorkspaceSourceMergeRequest request)
+    {
+        if (request.Source is null || request.Source.CalculateSize() > DevelopmentSourceBinding.MaximumHeaderBytes ||
+            !DevelopmentSourceBinding.IsValid(request.Source, DevelopmentSourceBinding.PreviewMerge) ||
+            request.KeepLocal.Count is < 1 or > MaximumMergePaths || request.CalculateSize() >= MaximumMergeRequestBytes ||
+            request.KeepLocal.Any(path => !ValidPath(path)))
+            return false;
+        var paths = request.KeepLocal.ToHashSet(StringComparer.Ordinal);
+        return paths.Count == request.KeepLocal.Count &&
+            !paths.Any(path => paths.Any(parent => path.StartsWith(parent + "/", StringComparison.Ordinal))) &&
+            HostInput(request).Length < MaximumMergeRequestBytes;
+    }
+
+    public static byte[] HostInput(WorkspaceSourceMergeRequest request)
+    {
+        var fields = DevelopmentSourceBinding.HostFields(request.Source);
+        fields.Add("keepLocal", request.KeepLocal);
+        return JsonSerializer.SerializeToUtf8Bytes(fields, HostTextJson);
+    }
+
+    public static bool Matches(WorkspaceSourceMergeRequest request, WorkspaceSourceMergePreview reply) =>
+        reply.WorkspaceId == request.Source.Storage.WorkspaceId && reply.ImportId == request.Source.ImportId &&
+        reply.PreviousImportId == request.Source.PreviousImportId && reply.PlanSha256 == request.Source.PlanSha256 &&
+        reply.KeepLocal.Count == request.KeepLocal.Count &&
+        reply.KeepLocal.ToHashSet(StringComparer.Ordinal).SetEquals(request.KeepLocal) &&
+        DevelopmentSourceBinding.IsDigest(reply.ContentSha256) && DevelopmentSourceBinding.IsDigest(reply.MergeSha256) &&
+        DevelopmentSourceBinding.IsDigest(reply.WorkContentSha256) && DevelopmentSourceBinding.IsDigest(reply.CandidateContentSha256) &&
+        reply.FileCount > 0 && reply.FileCount <= reply.EntryCount && reply.EntryCount < MaximumEntries / 2 &&
+        reply.RetainedEntries >= request.KeepLocal.Count && reply.RetainedEntries < MaximumEntries &&
+        reply.TotalBytes <= Math.Min(DevelopmentSourceBinding.MaximumExpandedBytes, request.Source.Storage.DiskMib * 1024UL * 1024);
 
     public static bool IsValid(WorkspaceSourceDiffRequest request) => request.Source is not null &&
         request.CalculateSize() <= DevelopmentSourceBinding.MaximumHeaderBytes &&

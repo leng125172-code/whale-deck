@@ -13,11 +13,13 @@ public static class DevelopmentSourceBinding
     public const uint PreviousProtocolMinor = 72;
     public const uint DiffProtocolMinor = 73;
     public const uint TextDiffProtocolMinor = 74;
+    public const uint MergePreviewProtocolMinor = 79;
     public const string Capability = "development.source.archive";
     public const string UpdateCapability = "development.source.update";
     public const string PreviousCapability = "development.source.previous";
     public const string DiffCapability = "development.source.diff";
     public const string TextDiffCapability = "development.source.text-diff";
+    public const string MergePreviewCapability = "development.source.merge-preview";
     public const string Service = "/whaledeck.agent.v1.DevelopmentSourceService/";
     public const string Stage = Service + "Stage";
     public const string Inspect = Service + "Inspect";
@@ -32,11 +34,12 @@ public static class DevelopmentSourceBinding
     public const string ExportPrevious = Service + "ExportPrevious";
     public const string ReadDiff = Service + "ReadDiff";
     public const string ReadTextDiff = Service + "ReadTextDiff";
+    public const string PreviewMerge = Service + "PreviewMerge";
     public const string Header = "x-whaledeck-development-source-sha256";
     public const uint MaximumArchiveBytes = 128 * 1024 * 1024;
     public const int ChunkBytes = 64 * 1024;
     public const int MaximumHeaderBytes = 2048;
-    private const ulong MaximumExpandedBytes = 1024UL * 1024 * 1024;
+    internal const ulong MaximumExpandedBytes = 1024UL * 1024 * 1024;
     // Bound the source bytes plus PAX path headers and padding.
     public const ulong MaximumPreviousArchiveBytes = MaximumExpandedBytes + 64UL * 1024 * 1024;
 
@@ -61,7 +64,10 @@ public static class DevelopmentSourceBinding
     public static bool SupportsTextDiff(CapabilitiesResponse response) => SupportsDiff(response) &&
         response.ProtocolMinor >= TextDiffProtocolMinor && response.Capabilities.Contains(TextDiffCapability);
 
-    public static bool IsUpdate(string method) => method is StageUpdate or InspectUpdate or PublishUpdate or DiscardUpdate or AbortUpdate or ExportPrevious or ReadDiff or ReadTextDiff;
+    public static bool SupportsMergePreview(CapabilitiesResponse response) => SupportsUpdate(response) &&
+        response.ProtocolMinor >= MergePreviewProtocolMinor && response.Capabilities.Contains(MergePreviewCapability);
+
+    public static bool IsUpdate(string method) => method is StageUpdate or InspectUpdate or PublishUpdate or DiscardUpdate or AbortUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge;
 
     public static bool IsMethod(string method) => method is Stage or Inspect or Publish or Discard or Abort || IsUpdate(method);
 
@@ -73,7 +79,7 @@ public static class DevelopmentSourceBinding
         IsImportId(request.ImportId) &&
         request.ArchiveFormat is "zip" or "tar" or "tar.gz" && request.ArchiveBytes is > 0 and <= MaximumArchiveBytes &&
         IsDigest(request.ArchiveSha256) &&
-        (method is Publish or Discard or PublishUpdate or DiscardUpdate or ExportPrevious or ReadDiff or ReadTextDiff
+        (method is Publish or Discard or PublishUpdate or DiscardUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge
             ? IsDigest(request.PlanSha256) : request.PlanSha256.Length == 0) &&
         (IsUpdate(method) ? request.ArchiveFormat == "tar" && IsImportId(request.PreviousImportId) && request.PreviousImportId != request.ImportId
             : request.PreviousImportId.Length == 0) &&
@@ -128,7 +134,7 @@ public static class DevelopmentSourceBinding
             _ => false
         });
 
-    private static bool IsDigest(string value) =>
+    internal static bool IsDigest(string value) =>
         value is { Length: 64 } && value.All(character => character is >= 'a' and <= 'f' or >= '0' and <= '9');
 
     private static bool IsImportId(string value) =>

@@ -271,11 +271,35 @@ public sealed partial class ContainerUploadHttpTests
             await Expect(HttpMethod.Post, textUrl, TextQuery(), HttpStatusCode.Forbidden, owner, csrf);
             updateHost.AfterDiff = null;
             identities.LiveMembership = true;
+            var mergeUrl = Url(staleUpdate) + "/merge-preview";
+            JsonContent MergeQuery(params string[] paths) =>
+                JsonContent.Create(new { planSha256 = updatePlan.PlanSha256, keepLocal = paths });
+            await Expect(HttpMethod.Post, mergeUrl, MergeQuery("src/源码.cjs"), HttpStatusCode.BadRequest, owner, null);
+            await Expect(HttpMethod.Post, mergeUrl, MergeQuery("src", "src/源码.cjs"), HttpStatusCode.BadRequest, owner, csrf);
+            using (var merge = await owner.SendAsync(Write(owner, HttpMethod.Post, mergeUrl, csrf, MergeQuery("src/源码.cjs"))))
+            {
+                Assert.Equal(HttpStatusCode.OK, merge.StatusCode);
+                Assert.True(merge.Headers.CacheControl?.NoStore);
+                var value = Assert.IsType<WorkspaceSourceMergePreviewView>(
+                    await merge.Content.ReadFromJsonAsync<WorkspaceSourceMergePreviewView>());
+                Assert.Equal("src/源码.cjs", Assert.Single(value.KeepLocal));
+                Assert.Equal(updatePlan.Update!.WorkContentSha256, value.WorkContentSha256);
+                Assert.Equal(updatePlan.ContentSha256, value.CandidateContentSha256);
+            }
+            updateHost.InvalidDiff = true;
+            await Expect(HttpMethod.Post, mergeUrl, MergeQuery("src/源码.cjs"), HttpStatusCode.BadGateway, owner, csrf);
+            updateHost.InvalidDiff = false;
+            updateHost.AfterDiff = () => identities.LiveMembership = false;
+            await Expect(HttpMethod.Post, mergeUrl, MergeQuery("src/源码.cjs"), HttpStatusCode.Forbidden, owner, csrf);
+            updateHost.AfterDiff = null;
+            identities.LiveMembership = true;
             await ConfirmUpdate(staleUpdate, updatePlan.PlanSha256, null, HttpStatusCode.BadRequest);
             await ConfirmUpdate(staleUpdate, updatePlan.PlanSha256, WorkspaceSources.CleanOnly, HttpStatusCode.Conflict);
             await ConfirmUpdate(staleUpdate, updatePlan.PlanSha256, WorkspaceSources.RetainAndReplace, HttpStatusCode.Accepted);
             await Expect(HttpMethod.Get, diffUrl, null, HttpStatusCode.Conflict, owner, null);
             await Expect(HttpMethod.Post, textUrl, TextQuery(), HttpStatusCode.Conflict, owner, csrf);
+            await Expect(HttpMethod.Post, mergeUrl, MergeQuery("src/源码.cjs"), HttpStatusCode.Conflict, owner, csrf);
+            Console.WriteLine("INBOX_PHASE=workspace-source-merge-preview-real-http-uds-postgres-csrf-tree-binding-and-revocation");
             Console.WriteLine("INBOX_PHASE=workspace-source-text-diff-real-http-uds-postgres-csrf-patch-redaction-and-revocation");
             Console.WriteLine("INBOX_PHASE=workspace-source-diff-real-http-uds-postgres-paging-scope-and-live-revocation");
             updateHost.RejectLateWrite = true;
@@ -403,9 +427,10 @@ public sealed partial class ContainerUploadHttpTests
         public override Task<CapabilitiesResponse> GetCapabilities(Empty request, ServerCallContext context) => Task.FromResult(
             new CapabilitiesResponse
             {
-                ProtocolMajor = 1, ProtocolMinor = DevelopmentSourceBinding.TextDiffProtocolMinor,
+                ProtocolMajor = 1, ProtocolMinor = DevelopmentSourceBinding.MergePreviewProtocolMinor,
                 Capabilities = { DevelopmentGitBinding.Capability, DevelopmentSourceBinding.Capability, DevelopmentSourceBinding.UpdateCapability,
-                    DevelopmentSourceBinding.PreviousCapability, DevelopmentSourceBinding.DiffCapability, DevelopmentSourceBinding.TextDiffCapability }
+                    DevelopmentSourceBinding.PreviousCapability, DevelopmentSourceBinding.DiffCapability,
+                    DevelopmentSourceBinding.TextDiffCapability, DevelopmentSourceBinding.MergePreviewCapability }
             });
     }
 
@@ -421,6 +446,26 @@ public sealed partial class ContainerUploadHttpTests
         public Task? ExportFooterGate { get; set; }
         public Action? AfterDiff { get; set; }
         public bool InvalidDiff { get; set; }
+
+        public override Task<WorkspaceSourceMergePreview> PreviewMerge(WorkspaceSourceMergeRequest request, ServerCallContext context)
+        {
+            Assert.True(DevelopmentSourceDiffBinding.IsValid(request));
+            Authorize(DevelopmentSourceDiffBinding.Hash(request), context);
+            var receipt = Find(request.Source);
+            Assert.Equal("Staged", receipt.State);
+            Assert.Equal(receipt.PlanSha256, request.Source.PlanSha256);
+            var response = new WorkspaceSourceMergePreview
+            {
+                WorkspaceId = receipt.WorkspaceId, ImportId = receipt.ImportId, PreviousImportId = receipt.PreviousImportId,
+                PlanSha256 = receipt.PlanSha256, FileCount = 2, EntryCount = 3, RetainedEntries = 1, TotalBytes = 26,
+                CandidateContentSha256 = receipt.ContentSha256,
+                WorkContentSha256 = InvalidDiff ? new string('e', 64) : receipt.Update.WorkContentSha256,
+                ContentSha256 = new string('a', 64), MergeSha256 = new string('f', 64)
+            };
+            response.KeepLocal.AddRange(request.KeepLocal);
+            AfterDiff?.Invoke();
+            return Task.FromResult(response);
+        }
 
         public override Task<WorkspaceSourceTextDiff> ReadTextDiff(WorkspaceSourceTextDiffRequest request, ServerCallContext context)
         {

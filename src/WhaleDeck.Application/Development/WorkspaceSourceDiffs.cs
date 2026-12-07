@@ -9,6 +9,9 @@ public sealed record WorkspaceSourceDiffPageView(Guid WorkspaceId, Guid ImportId
     int Offset, int? NextOffset, int VisibleEntries, int RedactedEntries, WorkspaceSourceDiffEntryView[] Entries);
 public sealed record WorkspaceSourceTextDiffView(Guid WorkspaceId, Guid ImportId, Guid PreviousImportId, string PlanSha256,
     string Path, string Status, string? Patch);
+public sealed record WorkspaceSourceMergePreviewView(Guid WorkspaceId, Guid ImportId, Guid PreviousImportId,
+    string PlanSha256, string[] KeepLocal, string WorkContentSha256, string CandidateContentSha256,
+    string ContentSha256, string MergeSha256, int FileCount, int EntryCount, int RetainedEntries, long TotalBytes);
 
 public interface IWorkspaceSourceDiffGateway
 {
@@ -16,6 +19,8 @@ public interface IWorkspaceSourceDiffGateway
         TerminalActor actor, int offset, int limit, CancellationToken token);
     Task<WorkspaceSourceTextDiffView> ReadTextDiffAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
         TerminalActor actor, string path, CancellationToken token);
+    Task<WorkspaceSourceMergePreviewView> PreviewMergeAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
+        TerminalActor actor, string[] keepLocal, CancellationToken token);
 }
 
 public sealed class WorkspaceSourceDiffs(WorkspaceSources sources, IWorkspaceSourceStore store, IWorkspaceSourceDiffGateway gateway)
@@ -36,6 +41,16 @@ public sealed class WorkspaceSourceDiffs(WorkspaceSources sources, IWorkspaceSou
             throw new ArgumentException("WORKSPACE_SOURCE_DIFF_QUERY_INVALID");
         return ReadScopedAsync(actor, workspaceId, importId, planSha256, refreshLogin,
             (workspace, import) => gateway.ReadTextDiffAsync(workspace, import, actor, path, token), token);
+    }
+
+    public Task<WorkspaceSourceMergePreviewView> PreviewMergeAsync(TerminalActor actor, Guid workspaceId, Guid importId,
+        string planSha256, string[] keepLocal, Func<Task<TerminalActor>> refreshLogin, CancellationToken token)
+    {
+        if (!WorkspaceSources.Digest(planSha256) || keepLocal is not { Length: > 0 and <= 32 } ||
+            keepLocal.Any(path => path is not { Length: > 0 and <= 4096 }))
+            throw new WorkspaceSourceException(WorkspaceSourceFailure.Rejected);
+        return ReadScopedAsync(actor, workspaceId, importId, planSha256, refreshLogin,
+            (workspace, import) => gateway.PreviewMergeAsync(workspace, import, actor, keepLocal, token), token);
     }
 
     private async Task<T> ReadScopedAsync<T>(TerminalActor actor, Guid workspaceId, Guid importId, string planSha256,

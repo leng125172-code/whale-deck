@@ -22,6 +22,13 @@ public sealed class WorkspaceSourceDiffsController(WorkspaceSourceDiffs diffs, T
 
     public sealed record TextDiffQuery(string PlanSha256, string Path);
 
+    [HttpPost("{importId:guid}/merge-preview"), RequestSizeLimit(26 * 1024)]
+    public Task<ActionResult<WorkspaceSourceMergePreviewView>> PreviewMerge(Guid workspaceId, Guid importId,
+        [FromBody] MergePreviewQuery query, CancellationToken token) =>
+        ReadAsync((login, refresh) => diffs.PreviewMergeAsync(login.Actor, workspaceId, importId, query.PlanSha256, query.KeepLocal, refresh, token));
+
+    public sealed record MergePreviewQuery(string PlanSha256, string[] KeepLocal);
+
     private async Task<ActionResult<T>> ReadAsync<T>(Func<TerminalLogin, Func<Task<TerminalActor>>, Task<T>> read)
     {
         var login = await identity.ReadAsync(HttpContext);

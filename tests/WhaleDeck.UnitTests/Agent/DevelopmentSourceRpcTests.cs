@@ -65,6 +65,40 @@ public sealed class DevelopmentSourceRpcTests
     }
 
     [Fact]
+    public void MergePreviewBindsEverySelectionAndValidatesTheProjectedManifest()
+    {
+        var source = UpdateRequest();
+        source.PlanSha256 = new string('a', 64);
+        var request = new WorkspaceSourceMergeRequest { Source = source, KeepLocal = { "src/源码.cjs", "docs" } };
+        Assert.True(DevelopmentSourceDiffBinding.IsValid(request));
+        var alternate = request.Clone();
+        alternate.KeepLocal[1] = "docs/changed";
+        Assert.NotEqual(DevelopmentSourceDiffBinding.Hash(request), DevelopmentSourceDiffBinding.Hash(alternate));
+        alternate.KeepLocal.Add("docs");
+        Assert.False(DevelopmentSourceDiffBinding.IsValid(alternate));
+        alternate.KeepLocal[2] = alternate.KeepLocal[0];
+        Assert.False(DevelopmentSourceDiffBinding.IsValid(alternate));
+        using var input = JsonDocument.Parse(DevelopmentSourceDiffBinding.HostInput(request));
+        Assert.Equal(request.KeepLocal.ToArray(), input.RootElement.GetProperty("keepLocal").EnumerateArray().Select(path => path.GetString()));
+        var fields = new Dictionary<string, object>
+        {
+            ["workspaceId"] = source.Storage.WorkspaceId, ["importId"] = source.ImportId,
+            ["previousImportId"] = source.PreviousImportId, ["planSha256"] = source.PlanSha256,
+            ["contentSha256"] = new string('b', 64), ["mergeSha256"] = new string('c', 64),
+            ["workContentSha256"] = new string('d', 64), ["candidateContentSha256"] = new string('e', 64),
+            ["keepLocal"] = new[] { "docs", "src/源码.cjs" }, ["fileCount"] = 3, ["entryCount"] = 5,
+            ["retainedEntries"] = 2, ["totalBytes"] = 20
+        };
+        WorkspaceSourceMergePreview Parse() => DevelopmentSourceGrpcService.ParseMergePreview(request, JsonSerializer.Serialize(fields));
+        Assert.Collection(Parse().KeepLocal, path => Assert.Equal("docs", path), path => Assert.Equal("src/源码.cjs", path));
+        fields["keepLocal"] = new[] { "docs", "docs" };
+        Assert.Equal(StatusCode.DataLoss, Assert.Throws<RpcException>(() => Parse()).StatusCode);
+        fields["keepLocal"] = new[] { "docs", "src/源码.cjs" };
+        fields["totalBytes"] = (source.Storage.DiskMib + 1UL) * 1024 * 1024;
+        Assert.Equal(StatusCode.DataLoss, Assert.Throws<RpcException>(() => Parse()).StatusCode);
+    }
+
+    [Fact]
     public void DiffBindsPaginationAndRejectsUnrelatedOrInvalidReceipts()
     {
         var source = UpdateRequest();

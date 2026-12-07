@@ -8,6 +8,14 @@ namespace WhaleDeck.Agent.Services;
 
 public sealed partial class DevelopmentSourceGrpcService
 {
+    public override async Task<WorkspaceSourceMergePreview> PreviewMerge(WorkspaceSourceMergeRequest request, ServerCallContext context)
+    {
+        if (!DevelopmentSourceDiffBinding.IsValid(request))
+            throw Error(StatusCode.InvalidArgument, "WORKSPACE_SOURCE_MERGE_SELECTION_INVALID");
+        var output = await ReadDiffHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "mergepreview", context.CancellationToken);
+        return ParseMergePreview(request, output);
+    }
+
     public override async Task<WorkspaceSourceDiffPage> ReadDiff(WorkspaceSourceDiffRequest request, ServerCallContext context)
     {
         if (!DevelopmentSourceDiffBinding.IsValid(request))
@@ -36,6 +44,38 @@ public sealed partial class DevelopmentSourceGrpcService
             await StopReadAsync(action, unit);
             throw;
         }
+    }
+
+    internal static WorkspaceSourceMergePreview ParseMergePreview(WorkspaceSourceMergeRequest request, string output)
+    {
+        try
+        {
+            if (Encoding.UTF8.GetByteCount(output) > DevelopmentSourceDiffBinding.MaximumHostMergeReplyBytes) throw new JsonException();
+            using var document = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 2, AllowDuplicateProperties = false });
+            var root = document.RootElement;
+            if (root.EnumerateObject().Count() != 13) throw new JsonException();
+            var paths = root.GetProperty("keepLocal");
+            if (paths.GetArrayLength() != request.KeepLocal.Count) throw new JsonException();
+            var preview = new WorkspaceSourceMergePreview
+            {
+                WorkspaceId = root.GetProperty("workspaceId").GetString()!,
+                ImportId = root.GetProperty("importId").GetString()!,
+                PreviousImportId = root.GetProperty("previousImportId").GetString()!,
+                PlanSha256 = root.GetProperty("planSha256").GetString()!,
+                ContentSha256 = root.GetProperty("contentSha256").GetString()!,
+                FileCount = root.GetProperty("fileCount").GetUInt32(),
+                EntryCount = root.GetProperty("entryCount").GetUInt32(),
+                TotalBytes = root.GetProperty("totalBytes").GetUInt64(),
+                WorkContentSha256 = root.GetProperty("workContentSha256").GetString()!,
+                CandidateContentSha256 = root.GetProperty("candidateContentSha256").GetString()!,
+                RetainedEntries = root.GetProperty("retainedEntries").GetUInt32(),
+                MergeSha256 = root.GetProperty("mergeSha256").GetString()!
+            };
+            preview.KeepLocal.AddRange(paths.EnumerateArray().Select(path => path.GetString()!));
+            return DevelopmentSourceDiffBinding.Matches(request, preview) ? preview : throw new JsonException();
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException)
+        { throw Error(StatusCode.DataLoss, "WORKSPACE_SOURCE_MERGE_RECEIPT_INVALID"); }
     }
 
     internal static WorkspaceSourceTextDiff ParseTextDiff(WorkspaceSourceTextDiffRequest request, string output)

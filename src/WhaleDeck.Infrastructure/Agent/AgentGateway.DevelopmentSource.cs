@@ -12,6 +12,31 @@ namespace WhaleDeck.Infrastructure.Agent;
 
 public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSourceDownloadGateway, IWorkspaceSourceDiffGateway
 {
+    public async Task<WorkspaceSourceMergePreviewView> PreviewMergeAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
+        TerminalActor actor, string[] keepLocal, CancellationToken token)
+    {
+        const string method = DevelopmentSourceBinding.PreviewMerge;
+        if (import.PreviousImportId is not { } previous || import.Plan is not { Update: { } update } plan)
+            throw new WorkspaceSourceException(WorkspaceSourceFailure.Integrity);
+        var request = new WorkspaceSourceMergeRequest { Source = SourceRequest(import, workspace, actor, method, plan) };
+        request.KeepLocal.AddRange(keepLocal);
+        if (!DevelopmentSourceDiffBinding.IsValid(request))
+            throw new WorkspaceSourceException(WorkspaceSourceFailure.Rejected);
+        try
+        {
+            var client = await SourceClientAsync(true, token, mergePreview: true);
+            var headers = SourceHeaders(method, DevelopmentSourceDiffBinding.Hash(request), DevelopmentSourceBinding.Payload);
+            var reply = await client.PreviewMergeAsync(request, headers, DateTime.UtcNow.AddSeconds(112), token).ResponseAsync;
+            if (!DevelopmentSourceDiffBinding.Matches(request, reply) || reply.WorkContentSha256 != update.WorkContentSha256 ||
+                reply.CandidateContentSha256 != plan.ContentSha256)
+                throw new WorkspaceSourceException(WorkspaceSourceFailure.Integrity);
+            return new(workspace.Id, import.ImportId, previous, reply.PlanSha256, reply.KeepLocal.ToArray(),
+                reply.WorkContentSha256, reply.CandidateContentSha256, reply.ContentSha256, reply.MergeSha256,
+                (int)reply.FileCount, (int)reply.EntryCount, (int)reply.RetainedEntries, (long)reply.TotalBytes);
+        }
+        catch (RpcException error) { token.ThrowIfCancellationRequested(); throw SourceFailure(error); }
+    }
+
     public async Task<WorkspaceSourceTextDiffView> ReadTextDiffAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
         TerminalActor actor, string path, CancellationToken token)
     {
@@ -194,7 +219,7 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
     }
 
     private async Task<DevelopmentSourceService.DevelopmentSourceServiceClient> SourceClientAsync(bool update, CancellationToken token,
-        bool previous = false, bool diff = false, bool textDiff = false)
+        bool previous = false, bool diff = false, bool textDiff = false, bool mergePreview = false)
     {
         var caps = await _agent.GetCapabilitiesAsync(new Google.Protobuf.WellKnownTypes.Empty(),
             deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
@@ -202,7 +227,8 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
             update && !DevelopmentSourceBinding.SupportsUpdate(caps) ||
             previous && !DevelopmentSourceBinding.SupportsPrevious(caps) ||
             diff && !DevelopmentSourceBinding.SupportsDiff(caps) ||
-            textDiff && !DevelopmentSourceBinding.SupportsTextDiff(caps))
+            textDiff && !DevelopmentSourceBinding.SupportsTextDiff(caps) ||
+            mergePreview && !DevelopmentSourceBinding.SupportsMergePreview(caps))
             throw new WorkspaceSourceException(WorkspaceSourceFailure.Unsupported);
         return new(_channel);
     }
@@ -272,7 +298,8 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
     {
         StatusCode.NotFound => WorkspaceSourceFailure.Missing,
         StatusCode.InvalidArgument => WorkspaceSourceFailure.Rejected,
-        StatusCode.ResourceExhausted when error.Status.Detail == "WORKSPACE_SOURCE_CAPACITY" => WorkspaceSourceFailure.Rejected,
+        StatusCode.ResourceExhausted when error.Status.Detail is "WORKSPACE_SOURCE_CAPACITY" or "WORKSPACE_SOURCE_MERGE_LIMIT" =>
+            WorkspaceSourceFailure.Rejected,
         StatusCode.Aborted => WorkspaceSourceFailure.Conflict,
         StatusCode.DataLoss => WorkspaceSourceFailure.Integrity,
         StatusCode.Unimplemented or StatusCode.PermissionDenied => WorkspaceSourceFailure.Unsupported,

@@ -272,12 +272,13 @@ public sealed partial class DevelopmentSourceGrpcService(BoundedProcessRunner pr
                 "WORKSPACE_SOURCE_NOT_FOUND" => StatusCode.NotFound,
                 "WORKSPACE_SOURCE_DEADLINE" => StatusCode.DeadlineExceeded,
                 "WORKSPACE_SOURCE_BUSY" or "WORKSPACE_STORAGE_BUSY" => StatusCode.Unavailable,
-                "WORKSPACE_SOURCE_CAPACITY" => StatusCode.ResourceExhausted,
+                "WORKSPACE_SOURCE_CAPACITY" or "WORKSPACE_SOURCE_MERGE_LIMIT" => StatusCode.ResourceExhausted,
                 "WORKSPACE_SOURCE_IMPORT_CONFLICT" or "WORKSPACE_SOURCE_PLAN_CONFLICT" or
                     "WORKSPACE_SOURCE_WORK_ALREADY_PRESENT" or "WORKSPACE_SOURCE_ALREADY_PUBLISHED" or
                     "WORKSPACE_SOURCE_WORK_BASE_CONFLICT" or "WORKSPACE_SOURCE_WORK_CHANGED" or
                     "WORKSPACE_SOURCE_WORK_DIRTY" or "WORKSPACE_SOURCE_UPDATE_CHOICE_CONFLICT" or
-                    "WORKSPACE_SOURCE_DISCARDED" or "WORKSPACE_SOURCE_DIFF_UNAVAILABLE" => StatusCode.Aborted,
+                    "WORKSPACE_SOURCE_DISCARDED" or "WORKSPACE_SOURCE_DIFF_UNAVAILABLE" or
+                    "WORKSPACE_SOURCE_MERGE_SELECTION_UNCHANGED" or "WORKSPACE_SOURCE_MERGE_PARENT_CONFLICT" => StatusCode.Aborted,
                 "WORKSPACE_STORAGE_NOT_PUBLISHED" => StatusCode.FailedPrecondition,
                 "WORKSPACE_SOURCE_PLAN_CHANGED" or "WORKSPACE_SOURCE_STAGE_CHANGED" or
                     "WORKSPACE_SOURCE_RECEIPT_CHANGED" or "WORKSPACE_SOURCE_PUBLICATION_UNCONFIRMED" or
@@ -289,7 +290,8 @@ public sealed partial class DevelopmentSourceGrpcService(BoundedProcessRunner pr
                     "WORKSPACE_SOURCE_ZIP_ENTRY_INVALID" or "WORKSPACE_SOURCE_DEPTH_LIMIT" or
                     "WORKSPACE_SOURCE_EXPANSION_LIMIT" or "WORKSPACE_SOURCE_ENTRY_LIMIT" or
                     "WORKSPACE_SOURCE_WORK_SCAN_LIMIT" or "WORKSPACE_SOURCE_WORK_UNSUPPORTED" or
-                    "WORKSPACE_SOURCE_TAR_INVALID" or "WORKSPACE_SOURCE_DIFF_CURSOR_INVALID" or "WORKSPACE_SOURCE_REJECTED" => StatusCode.InvalidArgument,
+                    "WORKSPACE_SOURCE_TAR_INVALID" or "WORKSPACE_SOURCE_DIFF_CURSOR_INVALID" or
+                    "WORKSPACE_SOURCE_MERGE_SELECTION_INVALID" or "WORKSPACE_SOURCE_REJECTED" => StatusCode.InvalidArgument,
                 _ => StatusCode.OK
             };
             if (status != StatusCode.OK) return Error(status, line);

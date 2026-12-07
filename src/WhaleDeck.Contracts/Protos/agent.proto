@@ -581,6 +581,29 @@ service DevelopmentSourceService {
   rpc ReadDiff(WorkspaceSourceDiffRequest) returns (WorkspaceSourceDiffPage);
   // development.source.text-diff (protocol 1.74).
   rpc ReadTextDiff(WorkspaceSourceTextDiffRequest) returns (WorkspaceSourceTextDiff);
+  // development.source.merge-preview (protocol 1.79).
+  rpc PreviewMerge(WorkspaceSourceMergeRequest) returns (WorkspaceSourceMergePreview);
+}
+
+message WorkspaceSourceMergeRequest {
+  WorkspaceSourceRequest source = 1;
+  repeated string keep_local = 2;
+}
+
+message WorkspaceSourceMergePreview {
+  string workspace_id = 1;
+  string import_id = 2;
+  string previous_import_id = 3;
+  string plan_sha256 = 4;
+  string content_sha256 = 5;
+  uint32 file_count = 6;
+  uint32 entry_count = 7;
+  uint64 total_bytes = 8;
+  repeated string keep_local = 9;
+  string work_content_sha256 = 10;
+  string candidate_content_sha256 = 11;
+  uint32 retained_entries = 12;
+  string merge_sha256 = 13;
 }
 
 message WorkspaceSourceTextDiffRequest {
