@@ -59,6 +59,9 @@ async function fixture(page: Page, developer = true) {
     reportJson: json,
     badDigest: false,
     registered: false,
+    templateVersion: '',
+    refreshedTemplateVersion: '',
+    registrationKeys: [] as string[],
     allocated: false,
     ideOrigin: null as string | null,
     ideAction: null as string | null,
@@ -100,6 +103,12 @@ async function fixture(page: Page, developer = true) {
     },
   }
   const runtime = { key: 'node', version: '22', image: 'registry.example/node@sha256:' + digest }
+  const dotnet = {
+    key: 'dotnet',
+    version: '10.0.402',
+    image: 'registry.example/dotnet@sha256:' + digest,
+  }
+  const templateRuntimes = [dotnet, runtime]
   const testRuntime = () =>
     state.pythonRuntime
       ? { key: 'python', version: '3.13', image: 'registry.example/python@sha256:' + digest }
@@ -129,9 +138,14 @@ async function fixture(page: Page, developer = true) {
               image: 'registry.example/code-server@sha256:' + digest,
             },
           ]
-        : [testRuntime()],
+        : state.templateVersion
+          ? templateRuntimes
+          : [testRuntime()],
     },
     environmentSha256: digest,
+    ...(state.templateVersion && {
+      template: { key: 'dotnet-vue', manifestSha256: state.templateVersion },
+    }),
   })
   const run = () => ({
     workspaceId: id,
@@ -170,17 +184,40 @@ async function fixture(page: Page, developer = true) {
       if (request.method() === 'POST')
         expect(request.headers()['x-xsrf-token']).toBe('ui-fixture-only')
       if (suffix === '/catalog')
-        return fulfill({ runtimes: [runtime], storageRootIds: ['qa-root'], capacity: budget })
+        return fulfill({
+          runtimes: state.templateVersion ? templateRuntimes : [runtime],
+          storageRootIds: ['qa-root'],
+          capacity: budget,
+          ...(state.templateVersion && {
+            templates: [
+              {
+                key: 'dotnet-vue',
+                manifestSha256: state.templateVersion,
+                runtimes: templateRuntimes,
+                budget,
+              },
+            ],
+          }),
+        })
       if (suffix === '') {
         if (request.method() === 'GET')
           return fulfill({ items: state.registered ? [workspace()] : [], nextAfter: null })
         expect(request.headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/)
+        state.registrationKeys.push(request.headers()['idempotency-key'])
         expect(request.postDataJSON()).toEqual({
           slug: 'browser-space',
           storageRootId: 'qa-root',
-          runtimes: ['node'],
+          runtimes: state.templateVersion ? ['dotnet', 'node'] : ['node'],
           budget,
+          ...(state.templateVersion && {
+            template: { key: 'dotnet-vue', manifestSha256: state.templateVersion },
+          }),
         })
+        if (state.refreshedTemplateVersion) {
+          state.templateVersion = state.refreshedTemplateVersion
+          state.refreshedTemplateVersion = ''
+          return fulfill({ code: 'WORKSPACE_TEMPLATE_CHANGED' }, 409)
+        }
         state.registered = true
         return fulfill({ workspace: workspace(), replayed: false }, 201)
       }
@@ -730,6 +767,42 @@ test('a pending stop survives reload and requires fresh authorization before con
   await card.getByRole('button', { name: '重新授权继续', exact: true }).click()
   await expect(card.getByText('已停用', { exact: true })).toBeVisible()
   expect(state.lifecycleKeys).toHaveLength(1)
+})
+
+test('requires reviewing the current environment template after its version changes', async ({
+  page,
+}, info) => {
+  const state = await fixture(page)
+  state.templateVersion = 'c'.repeat(64)
+  state.refreshedTemplateVersion = 'd'.repeat(64)
+  await page.goto(workspacePath + '/new')
+  const slug = page.getByRole('textbox', { name: '空间标识' })
+  const select = page.getByRole('combobox', { name: '环境模板' })
+  const submit = page.getByRole('button', { name: '登记空间', exact: true })
+  await slug.fill('browser-space')
+  await select.press('ArrowDown')
+  await page.getByRole('option', { name: 'C# + Vue', exact: true }).click()
+  await expect(page.getByRole('checkbox', { name: 'node 22' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'dotnet 10.0.402' })).toBeChecked()
+  await expect(page.getByRole('spinbutton', { name: '内存（MiB）' })).toBeDisabled()
+  await expect(page.getByText('c'.repeat(64), { exact: true })).toBeVisible()
+  await submit.click()
+  await expect(
+    page.getByText('模板、固定镜像或预算已变化，请重新选择模板并核对版本。'),
+  ).toBeVisible()
+  await expect(slug).toHaveValue('browser-space')
+  await expect(submit).toBeDisabled()
+  await select.press('ArrowDown')
+  await page.getByRole('option', { name: 'C# + Vue', exact: true }).click()
+  await expect(page.getByText('d'.repeat(64), { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('模板、固定镜像或预算已变化，请重新选择模板并核对版本。'),
+  ).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('workspace-template-review.png') })
+  await submit.click()
+  await expect(page.getByText('登记模板', { exact: true })).toBeVisible()
+  await expect(page.getByText('d'.repeat(64), { exact: true })).toBeVisible()
+  expect(new Set(state.registrationKeys).size).toBe(2)
 })
 
 test('registers a space, confirms storage, recovers a lost submission and downloads a report', async ({

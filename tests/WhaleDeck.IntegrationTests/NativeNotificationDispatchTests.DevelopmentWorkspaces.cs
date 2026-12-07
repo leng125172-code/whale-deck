@@ -35,6 +35,8 @@ public sealed partial class NativeNotificationDispatchTests
         Assert.Equal(WorkspaceStorageAllocation.Registered, upgraded.State);
         Assert.Equal(1, upgraded.Version);
         Assert.Equal(sha, upgraded.EnvironmentSha256);
+        Assert.Null(upgraded.TemplateKey);
+        Assert.Null(upgraded.TemplateSha256);
         Assert.Null(upgraded.StoragePlanSha256);
         Assert.Null(upgraded.StorageAllocationStartedAtUtc);
         Assert.Null(upgraded.StorageAllocatedAtUtc);
@@ -76,11 +78,23 @@ public sealed partial class NativeNotificationDispatchTests
         await ContainerUploadHttpTests.PrepareWorkspaceRetirementInPostgres(options);
         var retirementDowngrade = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync("20261110154425_WorkspaceArchiveWorkflow"));
         Assert.Equal("workspace_retirement_history_present", retirementDowngrade.MessageText);
+        await db.Database.MigrateAsync();
         await ContainerUploadHttpTests.ExecuteWorkspaceRetirementInPostgres(options);
         await ContainerUploadHttpTests.RetireWorkspaceOverHttpInPostgres(options);
         await ContainerUploadHttpTests.AdmitWorkspaceSessionsInPostgres(options);
         // The IDE drain test preserves session history. Seed it after the
         // migration rollback checks that must reach the older lifecycle guard.
         await ContainerUploadHttpTests.WorkspaceLifecycleIdeDrainInPostgres(options);
+        await ContainerUploadHttpTests.RegisterWorkspaceTemplatesInPostgres(options);
+        var incompleteReference = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync("""
+            UPDATE development_workspaces SET template_sha256 = NULL WHERE slug = 'template-first'
+            """));
+        Assert.Equal("ck_development_workspace_template", incompleteReference.ConstraintName);
+        var templateDowngrade = await Assert.ThrowsAsync<PostgresException>(() =>
+            migrator.MigrateAsync("20261207162435_DevelopmentWorkspaceSharedBudget"));
+        Assert.Equal("workspace_template_history_present", templateDowngrade.MessageText);
+        Assert.Equal(3, await db.DevelopmentWorkspaces.CountAsync(row => row.TemplateSha256 != null));
+        Assert.False(db.Database.HasPendingModelChanges());
+        Console.WriteLine("INBOX_PHASE=development-workspace-templates-real-postgres-upgrade-integrity-downgrade");
     }
 }

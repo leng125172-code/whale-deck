@@ -28,6 +28,7 @@ export interface Workspace {
   budget: WorkspaceBudget
   environment: { version: number; runtimes: RuntimePin[] }
   environmentSha256: string
+  template?: WorkspaceTemplateReference
   ideOrigin?: string | null
   localIdeReady?: boolean
 }
@@ -51,13 +52,32 @@ export interface WorkspaceCatalog {
   runtimes: RuntimePin[]
   storageRootIds: string[]
   capacity: WorkspaceBudget
+  templates?: WorkspaceTemplate[]
+}
+interface WorkspaceTemplateReference {
+  key: string
+  manifestSha256: string
+}
+interface WorkspaceTemplate extends WorkspaceTemplateReference {
+  runtimes: RuntimePin[]
+  budget: WorkspaceBudget
 }
 export interface WorkspaceRegistration {
   slug: string
   storageRootId: string
   runtimes: string[]
   budget: WorkspaceBudget
+  template?: WorkspaceTemplateReference
 }
+
+const templateLabels = new Map([
+  ['dotnet', '.NET / C#'],
+  ['dotnet-vue', 'C# + Vue'],
+  ['node-vue', 'Node.js / Vue'],
+  ['python', 'Python'],
+])
+
+export const workspaceTemplateLabel = (key: string) => templateLabels.get(key) ?? key
 export interface StoragePlan {
   workspaceId: string
   storageRootId: string
@@ -336,6 +356,8 @@ export async function readRunReport(
 
 export function workspaceError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.problem.code === 'WORKSPACE_TEMPLATE_CHANGED')
+      return '模板、固定镜像或预算已变化，请重新选择模板并核对版本。'
     if (error.problem.code === 'WORKSPACE_ARCHIVE_NOT_SETTLED')
       return '归档尚未取得原执行结束确认。请先完成或取消归档，再恢复空间。'
     if (error.problem.code === 'WORKSPACE_LIFECYCLE_NOT_IDLE')

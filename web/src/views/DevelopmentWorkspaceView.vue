@@ -13,6 +13,7 @@ import {
   redeemWorkspaceSession,
   workspaceError,
   workspacePath,
+  workspaceTemplateLabel,
   type RunInput,
   type StoragePlan,
   type Workspace,
@@ -507,6 +508,13 @@ function cancel(run: WorkspaceRun) {
           <dd>
             <code>{{ workspace.environmentSha256 }}</code>
           </dd>
+          <template v-if="workspace.template">
+            <dt>登记模板</dt>
+            <dd>
+              {{ workspaceTemplateLabel(workspace.template.key) }}<br />
+              <code>{{ workspace.template.manifestSha256 }}</code>
+            </dd>
+          </template>
           <dt>固定运行时</dt>
           <dd v-for="pin in workspace.environment.runtimes" :key="pin.key">
             {{ pin.key }} {{ pin.version }}<br /><code>{{ pin.image }}</code>

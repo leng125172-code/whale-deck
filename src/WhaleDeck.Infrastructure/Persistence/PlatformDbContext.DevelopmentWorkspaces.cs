@@ -68,6 +68,10 @@ public sealed partial class PlatformDbContext
                     """);
                 table.HasCheckConstraint("ck_development_workspace_manifest",
                     "octet_length(environment_json) BETWEEN 1 AND 4096 AND environment_sha256 = encode(sha256(convert_to(environment_json,'UTF8')),'hex') AND request_sha256 ~ '^[a-f0-9]{64}$'");
+                table.HasCheckConstraint("ck_development_workspace_template", """
+                    (template_key IS NULL AND template_sha256 IS NULL) OR
+                    (template_key ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND template_sha256 ~ '^[a-f0-9]{64}$') IS TRUE
+                    """);
             });
             entity.HasKey(row => row.Id);
             entity.Property(row => row.Id).ValueGeneratedNever();
@@ -78,6 +82,8 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.LifecycleState).HasMaxLength(16).HasDefaultValue("Active");
             entity.Property(row => row.LifecycleVersion).HasDefaultValue(1L);
             entity.Property(row => row.EnvironmentSha256).HasMaxLength(64);
+            entity.Property(row => row.TemplateKey).HasMaxLength(48);
+            entity.Property(row => row.TemplateSha256).HasMaxLength(64);
             entity.Property(row => row.RequestSha256).HasMaxLength(64);
             entity.Property(row => row.StoragePlanSha256).HasMaxLength(64);
             entity.HasIndex(row => row.Slug).IsUnique();

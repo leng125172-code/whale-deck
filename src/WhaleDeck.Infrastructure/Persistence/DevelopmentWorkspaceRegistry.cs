@@ -44,6 +44,7 @@ public sealed class DevelopmentWorkspaceRegistry(PlatformDbContext db) : IDevelo
                 State = workspace.State, Version = workspace.Version, CpuMillis = workspace.Budget.CpuMillis,
                 MemoryMiB = workspace.Budget.MemoryMiB, DiskMiB = workspace.Budget.DiskMiB,
                 EnvironmentJson = DevelopmentWorkspaces.EncodeEnvironment(workspace.Environment), EnvironmentSha256 = workspace.EnvironmentSha256,
+                TemplateKey = workspace.Template?.Key, TemplateSha256 = workspace.Template?.ManifestSha256,
                 RegistrationKey = key, RequestSha256 = requestHash, CreatedAtUtc = workspace.CreatedAtUtc
             });
             db.AuditEvents.Add(new()
@@ -134,5 +135,8 @@ public sealed class DevelopmentWorkspaceRegistry(PlatformDbContext db) : IDevelo
         row.Id, row.Slug, row.OwnerSubject, row.StorageRootId, row.State, row.Version,
         new(row.CpuMillis, row.MemoryMiB, row.DiskMiB), DevelopmentWorkspaces.DecodeEnvironment(row.EnvironmentJson, row.EnvironmentSha256),
         row.EnvironmentSha256, row.CreatedAtUtc)
-        { LifecycleState = row.LifecycleState, LifecycleVersion = row.LifecycleVersion };
+        {
+            LifecycleState = row.LifecycleState, LifecycleVersion = row.LifecycleVersion,
+            Template = row.TemplateKey is { } key && row.TemplateSha256 is { } digest ? new(key, digest) : null
+        };
 }

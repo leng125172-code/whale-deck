@@ -235,6 +235,133 @@ public sealed partial class ContainerUploadHttpTests
         }
     }
 
+    internal static async Task RegisterWorkspaceTemplatesInPostgres(DbContextOptions<PlatformDbContext> options)
+    {
+        const string path = "/api/v1/development/workspaces";
+        var directory = new WorkspaceReportHttpFixture();
+        Task<Fixture> Start(string nodeVersion, char imageDigit)
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DevelopmentWorkspaces:StorageRootIds:0"] = "qa-workspace-root",
+                ["DevelopmentWorkspaces:CreateGroupIds:0"] = directory.Group.ToString("D"),
+                ["DevelopmentWorkspaces:Capacity:CpuMillis"] = "200000",
+                ["DevelopmentWorkspaces:Capacity:MemoryMiB"] = "200000",
+                ["DevelopmentWorkspaces:Capacity:DiskMiB"] = "200000",
+                ["DevelopmentWorkspaces:Runtimes:dotnet:Version"] = "10.0.402",
+                ["DevelopmentWorkspaces:Runtimes:dotnet:Image"] = "mcr.microsoft.com/dotnet/sdk@sha256:" + new string('a', 64),
+                ["DevelopmentWorkspaces:Runtimes:node:Version"] = nodeVersion,
+                ["DevelopmentWorkspaces:Runtimes:node:Image"] = "docker.io/library/node@sha256:" + new string(imageDigit, 64),
+                ["DevelopmentWorkspaces:Templates:qa-combination:Runtimes:0"] = "node",
+                ["DevelopmentWorkspaces:Templates:qa-combination:Runtimes:1"] = "dotnet",
+                ["DevelopmentWorkspaces:Templates:qa-combination:Budget:CpuMillis"] = "700",
+                ["DevelopmentWorkspaces:Templates:qa-combination:Budget:MemoryMiB"] = "768",
+                ["DevelopmentWorkspaces:Templates:qa-combination:Budget:DiskMiB"] = "1024"
+            }).Build();
+            var policy = config.GetSection("DevelopmentWorkspaces").Get<WorkspaceRegistrationPolicy>()!;
+            DevelopmentWorkspaces.ValidatePolicy(policy);
+            return Fixture.Start(services =>
+            {
+                services.AddSingleton(TimeProvider.System);
+                services.AddSingleton(policy);
+                services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
+                services.AddScoped(_ => new PlatformDbContext(options));
+                services.AddScoped<IWorkspaceReportAccess, WorkspaceReportAccessRepository>();
+                services.AddScoped<WorkspaceReportAuthorization>();
+                services.AddScoped<IDevelopmentWorkspaceRegistry, DevelopmentWorkspaceRegistry>();
+                services.AddScoped<DevelopmentWorkspaces>();
+            });
+        }
+
+        await using var fixture = await Start("24.15.0", 'b');
+        using var developer = await fixture.Client("developer-subject", false);
+        using var ordinary = await fixture.Client("ordinary-subject", false);
+        using (var denied = await ordinary.GetAsync(path + "/catalog"))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var token = await Csrf(developer);
+        var catalog = (await developer.GetFromJsonAsync<WorkspaceCatalog>(path + "/catalog"))!;
+        Assert.Contains(catalog.Templates, template => template.Key == "dotnet-vue");
+        Assert.DoesNotContain(catalog.Templates, template => template.Key == "python");
+        var template = Assert.Single(catalog.Templates, value => value.Key == "qa-combination");
+        Assert.Equal(new(700, 768, 1024), template.Budget);
+        Assert.Collection(template.Runtimes, runtime => Assert.Equal("dotnet", runtime.Key), runtime => Assert.Equal("node", runtime.Key));
+        var command = new WorkspaceRegistrationCommand("template-first", "qa-workspace-root", ["node", "dotnet"], template.Budget)
+        {
+            Template = new(template.Key, template.ManifestSha256)
+        };
+        var key = Guid.NewGuid();
+        using (var mismatch = await Register(developer, token, command with { Budget = new(900, 768, 1024) }, key))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+            await Code(mismatch, "WORKSPACE_TEMPLATE_CHANGED");
+        }
+        using (var mismatchedRuntimes = await Register(developer, token, command with { Runtimes = ["node"] }, key))
+            Assert.Equal(HttpStatusCode.Conflict, mismatchedRuntimes.StatusCode);
+        using (var csrf = await Register(developer, null, command, key))
+            Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
+        var requests = await Task.WhenAll(Register(developer, token, command, key), Register(developer, token, command, key));
+        using var created = Assert.Single(requests, response => response.StatusCode == HttpStatusCode.Created);
+        using var replay = Assert.Single(requests, response => response.StatusCode == HttpStatusCode.OK);
+        var original = (await created.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace;
+        Assert.Equal(command.Template, original.Template);
+        Assert.Equal(original.Id, (await replay.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace.Id);
+        using (var matching = await Register(developer, token, command with { Slug = "template-copy" }, Guid.NewGuid()))
+        {
+            Assert.Equal(HttpStatusCode.Created, matching.StatusCode);
+            var copy = (await matching.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace;
+            Assert.NotEqual(original.Id, copy.Id);
+            Assert.Equal(original.Template, copy.Template);
+            Assert.Equal(original.Budget, copy.Budget);
+            Assert.Equal(original.EnvironmentSha256, copy.EnvironmentSha256);
+        }
+
+        await using var next = await Start("24.16.0", 'c');
+        using var restarted = await next.Client("developer-subject", false);
+        var restartedToken = await Csrf(restarted);
+        var current = (await restarted.GetFromJsonAsync<WorkspaceCatalog>(path + "/catalog"))!;
+        var newTemplate = Assert.Single(current.Templates, value => value.Key == template.Key);
+        Assert.NotEqual(template.ManifestSha256, newTemplate.ManifestSha256);
+        var persisted = (await restarted.GetFromJsonAsync<WorkspaceDefinition>($"{path}/{original.Id:D}"))!;
+        Assert.Equal(original.Template, persisted.Template);
+        Assert.Equal(original.Environment.Runtimes, persisted.Environment.Runtimes);
+        Assert.Equal(original.EnvironmentSha256, persisted.EnvironmentSha256);
+        using (var savedReply = await Register(restarted, restartedToken, command, key))
+        {
+            Assert.Equal(HttpStatusCode.OK, savedReply.StatusCode);
+            Assert.Equal(original.Id, (await savedReply.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace.Id);
+        }
+        using (var stale = await Register(restarted, restartedToken, command with { Slug = "template-stale" }, Guid.NewGuid()))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            await Code(stale, "WORKSPACE_TEMPLATE_CHANGED");
+        }
+        var refreshed = command with { Slug = "template-current", Template = new(newTemplate.Key, newTemplate.ManifestSha256) };
+        using (var approved = await Register(restarted, restartedToken, refreshed, Guid.NewGuid()))
+        {
+            Assert.Equal(HttpStatusCode.Created, approved.StatusCode);
+            var currentWorkspace = (await approved.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace;
+            Assert.Equal(refreshed.Template, currentWorkspace.Template);
+            Assert.Equal(newTemplate.Runtimes, currentWorkspace.Environment.Runtimes);
+        }
+        await using var db = new PlatformDbContext(options);
+        Assert.Single(await db.DevelopmentWorkspaces.Where(row => row.Id == original.Id && row.TemplateSha256 == template.ManifestSha256).ToArrayAsync());
+        Assert.Equal(1, await db.AuditEvents.CountAsync(row => row.TargetId == original.Id.ToString("D") && row.Action == "development.workspace.register"));
+        Assert.False(await db.DevelopmentWorkspaces.AnyAsync(row => row.Slug == "template-stale"));
+        Console.WriteLine("INBOX_PHASE=development-workspace-templates-real-http-postgres-catalog-drift-replay");
+
+        static async Task Code(HttpResponseMessage response, string expected)
+        {
+            var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.Equal(expected, problem.GetProperty("code").GetString());
+        }
+
+        static async Task<HttpResponseMessage> Register(HttpClient client, string? csrf, WorkspaceRegistrationCommand input, Guid id)
+        {
+            using var request = Write(client, HttpMethod.Post, path, csrf, JsonContent.Create(input), id.ToString("D"));
+            return await client.SendAsync(request);
+        }
+    }
+
     private sealed class WorkspaceStorageFaultFixture(DbContextOptions<PlatformDbContext> options) : IWorkspaceStorageGateway
     {
         private int _calls;

@@ -416,6 +416,7 @@ public sealed partial class ContainerUploadHttpTests
             var refusedDowngrade = await Assert.ThrowsAsync<PostgresException>(
                 () => migrator.MigrateAsync("20261207093038_DevelopmentWorkspaceSessions"));
             Assert.Equal("workspace_parallel_runs_active", refusedDowngrade.MessageText);
+            await inspection.Database.MigrateAsync();
 
             await Task.WhenAll(Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None)),
                 Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None)));

@@ -31,6 +31,18 @@ Before stage 7, create the cloned Whale Deck repository's `.images.env` from `.i
 
 To enable development workspaces, provision a development storage root in the host Agent and make the matching policy available to API and Worker through the optional `/etc/whaledeck/development-workspaces.env` file. Use Docker Compose 2.24 or newer and keep the file owned by root with mode `0600`. Set `DevelopmentWorkspaces__StorageRootIds__0` to the approved root ID and `DevelopmentWorkspaces__CreateGroupIds__0` to the authorized Authentik group UUID. Set `DevelopmentWorkspaces__Runtimes__node__Version` and `DevelopmentWorkspaces__Runtimes__node__Image` for Node, or use the `dotnet` runtime key for .NET. Each image must use an immutable digest and be available to the Agent. `DevelopmentWorkspaces__ReportRetentionDays` accepts 1–365 days and defaults to 14. New runs pin the configured period when queued. Apply the same policy when recreating both services. Test jobs require Host Agent protocol 1.67 for artifact transfer and retirement. Build jobs require protocol 1.65 with signed run control.
 
+The registration catalog offers .NET/C#, Node.js/Vue, Python, and C# with Vue templates when their respective runtimes and budgets are available. To publish an additional combination, add a key under `DevelopmentWorkspaces__Templates` in the same policy file.
+
+```dotenv
+DevelopmentWorkspaces__Templates__team-validation__Runtimes__0=dotnet
+DevelopmentWorkspaces__Templates__team-validation__Runtimes__1=node
+DevelopmentWorkspaces__Templates__team-validation__Budget__CpuMillis=1000
+DevelopmentWorkspaces__Templates__team-validation__Budget__MemoryMiB=1024
+DevelopmentWorkspaces__Templates__team-validation__Budget__DiskMiB=4096
+```
+
+Template entries refer to the approved runtime keys. Registration checks the version digest against the live catalog and stores the original template reference with the pinned environment and budget. Apply runtime and template policy changes through the standard platform update.
+
 Git source imports require Agent protocol 1.70. Register each approved HTTPS repository in the [host Git registry](../../docs/qa/DEVELOPMENT_WORKSPACE_SOURCE_GIT_RPC.md). In the same API and Worker policy file, set `DevelopmentWorkspaces__GitRepositories__example__Subjects__0` to an authorized Authentik subject and add numbered entries for additional subjects. Replace `example` with the repository ID. For a private repository, set `DevelopmentWorkspaces__GitRepositories__example__CredentialRef` to the matching host registry reference. Keep the token in the host credential file. Recreate both API and Worker after changing the grant. The default empty policy grants access to zero repositories.
 
 The optional workspace IDE HTTPS Gateway uses the root-owned mode-`0600` file `/etc/whaledeck/https/gateway.env` to enable its Compose overlay during installation and platform updates. Prepare the approved panel, IDE and private preview DNS names, browser certificate, internal API certificate and API trust chain before enabling it. The [HTTPS Gateway setup](../../docs/qa/DEVELOPMENT_WORKSPACE_IDE_GATEWAY.md) lists the certificate paths, instance registration and private preview settings.

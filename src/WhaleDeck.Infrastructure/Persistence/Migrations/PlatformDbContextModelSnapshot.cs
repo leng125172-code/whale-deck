@@ -4908,6 +4908,16 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(48)")
                         .HasColumnName("storage_root_id");
 
+                    b.Property<string>("TemplateKey")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("template_key");
+
+                    b.Property<string>("TemplateSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("template_sha256");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint")
                         .HasColumnName("version");
@@ -4931,6 +4941,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_development_workspace_shape", "cpu_millis >= 100 AND memory_mi_b >= 128 AND disk_mi_b >= 256");
 
                             t.HasCheckConstraint("ck_development_workspace_storage_state", "(CASE state\n    WHEN 'Registered' THEN version = 1 AND storage_plan_sha256 IS NULL\n        AND storage_allocation_started_at_utc IS NULL AND storage_allocated_at_utc IS NULL\n    WHEN 'StorageAllocating' THEN version = 2 AND storage_plan_sha256 ~ '^[a-f0-9]{64}$'\n        AND storage_allocation_started_at_utc >= created_at_utc AND storage_allocated_at_utc IS NULL\n    WHEN 'StorageAllocated' THEN version = 3 AND storage_plan_sha256 ~ '^[a-f0-9]{64}$'\n        AND storage_allocation_started_at_utc >= created_at_utc\n        AND storage_allocated_at_utc >= storage_allocation_started_at_utc\n    ELSE FALSE END) IS TRUE");
+
+                            t.HasCheckConstraint("ck_development_workspace_template", "(template_key IS NULL AND template_sha256 IS NULL) OR\n(template_key ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND template_sha256 ~ '^[a-f0-9]{64}$') IS TRUE");
                         });
                 });
 

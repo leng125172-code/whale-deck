@@ -8,6 +8,7 @@ import {
   developmentWorkspaces as api,
   workspaceError,
   workspacePath,
+  workspaceTemplateLabel,
   type Workspace,
   type WorkspaceCatalog,
   type WorkspaceRegistration,
@@ -24,6 +25,10 @@ const loading = ref(false)
 const saving = ref(false)
 const search = ref('')
 const state = ref('')
+const selectedTemplateKey = ref('')
+const selectedTemplate = computed(() =>
+  catalog.value?.templates?.find((item) => item.key === selectedTemplateKey.value),
+)
 const form = reactive<WorkspaceRegistration>({
   slug: '',
   storageRootId: '',
@@ -67,6 +72,7 @@ watch(
     lifetime = controller
     onCleanup(() => controller.abort())
     pending.value = null
+    selectedTemplateKey.value = ''
     saving.value = false
     catalog.value = null
     rows.value = []
@@ -93,7 +99,8 @@ async function load(after?: string) {
       const value = await api.catalog(signal)
       if (signal.aborted) return
       catalog.value = value
-      form.storageRootId = value.storageRootIds[0] ?? ''
+      if (!value.storageRootIds.includes(form.storageRootId))
+        form.storageRootId = value.storageRootIds[0] ?? ''
       form.budget.cpuMillis = Math.min(500, value.capacity.cpuMillis)
       form.budget.memoryMiB = Math.min(512, value.capacity.memoryMiB)
       form.budget.diskMiB = Math.min(1024, value.capacity.diskMiB)
@@ -120,9 +127,18 @@ async function load(after?: string) {
   }
 }
 
+function selectTemplate(key: string) {
+  selectedTemplateKey.value = key
+  error.value = ''
+  if (!selectedTemplate.value) return
+  form.runtimes = selectedTemplate.value.runtimes.map((runtime) => runtime.key)
+  form.budget = { ...selectedTemplate.value.budget }
+}
+
 async function register() {
   if (saving.value || (!pending.value && !valid.value)) return
   const signal = lifetime.signal
+  const template = selectedTemplate.value
   pending.value ??= {
     key: createIdempotencyKey(),
     input: {
@@ -130,6 +146,7 @@ async function register() {
       storageRootId: form.storageRootId,
       runtimes: [...form.runtimes],
       budget: { ...form.budget },
+      ...(template && { template: { key: template.key, manifestSha256: template.manifestSha256 } }),
     },
   }
   const submission = pending.value
@@ -147,6 +164,13 @@ async function register() {
     if (signal.aborted) return
     if (failure instanceof ApiError && [400, 401, 403, 404, 409, 422].includes(failure.status))
       pending.value = null
+    if (failure instanceof ApiError && failure.problem.code === 'WORKSPACE_TEMPLATE_CHANGED') {
+      selectedTemplateKey.value = ''
+      form.runtimes = []
+      catalog.value = null
+      await load()
+      if (signal.aborted || !catalog.value) return
+    }
     if (failure instanceof ApiError && [401, 403].includes(failure.status)) catalog.value = null
     error.value = workspaceError(failure)
   } finally {
@@ -208,8 +232,27 @@ const states: Record<string, string> = {
             </el-select>
           </el-form-item>
         </div>
+        <el-form-item v-if="catalog.templates?.length" label="环境模板">
+          <el-select
+            :model-value="selectedTemplateKey"
+            aria-label="环境模板"
+            placeholder="手动配置"
+            @change="selectTemplate"
+          >
+            <el-option label="手动配置" value="" />
+            <el-option
+              v-for="item in catalog.templates"
+              :key="item.key"
+              :label="workspaceTemplateLabel(item.key)"
+              :value="item.key"
+            />
+          </el-select>
+          <p v-if="selectedTemplate" class="template-version">
+            模板版本 <code>{{ selectedTemplate.manifestSha256 }}</code>
+          </p>
+        </el-form-item>
         <el-form-item label="固定运行时">
-          <el-checkbox-group v-model="form.runtimes" :max="4">
+          <el-checkbox-group v-model="form.runtimes" :max="4" :disabled="!!selectedTemplate">
             <el-checkbox
               v-for="runtime in catalog.runtimes"
               :key="runtime.key"
@@ -226,6 +269,7 @@ const states: Record<string, string> = {
               v-model="form.budget.cpuMillis"
               :min="100"
               :max="catalog.capacity.cpuMillis"
+              :disabled="!!selectedTemplate"
               aria-label="CPU（毫核）"
             />
           </el-form-item>
@@ -234,6 +278,7 @@ const states: Record<string, string> = {
               v-model="form.budget.memoryMiB"
               :min="128"
               :max="catalog.capacity.memoryMiB"
+              :disabled="!!selectedTemplate"
               aria-label="内存（MiB）"
             />
           </el-form-item>
@@ -242,6 +287,7 @@ const states: Record<string, string> = {
               v-model="form.budget.diskMiB"
               :min="256"
               :max="Math.min(1048576, catalog.capacity.diskMiB)"
+              :disabled="!!selectedTemplate"
               aria-label="磁盘（MiB）"
             />
           </el-form-item>
@@ -336,6 +382,12 @@ const states: Record<string, string> = {
 }
 .workspace-cards {
   margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.template-version {
+  width: 100%;
+  color: var(--el-text-color-secondary);
+  margin: 6px 0 0;
   overflow-wrap: anywhere;
 }
 .workspace-more {

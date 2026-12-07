@@ -15,6 +15,8 @@ public sealed class DevelopmentWorkspaceRecord
     public int DiskMiB { get; init; }
     public required string EnvironmentJson { get; init; }
     public required string EnvironmentSha256 { get; init; }
+    public string? TemplateKey { get; init; }
+    public string? TemplateSha256 { get; init; }
     public Guid RegistrationKey { get; init; }
     public required string RequestSha256 { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; }

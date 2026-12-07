@@ -49,6 +49,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WORKSPACE_LIFECYCLE_GIT_DRAINING", "A recently canceled Git acquisition is still within its host teardown window."),
             InvalidOperationException { Message: "WORKSPACE_LIFECYCLE_INACTIVE" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_LIFECYCLE_INACTIVE", "Resume the workspace before submitting new work."),
+            InvalidOperationException { Message: "WORKSPACE_TEMPLATE_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "WORKSPACE_TEMPLATE_CHANGED", "Refresh the catalog and confirm the current workspace template."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),
             NotificationSnapshotUnavailableException => (StatusCodes.Status404NotFound, "NOTIFICATION_READ_SNAPSHOT_UNAVAILABLE", "The notification read snapshot is unavailable. Prepare a new snapshot."),
             KeyNotFoundException => (StatusCodes.Status404NotFound, "RESOURCE_NOT_FOUND", "The requested resource was not found."),
