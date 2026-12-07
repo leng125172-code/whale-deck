@@ -137,3 +137,13 @@ Chrome 通过真实登记的两路 Unix Socket 命中 Vue 源码断点并读到 
 两次 .NET 测试均越过解包。正例实际退出 1 且报告缺失，预置失败测试超时且报告不可用。产品记录两次 `MSB4018`，工作空间任务数上限累计触发 3 次，内存峰值约 2.28 GiB，OOM 计数为 0。用相同版本的 .NET SDK 在独立容器中设置 80 个任务上限，复现 MSBuild Copy 创建线程失败，同时内存 OOM 计数为 0。继续验证 Copy 并行度设置及签名 .NET 的正负 TRX。工作站已部署版本仍为 `f19b1d81`。 [MSBuild Copy 实现](https://github.com/dotnet/msbuild/blob/main/src/Tasks/Copy.cs)
 
 11 个私有证据文件位于 `deploy/artifacts/combined-ide-budget-92d17499.wb406_qs/`，清单 SHA-256 为 `fea949791f54d95439e843282d8134a31e4fe2e245c2c0e12616491d289d86b9`。
+
+### 共享任务预算下的签名组合验收
+
+2026-12-08，`0a3dd353` 将 .NET 开发运行时的 MSBuild 文件复制并行度设为 1。`e211fafb` 按核准内存预算设置工作空间进程与线程总上限，低于 4 GiB 时为 192，达到 4 GiB 时为 256。固定组合 IDE 的子上限为 144。来宾用真实 systemd、runc 和签名 Agent 验证 4 GiB、2 核、无 swap 的预算和实际 `pids.max`。同一项目的 192 对照使用相同 MSBuild 设置，两次 .NET 任务仍以缺失 TRX 结束。
+
+256 组保留同一个 C# 和 Vue 项目、固定 SDK、离线依赖、IDE 和两路预览。签名 C# 构建、Chrome 中的 Vue 源码断点、Kestrel 上的 C# 附加断点和分离、两种语言的正例与预置失败测试、预览轮换和撤下、签名停用恢复以及新 IDE 保持原源码与编译输出的 inode 和字节均通过。实际共享内存峰值约 2.80 GiB。测试检查点的工作空间任务上限事件和 OOM 计数均为 0。
+
+在来宾正常关机后，只读提取四份原始工件和对应宿主回执。用产品的 C# 解析器核对两份 JUnit 和两份 TRX，均与已封存摘要一致。两个正例各有一个通过用例，两个预置失败各有一个失败用例。签名 KVM 与 Chrome 联测的 13 项检查通过，另有 32 项 Runner 专项通过。工作站 HTTPS IDE、同提交覆盖发布与多项目报告仍待验收。
+
+18 个私有证据文件位于 `deploy/artifacts/development-combined-ide-e211fafb.v5q13uaf/`，清单 SHA-256 为 `b306399ee9e85dcd9f34db84acb1a14e5d03fa86a5447c0a650544c6362a85f5`。
