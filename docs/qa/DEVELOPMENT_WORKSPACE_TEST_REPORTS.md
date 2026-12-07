@@ -59,3 +59,9 @@ Release 默认集成 822 项通过，7 项按原生依赖条件跳过。8 项范
 `22b94008` 增加管理员安装命令。它复用现有宿主镜像导入器校验固定 OCI 摘要，并生成属主为 root、权限为 `0600` 的可选 Python 策略文件。隔离 KVM 验证损坏的 OCI 包被拒绝且没有生成策略，成功导入后重复运行命中缓存，冲突策略和既有主策略都保留。关闭来宾后独立读取策略及七项检查结果。签名 Agent 随后运行真实 pytest，正例两项通过，反例一项通过、一项失败，两次行覆盖为 11/11、分支为 2/2。
 
 本机使用隔离配置运行 Docker Compose，核对 API 和 Worker 收到相同的版本与镜像摘要，并验证主策略覆盖可选文件。六份私有证据位于 `deploy/artifacts/development-workspace-python-install-22b94008.qXemDeMa`，清单 SHA-256 为 `aa2c019eb6117844893fe415e4106cfa242adf3273d08e8adde97b846f6a81d2`。工作站登记和标准更新仍待执行。 [安装命令](../../deploy/runtime-images/python-test/README.md)
+
+### Python 异常位置验收
+
+`d43e07b5` 在 Agent 1.93 协商后，为签名 pytest 命令加入 `--tb=native`。摘要保留已验证的空间内 Python 源文件和行号，最多 8 条。Agent 1.92 仍使用原 pytest 命令。任务复现脚本使用同一份冻结参数。真实 PostgreSQL 与 HTTP 在 150 个阶段标记中验证报告 JSON、Markdown、权限以及复现脚本。三项 Chrome 报告回归和 6,296 项 .NET 单测通过。缺少宿主特权的独立 Python 单测本轮执行 20 项、跳过 10 项。
+
+用同一提交的宿主包启动签名 KVM。正例 2 项通过、异常位置为空。反例一项通过、一项失败，位置为 `test_calculator.py:12`，结构化诊断中没有原异常文本。关机后重组两份 JUnit/Cobertura 收集包，独立核对摘要、源码指纹和退役回执。两次均为行覆盖 11/11、分支覆盖 2/2。24 份私有证据位于 `deploy/artifacts/development-workspace-python-stack-d43e07b5.uo3CuI59`，清单 SHA-256 为 `92a418406e9d1b81b609ecf87c506137e142b8b043eaa812e626b5ccd44a8f46`。工作站真实 Authentik 及安装态验收待随候选发布执行。
