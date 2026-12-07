@@ -89,7 +89,8 @@ public sealed class WorkspaceSessions(WorkspaceRuns access, IWorkspaceSessionSto
     private static void ValidateTarget(WorkspaceSessionTarget target)
     {
         if (target.WorkspaceId == Guid.Empty || target.InstanceId == Guid.Empty || target.RunId == Guid.Empty ||
-            target.Kind is not ("ide" or "terminal" or "debug" or "preview") || target.Kind == "debug" && target.RunId is null ||
+            target.Kind is not ("ide" or "terminal" or "debug" or "preview") ||
+            (target.Kind is "debug" or "preview" && target.RunId is null) ||
             target.Name is not { Length: > 0 and <= 64 } ||
             target.Name.Any(c => !(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) ||
             target.Origin is not { Length: > 0 and <= 300 } ||

@@ -24,7 +24,10 @@ internal static class WorkspaceIdeSocket
     {
         if (!OperatingSystem.IsLinux()) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
         using var workspace = OpenWorkspace(target.WorkspaceId);
-        using var endpoint = OpenEndpoint(workspace, target.InstanceId);
+        using var preview = target.Kind == "preview" && target.RunId is { } run
+            ? OpenDirectory(workspace, PreviewDirectory(run)) : null;
+        if (target.Kind == "preview" && preview is null) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
+        using var endpoint = OpenEndpoint(preview ?? workspace, target.InstanceId);
 
         var socket = new Socket(AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, ProtocolType.Unspecified);
         try
@@ -49,22 +52,43 @@ internal static class WorkspaceIdeSocket
         try
         {
             using var workspace = OpenWorkspace(workspaceId);
-            using var active = Require(OpenAt(workspace, Name("active"), PathOnly | NoFollow | CloseOnExec), SymlinkType, 0);
-            // Read the link itself through its open descriptor. Its contents are
-            // an instance UUID, never a filesystem path to follow.
-            var value = new byte[33];
-            if (ReadLinkAt(active, [0], value, (nuint)value.Length) != 32) return null;
-            var name = Encoding.ASCII.GetString(value, 0, 32);
-            if (!Guid.TryParseExact(name, "N", out var instance) || instance == Guid.Empty || instance.ToString("N") != name)
-                return null;
-            using var endpoint = OpenEndpoint(workspace, instance);
-            return instance;
+            return ReadActive(workspace, "active");
         }
         catch (IOException)
         {
             return null;
         }
     }
+
+    internal static Guid? ActivePreview(Guid workspaceId, Guid run, int slot)
+    {
+        if (!OperatingSystem.IsLinux()) return null;
+        try
+        {
+            using var workspace = OpenWorkspace(workspaceId);
+            using var preview = OpenDirectory(workspace, PreviewDirectory(run));
+            return ReadActive(preview, FormattableString.Invariant($"active-{slot}"));
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static Guid? ReadActive(SafeFileHandle directory, string link)
+    {
+        using var active = Require(OpenAt(directory, Name(link), PathOnly | NoFollow | CloseOnExec), SymlinkType, 0);
+        // Read the link through its descriptor, then validate the instance UUID.
+        var value = new byte[33];
+        if (ReadLinkAt(active, [0], value, (nuint)value.Length) != 32) return null;
+        var name = Encoding.ASCII.GetString(value, 0, 32);
+        if (!Guid.TryParseExact(name, "N", out var instance) || instance == Guid.Empty || instance.ToString("N") != name)
+            return null;
+        using var endpoint = OpenEndpoint(directory, instance);
+        return instance;
+    }
+
+    private static string PreviewDirectory(Guid run) => $"preview-{run:N}";
 
     private static SafeFileHandle OpenWorkspace(Guid workspaceId)
     {

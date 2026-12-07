@@ -210,6 +210,10 @@ for development_module in whaledeck-development-storage.py whaledeck-development
   cmp -s -- "$development_path" "$(dirname "$0")/$development_module"
 done
 assert_metadata /var/lib/whaledeck-development '700:root:root'
+preview_command=/usr/local/libexec/whaledeck-development-preview.cjs
+assert_metadata "$preview_command" '755:root:root'
+[[ -f $preview_command && ! -L $preview_command && $(stat -c %h "$preview_command") == 1 ]]
+cmp -s -- "$preview_command" "$(dirname "$0")/${preview_command##*/}"
 [[ -d /var/lib/whaledeck-development-archive-operations && ! -L /var/lib/whaledeck-development-archive-operations ]]
 assert_metadata /var/lib/whaledeck-development-archive-operations '700:root:root'
 [[ -d /var/lib/whaledeck-development-retirement-operations && ! -L /var/lib/whaledeck-development-retirement-operations ]]

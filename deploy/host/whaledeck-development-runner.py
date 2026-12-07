@@ -310,10 +310,14 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
                 if now >= next_sample:
                     diagnostics.sample(group)
                     next_sample = now + 0.2
-                    if readiness is not None and not readiness.ready and process.poll() is None:
-                        if now >= ready_until:
-                            raise subprocess.TimeoutExpired(argv, deadline)
-                        readiness.publish_if_ready(str(group).removeprefix('/sys/fs/cgroup'))
+                    if readiness is not None and process.poll() is None:
+                        cgroup = str(group).removeprefix('/sys/fs/cgroup')
+                        if readiness.ready:
+                            readiness.refresh_previews(cgroup, now)
+                        else:
+                            if now >= ready_until:
+                                raise subprocess.TimeoutExpired(argv, deadline)
+                            readiness.publish_if_ready(cgroup)
                 if now >= end:
                     raise subprocess.TimeoutExpired(argv, deadline)
                 for key, _ in selector.select(min(0.1, end - now)):

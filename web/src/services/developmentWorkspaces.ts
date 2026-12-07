@@ -35,6 +35,12 @@ interface WorkspaceIdeLaunch {
   handoff: string
   expiresAtUtc: string
 }
+export interface WorkspacePreview {
+  service: string
+  origin: string
+  slot: number
+  ready: boolean
+}
 export interface WorkspaceCatalog {
   runtimes: RuntimePin[]
   storageRootIds: string[]
@@ -141,6 +147,13 @@ export const developmentWorkspaces = {
     })),
   launchIde: (id: string, signal: AbortSignal) =>
     apiRequest<WorkspaceIdeLaunch>(`${scope(id)}/ide/launch`, post(signal)),
+  previews: (id: string, signal: AbortSignal) =>
+    apiRequest<WorkspacePreview[]>(`${scope(id)}/previews`, { signal }),
+  launchPreview: (id: string, service: string, signal: AbortSignal) =>
+    apiRequest<WorkspaceIdeLaunch>(
+      `${scope(id)}/previews/${encodeURIComponent(service)}/launch`,
+      post(signal),
+    ),
   register: (input: WorkspaceRegistration, key: string, signal: AbortSignal) =>
     apiRequest<{ workspace: Workspace; replayed: boolean }>(endpoint, post(signal, input, key)),
   plan: (id: string, signal: AbortSignal) =>
@@ -180,8 +193,12 @@ export const developmentWorkspaces = {
     apiRequest<WorkspaceRun>(`${runScope(id, runId)}/cancel`, post(signal)),
 }
 
-export function redeemWorkspaceIde(launch: WorkspaceIdeLaunch, registeredOrigin: string) {
-  const invalid = 'IDE 启动地址已变更或票据已过期，请刷新后重新打开。'
+export function redeemWorkspaceSession(
+  launch: WorkspaceIdeLaunch,
+  registeredOrigin: string,
+  label = 'IDE',
+) {
+  const invalid = `${label} 启动地址已变更或票据已过期，请刷新后重新打开。`
   let action: URL
   try {
     action = new URL(launch.action)

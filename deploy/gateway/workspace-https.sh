@@ -19,7 +19,7 @@ valid_host() {
 }
 
 invalid_config() {
-    printf '%s\n' 'The optional HTTPS Gateway requires distinct canonical panel and IDE DNS hosts.' >&2
+    printf '%s\n' 'The optional HTTPS Gateway requires distinct canonical panel and workspace DNS hosts.' >&2
     exit 1
 }
 

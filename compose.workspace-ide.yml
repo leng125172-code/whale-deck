@@ -5,7 +5,7 @@ services:
       - "${WHALEDECK_HTTPS_BIND_ADDRESS:?set the HTTPS listener address}:${WHALEDECK_HTTPS_PORT:-443}:8443"
     environment:
       WHALEDECK_HTTPS_PANEL_HOST: ${WHALEDECK_HTTPS_PANEL_HOST:?set the panel HTTPS host}
-      WHALEDECK_HTTPS_IDE_HOSTS: ${WHALEDECK_HTTPS_IDE_HOSTS:?set comma-separated IDE HTTPS hosts}
+      WHALEDECK_HTTPS_IDE_HOSTS: ${WHALEDECK_HTTPS_IDE_HOSTS:?set comma-separated workspace HTTPS hosts}
     volumes:
       - type: bind
         source: /etc/whaledeck/https/gateway

@@ -1,9 +1,11 @@
+import contextlib
 import hashlib
 import errno
 import importlib.util
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -200,6 +202,54 @@ class RunnerTests(unittest.TestCase):
             'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=1m', 'nr_inodes=128',
                         'uid=10001', 'gid=10001'],
         }], config['mounts'])
+
+    def test_preview_rotation_and_peer_rejection_are_scoped_to_each_slot(self):
+        cgroup = Path('/proc/self/cgroup').read_text().strip()
+        if not cgroup.startswith('0::') or '\n' in cgroup:
+            self.skipTest('Requires the cgroup v2 process view')
+        with tempfile.TemporaryDirectory() as base, contextlib.ExitStack() as stack:
+            tasks = Path(base) / 'tasks'
+            registered = Path(base) / 'registered'
+            tasks.mkdir()
+            registered.mkdir()
+            descriptors = []
+            for directory in (base, tasks, registered):
+                fd = os.open(directory, ide.DIR)
+                stack.callback(os.close, fd)
+                descriptors.append(fd)
+            instance = ide.Instance(*descriptors, 'a' * 32, os.getuid(), os.getgid())
+
+            def serve(slot):
+                listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+                path = tasks / f'preview-{slot}.sock'
+                listener.bind(str(path))
+                path.chmod(0o600)
+                listener.listen(4)
+                return path, listener
+
+            first, listener = serve(1)
+            serve(2)
+            (tasks / 'preview-3.sock').symlink_to(first)
+            (tasks / 'preview-4.sock').write_text('regular file')
+            instance.refresh_previews(cgroup[3:], 0)
+            frontend = (registered / 'active-1').readlink()
+            backend = (registered / 'active-2').readlink()
+            self.assertTrue(os.path.samefile(first, registered / (str(frontend) + '.sock')))
+            self.assertFalse((registered / 'active-3').is_symlink())
+            self.assertFalse((registered / 'active-4').is_symlink())
+
+            listener.close()
+            first.unlink()
+            replacement, _ = serve(1)
+            instance.refresh_previews(cgroup[3:], 3)
+            successor = (registered / 'active-1').readlink()
+            self.assertNotEqual(frontend, successor)
+            self.assertTrue(os.path.samefile(replacement, registered / (str(successor) + '.sock')))
+            self.assertFalse((registered / (str(frontend) + '.sock')).exists())
+            self.assertEqual(backend, (registered / 'active-2').readlink())
+
+            instance.refresh_previews(cgroup[3:] + '/different', 6)
+            self.assertEqual([], list(registered.iterdir()))
 
     @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
     def test_report_slot_refuses_indirection_and_seals_only_bounded_workload_output(self):

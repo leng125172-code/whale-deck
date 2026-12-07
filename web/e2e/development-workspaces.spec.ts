@@ -52,6 +52,8 @@ const reportUrl = `${workspacePath}/${id}/reports/${runId}`
 async function fixture(page: Page, developer = true) {
   await installTerminalFixture(page, { administrator: false })
   const state = {
+    previewReady: false,
+    previewOrigin: '',
     developer,
     reportAllowed: true,
     badDigest: false,
@@ -182,6 +184,25 @@ async function fixture(page: Page, developer = true) {
         return fulfill({
           action: state.ideAction ?? state.ideOrigin + '/.well-known/whaledeck/workspace-session',
           handoff: 'fixture-opaque-ide-handoff',
+          expiresAtUtc: new Date(Date.now() + 30_000).toISOString(),
+        })
+      if (suffix === `/${id}/previews` && request.method() === 'GET')
+        return fulfill(
+          state.previewOrigin
+            ? [
+                {
+                  service: 'frontend',
+                  origin: state.previewOrigin,
+                  slot: 1,
+                  ready: state.previewReady,
+                },
+              ]
+            : [],
+        )
+      if (suffix === `/${id}/previews/frontend/launch` && request.method() === 'POST')
+        return fulfill({
+          action: state.previewOrigin + '/.well-known/whaledeck/workspace-session',
+          handoff: 'fixture-opaque-preview-handoff',
           expiresAtUtc: new Date(Date.now() + 30_000).toISOString(),
         })
       if (suffix.startsWith(`/${id}/retirements`)) {
@@ -538,6 +559,30 @@ test('Web IDE task waits for the registered origin on the run page', async ({ pa
   state.ideOrigin = null
   await expect(open).toHaveCount(0, { timeout: 10_000 })
   expect(state.queueKeys).toHaveLength(1)
+})
+
+test('private preview waits for its service and submits the handoff to its dedicated host', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = state.ideRuntime = true
+  state.previewOrigin = 'https://frontend-preview.example.test'
+  const destination = state.previewOrigin + '/.well-known/whaledeck/workspace-session'
+  await page.route(destination, async (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBe('handoff=fixture-opaque-preview-handoff')
+    await route.fulfill({ contentType: 'text/html', body: '<h1>Frontend preview</h1>' })
+  })
+
+  await page.goto(`${workspacePath}/${id}/runs`)
+  const open = page.getByRole('button', { name: '打开 frontend 预览' })
+  await expect(open).toBeDisabled()
+  state.previewReady = true
+  await page.reload()
+  await expect(open).toBeEnabled()
+  await open.click()
+  await expect(page.getByRole('heading', { name: 'Frontend preview' })).toBeVisible()
+  await expect(page).toHaveURL(destination)
 })
 
 test('workspace stop confirms IDE cancellation and waits for the host', async ({ page }) => {

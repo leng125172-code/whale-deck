@@ -22,6 +22,35 @@ WHALEDECK_HTTPS_IDE_HOSTS=ide-one.example.test,ide-two.example.test
 
 API 中的 `DevelopmentWorkspaceIde__PanelOrigin` 和实例 Origin 应使用对应的完整 HTTPS 地址。使用非默认端口时在 Origin 内包含该端口。独立 IDE 域名的全部请求通过 Gateway 转发。未知 HTTPS 主机、IDE 主机的明文 HTTP，以及 Gateway 有记录而 BFF 缺少实例登记的请求都会被拒绝。API 以实际 TLS 连接确定协议，与浏览器传入的转发协议头隔离。
 
+## 私有服务预览
+
+为每个服务配置一个独立主机名。将这些主机名加入 Gateway 的 `WHALEDECK_HTTPS_IDE_HOSTS`，并加入浏览器证书。预览主机名与面板、IDE 和其他预览主机名均须不同。支持 HTTP 和 WebSocket 的 TLS 中继。面板和预览服务的连接凭据由 BFF 管理。
+
+在 API 环境中登记托管 IDE 和所属的预览服务。以下是一个空间的前后端示例，替换 UUID 和域名。每个空间可分配 1 到 8 号预览槽。同一空间的服务名和槽号各自唯一。
+
+```dotenv
+DevelopmentWorkspaceIde__PanelOrigin=https://panel.example.test
+DevelopmentWorkspaceIde__ManagedTargets__0__WorkspaceId=11111111-1111-1111-1111-111111111111
+DevelopmentWorkspaceIde__ManagedTargets__0__Origin=https://ide-one.example.test
+DevelopmentWorkspaceIde__PreviewTargets__0__WorkspaceId=11111111-1111-1111-1111-111111111111
+DevelopmentWorkspaceIde__PreviewTargets__0__Service=frontend
+DevelopmentWorkspaceIde__PreviewTargets__0__Slot=1
+DevelopmentWorkspaceIde__PreviewTargets__0__Origin=https://frontend-preview.example.test
+DevelopmentWorkspaceIde__PreviewTargets__1__WorkspaceId=11111111-1111-1111-1111-111111111111
+DevelopmentWorkspaceIde__PreviewTargets__1__Service=backend
+DevelopmentWorkspaceIde__PreviewTargets__1__Slot=2
+DevelopmentWorkspaceIde__PreviewTargets__1__Origin=https://backend-preview.example.test
+```
+
+从本空间的 Web IDE 终端启动应用，让它们监听工作负载的 `127.0.0.1`。为开发服务器配置其预览主机名作为允许的 Host。例如 Vite 的 `server.allowedHosts` 应包含 `frontend-preview.example.test`。应用已监听后，在对应的 Web IDE 终端运行以下命令并保留进程。从同一空间的运行记录页面打开已就绪的服务。
+
+```bash
+whaledeck-preview 1 5173
+whaledeck-preview 2 5180
+```
+
+宿主只登记本工作负载 UID 和 cgroup 匹配的 Unix Socket。服务重启时产生新的实例 ID，重新从运行记录打开即可获取新票据。签发、兑换和续租同时校验所属空间、服务、实例和正在运行的 IDE 任务。预览 Cookie 限于专用主机，BFF 丢弃转发边界两侧的应用 Cookie 和认证头，并拒绝预览 Service Worker 注册。取消 IDE、撤去权限或票据到期均会撤销转发。
+
 ## 隔离验证
 
 产品提交 `75fccc1c` 从冻结源码构建 Gateway 与 API 镜像，两者的 OCI revision 标签均与完整提交一致。使用该 Gateway 镜像内的 Vue，Chrome 从工作空间详情点击“打开 Web IDE”，经证书校验的 HTTPS 转发与 BFF 产品组件进入工作台，通过 WebSocket 编辑保存。固定摘要 code-server 容器独立读回准确内容。联测使用真实 PostgreSQL 及隔离账号、DNS 和证书。Gateway 接受正确的 API 颁发机构，使用错误机构则返回 502。未登记主机、明文 IDE 请求及 Gateway 有记录而 BFF 缺少实例登记的请求均被拒绝。

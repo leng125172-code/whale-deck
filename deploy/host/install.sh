@@ -217,6 +217,7 @@ for development_module in whaledeck-development-storage.py whaledeck-development
   install -o root -g root -m 0750 "$(dirname "$0")/$development_module" "/usr/local/libexec/$development_module"
 done
 ide_mount='run-whaledeck-workspace\x2dide.mount'
+install -o root -g root -m 0755 "$(dirname "$0")/whaledeck-development-preview.cjs" /usr/local/libexec/whaledeck-development-preview.cjs
 install -o root -g root -m 0644 "$(dirname "$0")/$ide_mount" "/etc/systemd/system/$ide_mount"
 install -o root -g root -m 0644 "$(dirname "$0")/whaledeck-workspace-ide.tmpfiles" /etc/tmpfiles.d/whaledeck-workspace-ide.conf
 install -o root -g root -m 0755 "$(dirname "$0")/whaledeck-development-git.py" /usr/local/libexec/whaledeck-development-git.py

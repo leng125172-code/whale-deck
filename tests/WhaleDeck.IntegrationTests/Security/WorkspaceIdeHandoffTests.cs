@@ -81,6 +81,56 @@ public sealed class WorkspaceIdeHandoffTests
     }
 
     [Fact]
+    public void PreviewReservesItsOwnHostAndRequiresADistinctSlotInAManagedWorkspace()
+    {
+        var id = Guid.NewGuid();
+        var frontend = new WorkspacePreviewRoute(id, "frontend", 1, "https://frontend.example.test");
+        var settings = new WorkspaceIdeSettings
+        {
+            PanelOrigin = "https://panel.example.test",
+            ManagedTargets = [new(id, "https://work.example.test")],
+            PreviewTargets = [frontend]
+        };
+        var routes = new WorkspaceIdeRoutes(settings);
+        Assert.True(routes.IsWorkspaceHost("frontend.example.test"));
+        Assert.Null(routes.ForHost("frontend.example.test"));
+        Assert.Equal(new("frontend", frontend.Origin, 1, false), Assert.Single(routes.Previews(id, true)));
+        Assert.Empty(routes.Previews(Guid.NewGuid(), true));
+
+        settings.PreviewTargets = [frontend, new(id, "backend", 1, "https://backend.example.test")];
+        Assert.Throws<InvalidOperationException>(() => new WorkspaceIdeRoutes(settings));
+        settings.PreviewTargets = [frontend with { Origin = "https://work.example.test:8443" }];
+        Assert.Throws<InvalidOperationException>(() => new WorkspaceIdeRoutes(settings));
+        settings.PreviewTargets = [frontend with { WorkspaceId = Guid.NewGuid() }];
+        Assert.Throws<InvalidOperationException>(() => new WorkspaceIdeRoutes(settings));
+    }
+
+    [Fact]
+    public void PreviewHandoffAndCookieBindServiceAndRunAndRejectIdeCredentials()
+    {
+        var clock = new AdjustableClock();
+        var now = clock.GetUtcNow();
+        var target = new WorkspaceSessionTarget(Guid.NewGuid(), "preview", "frontend", Guid.NewGuid(),
+            Guid.NewGuid(), "https://front.example.test");
+        var grant = new WorkspaceSessionGrant(Guid.NewGuid(), new string('a', 64), now.AddSeconds(30), now.AddMinutes(10));
+        var protector = new WorkspaceIdeHandoff(new EphemeralDataProtectionProvider(), clock);
+        var launch = protector.Create(target, grant, new string('b', 64));
+        var credentials = Assert.IsType<WorkspaceIdeHandoff.Bootstrap>(protector.ReadHandoff(launch.Handoff, target));
+        var cookie = protector.CreateCookie(credentials, new(grant.SessionId, now.AddSeconds(20), grant.ExpiresAtUtc));
+        Assert.NotEqual(WorkspaceIdeRoutes.CookieName, WorkspaceIdeRoutes.CookieFor(target));
+
+        foreach (var changed in new[]
+                 {
+                     target with { Name = "backend" }, target with { RunId = Guid.NewGuid() },
+                     target with { Kind = "ide", Name = "code-server", RunId = null }
+                 })
+        {
+            Assert.Null(protector.ReadHandoff(launch.Handoff, changed));
+            Assert.Null(protector.ReadCookie(cookie, changed));
+        }
+    }
+
+    [Fact]
     public void HandoffAndBrowserCookieBindTheExactWorkspaceInstanceAndHaveSeparateLifetimes()
     {
         var id = Guid.NewGuid();

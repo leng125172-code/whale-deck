@@ -10,12 +10,13 @@ import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import {
   developmentWorkspaces as api,
-  redeemWorkspaceIde,
+  redeemWorkspaceSession,
   workspaceError,
   workspacePath,
   type RunInput,
   type StoragePlan,
   type Workspace,
+  type WorkspacePreview,
   type WorkspaceRun,
 } from '@/services/developmentWorkspaces'
 
@@ -36,6 +37,7 @@ const enabled = computed(() => (workspace.value?.lifecycleState ?? 'Active') ===
 const plan = ref<StoragePlan | null>(null)
 const checked = ref(false)
 const runs = ref<WorkspaceRun[]>([])
+const previews = ref<WorkspacePreview[]>([])
 const next = ref<string | null>(null)
 const selected = ref<WorkspaceRun | null>(null)
 const action = ref('')
@@ -123,6 +125,7 @@ watch(
     plan.value = null
     checked.value = false
     runs.value = []
+    previews.value = []
     selected.value = null
     next.value = null
     action.value = ''
@@ -141,6 +144,7 @@ function fail(failure: unknown, signal: AbortSignal) {
     workspace.value = null
     plan.value = null
     runs.value = []
+    previews.value = []
     selected.value = null
     next.value = null
     pending.value = null
@@ -160,12 +164,21 @@ async function refresh() {
     workspace.value = value
     if (!tasks.value.some((task) => task.key === selection.value))
       selection.value = tasks.value[0]?.key ?? ''
-    if (showRuns.value && owned.value) await fetchRuns(signal)
+    if (showRuns.value && owned.value) await Promise.all([fetchRuns(signal), fetchPreviews(signal)])
   } catch (failure) {
     fail(failure, signal)
   } finally {
     if (!signal.aborted) loading.value = false
   }
+}
+
+async function fetchPreviews(signal: AbortSignal) {
+  if (!enabled.value || !tasks.value.some((task) => task.key === 'code-server-ide')) {
+    previews.value = []
+    return
+  }
+  const current = await api.previews(id.value, signal)
+  if (!signal.aborted) previews.value = current
 }
 
 async function fetchRuns(signal: AbortSignal, after?: string, background = false) {
@@ -202,7 +215,10 @@ async function loadRuns(after?: string, background = false) {
       tasks.value.some((task) => task.key === 'code-server-ide')
     ) {
       const current = await api.get(id.value, signal)
-      if (!signal.aborted) workspace.value = current
+      if (!signal.aborted) {
+        workspace.value = current
+        await fetchPreviews(signal)
+      }
     }
     if (!signal.aborted) error.value = ''
   } catch (failure) {
@@ -281,7 +297,16 @@ function openIde() {
   void perform('ide', async (signal) => {
     const launch = await api.launchIde(current.id, signal)
     if (signal.aborted || workspace.value !== current) return
-    redeemWorkspaceIde(launch, origin)
+    redeemWorkspaceSession(launch, origin)
+  })
+}
+function openPreview(preview: WorkspacePreview) {
+  const current = workspace.value
+  if (!current || !preview.ready || !allocated.value || !enabled.value) return
+  void perform(`preview-${preview.service}`, async (signal) => {
+    const launch = await api.launchPreview(current.id, preview.service, signal)
+    if (signal.aborted || workspace.value !== current) return
+    redeemWorkspaceSession(launch, preview.origin, '预览')
   })
 }
 function queue() {
@@ -331,6 +356,26 @@ function cancel(run: WorkspaceRun) {
           打开 Web IDE
         </el-button>
       </nav>
+
+      <el-card v-if="showRuns && owned && enabled && previews.length">
+        <template #header>私有预览</template>
+        <ul class="workspace-history">
+          <li v-for="preview in previews" :key="preview.service">
+            <strong>{{ preview.service }}</strong>
+            <span v-if="!preview.ready">
+              在 Web IDE 终端运行 <code>whaledeck-preview {{ preview.slot }} 端口</code>
+            </span>
+            <el-button
+              :aria-label="`打开 ${preview.service} 预览`"
+              :disabled="!preview.ready || !!action || loading"
+              :loading="action === `preview-${preview.service}`"
+              @click="openPreview(preview)"
+            >
+              {{ preview.ready ? '打开预览' : '等待服务' }}
+            </el-button>
+          </li>
+        </ul>
+      </el-card>
 
       <WorkspaceLifecycle
         v-if="

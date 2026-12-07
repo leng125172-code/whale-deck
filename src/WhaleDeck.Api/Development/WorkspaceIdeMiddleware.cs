@@ -31,6 +31,8 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
         response.Headers.CacheControl = "no-store";
         response.Headers["Referrer-Policy"] = "no-referrer";
         response.Headers["X-Content-Type-Options"] = "nosniff";
+        if (target.Kind == "preview")
+            response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
         if (!WorkspaceIdeRoutes.IsOrigin(request, target.Origin))
         {
             response.StatusCode = StatusCodes.Status403Forbidden;
@@ -53,7 +55,8 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
             Reject(context, StatusCodes.Status403Forbidden);
         }
         catch (InvalidOperationException error) when (error.Message is
-            "WORKSPACE_SESSION_TICKET_USED_OR_EXPIRED" or "WORKSPACE_LIFECYCLE_INACTIVE" or "WORKSPACE_LIFECYCLE_SNAPSHOT_CHANGED")
+            "WORKSPACE_SESSION_TICKET_USED_OR_EXPIRED" or "WORKSPACE_SESSION_RUN_UNAVAILABLE" or
+            "WORKSPACE_LIFECYCLE_INACTIVE" or "WORKSPACE_LIFECYCLE_SNAPSHOT_CHANGED")
         {
             Reject(context, StatusCodes.Status403Forbidden);
         }
@@ -106,7 +109,7 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
         var lease = await sessions.ClaimAsync(login.Actor, target, target.Origin,
             credentials.SessionId, credentials.Ticket, token);
         var response = context.Response;
-        response.Cookies.Append(WorkspaceIdeRoutes.CookieName, handoff.CreateCookie(credentials, lease),
+        response.Cookies.Append(WorkspaceIdeRoutes.CookieFor(target), handoff.CreateCookie(credentials, lease),
             new CookieOptions { Path = "/", HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Expires = lease.ExpiresAtUtc });
         response.ContentType = "text/html; charset=utf-8";
         response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'sha256-" +
@@ -114,28 +117,31 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
             "'; base-uri 'none'; frame-ancestors 'none'";
         // Navigate from a document on the IDE origin so Strict cookies are
         // available even when the panel and IDE use different sites.
-        await response.WriteAsync("<!doctype html><meta charset=utf-8><title>Workspace IDE</title>" +
-            "<script>location.replace('/')</script><a href='/'>Open workspace IDE</a>", token);
+        var title = target.Kind == "preview" ? "Workspace preview" : "Workspace IDE";
+        await response.WriteAsync($"<!doctype html><meta charset=utf-8><title>{title}</title>" +
+            $"<script>location.replace('/')</script><a href='/'>Open {title}</a>", token);
     }
 
     private async Task RelayAsync(HttpContext context, WorkspaceSessionTarget target)
     {
         var request = context.Request;
         var isUpgrade = context.WebSockets.IsWebSocketRequest;
+        var preview = target.Kind == "preview";
         var readOnly = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
+        var write = HttpMethods.IsPost(request.Method) || preview &&
+            (HttpMethods.IsPut(request.Method) || HttpMethods.IsPatch(request.Method) || HttpMethods.IsDelete(request.Method));
         // Kestrel represents an HTTP/2 WebSocket as an extended CONNECT.
         // Only its validated WebSocket feature may bypass the HTTP verb list.
-        if ((!isUpgrade && !readOnly && !HttpMethods.IsPost(request.Method)) ||
+        if ((!isUpgrade && !readOnly && !write) ||
             ((isUpgrade || !readOnly || request.Headers.Origin.Count > 0) && !OriginMatches(request, target.Origin)) ||
             request.Headers["Sec-Fetch-Site"].Any(value => value is "cross-site" or "same-site") ||
-            request.Path.StartsWithSegments("/proxy", StringComparison.OrdinalIgnoreCase) ||
-            request.Path.StartsWithSegments("/absproxy", StringComparison.OrdinalIgnoreCase))
+            (preview ? RequestsServiceWorker(request) : IsIdePortProxy(request)))
         {
             Reject(context, StatusCodes.Status403Forbidden);
             return;
         }
 
-        var browser = handoff.ReadCookie(request.Cookies[WorkspaceIdeRoutes.CookieName], target);
+        var browser = handoff.ReadCookie(request.Cookies[WorkspaceIdeRoutes.CookieFor(target)], target);
         if (browser is null)
         {
             Reject(context, StatusCodes.Status403Forbidden);
@@ -209,6 +215,15 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
 
     private static bool OriginMatches(HttpRequest request, string origin) =>
         request.Headers.Origin.Count == 1 && request.Headers.Origin[0] == origin;
+
+    private static bool IsIdePortProxy(HttpRequest request) =>
+        request.Path.StartsWithSegments("/proxy", StringComparison.OrdinalIgnoreCase) ||
+        request.Path.StartsWithSegments("/absproxy", StringComparison.OrdinalIgnoreCase);
+
+    // A preview worker must not persist in the browser and answer protected
+    // URLs after the workspace lease has been revoked or a service replaced.
+    private static bool RequestsServiceWorker(HttpRequest request) => request.Headers.ContainsKey("Service-Worker") ||
+        request.Headers["Sec-Fetch-Dest"].Any(value => string.Equals(value, "serviceworker", StringComparison.OrdinalIgnoreCase));
 
     private static void Reject(HttpContext context, int status)
     {

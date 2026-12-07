@@ -18,7 +18,7 @@ public sealed class WorkspaceIdeHandoff(IDataProtectionProvider protection, Time
     public WorkspaceIdeLaunch Create(WorkspaceSessionTarget target, WorkspaceSessionGrant grant, string loginKey)
     {
         var value = new Bootstrap(target.WorkspaceId, target.InstanceId, grant.SessionId, loginKey,
-            grant.Ticket, target.Origin, grant.ClaimBeforeUtc);
+            grant.Ticket, target.Origin, grant.ClaimBeforeUtc, target.Kind, target.Name, target.RunId);
         return new(target.Origin + WorkspaceIdeRoutes.RedeemPath, _handoff.Protect(JsonSerializer.Serialize(value)),
             grant.ClaimBeforeUtc);
     }
@@ -27,19 +27,25 @@ public sealed class WorkspaceIdeHandoff(IDataProtectionProvider protection, Time
     {
         var value = Read<Bootstrap>(_handoff, token);
         return value is not null && value.WorkspaceId == target.WorkspaceId && value.InstanceId == target.InstanceId &&
-            value.Origin == target.Origin && value.ClaimBeforeUtc > clock.GetUtcNow() ? value : null;
+            Matches(target, value.Kind, value.Name, value.RunId) && value.Origin == target.Origin &&
+            value.ClaimBeforeUtc > clock.GetUtcNow() ? value : null;
     }
 
     public string CreateCookie(Bootstrap handoff, WorkspaceSessionLease lease) =>
         _browser.Protect(JsonSerializer.Serialize(new Browser(handoff.WorkspaceId, handoff.InstanceId, handoff.SessionId,
-            handoff.LoginKey, handoff.Origin, lease.ExpiresAtUtc)));
+            handoff.LoginKey, handoff.Origin, lease.ExpiresAtUtc, handoff.Kind, handoff.Name, handoff.RunId)));
 
     public Browser? ReadCookie(string? token, WorkspaceSessionTarget target)
     {
         var value = Read<Browser>(_browser, token);
         return value is not null && value.WorkspaceId == target.WorkspaceId && value.InstanceId == target.InstanceId &&
-            value.Origin == target.Origin && value.ExpiresAtUtc > clock.GetUtcNow() ? value : null;
+            Matches(target, value.Kind, value.Name, value.RunId) && value.Origin == target.Origin &&
+            value.ExpiresAtUtc > clock.GetUtcNow() ? value : null;
     }
+
+    // Before preview support, protected IDE values did not carry these fields.
+    private static bool Matches(WorkspaceSessionTarget target, string? kind, string? name, Guid? run) =>
+        (kind ?? "ide") == target.Kind && (name ?? "code-server") == target.Name && run == target.RunId;
 
     private static T? Read<T>(IDataProtector protector, string? token) where T : class
     {
@@ -50,13 +56,13 @@ public sealed class WorkspaceIdeHandoff(IDataProtectionProvider protection, Time
     }
 
     public sealed record Bootstrap(Guid WorkspaceId, Guid InstanceId, Guid SessionId, string LoginKey,
-        string Ticket, string Origin, DateTimeOffset ClaimBeforeUtc)
+        string Ticket, string Origin, DateTimeOffset ClaimBeforeUtc, string? Kind = null, string? Name = null, Guid? RunId = null)
     {
         public override string ToString() => $"Workspace IDE bootstrap {SessionId:D}";
     }
 
     public sealed record Browser(Guid WorkspaceId, Guid InstanceId, Guid SessionId, string LoginKey,
-        string Origin, DateTimeOffset ExpiresAtUtc)
+        string Origin, DateTimeOffset ExpiresAtUtc, string? Kind = null, string? Name = null, Guid? RunId = null)
     {
         public override string ToString() => $"Workspace IDE browser session {SessionId:D}";
     }

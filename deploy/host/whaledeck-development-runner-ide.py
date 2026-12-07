@@ -1,4 +1,4 @@
-"""Publish only a ready, cgroup-bound IDE socket under the root-owned registry."""
+"""Publish cgroup-bound IDE and preview sockets under the root-owned registry."""
 
 import contextlib
 import fcntl
@@ -17,6 +17,7 @@ PYTHON_IMAGE = 'sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c
 DOTNET_IMAGE = 'sha256:3aea9039bf65db1139e30795840422850bc461e50767f1bee927a2f162cb28da'
 APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE, DOTNET_IMAGE))
 MOUNT = '/tmp/whaledeck-ide'
+PREVIEW_COMMAND = '/usr/local/libexec/whaledeck-development-preview.cjs'
 DEBUGPY_ENDPOINTS = '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints'
 ARGV = ['/usr/bin/code-server', '--socket', MOUNT + '/ide.sock', '--socket-mode', '0600',
         '--auth', 'none', '--disable-telemetry', '--disable-update-check', '--disable-proxy',
@@ -26,6 +27,10 @@ REGISTRY_PARENT = '/run/whaledeck'
 REGISTRY = 'workspace-ide'
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 HANDLE = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
+MAX_REGISTRY_BYTES = 8 * 1024**2
+MAX_REGISTRY_INODES = 4096
+PREVIEW_SLOTS = range(1, 9)
+PREVIEW_INTERVAL = 3
 
 
 def configure_debugger(config, digest):
@@ -46,10 +51,6 @@ def configure_debugger(config, digest):
         'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', f'size={capacity}', 'nr_inodes=128',
                     f"uid={user['uid']}", f"gid={user['gid']}"],
     })
-MAX_REGISTRY_BYTES = 8 * 1024**2
-MAX_REGISTRY_INODES = 4096
-
-
 def require_bounded_registry(parent, registry):
     # Publishing hard-links the socket. Its writable staging directory must
     # live on the same bounded mount, never on the workstation's shared /run.
@@ -131,17 +132,22 @@ def withdraw(workspace_id, instance):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink('.active-' + instance, dir_fd=directory)
             with contextlib.suppress(FileNotFoundError):
+                shutil.rmtree('preview-' + instance, dir_fd=directory)
+            with contextlib.suppress(FileNotFoundError):
                 shutil.rmtree(staging, dir_fd=directory)
 
 
 class Instance:
-    def __init__(self, directory, staging, instance, uid, group):
+    def __init__(self, directory, staging, previews, instance, uid, group):
         self.directory = directory
         self.staging = staging
+        self.previews = previews
         self.instance = instance
         self.uid = uid
         self.group = group
         self.ready = False
+        self.published_previews = {}
+        self.next_preview_check = 0
 
     def configure(self, config):
         source = os.readlink(f'/proc/self/fd/{self.staging}')
@@ -149,6 +155,16 @@ class Instance:
             raise PermissionError('Workspace IDE staging changed')
         config['mounts'].append({'destination': MOUNT, 'type': 'bind', 'source': source,
                                  'options': ['bind', 'rw', 'nosuid', 'nodev', 'noexec', 'rprivate']})
+        try:
+            command = os.stat(PREVIEW_COMMAND, follow_symlinks=False)
+        except FileNotFoundError:
+            # An existing IDE can still start before the optional preview
+            # command is installed as part of a host package update.
+            return
+        if not stat.S_ISREG(command.st_mode) or command.st_uid != 0 or command.st_mode & 0o022:
+            raise PermissionError('Workspace preview command is not root-owned')
+        config['mounts'].append({'destination': '/usr/local/bin/whaledeck-preview', 'type': 'bind',
+                                 'source': PREVIEW_COMMAND, 'options': ['bind', 'ro', 'nosuid', 'nodev', 'rprivate']})
 
     def publish_if_ready(self, cgroup):
         try:
@@ -186,7 +202,58 @@ class Instance:
         finally:
             os.close(endpoint)
 
-    def healthy(self, endpoint, cgroup):
+    def refresh_previews(self, cgroup, now):
+        if now < self.next_preview_check:
+            return
+        self.next_preview_check = now + PREVIEW_INTERVAL
+        for slot in PREVIEW_SLOTS:
+            try:
+                self.refresh_preview(slot, cgroup)
+            except OSError:
+                # One user-owned socket may disappear or reject the probe.
+                # This must not disrupt the editor or the other services.
+                with registry_lock(self.directory):
+                    self.remove_preview(slot)
+
+    def refresh_preview(self, slot, cgroup):
+        source = f'preview-{slot}.sock'
+        with contextlib.ExitStack() as stack:
+            endpoint = os.open(source, HANDLE, dir_fd=self.staging)
+            stack.callback(os.close, endpoint)
+            original = os.fstat(endpoint)
+            if (not stat.S_ISSOCK(original.st_mode) or original.st_uid != self.uid or
+                    original.st_mode & 0o007 or not self.healthy(endpoint, cgroup, http=False)):
+                raise PermissionError('Invalid workspace preview socket')
+            identity = original.st_dev, original.st_ino
+            with registry_lock(self.directory):
+                current = self.published_previews.get(slot)
+                if current is not None and current[1] == identity:
+                    return
+                self.remove_preview(slot)
+                instance = uuid.uuid4().hex
+                name = instance + '.sock'
+                os.link(source, name, src_dir_fd=self.staging, dst_dir_fd=self.previews, follow_symlinks=False)
+                try:
+                    actual = os.stat(name, dir_fd=self.previews, follow_symlinks=False)
+                    if not os.path.samestat(original, actual):
+                        raise PermissionError('Workspace preview socket changed')
+                    os.chown(f'/proc/self/fd/{endpoint}', self.uid, self.group)
+                    os.chmod(f'/proc/self/fd/{endpoint}', 0o660)
+                    os.symlink(instance, f'active-{slot}', dir_fd=self.previews)
+                except BaseException:
+                    os.unlink(name, dir_fd=self.previews)
+                    raise
+                self.published_previews[slot] = name, identity
+
+    def remove_preview(self, slot):
+        current = self.published_previews.pop(slot, None)
+        if current is None:
+            return
+        for name in (f'active-{slot}', current[0]):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=self.previews)
+
+    def healthy(self, endpoint, cgroup, *, http=True):
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(0.25)
@@ -197,6 +264,8 @@ class Instance:
                 with open(f'/proc/{pid}/cgroup', encoding='ascii') as peer:
                     if peer.read(4097).strip() != '0::' + cgroup:
                         raise PermissionError('Invalid workspace IDE cgroup')
+                if not http:
+                    return True
                 client.sendall(b'GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
                 with client.makefile('rb') as stream:
                     return stream.readline(128).startswith(b'HTTP/1.1 200 ')
@@ -211,15 +280,19 @@ def stage(workspace_id, instance, uid):
     with workspace_directory(workspace_id, create=True) as directory:
         os.mkdir(staging, 0o700, dir_fd=directory)
         try:
-            fd = os.open(staging, DIR, dir_fd=directory)
-            try:
+            with contextlib.ExitStack() as stack:
+                preview_path = 'preview-' + instance
+                os.mkdir(preview_path, 0o755, dir_fd=directory)
+                previews = os.open(preview_path, DIR, dir_fd=directory)
+                stack.callback(os.close, previews)
+                os.fchmod(previews, 0o755)
+                fd = os.open(staging, DIR, dir_fd=directory)
+                stack.callback(os.close, fd)
                 os.fchown(fd, uid, uid)
                 previous = signal.signal(signal.SIGTERM, interrupt_execution)
                 try:
-                    yield Instance(directory, fd, instance, uid, group)
+                    yield Instance(directory, fd, previews, instance, uid, group)
                 finally:
                     signal.signal(signal.SIGTERM, previous)
-            finally:
-                os.close(fd)
         finally:
             withdraw(workspace_id, instance)

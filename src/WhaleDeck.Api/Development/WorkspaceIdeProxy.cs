@@ -4,7 +4,7 @@ using WhaleDeck.Application.Development;
 
 namespace WhaleDeck.Api.Development;
 
-/// <summary>HTTP and WebSocket relay to the fixed local socket of a registered IDE instance.</summary>
+/// <summary>HTTP and WebSocket relay to a registered workspace Unix socket.</summary>
 public sealed class WorkspaceIdeProxy
 {
     private static readonly string[] ForwardRequestHeaders =
@@ -21,7 +21,8 @@ public sealed class WorkspaceIdeProxy
             Version = HttpVersion.Version11,
             Headers = { Host = new Uri(target.Origin).Authority }
         };
-        if (HttpMethods.IsPost(context.Request.Method)) upstream.Content = new StreamContent(context.Request.Body);
+        if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
+            upstream.Content = new StreamContent(context.Request.Body);
         foreach (var name in ForwardRequestHeaders)
         {
             if (!context.Request.Headers.TryGetValue(name, out var values)) continue;
@@ -51,6 +52,7 @@ public sealed class WorkspaceIdeProxy
             if (response.Headers.TryGetValues(name, out var header) || response.Content.Headers.TryGetValues(name, out header))
                 downstream.Headers[name] = header.ToArray();
         }
+        if (target.Kind == "preview") downstream.Headers.Append("Content-Security-Policy", "frame-ancestors 'none'");
         if (!HttpMethods.IsHead(context.Request.Method) && response.StatusCode is not (HttpStatusCode.NotModified or HttpStatusCode.NoContent))
             await response.Content.CopyToAsync(downstream.Body, token);
     }
