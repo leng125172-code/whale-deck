@@ -105,3 +105,25 @@
 组合镜像导入独立 KVM 后，真实签名 Agent 1.83、systemd 和 runc 在带项目配额的工作树启动 IDE。核对只读根文件系统、私有 PTY、受限 `/dev/shm`、仅回环网络以及实际工作负载所属 cgroup。首轮宿主拒绝未登记摘要，加入精确摘要后通过启动和签名取消回执重放。在活动 IDE 内，并行和串行 .NET 构建两轮均观察到 `pids.events` 触顶及 SDK 报告 `Out of memory`。继续通过同一工作树的签名构建任务验证两端预览、断点、现场报告与恢复。[宿主变更 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47875945904)
 
 组合 OCI manifest 摘要为 `sha256:9569d0f664e3f897efea29c4cf90ee41fdbc514016939d0ed5515a06603eadef`，归档 SHA-256 为 `d48d59b99f9e363cef58f3e9044c9b14b393218fd477259158e947811d471837`。22 份私有文件位于 `deploy/artifacts/development-workspace-fullstack-ide-ee52c558f7c09fba86f1319937a5a5583324d599/`，均通过 SHA-256 核对，清单摘要 `4247ab4fa68a8f15801a8f57e9b495f664fbc358f2c3ffc7ccf0ecd53a46e322`。
+
+### 组合项目的签名任务与实机身份基线
+
+2026-12-08，在同一个带项目配额的 KVM 工作空间，签名 `.NET build` 先生成实际 C# API。Chrome 在受管 IDE 中启动 Kestrel 与 Vue，两路原生私有预览均已登记。Chrome 命中 Vue 前端调用的 `quote.mjs` 源码断点，继续后渲染 Kestrel 返回的 `42`。另在同一固定组合镜像的隔离容器里，经产品桌面调试桥启动该项目的 NetCoreDbg，命中 C# API 源码，继续后实际请求返回 `42`。两段证据分别保存。
+
+独立固定摘要 Node.js 任务镜像在 2 GiB 工作空间共享预算内通过签名成功及预置失败测试，均生成 JUnit，前后端预览持续可读。独立 .NET SDK 的首个并行测试请求返回宿主不可用。记录的内存峰值为 2 GiB，`pids.events` 达上限 11 次，`oom` 和 `oom_kill` 为 0。4 GiB 对照中，在 C# 附加调试和两服务同时运行时仍观测到进程数触顶，继续核对文件监视排除配置、同空间 .NET 测试与生命周期恢复。两轮均保留签名取消证据。
+
+物理工作站现有 `db2c67c7` 以实际 Authentik 用户验证管理员与普通用户。管理员读取运行时与存储根目录返回 200，普通用户返回 403，普通用户列表无自身未授权记录。两种角色均退出登录，测试未提交业务写请求，两只临时账号均删除。11 个核心容器与可读运行配置的摘要在测试前后相同。此验收覆盖安装态身份和页面访问，继续新候选及工作站 IDE 运行。
+
+12 份证据位于 `deploy/artifacts/combined-runtime-followup-f19b1d81.A1kza6Sa/`，逐一通过 SHA-256 核对，清单摘要为 `53e08990f309d02c3ac7ebd5ce0e810cb4ca0ecc9118872a46e4573eb611640e`。
+
+### 工作站更新与组合工作空间恢复
+
+2026-12-08，`f19b1d81` 的同提交 CI 共 13 项，全部通过。用管理员的标准平台维护入口提交更新，随后等待维护进程成功退出及平台重新进入 Ready。Gateway、API、Worker、Migrator、Agent 和 MaintenanceHost 同源，11 个核心容器均健康，Worker 心跳继续推进。8 个数据库及身份依赖实例与前置快照一致，原业务记录和受保护配置摘要保持。数据库新增 `20261207162435_DevelopmentWorkspaceSharedBudget`；原 `AttentionRequired` 任务按原状态保留。[发布提交的 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47877993657)
+
+更新期间的 612 个 HTTP 样本包含 444 个 200、148 个 302 和 20 个维护 503，无连接错误或超过 3 秒的响应。更新后，实际 Authentik 管理员通过 Chrome 读取两个配置运行时和一个存储根，普通用户返回 403。两种角色都在 320 和 1440 像素下打开开发空间页面，并执行正常退出。退出后受保护 BFF 返回 401。浏览器复验期间业务写请求为 0，更新及复验使用的临时身份均已删除。物理工作站的可选 HTTPS IDE 配置仍待启用并验收。
+
+同一 C# 和 Vue 项目的第二轮签名 KVM 测试采用 4 GiB 工作空间预算及针对构建目录的文件监视排除。Chrome 再次验证两路预览、Vue 源码断点和实际 API 数据；Node.js 成功及预置失败均产出 JUnit。签名取消撤下两个预览，停用后恢复到 epoch 3，再启动新 IDE 实例，C# 源码、Vue 源码与已构建程序集的 inode 和内容均保持。
+
+同轮两次并行 .NET 测试均在测试进程启动前返回 `WORKSPACE_UNPACK_FAILED`，C# 附加也未在该轮命中断点。两个 .NET 测试失败前后的共享内存峰值约为 2.75 GiB，`oom` 和 `oom_kill` 为 0，进程数限制事件存在。相同 SDK 归档可以在独立的 768 MiB 解包环境完整解包。并行故障的具体触发条件继续核查。
+
+工作站证据包 `deploy/artifacts/development-workspace-installed-f19b1d81.jun9eqml/` 含 17 个文件，清单 SHA-256 为 `43570d7a7d1198c92311fbc6a4a5057bc1deca18399ef4441a316e6c33c4974f`。组合空间及重启证据位于上节的证据包。
