@@ -54,4 +54,14 @@ Runner 只在独立、有容量上限的注册挂载内准备 Socket。内核对
 
 本地私有证据位于 `deploy/artifacts/development-workspace-ide-lifecycle-76ea601497ff8c18b79653e4e3b2b379848f27c6/`。11 个文件通过 SHA-256 校验，清单摘要为 `914aa0d30cee9ad2635affb8fd55c4cc2eab560382f8d541e7054a5b0ab653f6`。上一批 Runner 提交 `400235e5` 的独立 PostgreSQL 回归通过 1 项，记录 121 个阶段并确认资源清理。
 
-完整 systemd/runc 工作站启动与自动停用链、真实 Authentik、安装态部署、本地 IDE 接入、多语言调试和私有预览仍待验收。
+## KVM 实测签名启动、取消和宿主停用
+
+以 `ed362c2c` 的标准宿主发布产物校验 SHA-256 后，在无网络的 Linux KVM 来宾运行真实 systemd 259、runc 1.5.3 和非 root WhaleDeck.Agent。固定摘要 code-server 经正式镜像导入器写入虚拟 PCIe NVMe。工作树使用实际 ext4 项目配额，IDE 登记使用产品提供的有容量上限的 tmpfs 挂载。
+
+签名 Gateway 通过 Agent Unix Socket 启动 IDE。面板运行 UID 和受信组组合通过登记的 Unix Socket 读取到真实工作台。内核回读验证了 UID/GID 10001、实际工作负载 cgroup、CPU 与内存限额、`NoNewPrivs=1`、零有效 capability 和仅有回环接口。IDE 仍在执行时，宿主拒绝停用。签名取消后，原 cgroup、Socket、登记和 bundle 均消失，重复查询、取消及启动重放返回原取消回执。随后实际宿主停用返回 `Stopped` 和 epoch 2，原工作树内容保持。来宾正常关机。
+
+上一批完整原生 PostgreSQL 检查发现，新增 IDE 夹具先写入会话历史，使旧的生命周期降级检查提前触发会话历史保护。`ebc6e793` 将 IDE 停用场景移到旧降级检查之后。聚焦 PostgreSQL 回归分别通过生命周期与会话历史两道降级保护，并保留 IDE 排队取消、正在运行的 IDE 回执和取消后停用的验收。精确修复提交的完整 CI 和原生回归另行核对。[原失败 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47810321241) · [修复 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47811913080)
+
+本地私有证据位于 `deploy/artifacts/development-workspace-ide-kvm-ed362c2ccb2393674410e4e0ec4412ba967ad4bf/`。22 个文件通过 SHA-256 校验，清单摘要为 `f782639aa20797b1c5450dceabbcf243fdaa87fd4393bf7666948133b6fcff67`。保留了夹具缓存位置、导入超时、Socket 探针转义和缓存重用的首次失败。
+
+完整的浏览器到工作站自动启停、真实 Authentik、本地 IDE 接入、多语言调试与私有预览仍待验收。
