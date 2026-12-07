@@ -12,6 +12,7 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
     public const string Prefix = "/.well-known/whaledeck/local-ide";
     private const string Redeem = Prefix + "/redeem";
     private const string Files = Prefix + "/files";
+    private const string Debug = Prefix + "/debug";
     private const string Status = Prefix + "/status";
     private const string Close = Prefix + "/close";
 
@@ -21,8 +22,8 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
         var path = request.Path.Value;
         var cancellation = context.RequestAborted;
         var response = context.Response;
-        var bodyLimit = path == Files ? 1024 * 1024 : 8192;
-        if (path is not (Redeem or Files or Status or Close) || !HttpMethods.IsPost(request.Method) ||
+        var bodyLimit = path switch { Files => 1024 * 1024, Debug => 256 * 1024, _ => 8192 };
+        if (path is not (Redeem or Files or Debug or Status or Close) || !HttpMethods.IsPost(request.Method) ||
             request.QueryString.HasValue || request.Headers.ContainsKey("Origin") || request.Headers.ContainsKey("Cookie") ||
             request.Headers.ContainsKey("Sec-Fetch-Site") || request.Headers.ContainsKey("Content-Encoding") ||
             request.ContentLength is not > 0 || request.ContentLength > bodyLimit ||
@@ -83,7 +84,7 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var remaining = current.LeaseUntilUtc - clock.GetUtcNow();
         operation.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 0, 12000)));
-        await proxy.HttpAsync(context, target, operation.Token);
+        await proxy.HttpAsync(context, target, operation.Token, path == Debug ? access.SessionId : null);
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

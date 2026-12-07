@@ -13,7 +13,8 @@ public sealed class WorkspaceIdeProxy
         ["Content-Type", "Content-Length", "Content-Encoding", "Content-Language",
          "Content-Disposition", "Content-Security-Policy", "Content-Range", "Accept-Ranges", "Service-Worker-Allowed"];
 
-    public async Task HttpAsync(HttpContext context, WorkspaceSessionTarget target, CancellationToken token)
+    public async Task HttpAsync(HttpContext context, WorkspaceSessionTarget target, CancellationToken token,
+        Guid? desktopSession = null)
     {
         using var transport = CreateTransport(target);
         using var upstream = new HttpRequestMessage(new HttpMethod(context.Request.Method), UpstreamUri(context.Request, false))
@@ -30,6 +31,8 @@ public sealed class WorkspaceIdeProxy
                 upstream.Content?.Headers.TryAddWithoutValidation(name, values.AsEnumerable());
         }
         upstream.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+        if (desktopSession is { } session)
+            upstream.Headers.TryAddWithoutValidation("X-WhaleDeck-Desktop-Session", session.ToString("D"));
         if (context.Request.Headers.Origin.Count == 1)
             upstream.Headers.TryAddWithoutValidation("Origin", target.Origin);
 

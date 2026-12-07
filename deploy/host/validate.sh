@@ -216,6 +216,10 @@ for ide_command in whaledeck-development-preview.cjs whaledeck-development-local
   [[ -f $ide_path && ! -L $ide_path && $(stat -c %h "$ide_path") == 1 ]]
   cmp -s -- "$ide_path" "$(dirname "$0")/$ide_command"
 done
+ide_debug_path=/usr/local/libexec/whaledeck-development-local-ide-debug.cjs
+assert_metadata "$ide_debug_path" '644:root:root'
+[[ -f $ide_debug_path && ! -L $ide_debug_path && $(stat -c %h "$ide_debug_path") == 1 ]]
+cmp -s -- "$ide_debug_path" "$(dirname "$0")/${ide_debug_path##*/}"
 [[ -d /var/lib/whaledeck-development-archive-operations && ! -L /var/lib/whaledeck-development-archive-operations ]]
 assert_metadata /var/lib/whaledeck-development-archive-operations '700:root:root'
 [[ -d /var/lib/whaledeck-development-retirement-operations && ! -L /var/lib/whaledeck-development-retirement-operations ]]

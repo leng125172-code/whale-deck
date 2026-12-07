@@ -17,7 +17,11 @@ PYTHON_IMAGE = 'sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c
 DOTNET_IMAGE = 'sha256:3aea9039bf65db1139e30795840422850bc461e50767f1bee927a2f162cb28da'
 APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE, DOTNET_IMAGE))
 MOUNT = '/tmp/whaledeck-ide'
-OPTIONAL_COMMANDS = ('whaledeck-preview', 'whaledeck-local-ide')
+OPTIONAL_FILES = (
+    ('whaledeck-development-preview.cjs', 'whaledeck-preview'),
+    ('whaledeck-development-local-ide.cjs', 'whaledeck-local-ide'),
+    ('whaledeck-development-local-ide-debug.cjs', 'whaledeck-development-local-ide-debug.cjs'),
+)
 DEBUGPY_ENDPOINTS = '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints'
 ARGV = ['/usr/bin/code-server', '--socket', MOUNT + '/ide.sock', '--socket-mode', '0600',
         '--auth', 'none', '--disable-telemetry', '--disable-update-check', '--disable-proxy',
@@ -155,15 +159,15 @@ class Instance:
             raise PermissionError('Workspace IDE staging changed')
         config['mounts'].append({'destination': MOUNT, 'type': 'bind', 'source': source,
                                  'options': ['bind', 'rw', 'nosuid', 'nodev', 'noexec', 'rprivate']})
-        for command in OPTIONAL_COMMANDS:
-            path = '/usr/local/libexec/' + command.replace('whaledeck-', 'whaledeck-development-') + '.cjs'
+        for installed_name, runtime_name in OPTIONAL_FILES:
+            path = '/usr/local/libexec/' + installed_name
             try:
                 info = os.stat(path, follow_symlinks=False)
             except FileNotFoundError:
                 continue
             if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
                 raise PermissionError('Workspace IDE command is not root-owned')
-            config['mounts'].append({'destination': '/usr/local/bin/' + command, 'type': 'bind', 'source': path,
+            config['mounts'].append({'destination': '/usr/local/bin/' + runtime_name, 'type': 'bind', 'source': path,
                                      'options': ['bind', 'ro', 'nosuid', 'nodev', 'rprivate']})
 
     def publish_if_ready(self, cgroup):

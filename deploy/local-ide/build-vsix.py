@@ -34,7 +34,7 @@ for extension, content in [('vsixmanifest', 'text/xml'), ('json', 'application/j
 
 entries = [('extension.vsixmanifest', Xml.tostring(package, encoding='utf-8', xml_declaration=True)),
            ('[Content_Types].xml', Xml.tostring(types, encoding='utf-8', xml_declaration=True))]
-for name in ('package.json', 'extension.cjs', 'transport.cjs', 'README.md'):
+for name in ('package.json', 'extension.cjs', 'transport.cjs', 'debug.cjs', 'README.md'):
     entries.append(('extension/' + name, (source / name).read_bytes()))
 
 with tempfile.TemporaryDirectory(dir=output.parent) as stage:

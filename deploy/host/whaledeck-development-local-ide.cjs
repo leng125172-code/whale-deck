@@ -5,10 +5,12 @@ const { createHash, randomUUID } = require('node:crypto')
 const { constants } = require('node:fs')
 const fs = require('node:fs/promises')
 const http = require('node:http')
+const { debugSessions } = require('./whaledeck-development-local-ide-debug.cjs')
 
 const Root = '/work'
 const Socket = '/tmp/whaledeck-ide/preview-0.sock'
 const FilesPath = '/.well-known/whaledeck/local-ide/files'
+const DebugPath = '/.well-known/whaledeck/local-ide/debug'
 const MaxFile = 512 * 1024
 const MaxBody = 1024 * 1024
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
@@ -167,8 +169,10 @@ function reply(response, status, data) {
 
 let active = 0
 let writing = false
+const debuggerSessions = debugSessions(Failure)
 const server = http.createServer({ requestTimeout: 10000, headersTimeout: 8000 }, async (request, response) => {
-  if (request.url !== FilesPath || request.method !== 'POST') return reply(response, 404, { code: 'NOT_FOUND' })
+  if (![FilesPath, DebugPath].includes(request.url) || request.method !== 'POST')
+    return reply(response, 404, { code: 'NOT_FOUND' })
   if (active >= 8) return reply(response, 429, { code: 'REQUEST_LIMIT' })
   active += 1
   const operation = new AbortController()
@@ -181,7 +185,10 @@ const server = http.createServer({ requestTimeout: 10000, headersTimeout: 8000 }
       if (total > MaxBody) throw new Failure(413, 'REQUEST_LIMIT')
       chunks.push(chunk)
     }
-    const result = await execute(JSON.parse(Buffer.concat(chunks).toString('utf8')), operation.signal)
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const result = request.url === DebugPath
+      ? await debuggerSessions.dispatch(request.headers['x-whaledeck-desktop-session'], body, operation.signal)
+      : await execute(body, operation.signal)
     reply(response, 200, result)
   } catch (error) {
     if (response.destroyed) return
@@ -205,6 +212,7 @@ server.on('error', error => {
 })
 server.listen(Socket, () => console.log('Desktop IDE bridge is ready.'))
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => {
+  debuggerSessions.close()
   server.close()
   server.closeAllConnections()
 })

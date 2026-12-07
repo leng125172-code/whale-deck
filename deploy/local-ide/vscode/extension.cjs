@@ -3,6 +3,7 @@
 const vscode = require('vscode')
 const { randomUUID } = require('node:crypto')
 const { challenge, redeem } = require('./transport.cjs')
+const { registerDebug } = require('./debug.cjs')
 
 const scheme = 'whaledeck-workspace'
 
@@ -15,6 +16,7 @@ function activate(context) {
     if (session !== previous) return
     clearInterval(previous.timer)
     session = undefined
+    for (const adapter of previous.adapters) adapter.finish()
     treeChanged.fire(undefined)
   }
 
@@ -28,7 +30,7 @@ function activate(context) {
   async function attach(pairing, verifier) {
     const transport = await redeem(pairing, verifier)
     await disconnect()
-    const connected = { transport, authority: randomUUID(), revisions: new Map() }
+    const connected = { transport, authority: randomUUID(), revisions: new Map(), adapters: new Set() }
     session = connected
     treeChanged.fire(undefined)
     let monitoring = false
@@ -141,6 +143,7 @@ function activate(context) {
     vscode.commands.registerCommand('whaledeck.workspace.refresh', () => treeChanged.fire(undefined)),
     new vscode.Disposable(() => { if (session) forget(session) }),
   )
+  registerDebug(context, () => session)
   return { attach, disconnect }
 }
 

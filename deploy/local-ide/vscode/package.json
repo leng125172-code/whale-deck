@@ -2,7 +2,7 @@
   "name": "workspace-desktop",
   "displayName": "Whale Deck Workspace",
   "publisher": "whaledeck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": { "vscode": "^1.92.0" },
   "categories": ["Other"],
   "main": "./extension.cjs",
@@ -13,8 +13,30 @@
     "commands": [
       { "command": "whaledeck.workspace.connect", "title": "Connect to workspace", "category": "Whale Deck" },
       { "command": "whaledeck.workspace.disconnect", "title": "Disconnect workspace", "category": "Whale Deck" },
-      { "command": "whaledeck.workspace.refresh", "title": "Refresh workspace files", "category": "Whale Deck" }
+      { "command": "whaledeck.workspace.refresh", "title": "Refresh workspace files", "category": "Whale Deck" },
+      { "command": "whaledeck.workspace.debugDotnet", "title": "Debug workspace .NET program", "category": "Whale Deck" },
+      { "command": "whaledeck.workspace.attachDotnet", "title": "Attach to workspace .NET process", "category": "Whale Deck" }
     ],
+    "breakpoints": [{ "language": "csharp" }],
+    "debuggers": [{
+      "type": "whaledeck-desktop-dotnet",
+      "label": "Whale Deck Desktop .NET",
+      "languages": ["csharp"],
+      "configurationAttributes": {
+        "launch": {
+          "required": ["program"],
+          "properties": {
+            "program": { "type": "string", "description": "Path to the built DLL relative to /work." },
+            "args": { "type": "array", "items": { "type": "string" } },
+            "stopOnEntry": { "type": "boolean", "default": false }
+          }
+        },
+        "attach": {
+          "required": ["processId"],
+          "properties": { "processId": { "type": "integer", "minimum": 2 } }
+        }
+      }
+    }],
     "views": { "explorer": [{ "id": "whaledeckWorkspaceFiles", "name": "Whale Deck Workspace" }] }
   }
 }
