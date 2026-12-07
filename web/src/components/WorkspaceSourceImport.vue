@@ -22,6 +22,7 @@ import {
   type SourceConflictResolution,
   type SourceDiffNode,
   type SourceDiffPage,
+  type SourceMergePreview,
   type SourceTextDiff,
   type SourceImport,
   type GitSourceInput,
@@ -50,7 +51,16 @@ const rawInput = ref<HTMLInputElement>()
 const directoryInput = ref<HTMLInputElement>()
 const directorySupported = 'webkitdirectory' in document.createElement('input')
 const busy = ref<
-  'refresh' | 'upload' | 'git' | 'publish' | 'cancel' | 'history' | 'diff' | 'textDiff' | ''
+  | 'refresh'
+  | 'upload'
+  | 'git'
+  | 'publish'
+  | 'cancel'
+  | 'history'
+  | 'diff'
+  | 'textDiff'
+  | 'merge'
+  | ''
 >('')
 const error = ref('')
 const confirmed = ref(false)
@@ -65,6 +75,8 @@ const history = shallowRef<SourceImport[] | null>(null)
 const before = ref<string | null>(null)
 const diff = shallowRef<SourceDiffPage | null>(null)
 const textDiff = shallowRef<SourceTextDiff | null>(null)
+const keepLocal = shallowRef<string[]>([])
+const mergePreview = shallowRef<SourceMergePreview | null>(null)
 const diffOffsets = shallowRef<number[]>([])
 let transfer: AbortController | undefined
 let pending: { id: string; archive: SourceArchive } | undefined
@@ -92,6 +104,7 @@ const canConfirm = computed(
   () =>
     synchronized.value &&
     current.value?.state === 'Staged' &&
+    keepLocal.value.length === 0 &&
     (!current.value.previousImportId || !!resolution.value),
 )
 const conflictLabels: Record<SourceConflictResolution, string> = {
@@ -294,6 +307,51 @@ function clearDiff() {
   diff.value = null
   diffOffsets.value = []
   textDiff.value = null
+  keepLocal.value = []
+  mergePreview.value = null
+}
+
+function canSelectLocal(path: string) {
+  return (
+    keepLocal.value.includes(path) ||
+    (keepLocal.value.length < 32 &&
+      !keepLocal.value.some(
+        (other) => path.startsWith(other + '/') || other.startsWith(path + '/'),
+      ))
+  )
+}
+
+function changeMergeSelection(paths: string[]) {
+  keepLocal.value = paths
+  mergePreview.value = null
+  confirmed.value = false
+  resolution.value = undefined
+}
+
+function toggleLocal(path: string) {
+  if (canSelectLocal(path))
+    changeMergeSelection(
+      keepLocal.value.includes(path)
+        ? keepLocal.value.filter((selectedPath) => selectedPath !== path)
+        : [...keepLocal.value, path],
+    )
+}
+
+function loadMergePreview() {
+  const item = current.value
+  const paths = keepLocal.value
+  if (!synchronized.value || item?.state !== 'Staged' || !item.plan?.update || !paths.length) return
+  void run('merge', async (signal) => {
+    mergePreview.value = null
+    try {
+      const result = await api.mergePreview(item, paths, signal)
+      signal.throwIfAborted()
+      mergePreview.value = result
+    } catch (failure) {
+      invalidateChangedDiff(failure)
+      throw failure
+    }
+  })
 }
 
 function invalidateChangedDiff(failure: unknown) {
@@ -701,6 +759,13 @@ function cancel() {
                     {{ diffNodeLabel(entry.after) }}</small
                   >
                   <div class="source-text-actions">
+                    <el-checkbox
+                      :model-value="keepLocal.includes(entry.path)"
+                      :disabled="!!busy || !synchronized || !canSelectLocal(entry.path)"
+                      @change="toggleLocal(entry.path)"
+                    >
+                      {{ entry.before ? '保留本地版本' : '不引入此路径' }}
+                    </el-checkbox>
                     <el-button
                       size="small"
                       :disabled="!!busy || !synchronized"
@@ -719,12 +784,38 @@ function cancel() {
               </ul>
               <p v-if="busy === 'textDiff'" role="status">正在读取逐行差异。</p>
             </template>
+            <div v-if="keepLocal.length" class="source-actions">
+              <span role="status">已选择 {{ keepLocal.length }} 项本地改动</span>
+              <el-button
+                :disabled="!!busy || !synchronized"
+                :loading="busy === 'merge'"
+                @click="loadMergePreview"
+              >
+                预览选择性合并
+              </el-button>
+              <el-button :disabled="!!busy" @click="changeMergeSelection([])">清除选择</el-button>
+            </div>
+            <template v-if="mergePreview">
+              <p role="status">
+                预计 {{ mergePreview.fileCount }} 个文件，{{ byteLabel(mergePreview.totalBytes) }}。
+                保留 {{ mergePreview.retainedEntries }} 项相对于上游的改动。
+              </p>
+              <p class="source-merge-digest">
+                合并预案摘要 <code>{{ mergePreview.mergeSha256 }}</code>
+              </p>
+            </template>
           </section>
-          <p id="workspace-update-strategy">请选择工作树更新策略</p>
+          <p id="workspace-update-strategy">
+            {{
+              keepLocal.length
+                ? '选择性合并目前可预览。清除选择后可使用整树更新策略。'
+                : '请选择工作树更新策略'
+            }}
+          </p>
           <el-radio-group
             v-model="resolution"
             aria-labelledby="workspace-update-strategy"
-            :disabled="!!busy || !synchronized"
+            :disabled="!!busy || !synchronized || !!keepLocal.length"
             @change="confirmed = false"
           >
             <el-radio value="clean-only" :disabled="current.plan.update.dirty">
@@ -855,6 +946,9 @@ function cancel() {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.source-merge-digest {
+  overflow-wrap: anywhere;
+}
 .source-actions {
   display: flex;
   flex-wrap: wrap;
@@ -925,6 +1019,12 @@ function cancel() {
 .source-text-diff {
   grid-column: 1 / -1;
   min-width: 0;
+}
+.source-text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 .source-text-diff pre {
   max-block-size: 22rem;

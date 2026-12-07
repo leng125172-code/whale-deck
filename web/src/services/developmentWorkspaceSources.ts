@@ -58,6 +58,16 @@ export interface SourceTextDiff {
   patch: string | null
 }
 
+export interface SourceMergePreview {
+  keepLocal: string[]
+  contentSha256: string
+  mergeSha256: string
+  fileCount: number
+  entryCount: number
+  retainedEntries: number
+  totalBytes: number
+}
+
 interface SourceUpdatePlan {
   previousContentSha256: string
   workContentSha256: string
@@ -368,6 +378,43 @@ function validDiffEntry(entry: unknown) {
 }
 
 export const workspaceSources = {
+  async mergePreview(
+    item: SourceImport,
+    keepLocal: string[],
+    signal: AbortSignal,
+  ): Promise<SourceMergePreview> {
+    if (item.state !== 'Staged' || !item.previousImportId || !item.plan?.update) return malformed()
+    const result = await apiRequest<unknown>(
+      target(item.workspaceId, item.importId) + '/merge-preview',
+      {
+        method: 'POST',
+        body: JSON.stringify({ planSha256: item.plan.planSha256, keepLocal }),
+        signal,
+      },
+    )
+    if (
+      !isRecord(result) ||
+      result.workspaceId !== item.workspaceId ||
+      result.importId !== item.importId ||
+      result.previousImportId !== item.previousImportId ||
+      result.planSha256 !== item.plan.planSha256 ||
+      result.workContentSha256 !== item.plan.update.workContentSha256 ||
+      result.candidateContentSha256 !== item.plan.contentSha256 ||
+      !isDigest(result.contentSha256) ||
+      !isDigest(result.mergeSha256) ||
+      !Array.isArray(result.keepLocal) ||
+      result.keepLocal.length !== keepLocal.length ||
+      new Set(result.keepLocal).size !== keepLocal.length ||
+      !result.keepLocal.every((path) => keepLocal.includes(path)) ||
+      !isInt(result.entryCount, 1, 9999) ||
+      !isInt(result.fileCount, 1, result.entryCount) ||
+      !isInt(result.retainedEntries, keepLocal.length, 19999) ||
+      !isInt(result.totalBytes, 0, 1024 ** 3)
+    )
+      return malformed()
+    return result as unknown as SourceMergePreview
+  },
+
   async textDiff(item: SourceImport, path: string, signal: AbortSignal): Promise<SourceTextDiff> {
     if (item.state !== 'Staged' || !item.previousImportId || !item.plan?.update) return malformed()
     const result = await apiRequest<unknown>(

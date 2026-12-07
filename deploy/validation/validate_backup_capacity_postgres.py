@@ -161,8 +161,10 @@ def run_native(suite, report):
             assert counters is not None and all(counters.get(key) == '1' for key in ('total', 'executed', 'passed')), 'Native test execution/pass count differs'
             assert all(counters.get(key, '0') == '0' for key in ('failed', 'error', 'timeout', 'aborted', 'notExecuted', 'notRunnable', 'pending')), 'Native test was skipped/failed/incomplete'
             assert len(runs) == 1 and runs[0].get('outcome') == 'Passed', 'Native result is not one complete passed execution'
-            phases = re.findall(r'INBOX_PHASE=([a-z-]{1,160})', output)
+            # Repeated transitions share a phase name. Keep each public marker once.
+            phases = list(dict.fromkeys(re.findall(r'INBOX_PHASE=([a-z-]{1,160})', output)))
             if suite == 'dispatch':
+                assert 'workspace-source-merge-preview-real-http-uds-postgres-csrf-tree-binding-and-revocation' in phases, 'Workspace merge preview HTTP boundaries were not executed'
                 assert 'workspace-retirement-execution-postgres-fixed-task-fence-proof-audit-rollback-tombstone-budget-history' in phases, 'Workspace retirement execution persistence boundaries were not executed'
                 assert 'workspace-retirement-recovery-postgres-new-task-immutable-proof-cancel-fence-replay-lease-budget' in phases, 'Workspace retirement recovery ledger boundaries were not executed'
                 assert 'workspace-retirement-recovery-real-http-postgres-csrf-current-admin-explicit-delete-history-lost-reply' in phases, 'Workspace retirement recovery HTTP boundaries were not executed'
