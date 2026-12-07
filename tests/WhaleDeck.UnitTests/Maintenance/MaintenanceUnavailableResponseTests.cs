@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -65,25 +66,50 @@ public sealed class MaintenanceUnavailableResponseTests
         Assert.Equal(1, fixture.Requests);
     }
 
+    [Fact]
+    public async Task SilentLivenessUpstreamGetsMaintenancePageWithinThreeSeconds()
+    {
+        await using var fixture = await Fixture.Start("gateway", 200, "text/plain", "Healthy", stalledLiveness: true);
+        var elapsed = Stopwatch.StartNew();
+        using var unavailable = await fixture.Client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        Assert.True(unavailable.Headers.CacheControl!.NoStore);
+        Assert.Contains("Whale Deck 维护中", await unavailable.Content.ReadAsStringAsync());
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"Liveness response took {elapsed.Elapsed}");
+        Assert.Equal(1, fixture.Requests);
+
+        fixture.Stall = false;
+        using var ready = await fixture.Client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        Assert.Equal("Healthy", await ready.Content.ReadAsStringAsync());
+        using var head = await fixture.Client.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/health/live"));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string directory = Path.Combine(Path.GetTempPath(), "whaledeck-maintenance-response-" + Guid.NewGuid().ToString("N"));
         private WebApplication upstream = null!, proxy = null!;
         public HttpClient Client { get; private set; } = null!;
         public int Status, Requests;
+        public volatile bool Stall;
         public string Body = "", MediaType = "";
-        public static async Task<Fixture> Start(string cluster, int status, string mediaType, string body, bool applyTransform = true)
+        public static async Task<Fixture> Start(string cluster, int status, string mediaType, string body,
+            bool applyTransform = true, bool stalledLiveness = false)
         {
-            var fixture = new Fixture { Status = status, Body = body, MediaType = mediaType };
+            var fixture = new Fixture { Status = status, Body = body, MediaType = mediaType, Stall = stalledLiveness };
             try
             {
                 Directory.CreateDirectory(fixture.directory);
                 var path = Path.Combine(fixture.directory, "status.json");
-                await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { state = "updating", message = "<update>" }));
+                if (!stalledLiveness)
+                    await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { state = "updating", message = "<update>" }));
                 fixture.upstream = Builder().Build();
                 fixture.upstream.Run(async context =>
                 {
                     Interlocked.Increment(ref fixture.Requests);
+                    if (fixture.Stall) await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
                     context.Response.StatusCode = fixture.Status; context.Response.ContentType = fixture.MediaType;
                     context.Response.Headers.ETag = "\"upstream-error\"";
                     context.Response.Headers.ContentEncoding = "identity";
@@ -93,16 +119,18 @@ public sealed class MaintenanceUnavailableResponseTests
                 var builder = Builder();
                 builder.Services.AddSingleton(_ => new MaintenanceStatusReader(new HttpClient(new NoProbe()), TimeProvider.System));
                 var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Maintenance:StatusPath"] = path }).Build();
+                var destinations = new Dictionary<string, DestinationConfig> { ["fixed"] = new() { Address = Assert.Single(fixture.upstream.Urls) } };
+                var fallback = new RouteConfig { RouteId = "fixture", ClusterId = cluster, Match = new() { Path = "{**path}" } };
+                var fallbackCluster = new ClusterConfig { ClusterId = cluster, Destinations = destinations };
                 builder.Services.AddReverseProxy().LoadFromMemory(
-                    [new RouteConfig { RouteId = "fixture", ClusterId = cluster, Match = new() { Path = "{**path}" } }],
-                    [new ClusterConfig { ClusterId = cluster, Destinations = new Dictionary<string, DestinationConfig> { ["fixed"] = new() { Address = Assert.Single(fixture.upstream.Urls) } } }])
+                    stalledLiveness ? [LivenessProxyConfiguration.CreateRoute(), fallback] : [fallback],
+                    stalledLiveness ? [LivenessProxyConfiguration.CreateCluster() with { Destinations = destinations }, fallbackCluster] : [fallbackCluster])
                     .AddTransforms(context => { if (applyTransform) MaintenanceUnavailableResponse.Configure(context, configuration); });
                 fixture.proxy = builder.Build();
                 fixture.proxy.UseStatusCodePages(async context =>
                 {
-                    context.HttpContext.Response.StatusCode = 503;
-                    context.HttpContext.Response.ContentType = "text/html";
-                    await context.HttpContext.Response.WriteAsync(MaintenanceUnavailableResponse.Page("<update>"));
+                    if (context.HttpContext.Response.StatusCode is 502 or 503 or 504)
+                        await MaintenanceUnavailableResponse.WritePageAsync(context.HttpContext, path);
                 });
                 fixture.proxy.MapReverseProxy(); await fixture.proxy.StartAsync();
                 fixture.Client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = new(Assert.Single(fixture.proxy.Urls)) };

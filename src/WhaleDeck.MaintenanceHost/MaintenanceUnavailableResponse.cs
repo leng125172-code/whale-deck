@@ -1,4 +1,5 @@
 using System.Net;
+using Yarp.ReverseProxy.Model;
 using Yarp.ReverseProxy.Transforms;
 using Yarp.ReverseProxy.Transforms.Builder;
 
@@ -9,7 +10,7 @@ public static class MaintenanceUnavailableResponse
 {
     public static void Configure(TransformBuilderContext context, IConfiguration configuration)
     {
-        if (context.Route.ClusterId is not ("gateway" or "authentik")) return;
+        if (context.Route.ClusterId is not ("gateway" or "authentik" or LivenessProxyConfiguration.ClusterId)) return;
         var statusPath = configuration["Maintenance:StatusPath"] ?? "/run/whaledeck/maintenance/status.json";
         context.AddResponseTransform(async transform =>
         {
@@ -20,21 +21,34 @@ public static class MaintenanceUnavailableResponse
                 !string.Equals(upstream.Content.Headers.ContentType?.MediaType, "text/html", StringComparison.OrdinalIgnoreCase)) return;
             transform.SuppressResponseBody = true;
             var response = transform.HttpContext.Response;
-            response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             response.ContentLength = null;
             response.Headers.Remove("Content-Encoding");
             response.Headers.Remove("Content-Range");
             response.Headers.Remove("ETag");
             response.Headers.Remove("Last-Modified");
-            response.ContentType = "text/html; charset=utf-8";
-            response.Headers.CacheControl = "no-store";
-            if (!HttpMethods.IsHead(transform.HttpContext.Request.Method))
-            {
-                var status = await transform.HttpContext.RequestServices.GetRequiredService<MaintenanceStatusReader>()
-                    .ReadAsync(statusPath, transform.HttpContext.RequestAborted);
-                await response.WriteAsync(Page(status.Body.Message), transform.HttpContext.RequestAborted);
-            }
+            await WritePageAsync(transform.HttpContext, statusPath);
         });
+    }
+
+    public static async Task WritePageAsync(HttpContext context, string statusPath)
+    {
+        var response = context.Response;
+        response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        response.ContentType = "text/html; charset=utf-8";
+        response.Headers.CacheControl = "no-store";
+        if (HttpMethods.IsHead(context.Request.Method)) return;
+
+        var route = context.GetEndpoint()?.Metadata.GetMetadata<RouteModel>();
+        if (route?.Config.ClusterId == LivenessProxyConfiguration.ClusterId)
+        {
+            // A second gateway probe would consume another response budget.
+            await response.WriteAsync(Page("平台服务尚不可用，正在等待恢复。"), context.RequestAborted);
+            return;
+        }
+
+        var status = await context.RequestServices.GetRequiredService<MaintenanceStatusReader>()
+            .ReadAsync(statusPath, context.RequestAborted);
+        await response.WriteAsync(Page(status.Body.Message), context.RequestAborted);
     }
 
     public static string Page(string status) => $$"""

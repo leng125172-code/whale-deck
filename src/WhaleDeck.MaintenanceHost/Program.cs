@@ -39,6 +39,7 @@ builder.Services.AddReverseProxy()
             MetricProxyConfiguration.CreateRoute(),
             .. ContainerAclHistoryProxyConfiguration.CreateRoutes(),
             .. ContainerRecursiveAclHistoryProxyConfiguration.CreateRoutes(),
+            LivenessProxyConfiguration.CreateRoute(),
             new Yarp.ReverseProxy.Configuration.RouteConfig
             {
                 RouteId = "authentik",
@@ -67,6 +68,7 @@ builder.Services.AddReverseProxy()
         MetricProxyConfiguration.CreateCluster(),
         ContainerAclHistoryProxyConfiguration.CreateCluster(),
         ContainerRecursiveAclHistoryProxyConfiguration.CreateCluster(),
+        LivenessProxyConfiguration.CreateCluster(),
         new Yarp.ReverseProxy.Configuration.ClusterConfig
         {
             ClusterId = "gateway",
@@ -121,11 +123,7 @@ app.UseStatusCodePages(async context =>
         return;
     }
 
-    context.HttpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-    context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
-    var status = await context.HttpContext.RequestServices.GetRequiredService<MaintenanceStatusReader>()
-        .ReadAsync(statusPath, context.HttpContext.RequestAborted);
-    await context.HttpContext.Response.WriteAsync(MaintenanceUnavailableResponse.Page(status.Body.Message));
+    await MaintenanceUnavailableResponse.WritePageAsync(context.HttpContext, statusPath);
 });
 app.MapGet("/maintenance/status", async (MaintenanceStatusReader reader, HttpContext context) =>
 {
