@@ -21,7 +21,7 @@ public sealed class WorkspaceIdeRoutes
 {
     public const string RedeemPath = "/.well-known/whaledeck/workspace-session";
     public const string CookieName = "__Host-whaledeck.ide";
-    internal const string LocalIdeName = "desktop-ide";
+    internal const string LocalIdeName = WorkspaceSessions.DesktopTargetName;
     private const string PreviewCookieName = "__Host-whaledeck.preview";
     private readonly Dictionary<Guid, WorkspaceSessionTarget> _workspaces = [];
     private readonly Dictionary<string, Route> _hosts = new(StringComparer.OrdinalIgnoreCase);

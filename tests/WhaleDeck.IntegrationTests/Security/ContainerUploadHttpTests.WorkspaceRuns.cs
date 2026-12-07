@@ -342,13 +342,15 @@ public sealed partial class ContainerUploadHttpTests
         public bool CorruptArtifact { get; set; }
         public bool LoseRetirementReply { get; set; }
         public bool SharedBudgetEnabled { get; set; }
+        public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
         public int RetireEffects { get; private set; }
         public Func<Guid, Task>? RetireProbe { get; set; }
         private readonly byte[] _artifact = Encoding.UTF8.GetBytes(Report);
 
-        public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(SharedBudgetEnabled);
+        public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
+            SharedBudgetProbe?.Invoke(token) ?? Task.FromResult(SharedBudgetEnabled);
 
         public Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {

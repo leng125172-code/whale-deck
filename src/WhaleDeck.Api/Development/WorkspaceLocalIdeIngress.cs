@@ -18,6 +18,9 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
     private const string Close = Prefix + "/close";
     private const string TestRuns = Prefix + "/test-runs";
     private const string TestReport = Prefix + "/test-report";
+    private const string TestOptions = Prefix + "/test-options";
+    private const string TestStart = Prefix + "/test-start";
+    private const string TestCancel = Prefix + "/test-cancel";
 
     public async Task InvokeAsync(HttpContext context, WorkspaceSessionTarget target)
     {
@@ -25,8 +28,9 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
         var path = request.Path.Value;
         var cancellation = context.RequestAborted;
         var response = context.Response;
-        var bodyLimit = path switch { Files => 1024 * 1024, Debug => 256 * 1024, TestRuns or TestReport => 1024, _ => 8192 };
-        if (path is not (Redeem or Files or Debug or Status or Close or TestRuns or TestReport) || !HttpMethods.IsPost(request.Method) ||
+        var testing = path is TestRuns or TestReport or TestOptions or TestStart or TestCancel;
+        var bodyLimit = path switch { Files => 1024 * 1024, Debug => 256 * 1024, _ => testing ? 1024 : 8192 };
+        if ((!testing && path is not (Redeem or Files or Debug or Status or Close)) || !HttpMethods.IsPost(request.Method) ||
             request.QueryString.HasValue || request.Headers.ContainsKey("Origin") || request.Headers.ContainsKey("Cookie") ||
             request.Headers.ContainsKey("Sec-Fetch-Site") || request.Headers.ContainsKey("Content-Encoding") ||
             request.ContentLength is not > 0 || request.ContentLength > bodyLimit ||
@@ -87,14 +91,25 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var remaining = current.LeaseUntilUtc - clock.GetUtcNow();
         operation.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 0, 12000)));
-        if (path is TestRuns or TestReport)
+        if (testing)
         {
             object result;
-            try { result = await ReadTestsAsync(context, login.Actor, target.WorkspaceId, path, operation.Token); }
+            var status = StatusCodes.Status200OK;
+            try
+            {
+                result = await HandleTestsAsync(context, login.Actor,
+                    new(target, access.SessionId, access.ExpiresAtUtc), path!, operation.Token);
+            }
             catch (KeyNotFoundException)
             {
                 response.StatusCode = StatusCodes.Status404NotFound;
                 return;
+            }
+            catch (InvalidOperationException error) when (error.Message is "WORKSPACE_RUN_ALREADY_PENDING" or
+                     "WORKSPACE_RUN_KEY_CONFLICT" or "WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED" or "WORKSPACE_RUN_RUNTIME_UNAVAILABLE")
+            {
+                status = StatusCodes.Status409Conflict;
+                result = new { code = error.Message };
             }
             var renewed = await sessions.RenewAsync(login.Actor, target, target.Origin, access.SessionId, operation.Token);
             var routes = context.RequestServices.GetRequiredService<WorkspaceIdeRoutes>();
@@ -104,29 +119,46 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
                 response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
+            response.StatusCode = status;
             await response.WriteAsJsonAsync(result, operation.Token);
             return;
         }
         await proxy.HttpAsync(context, target, operation.Token, path == Debug ? access.SessionId : null);
     }
 
-    private static async Task<object> ReadTestsAsync(HttpContext context, TerminalActor actor,
-        Guid workspaceId, string path, CancellationToken cancellation)
+    private static async Task<object> HandleTestsAsync(HttpContext context, TerminalActor actor,
+        WorkspaceDesktopTestSession desktop, string path, CancellationToken cancellation)
     {
         var runs = context.RequestServices.GetRequiredService<WorkspaceRuns>();
+        var workspaceId = desktop.Target.WorkspaceId;
         try
         {
             if (path == TestRuns)
             {
                 var input = await context.Request.ReadFromJsonAsync<TestRunsBody>(cancellation);
                 if (input is null || input.After == Guid.Empty) throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
-                return await runs.ListAsync(actor, workspaceId, input.After, 30, cancellation, testsOnly: true);
+                return await runs.ListAsync(actor, workspaceId, input.After, 30, cancellation,
+                    testsOnly: true, activeOnly: input.ActiveOnly);
             }
-            var report = await context.Request.ReadFromJsonAsync<TestReportBody>(cancellation);
-            if (report is null || report.RunId == Guid.Empty) throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
-            _ = await runs.GetAsync(actor, workspaceId, report.RunId, cancellation, testsOnly: true);
+            if (path == TestOptions)
+            {
+                if (await context.Request.ReadFromJsonAsync<TestOptionsBody>(cancellation) is null)
+                    throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
+                return new { runtimes = await runs.ListDesktopTestRuntimesAsync(actor, workspaceId, cancellation) };
+            }
+            if (path == TestStart)
+            {
+                var start = await context.Request.ReadFromJsonAsync<TestStartBody>(cancellation);
+                if (start?.Runtime is not ("node" or "dotnet") || start.IdempotencyKey == Guid.Empty)
+                    throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
+                return await runs.EnqueueDesktopTestAsync(actor, desktop, start.IdempotencyKey, start.Runtime, cancellation);
+            }
+            var run = await context.Request.ReadFromJsonAsync<TestRunBody>(cancellation);
+            if (run is null || run.RunId == Guid.Empty) throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID");
+            if (path == TestCancel) return await runs.CancelDesktopTestAsync(actor, desktop, run.RunId, cancellation);
+            _ = await runs.GetAsync(actor, workspaceId, run.RunId, cancellation, testsOnly: true);
             var downloads = context.RequestServices.GetRequiredService<WorkspaceRunReportDownloads>();
-            return await downloads.ReadAsync(actor, workspaceId, report.RunId, WorkspaceReportFormat.Json, cancellation);
+            return await downloads.ReadAsync(actor, workspaceId, run.RunId, WorkspaceReportFormat.Json, cancellation);
         }
         catch (JsonException) { throw new InvalidDataException("WORKSPACE_TEST_REQUEST_INVALID"); }
     }
@@ -135,8 +167,14 @@ public sealed class WorkspaceLocalIdeIngress(WorkspaceLocalIdeCredentials creden
     private sealed record RedeemBody(string? PairingCode, string? Verifier);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record TestRunsBody(Guid? After = null);
+    private sealed record TestRunsBody(Guid? After = null, bool ActiveOnly = false);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record TestReportBody(Guid RunId);
+    private sealed record TestRunBody(Guid RunId);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record TestStartBody(string? Runtime, Guid IdempotencyKey);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record TestOptionsBody;
 }

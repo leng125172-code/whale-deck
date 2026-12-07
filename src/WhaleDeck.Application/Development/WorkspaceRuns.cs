@@ -9,6 +9,7 @@ public sealed record WorkspaceRunView(Guid RunId, Guid WorkspaceId, string Runti
     DateTimeOffset CreatedAtUtc, DateTimeOffset? CompletedAtUtc, bool CancellationRequested, string? ErrorCode, string? HostStatus,
     string? ReportStatus = null);
 public sealed record WorkspaceRunPage(WorkspaceRunView[] Items, Guid? NextAfter);
+public sealed record WorkspaceDesktopTestSession(WorkspaceSessionTarget Target, Guid SessionId, DateTimeOffset AccessExpiresAtUtc);
 public sealed record WorkspaceRunClaim(WorkspaceRunView Run, WorkspaceDefinition Workspace, TerminalActor Actor, Guid Lease,
     WorkspaceRunCommand Command, DateTimeOffset? DispatchedAtUtc);
 
@@ -17,11 +18,13 @@ public interface IWorkspaceRunStore
     Task<WorkspaceRunView?> ReplayAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token);
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
-        CancellationToken token, bool useSharedBudget = false);
+        CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
-        bool testsOnly = false);
+        bool testsOnly = false, bool activeOnly = false);
     Task<WorkspaceRunView> CancelAsync(Guid workspaceId, Guid runId, TerminalActor actor, CancellationToken token);
+    Task<WorkspaceRunView> CancelDesktopTestAsync(WorkspaceDefinition workspace, Guid runId, TerminalActor actor,
+        WorkspaceDesktopTestSession desktop, CancellationToken token);
     Task<WorkspaceRunClaim?> ClaimAsync(CancellationToken token);
     Task<bool> EnterDispatchAsync(WorkspaceRunClaim claim, CancellationToken token);
     Task DeferAsync(WorkspaceRunClaim claim, CancellationToken token);
@@ -35,19 +38,30 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     public const string JobType = "development.workspace.run";
     public const int DeadlineSeconds = 180;
 
-    public async Task<WorkspaceRunView> EnqueueAsync(TerminalActor actor, Guid id, Guid key, WorkspaceRunInput input, CancellationToken token)
+    public Task<WorkspaceRunView> EnqueueAsync(TerminalActor actor, Guid id, Guid key, WorkspaceRunInput input, CancellationToken token) =>
+        EnqueueCoreAsync(actor, id, key, input, token);
+
+    public Task<WorkspaceRunView> EnqueueDesktopTestAsync(TerminalActor actor, WorkspaceDesktopTestSession desktop,
+        Guid key, string runtime, CancellationToken token) =>
+        EnqueueCoreAsync(actor, desktop.Target.WorkspaceId, key, new(runtime, "test"), token, desktop);
+
+    private async Task<WorkspaceRunView> EnqueueCoreAsync(TerminalActor actor, Guid id, Guid key, WorkspaceRunInput input,
+        CancellationToken token, WorkspaceDesktopTestSession? desktop = null)
     {
         if (key == Guid.Empty) throw new ArgumentException("WORKSPACE_RUN_KEY_INVALID");
         _ = Arguments(input);
         var workspace = await RequireAsync(actor, id, token);
-        var replay = await queue.ReplayAsync(workspace, actor, key, input, token);
-        if (replay is not null) return replay;
+        if (desktop is null)
+        {
+            var replay = await queue.ReplayAsync(workspace, actor, key, input, token);
+            if (replay is not null) return replay;
+        }
         if (workspace.LifecycleState != "Active") throw new InvalidOperationException("WORKSPACE_LIFECYCLE_INACTIVE");
         if (workspace.State != WorkspaceStorageAllocation.Allocated ||
             !workspace.Environment.Runtimes.Any(pin => pin.Key == input.Runtime))
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
         var shared = runner is not null && await runner.SupportsSharedBudgetAsync(token);
-        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared);
+        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared, desktop);
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
@@ -60,17 +74,31 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     }
 
     public async Task<WorkspaceRunPage> ListAsync(TerminalActor actor, Guid id, Guid? after, int take,
-        CancellationToken token, bool testsOnly = false)
+        CancellationToken token, bool testsOnly = false, bool activeOnly = false)
     {
         if (after == Guid.Empty || take is < 1 or > 100) throw new ArgumentException("WORKSPACE_RUN_PAGE_INVALID");
         _ = await RequireAsync(actor, id, token);
-        return await queue.ListAsync(id, actor.Subject, after, take, token, testsOnly);
+        return await queue.ListAsync(id, actor.Subject, after, take, token, testsOnly, activeOnly);
     }
 
     public async Task<WorkspaceRunView> CancelAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token)
     {
         _ = await RequireAsync(actor, id, token);
         return await queue.CancelAsync(id, runId, actor, token);
+    }
+
+    public async Task<WorkspaceRunView> CancelDesktopTestAsync(TerminalActor actor, WorkspaceDesktopTestSession desktop,
+        Guid runId, CancellationToken token)
+    {
+        if (runId == Guid.Empty) throw new ArgumentException("WORKSPACE_TEST_REQUEST_INVALID");
+        var workspace = await RequireAsync(actor, desktop.Target.WorkspaceId, token);
+        return await queue.CancelDesktopTestAsync(workspace, runId, actor, desktop, token);
+    }
+
+    public async Task<string[]> ListDesktopTestRuntimesAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        var workspace = await RequireAsync(actor, id, token);
+        return workspace.Environment.Runtimes.Where(pin => pin.Key is "node" or "dotnet").Select(pin => pin.Key).ToArray();
     }
 
     internal async Task<WorkspaceDefinition> RequireAsync(TerminalActor actor, Guid id, CancellationToken token)

@@ -26,6 +26,7 @@ public interface IWorkspaceSessionStore
 
 public sealed class WorkspaceSessions(WorkspaceRuns access, IWorkspaceSessionStore store, TimeProvider clock)
 {
+    public const string DesktopTargetName = "desktop-ide";
     public const string Revoked = "WORKSPACE_SESSION_REVOKED";
     public const string Closed = "WORKSPACE_SESSION_CLOSED";
     public const string Disconnected = "WORKSPACE_SESSION_DISCONNECTED";

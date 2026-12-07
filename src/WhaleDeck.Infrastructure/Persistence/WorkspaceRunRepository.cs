@@ -14,7 +14,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     private sealed record Snapshot(WorkspaceDefinition Workspace, WorkspaceRunCommand Command);
 
     public Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key,
-        WorkspaceRunInput input, CancellationToken token, bool useSharedBudget = false) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        WorkspaceRunInput input, CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(token);
@@ -22,16 +23,24 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         var idempotency = key.ToString("D");
         var request = JsonSerializer.Serialize(new { workspaceId = workspace.Id, version = workspace.Version,
             environmentSha256 = workspace.EnvironmentSha256, input.Runtime, input.Task }, Json);
-        var prior = await ReplayAsync(actor.Subject, idempotency, request, token);
+        var prior = desktop is null ? await ReplayAsync(actor.Subject, idempotency, request, token) : null;
         if (prior is not null) return prior;
         try { await WorkspaceMutationFence.RequireActiveAsync(db, workspace.Id, actor.Subject, token, workspace); }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException) when (desktop is null)
         {
             // A concurrent winner may have committed just before stop took the
             // workspace fence. Exact replay remains a read, never new execution.
             var winner = await ReplayAsync(actor.Subject, idempotency, request, token);
             if (winner is not null) return winner;
             throw;
+        }
+        if (desktop is not null)
+        {
+            if (input.Task != "test") throw new ArgumentException("WORKSPACE_TEST_REQUEST_INVALID");
+            await WorkspaceSessionRepository.RequireDesktopTestLeaseAsync(db, actor, workspace, desktop, clock, token);
+            prior = await ReplayAsync(actor.Subject, idempotency, request, token);
+            if (prior is not null) return prior;
+            if (!useSharedBudget) throw new InvalidOperationException("WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED");
         }
         var now = clock.GetUtcNow();
         var job = new OperationJob
@@ -95,12 +104,13 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     }
 
     public async Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take,
-        CancellationToken token, bool testsOnly = false)
+        CancellationToken token, bool testsOnly = false, bool activeOnly = false)
     {
         var jobs = db.OperationJobs.AsNoTracking()
             .Where(job => job.ResourceId == workspaceId && job.ActorSubject == owner && job.JobType == WorkspaceRuns.JobType);
         var runs = db.WorkspaceRunIntents.AsNoTracking()
-            .Where(run => run.WorkspaceId == workspaceId && (!testsOnly || run.Task == "test"));
+            .Where(run => run.WorkspaceId == workspaceId && (!testsOnly || run.Task == "test") &&
+                (!activeOnly || run.FinishedAtUtc == null));
         if (after is { } id)
         {
             var cursor = await (from job in jobs
@@ -116,6 +126,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         }
         var items = await (from job in jobs
                            join row in runs on job.Id equals row.Id
+                           where !activeOnly || job.CancelRequestedAtUtc == null
                            orderby job.CreatedAtUtc descending, job.Id descending
                            select new { row, job }).Take(take + 1).ToArrayAsync(token);
         return new([.. items.Take(take).Select(item => View(item.row, item.job))],
@@ -123,12 +134,25 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     }
 
     public Task<WorkspaceRunView> CancelAsync(Guid workspaceId, Guid runId, TerminalActor actor, CancellationToken token) =>
-        ChangeAsync(runId, (row, job) =>
+        ChangeAsync(runId, (row, job) => CancelOwnedRun(workspaceId, actor, row, job), token);
+
+    public Task<WorkspaceRunView> CancelDesktopTestAsync(WorkspaceDefinition workspace, Guid runId, TerminalActor actor,
+        WorkspaceDesktopTestSession desktop, CancellationToken token) =>
+        ChangeAsync(runId, (row, job) => CancelOwnedRun(workspace.Id, actor, row, job, testsOnly: true), token, async () =>
         {
-            if (row.WorkspaceId != workspaceId || job.ActorSubject != actor.Subject) throw NotFound();
-            RequestCancellation(db, row, job, actor, clock.GetUtcNow());
-            return View(row, job);
-        }, token);
+            await WorkspaceMutationFence.RequireActiveAsync(db, workspace.Id, actor.Subject, token, workspace);
+            await WorkspaceSessionRepository.RequireDesktopTestLeaseAsync(db, actor, workspace, desktop, clock, token);
+            if (!await db.WorkspaceRunIntents.AnyAsync(row => row.Id == runId && row.WorkspaceId == workspace.Id &&
+                    row.Task == "test", token)) throw NotFound();
+        });
+
+    private WorkspaceRunView CancelOwnedRun(Guid workspaceId, TerminalActor actor, WorkspaceRunIntent row, OperationJob job,
+        bool testsOnly = false)
+    {
+        if (row.WorkspaceId != workspaceId || job.ActorSubject != actor.Subject || (testsOnly && row.Task != "test")) throw NotFound();
+        RequestCancellation(db, row, job, actor, clock.GetUtcNow());
+        return View(row, job);
+    }
 
     internal static async Task CancelIdeForStopAsync(PlatformDbContext db, WorkspaceDefinition workspace, Guid runId,
         TerminalActor actor, DateTimeOffset now, CancellationToken token)
@@ -280,12 +304,14 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     private static WorkspaceRunnerReceipt? Receipt(OperationJob job) =>
         job.ResultJson is null ? null : JsonSerializer.Deserialize<WorkspaceRunnerReceipt>(job.ResultJson, Json);
 
-    private Task<T> ChangeAsync<T>(Guid id, Func<WorkspaceRunIntent, OperationJob, T> change, CancellationToken token) =>
+    private Task<T> ChangeAsync<T>(Guid id, Func<WorkspaceRunIntent, OperationJob, T> change, CancellationToken token,
+        Func<Task>? authorize = null) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout='3s'", token);
+            if (authorize is not null) await authorize();
             var rows = await db.WorkspaceRunIntents.FromSqlInterpolated(
                 $"SELECT * FROM development_workspace_runs WHERE id = {id} FOR UPDATE").ToListAsync(token);
             var row = rows.SingleOrDefault() ?? throw NotFound();

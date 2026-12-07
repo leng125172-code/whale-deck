@@ -425,10 +425,55 @@ public sealed partial class ContainerUploadHttpTests
             using (var stop = await recovery.GetAsync(path + "/lifecycle/plan?action=stop"))
                 Assert.Equal(HttpStatusCode.Conflict, stop.StatusCode);
 
-            Assert.True((await Cancel(activeTest.RunId)).CancellationRequested);
+            var ideIntent = await inspection.WorkspaceRunIntents.AsNoTracking().SingleAsync(row => row.Id == activeIde.RunId);
+            var desktopActor = new TerminalActor(baseline.OwnerSubject, null, [], ideIntent.LoginBinding, "desktop-test", null);
+            var target = new WorkspaceSessionTarget(registered.Id, "ide", WorkspaceSessions.DesktopTargetName,
+                Guid.NewGuid(), activeIde.RunId, "https://ide-lifecycle.example.test");
+            await using var desktopScope = server.Scope();
+            var desktopSessions = desktopScope.ServiceProvider.GetRequiredService<WorkspaceSessions>();
+            var desktopRuns = desktopScope.ServiceProvider.GetRequiredService<WorkspaceRuns>();
+            var issued = await desktopSessions.IssueAsync(desktopActor, target, CancellationToken.None);
+            var paired = await desktopSessions.ClaimAsync(desktopActor, target, target.Origin, issued.SessionId,
+                issued.Ticket, CancellationToken.None);
+            var desktop = new WorkspaceDesktopTestSession(target, paired.SessionId, paired.ExpiresAtUtc);
+            await Assert.ThrowsAsync<KeyNotFoundException>(() => desktopRuns.CancelDesktopTestAsync(
+                desktopActor, desktop, activeIde.RunId, CancellationToken.None));
+            Assert.True((await desktopRuns.CancelDesktopTestAsync(
+                desktopActor, desktop, activeTest.RunId, CancellationToken.None)).CancellationRequested);
             await Tick<WorkspaceRunDispatcher>(dispatcher => dispatcher.TickAsync(CancellationToken.None));
             Assert.Equal("Cancelled", (await Read(activeTest.RunId)).HostStatus);
             Assert.False((await Read(activeIde.RunId)).CancellationRequested);
+
+            var checkingCapability = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completeCapability = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            {
+                reports.SharedBudgetProbe = async token =>
+                {
+                    checkingCapability.SetResult();
+                    return await completeCapability.Task.WaitAsync(token);
+                };
+                var key = Guid.NewGuid();
+                var pending = desktopRuns.EnqueueDesktopTestAsync(desktopActor, desktop, key, "node", timeout.Token);
+                try
+                {
+                    await checkingCapability.Task.WaitAsync(timeout.Token);
+                    await using var closeScope = server.Scope();
+                    await closeScope.ServiceProvider.GetRequiredService<WorkspaceSessions>().CloseAsync(desktopActor,
+                        registered.Id, paired.SessionId, WorkspaceSessions.Closed, timeout.Token);
+                    completeCapability.SetResult(true);
+                    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => pending);
+                    Assert.False(await inspection.OperationJobs.AnyAsync(row => row.IdempotencyKey == key.ToString("D")));
+                    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => desktopRuns.CancelDesktopTestAsync(
+                        desktopActor, desktop, activeTest.RunId, timeout.Token));
+                }
+                finally
+                {
+                    completeCapability.TrySetCanceled();
+                    reports.SharedBudgetProbe = null;
+                }
+            }
+            Console.WriteLine("INBOX_PHASE=workspace-desktop-test-postgres-closed-pairing-fences-queue-and-cancel");
 
             var beforeDowngrade = await Queue(test, Guid.NewGuid());
             reports.SharedBudgetEnabled = false;

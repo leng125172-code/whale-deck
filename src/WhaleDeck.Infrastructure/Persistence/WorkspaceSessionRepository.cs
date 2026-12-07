@@ -29,7 +29,7 @@ public sealed class WorkspaceSessionRepository(PlatformDbContext db, TimeProvide
                 return true;
             }
             await WorkspaceMutationFence.RequireActiveAsync(db, workspace.Id, actor.Subject, token, workspace);
-            if (!await IsRunActiveAsync(workspace.Id, actor.Subject, candidate.RunId, token))
+            if (!await IsRunActiveAsync(db, workspace.Id, actor.Subject, candidate.RunId, token))
                 throw new InvalidOperationException("WORKSPACE_SESSION_RUN_UNAVAILABLE");
             var now = clock.GetUtcNow();
             if (candidate.GrantExpiresAtUtc <= now) throw new InvalidOperationException("WORKSPACE_SESSION_TICKET_USED_OR_EXPIRED");
@@ -48,9 +48,9 @@ public sealed class WorkspaceSessionRepository(PlatformDbContext db, TimeProvide
         Guid sessionId, string claimSha256, CancellationToken token) => TransactionAsync(async () =>
     {
         await WorkspaceMutationFence.RequireActiveAsync(db, workspace.Id, actor.Subject, token, workspace);
-        if (!await IsRunActiveAsync(workspace.Id, actor.Subject, target.RunId, token))
+        if (!await IsRunActiveAsync(db, workspace.Id, actor.Subject, target.RunId, token))
             throw new InvalidOperationException("WORKSPACE_SESSION_RUN_UNAVAILABLE");
-        var row = await LockOwnedAsync(actor, workspace.Id, sessionId, token)
+        var row = await LockOwnedAsync(db, actor, workspace.Id, sessionId, token)
             ?? throw new KeyNotFoundException("WORKSPACE_SESSION_NOT_FOUND");
         var now = clock.GetUtcNow();
         if (!Matches(row, workspace, target) || row.State != "Issued" || now < row.CreatedAtUtc || row.GrantExpiresAtUtc <= now ||
@@ -66,18 +66,14 @@ public sealed class WorkspaceSessionRepository(PlatformDbContext db, TimeProvide
         Guid sessionId, CancellationToken token) => TransactionAsync<WorkspaceSessionLease?>(async () =>
     {
         await WorkspaceMutationFence.RequireActiveAsync(db, workspace.Id, actor.Subject, token, workspace);
-        if (!await IsRunActiveAsync(workspace.Id, actor.Subject, target.RunId, token)) return null;
-        var row = await LockOwnedAsync(actor, workspace.Id, sessionId, token);
-        var now = clock.GetUtcNow();
-        if (row is null || !Matches(row, workspace, target) || row.State != "Active" ||
-            row.ClaimedAtUtc > now || row.LeaseUntilUtc <= now) return null;
-        return Extend(row, now);
+        var row = await LockActiveAsync(db, actor, workspace, target, sessionId, clock, token);
+        return row is null ? null : Extend(row, clock.GetUtcNow());
     }, token);
 
     public Task CloseAsync(TerminalActor actor, Guid workspaceId, Guid sessionId, string code, CancellationToken token) =>
         TransactionAsync(async () =>
         {
-            var row = await LockOwnedAsync(actor, workspaceId, sessionId, token);
+            var row = await LockOwnedAsync(db, actor, workspaceId, sessionId, token);
             if (row is null || row.State == "Closed") return false;
             var now = clock.GetUtcNow();
             row.State = "Closed";
@@ -97,7 +93,30 @@ public sealed class WorkspaceSessionRepository(PlatformDbContext db, TimeProvide
                 .SetProperty(row => row.CloseCode, WorkspaceSessions.Revoked)
                 .SetProperty(row => row.LeaseUntilUtc, (DateTimeOffset?)null), token);
 
-    private async Task<bool> IsRunActiveAsync(Guid workspaceId, string owner, Guid? runId, CancellationToken token)
+    internal static async Task RequireDesktopTestLeaseAsync(PlatformDbContext db, TerminalActor actor,
+        WorkspaceDefinition workspace, WorkspaceDesktopTestSession desktop, TimeProvider clock, CancellationToken token)
+    {
+        // The caller holds the workspace fence. Freeze the IDE and its pairing
+        // through the queued write so close or run cancellation has a clear order.
+        if (desktop.Target.WorkspaceId != workspace.Id ||
+            desktop.Target is not { Kind: "ide", Name: WorkspaceSessions.DesktopTargetName, RunId: not null } ||
+            await LockActiveAsync(db, actor, workspace, desktop.Target, desktop.SessionId, clock, token) is null ||
+            desktop.AccessExpiresAtUtc <= clock.GetUtcNow())
+            throw new UnauthorizedAccessException("WORKSPACE_DESKTOP_TEST_SESSION_ENDED");
+    }
+
+    private static async Task<WorkspaceSessionRecord?> LockActiveAsync(PlatformDbContext db, TerminalActor actor,
+        WorkspaceDefinition workspace, WorkspaceSessionTarget target, Guid sessionId, TimeProvider clock, CancellationToken token)
+    {
+        if (!await IsRunActiveAsync(db, workspace.Id, actor.Subject, target.RunId, token)) return null;
+        var row = await LockOwnedAsync(db, actor, workspace.Id, sessionId, token);
+        var now = clock.GetUtcNow();
+        return row is { State: "Active" } && Matches(row, workspace, target) &&
+            row.ClaimedAtUtc <= now && row.LeaseUntilUtc > now && row.ExpiresAtUtc > now ? row : null;
+    }
+
+    private static async Task<bool> IsRunActiveAsync(PlatformDbContext db, Guid workspaceId, string owner, Guid? runId,
+        CancellationToken token)
     {
         if (runId is null) return true;
         // Freeze the job and intent through claim/renewal so a concurrent finish
@@ -113,7 +132,8 @@ public sealed class WorkspaceSessionRepository(PlatformDbContext db, TimeProvide
         return active.Length == 1;
     }
 
-    private async Task<WorkspaceSessionRecord?> LockOwnedAsync(TerminalActor actor, Guid workspaceId, Guid id, CancellationToken token) =>
+    private static async Task<WorkspaceSessionRecord?> LockOwnedAsync(PlatformDbContext db, TerminalActor actor, Guid workspaceId,
+        Guid id, CancellationToken token) =>
         (await db.WorkspaceSessions.FromSqlInterpolated($"""
             SELECT * FROM development_workspace_sessions
             WHERE id = {id} AND workspace_id = {workspaceId} AND actor_subject = {actor.Subject} AND login_binding = {actor.LoginBinding}

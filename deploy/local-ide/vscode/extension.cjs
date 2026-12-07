@@ -147,6 +147,78 @@ function activate(context) {
     return result
   }
 
+  function showTestActionFailure(connected, error) {
+    if (error.status === 403) forget(connected)
+    const messages = {
+      WORKSPACE_RUN_ALREADY_PENDING: 'This workspace already has an active task or an exclusive IDE run.',
+      WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED: 'The workstation Agent must support shared budgets to start tests from VS Code.',
+      WORKSPACE_RUN_RUNTIME_UNAVAILABLE: 'That test runtime is unavailable in this workspace.',
+      WORKSPACE_RUN_KEY_CONFLICT: 'The test request changed. Start a new request.',
+    }
+    const message = Object.hasOwn(messages, error.code) ? messages[error.code] :
+      'The workspace test request was not confirmed. Check the current runs before trying again.'
+    void vscode.window.showWarningMessage(message)
+  }
+
+  async function runTests() {
+    const connected = session
+    if (!connected) return vscode.window.showWarningMessage('Pair with Whale Deck to run workspace tests.')
+    if (connected.startingTest) return
+    connected.startingTest = true
+    try {
+      if (!connected.pendingTest) {
+        const options = await testRequest(connected, 'test-options', {})
+        if (!Array.isArray(options?.runtimes)) throw new Error('Invalid test runtime list.')
+        const items = options.runtimes.filter(runtime => Object.hasOwn(runtimeNames, runtime))
+          .map(runtime => ({ label: runtimeNames[runtime], runtime }))
+        if (!items.length) return vscode.window.showInformationMessage('This workspace has no configured test runtime.')
+        const selected = await vscode.window.showQuickPick(items, { title: 'Run workspace tests' })
+        if (!selected || session !== connected) return
+        connected.pendingTest = { runtime: selected.runtime, idempotencyKey: randomUUID() }
+      }
+      const run = await testRequest(connected, 'test-start', connected.pendingTest)
+      if (run?.task !== 'test') throw new Error('Invalid test run receipt.')
+      connected.pendingTest = undefined
+      void vscode.window.showInformationMessage('Workspace test · ' + run.state, 'View test runs').then(choice => {
+        if (choice && session === connected) return showTestRuns()
+      })
+    } catch (error) {
+      // A lost reply can follow a committed enqueue. Reuse the key on the
+      // next invocation until the server has confirmed or refused it.
+      if (error.status >= 400 && error.status < 500) connected.pendingTest = undefined
+      showTestActionFailure(connected, error)
+    } finally {
+      connected.startingTest = false
+    }
+  }
+
+  async function cancelTestRun() {
+    const connected = session
+    if (!connected) return vscode.window.showWarningMessage('Pair with Whale Deck to cancel workspace tests.')
+    if (connected.cancelingTest) return
+    connected.cancelingTest = true
+    try {
+      const page = await testRequest(connected, 'test-runs', { activeOnly: true })
+      if (!Array.isArray(page?.items)) throw new Error('Invalid active test run list.')
+      if (!page.items.length) return vscode.window.showInformationMessage('This workspace has no active test run to cancel.')
+      const items = page.items.map(run => ({
+        label: (Object.hasOwn(runtimeNames, run.runtime) ? runtimeNames[run.runtime] : run.runtime) + ' · ' + run.state,
+        detail: run.runId,
+        runId: run.runId,
+      }))
+      const selected = await vscode.window.showQuickPick(items, { title: 'Cancel a workspace test' })
+      if (!selected || session !== connected) return
+      const run = await testRequest(connected, 'test-cancel', { runId: selected.runId })
+      if (run?.task !== 'test' || run.runId !== selected.runId) throw new Error('Invalid test cancellation receipt.')
+      void vscode.window.showInformationMessage(run.state === 'Canceled' ? 'Workspace test canceled.' :
+        run.cancellationRequested ? 'Workspace test cancellation requested.' : 'Workspace test · ' + run.state)
+    } catch (error) {
+      showTestActionFailure(connected, error)
+    } finally {
+      connected.cancelingTest = false
+    }
+  }
+
   const reportProvider = {
     async provideTextDocumentContent(uri, token) {
       const connected = session
@@ -218,6 +290,8 @@ function activate(context) {
     vscode.commands.registerCommand('whaledeck.workspace.disconnect', disconnect),
     vscode.commands.registerCommand('whaledeck.workspace.refresh', () => treeChanged.fire(undefined)),
     vscode.commands.registerCommand('whaledeck.workspace.showTestRuns', showTestRuns),
+    vscode.commands.registerCommand('whaledeck.workspace.runTests', runTests),
+    vscode.commands.registerCommand('whaledeck.workspace.cancelTestRun', cancelTestRun),
     new vscode.Disposable(() => { if (session) forget(session) }),
   )
   registerDebug(context, () => session)
