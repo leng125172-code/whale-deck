@@ -594,6 +594,7 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
 
 def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, control=None, ide=None):
     image, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
+    ide_digest = rootfs.reference_digest(image) if ide is not None else None
     if ide is not None and (cgroup_parent is None or control is None):
         refuse('DELEGATION_UNAVAILABLE')
     spec = report_spec(request)
@@ -641,7 +642,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         with namespace.project(payload, bundle, proof['payloadInode']) as projected:
             verify_work(driver, projected, proof)
             config = isolation.oci_config(files, bundle, projected, request['argv'], RUN_UID, request['cpuMillis'],
-                                          request['memoryMiB'], rootfs_policy=rootfs, runtime_image=image)
+                                          request['memoryMiB'], rootfs_policy=rootfs, runtime_image=image,
+                                          dotnet_toolchain=ide is not None and ide_digest == ide.DOTNET_IMAGE)
             if spec:
                 output = workspace_directory(driver, rootfs, bundle, 'test-output', proof)
                 stack.callback(os.close, output)
@@ -660,7 +662,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                     readiness = execution.enter_context(ide.stage(proof['workspaceId'], run_id, RUN_UID))
                     readiness.configure(config)
                     isolation.configure_ide_terminal(config)
-                    ide.configure_debugger(config, rootfs.reference_digest(image))
+                    ide.configure_debugger(config, ide_digest)
                 rootfs.write_metadata(bundle, 'config.json', config)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,

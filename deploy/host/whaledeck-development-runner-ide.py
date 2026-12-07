@@ -14,7 +14,8 @@ import uuid
 
 IMAGE = 'sha256:d79d40986afbbfc859d9879536f3e22f03135b69886d378b54067ab3a5d50d1f'
 PYTHON_IMAGE = 'sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c6802ae8'
-APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE))
+DOTNET_IMAGE = 'sha256:3aea9039bf65db1139e30795840422850bc461e50767f1bee927a2f162cb28da'
+APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE, DOTNET_IMAGE))
 MOUNT = '/tmp/whaledeck-ide'
 DEBUGPY_ENDPOINTS = '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints'
 ARGV = ['/usr/bin/code-server', '--socket', MOUNT + '/ide.sock', '--socket-mode', '0600',
@@ -28,15 +29,21 @@ HANDLE = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 def configure_debugger(config, digest):
-    if digest != PYTHON_IMAGE:
+    if digest == PYTHON_IMAGE:
+        # The Python extension keeps its per-session rendezvous files here.
+        destination, capacity = DEBUGPY_ENDPOINTS, '1m'
+    elif digest == DOTNET_IMAGE:
+        # The managed debugger uses POSIX semaphores to coordinate CLR startup.
+        destination, capacity = '/dev/shm', '4m'
+    else:
         return
-    # Leave room for the Python debugger and language server under pids.max.
+
+    # Leave room for language tooling and the debuggee under pids.max.
     config['process']['env'].extend(('UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'))
-    # The pinned extension keeps per-session rendezvous files in this directory.
     user = config['process']['user']
     config['mounts'].append({
-        'destination': DEBUGPY_ENDPOINTS, 'type': 'tmpfs', 'source': 'tmpfs',
-        'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=1m', 'nr_inodes=128',
+        'destination': destination, 'type': 'tmpfs', 'source': 'tmpfs',
+        'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', f'size={capacity}', 'nr_inodes=128',
                     f"uid={user['uid']}", f"gid={user['gid']}"],
     })
 MAX_REGISTRY_BYTES = 8 * 1024**2

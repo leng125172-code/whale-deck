@@ -36,19 +36,5 @@ for extension in python debugpy; do
 done
 chmod -R u=rwX,go=rX "$build_dir/context/extensions"
 
-# Fix image timestamps and export only the native image manifest.
-docker buildx build --platform linux/amd64 --network none --provenance=false --sbom=false \
-  --build-arg SOURCE_DATE_EPOCH=1796083200 \
-  --output "type=oci,dest=$build_dir/image.tar,rewrite-timestamp=true" \
-  "$build_dir/context"
-
-digest=$(tar -xOf "$build_dir/image.tar" index.json | jq -er '
-  .manifests | select(length == 1) | .[0]
-  | select(.mediaType == "application/vnd.oci.image.manifest.v1+json")
-  | .digest | select(test("^sha256:[0-9a-f]{64}$"))')
-if [[ $digest != sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c6802ae8 ]]; then
-  printf 'OCI manifest digest is outside the approved release: %s\n' "$digest" >&2
-  exit 1
-fi
-ln -- "$build_dir/image.tar" "$archive"
-printf 'whaledeck/code-server-python@%s\n' "$digest"
+bash "$recipe_dir/../export-ide-oci.sh" "$build_dir" "$archive" whaledeck/code-server-python \
+  sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c6802ae8

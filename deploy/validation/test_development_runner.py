@@ -169,16 +169,28 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(pinned, bind(pinned, ide.ARGV.copy())[0])
         python = 'whaledeck/code-server-python@' + ide.PYTHON_IMAGE
         self.assertEqual(python, bind(python, ide.ARGV.copy())[0])
+        dotnet = 'whaledeck/code-server-dotnet@' + ide.DOTNET_IMAGE
+        self.assertEqual(dotnet, bind(dotnet, ide.ARGV.copy())[0])
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
             bind(self.image, ide.ARGV.copy())
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
             bind(pinned, ['/usr/bin/code-server', '--bind-addr', '0.0.0.0:8080'])
 
-    def test_only_the_python_ide_image_gets_writable_debugger_state(self):
+    def test_debugger_state_is_bounded_and_specific_to_the_ide_image(self):
         config = {'mounts': [], 'process': {'user': {'uid': 10001, 'gid': 10001}, 'env': []}}
         ide.configure_debugger(config, ide.IMAGE)
         self.assertEqual([], config['mounts'])
         self.assertEqual([], config['process']['env'])
+
+        ide.configure_debugger(config, ide.DOTNET_IMAGE)
+        self.assertEqual([{
+            'destination': '/dev/shm', 'type': 'tmpfs', 'source': 'tmpfs',
+            'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=4m', 'nr_inodes=128',
+                        'uid=10001', 'gid=10001'],
+        }], config['mounts'])
+        self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
+        config['mounts'].clear()
+        config['process']['env'].clear()
 
         ide.configure_debugger(config, ide.PYTHON_IMAGE)
         self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])

@@ -1,0 +1,46 @@
+{
+  "name": "dotnet-debug",
+  "displayName": "Whale Deck .NET Debugger",
+  "description": "Managed .NET debugging with NetCoreDbg in the Whale Deck workspace.",
+  "publisher": "whaledeck",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.92.0" },
+  "categories": ["Debuggers"],
+  "extensionKind": ["workspace"],
+  "contributes": {
+    "breakpoints": [{ "language": "csharp" }],
+    "debuggers": [{
+      "type": "whaledeck-dotnet",
+      "label": "Whale Deck .NET",
+      "languages": ["csharp"],
+      "program": "./netcoredbg/netcoredbg",
+      "args": ["--interpreter=vscode"],
+      "configurationAttributes": {
+        "launch": {
+          "required": ["program"],
+          "properties": {
+            "program": { "type": "string", "description": "Executable path inside the workspace runtime." },
+            "cwd": { "type": "string", "description": "Working directory of the .NET program." },
+            "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments passed to the program." },
+            "stopOnEntry": { "type": "boolean", "default": false }
+          }
+        },
+        "attach": {
+          "required": ["processId"],
+          "properties": {
+            "processId": { "type": "integer", "minimum": 2, "description": "PID of the running .NET program within this workspace." }
+          }
+        }
+      },
+      "initialConfigurations": [{
+        "type": "whaledeck-dotnet",
+        "request": "launch",
+        "name": "Launch .NET",
+        "program": "/usr/local/bin/dotnet",
+        "args": ["${workspaceFolder}/bin/Debug/net10.0/${workspaceFolderBasename}.dll"],
+        "cwd": "${workspaceFolder}",
+        "stopOnEntry": false
+      }]
+    }]
+  }
+}

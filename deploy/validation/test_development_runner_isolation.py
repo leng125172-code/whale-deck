@@ -25,6 +25,10 @@ class RunnerIsolationTests(unittest.TestCase):
                 self.assertIn('NUGET_PACKAGES=/work/.nuget/packages', environment)
         node = isolation.runtime_environment(['/usr/local/bin/node', '--test'], 1000)
         self.assertFalse(any(value.startswith(('DOTNET_PROCESSOR_COUNT=', 'NUGET_PACKAGES=')) for value in node))
+        dotnet_ide = isolation.runtime_environment(['/usr/bin/code-server'], 1500, dotnet_toolchain=True)
+        self.assertIn('DOTNET_ROOT=/usr/share/dotnet', dotnet_ide)
+        self.assertIn('DOTNET_PROCESSOR_COUNT=2', dotnet_ide)
+        self.assertIn('NUGET_PACKAGES=/work/.nuget/packages', dotnet_ide)
 
     def test_profile_blocks_quota_mutation_and_namespace_creation(self):
         profile = isolation.seccomp_profile()

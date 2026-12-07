@@ -200,10 +200,12 @@ def validate_process(argv, uid, cpu_millis, memory_mib):
         raise ValueError('Runner identity or budget is invalid')
 
 
-def runtime_environment(argv, cpu_millis):
+def runtime_environment(argv, cpu_millis, *, dotnet_toolchain=False):
     environment = ['PATH=/usr/local/bin:/usr/bin:/bin', 'HOME=/tmp', 'TMPDIR=/tmp',
                    'DOTNET_CLI_HOME=/tmp', 'DOTNET_CLI_TELEMETRY_OPTOUT=1', 'DOTNET_NOLOGO=1']
-    if argv[0] == '/usr/share/dotnet/dotnet':
+    if dotnet_toolchain:
+        environment.append('DOTNET_ROOT=/usr/share/dotnet')
+    if dotnet_toolchain or argv[0] == '/usr/share/dotnet/dotnet':
         # The sandbox deliberately exposes no host cgroup filesystem. Without
         # an explicit count the CLR sees host CPUs and can exhaust pids.max
         # while starting compiler/testhost threads. Kernel quotas remain the
@@ -213,7 +215,8 @@ def runtime_environment(argv, cpu_millis):
     return environment
 
 
-def oci_config(files, bundle, projected, argv, uid, cpu_millis, memory_mib, *, rootfs_policy, runtime_image):
+def oci_config(files, bundle, projected, argv, uid, cpu_millis, memory_mib, *, rootfs_policy, runtime_image,
+               dotnet_toolchain=False):
     """Build the fixed OCI policy inside the trusted launcher's private namespace."""
     identity = require_private_directory(bundle)
     bundle_path = os.readlink(f'/proc/self/fd/{bundle}')
@@ -246,7 +249,7 @@ def oci_config(files, bundle, projected, argv, uid, cpu_millis, memory_mib, *, r
         'process': {
             'terminal': False, 'user': {'uid': uid, 'gid': uid, 'additionalGids': []},
             'args': argv.copy(), 'cwd': '/work', 'noNewPrivileges': True,
-            'env': runtime_environment(argv, cpu_millis),
+            'env': runtime_environment(argv, cpu_millis, dotnet_toolchain=dotnet_toolchain),
             'capabilities': {key: [] for key in ('bounding', 'effective', 'inheritable', 'permitted', 'ambient')},
             'rlimits': [{'type': 'RLIMIT_CORE', 'soft': 0, 'hard': 0},
                         {'type': 'RLIMIT_NOFILE', 'soft': 4096, 'hard': 4096}],
