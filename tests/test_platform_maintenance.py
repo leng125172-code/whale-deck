@@ -32,6 +32,7 @@ class MaintenanceShellTests(unittest.TestCase):
         self.bin.mkdir()
         self.events = self.root / 'events'
         self.live = self.root / 'live'
+        self.https_env = self.root / 'gateway.env'
         (self.source / 'deploy/host').mkdir(parents=True)
         (self.source / '.gitignore').write_text('.env\n.images.env\n')
         (self.source / 'compose.yml').write_text('name: whaledeck\nservices: {}\n')
@@ -74,6 +75,7 @@ fi
         shell = (ROOT / 'deploy/host/whaledeck-platform-maintenance').read_text()
         substitutions = {
             '/data/GitRepos/whale-deck': str(self.source),
+            '/etc/whaledeck/https/gateway.env': str(self.https_env),
             '/var/lib/whaledeck-agent/platform-maintenance': str(self.state),
             '/run/whaledeck/maintenance/status.json': str(self.root / 'status/status.json'),
             '/run/lock/whaledeck-platform-maintenance.lock': str(self.root / 'lock'),
@@ -133,6 +135,9 @@ raise SystemExit(subprocess.run(['/usr/bin/install',*out]).returncode)
 import os,pathlib,subprocess,sys
 a=sys.argv[1:];root=pathlib.Path(os.environ['FIXTURE_ROOT']);assert a[:2]==['compose','--project-directory']
 with (root/'events').open('a') as f:f.write('compose '+('migrate' if 'migrator' in a else 'up' if 'up' in a else 'config')+'\\n')
+if (root/'gateway.env').exists():
+ assert a[9:13]==['--env-file',str(root/'gateway.env'),'-f',str(pathlib.Path(a[2])/'compose.workspace-ide.yml')]
+if 'config' in a and os.environ.get('FAIL_CONFIG')=='1':raise SystemExit(17)
 if 'up' in a:
  if os.environ.get('FAIL_UP')=='1':raise SystemExit(19)
  revision=subprocess.check_output(['git','-C',a[2],'rev-parse','HEAD'],text=True).strip();(root/'live').write_text(revision)
@@ -158,6 +163,27 @@ if 'up' in a:
         self.assertEqual(self.ledger()['previousRevision'], self.a)
         self.assertEqual((self.state / 'previous-revision.legacy').read_text().strip(), self.b)
         self.assertEqual(json.loads((self.root / 'status/status.json').read_text())['state'], 'healthy')
+
+    def test_https_preflight_rejects_invalid_compose_before_install_and_allows_retry(self):
+        overlay = self.source / 'compose.workspace-ide.yml'
+        overlay.write_text('services: {}\n')
+        self.git('add', overlay.name)
+        self.git('-c', 'user.name=Maintenance Test', '-c', 'user.email=test@example.invalid',
+                 'commit', '-qm', 'enable optional gateway')
+        self.https_env.write_text('HTTPS_FIXTURE=enabled\n')
+        self.https_env.chmod(0o600)
+
+        failed = self.execute('update', FAIL_CONFIG='1')
+        self.assertEqual(failed.returncode, 17, failed.stderr)
+        self.assertEqual(self.events.read_text().splitlines(), ['compose config'])
+        self.assertEqual(self.live.read_text(), self.a)
+
+        self.events.unlink()
+        retried = self.execute('update')
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertEqual(self.events.read_text().splitlines(),
+                         ['compose config', 'install', 'build', 'compose migrate', 'compose up'])
+        self.assertEqual(self.live.read_text(), self.git('rev-parse', 'HEAD').strip())
 
     def test_failed_publish_preserves_baseline_pending_and_failed_status_then_retries(self):
         p = self.execute('update', FAIL_BUILD='1')

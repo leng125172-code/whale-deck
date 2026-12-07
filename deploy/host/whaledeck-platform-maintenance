@@ -8,6 +8,7 @@ export GIT_OPTIONAL_LOCKS=0
 [[ $EUID -eq 0 ]] || { echo 'Platform maintenance must run as root.' >&2; exit 1; }
 action=${1:-}
 source_root=/data/GitRepos/whale-deck
+https_env=/etc/whaledeck/https/gateway.env
 state_root=/var/lib/whaledeck-agent/platform-maintenance
 revision_helper=/usr/local/libexec/whaledeck-platform-revisions.py
 recovery_helper=/usr/local/libexec/whaledeck-platform-control-recovery.py
@@ -55,7 +56,6 @@ trap report_failure ERR
 compose_for() {
   local project_root=$1
   shift
-  local https_env=/etc/whaledeck/https/gateway.env
   local -a https_options=()
   if [[ -e $https_env || -L $https_env ]]; then
     if [[ ! -f $https_env || -L $https_env || ! -O $https_env || $(stat -c '%a' "$https_env") != 600 ||
@@ -74,12 +74,19 @@ compose_for() {
 
 deploy_revision() {
   local project_root=$1 migrate=$2 expected_revision=$3
+  local https_preflight=false
   export WHALEDECK_BUILD_REVISION
   WHALEDECK_BUILD_REVISION=$(/usr/bin/git -c "safe.directory=$project_root" -C "$project_root" rev-parse HEAD)
   [[ $WHALEDECK_BUILD_REVISION =~ ^[a-f0-9]{40}$ ]] || return 2
   [[ $WHALEDECK_BUILD_REVISION == "$expected_revision" ]] || return 2
-  compose_for "$project_root" --profile tools config --quiet
+  if [[ -e $https_env || -L $https_env ]]; then
+    compose_for "$project_root" --profile tools config --quiet
+    https_preflight=true
+  fi
   "$project_root/deploy/host/publish-and-install.sh"
+  if [[ $https_preflight == false ]]; then
+    compose_for "$project_root" --profile tools config --quiet
+  fi
   if [[ -f $project_root/deploy/build-images.sh ]]; then
     bash "$project_root/deploy/build-images.sh"
   elif [[ $migrate == false ]]; then
