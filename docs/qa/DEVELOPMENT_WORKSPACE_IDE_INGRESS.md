@@ -83,3 +83,13 @@ Chrome 经仅绑定工作站回环的验收转发进入实际登记的 Unix Sock
 附加测试先从集成终端启动 Node.js，再从 Chrome 选择附加配置。来宾先观察到工作负载回环监听，随后确认该命名空间内的 Inspector 连接就绪，浏览器才触发目标代码。程序在源码的 `debugger` 语句处暂停，单步移动后继续执行，来宾再次读回 `42` 和 UID `10001`。Chrome 验证 IDE 的两个代理路径均返回 403。Inspector 监听只出现在该工作负载的网络命名空间。签名取消回收实际调试进程、cgroup 和 Socket，宿主随后完成停用，原工作树内容通过核对。Chrome 和 QEMU 均正常退出，验收转发已关闭。
 
 首轮附加在确认断点前就执行了目标代码，后续夹具增加了连接就绪门槛和源码暂停点。浏览器探针也修正了点击编辑器装饰层及瞬时不可见时读取暂停位置的问题。20 份私有证据文件位于 `deploy/artifacts/development-workspace-ide-node-debug-33f9005b5ba0dba7d7b29c638ed61f4eb8f8eb8b/`，SHA-256 清单摘要为 `867011f8c1c1577d212faac257644c41ecf35886b574612721e891a548abbd3c`。终端修复提交 `59b60440` 的 13 项 CI 任务均通过。物理工作站、真实 Authentik、本地 IDE、.NET/Python 调试和私有预览仍待验收。[终端修复 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47815352156)
+
+## Python 启动和附加调试的 KVM 验收
+
+`095a97da` 增加 Linux x86-64 的可选 IDE 镜像。镜像基于固定摘要的 code-server，包含 CPython 3.13.18 和 debugpy 1.8.20。经校验的三份输入在无网络构建步骤中生成 OCI 归档，两次构建的归档字节一致。固定清单摘要为 `sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c6802ae8`，归档 SHA-256 为 `1fa13953d3d738b8ff04cf0bf32fd1bf658348782c53c6bb5731748ba2541df0`。宿主导入并复验摘要。错误输入在构建前被拒绝。[镜像构建、导入与配置](../../deploy/runtime-images/code-server-python/README.md)
+
+真实 Chrome 通过仅限回环的验收转发进入 KVM 中由签名 Agent 启动的 code-server。启动调试和附加调试均在源码暂停、单步到下一行并继续执行。来宾从两份实际工作树结果读到 `42` 和 UID `10001`。先观察到已运行的 Python 目标监听和调试器连接，再触发附加场景的用户代码。监听位于工作负载的网络命名空间，IDE 两个代理路径均返回 403。签名取消清理目标进程、cgroup 与 Socket，宿主停用后核对原工作树。独立 Docker 用例通过同一镜像的 debugpy DAP 在第 2 行设置断点、单步到第 3 行并取得程序输出。
+
+首轮暴露了 debugpy 的端点目录写入需求。Python 镜像的 Runner 只在该目录挂载一个 1 MiB、128 inode 的私有 tmpfs。KVM 验证了所有者、挂载限制及只读根文件系统。另一轮记录了 11 次进程或线程分配触顶和零 OOM。`b1bff927` 限制此配置的 Node 辅助线程池，在 2 vCPU、2 GiB 和 128 个任务上限下通过完整验收，`pids.events` 记录零次触顶。浏览器夹具改用调用栈行号确认单步。22 项本地 Runner 测试中通过 17 项，5 项需要宿主特权的用例跳过。
+
+31 份私有证据位于 `deploy/artifacts/development-workspace-ide-python-b1bff92742b09bd8a481f5b4c3131ff77a3de5d8/`，SHA-256 清单摘要为 `81057158f4fb1285c8e8323f25e97313fbc1868382a0ae5bacb12979689f87ff`。物理工作站、真实 Authentik、本地 IDE、.NET 调试和私有预览仍待验收。
