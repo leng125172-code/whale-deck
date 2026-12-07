@@ -18,3 +18,12 @@
 隔离 PostgreSQL 与真实 HTTP 通过 140 个阶段标记。测试从已发布 Git 导入冻结提交和内容指纹，复核报告的指纹、变化字段、授权下载和工件退役。Chrome 的 3 个页面用例通过。首轮浏览器测试发现 Git 提交重复显示，移除重复后复验通过。标准打包中 Agent 与 MaintenanceHost 均报告 `1d3a1c54`，707 个文件摘要核对通过。
 
 21 份私有证据位于 `deploy/artifacts/development-workspace-source-1d3a1c54.qYiynhgc`，清单 SHA256 为 `6fbf1c0ec5d5ebe616b8a1d7270156baf94f6ec2d4eff775b06c172512da2fd9`。合并覆盖率和源码观测的候选已推送 dev，等待同提交 CI、工作站标准部署与安装态 HTTPS IDE 报告验收。
+
+
+## 工作站标准部署和实装报告
+
+2026-12-08，`1d3a1c54` 同提交 [CI](https://github.com/leng125172-code/whale-deck/actions/runs/47902080790) 的 13 项全部通过。用真实 Authentik 管理员经 BFF 提交一次标准更新，等工作站更新单元退出并完成后验。六个应用组件同源，实际 HTTP 来源相同。11 个核心容器健康，8 个依赖实例和既有数据保持，Worker 心跳及指标推进。维护期间 568 个 HTTP 样本含 411 个 200、137 个登录重定向和 20 个维护 503，零连接错误，零超过三秒。14 份发布证据位于 `deploy/artifacts/development-workspace-release-1d3a1c54.gH0uIlkr`，清单 SHA256 为 `f20ea11e269ed4ed093a17916ecb967f7df75d95c57a759846378edd82163e01`。
+
+在已安装的新版本经真实 Authentik 创建专用 Node 验收空间、分配存储、发布两份合成源码并运行测试。BFF 回读 JSON 与 Markdown，逐一复核响应 SHA256，页面展示同一份报告。报告启动指纹与已发布的源码清单一致，工作树无差异及运行期间变化。JUnit 记录 1 项通过，LCOV 记录行覆盖 1/1、分支覆盖 2/2。合成上传使用 TAR 工件，因此 Git 提交为空。普通账号下载返回 403。
+
+首轮脚本提交停用后未能在同次调用确认终态。独立只读核对及新会话实际 BFF 读回复验空间为 `Stopped`，停用任务成功，停用后报告字节一致。两轮临时验收账号均已移除。验收空间及其不可变记录保留，后续可走产品退役。18 份实装报告证据位于 `deploy/artifacts/workspace-installed-source-1d3a1c54.9Ltl1lhQ`，清单 SHA256 为 `a39cba0a9e048d177dcebf9c75df2685483b47fea354f0512b6754a6dc9c880a`。本轮实装证据覆盖原生运行报告。继续工作站 HTTPS IDE、安装态 .NET Cobertura 和诊断摘要验收。

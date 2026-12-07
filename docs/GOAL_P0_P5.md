@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，`1d3a1c54` 的 13 项同提交 CI 和工作站标准更新均通过。六组件同源，11 个核心健康，568 个维护窗口样本零连接错误和超三秒。真实 Authentik 与新验收空间读回源码指纹、JUnit、LCOV 与下载摘要，普通账号被拒绝，停用后报告字节一致，临时身份清理。诊断候选 `79f445b8` 已推送 dev 并启动准确 CI。见[工作站标准部署和实装报告](qa/DEVELOPMENT_WORKSPACE_RUN_SOURCE.md#工作站标准部署和实装报告)。
+
 2026-12-08，`79f445b8` 把 Runner 的有界输出诊断与资源采样接入 JSON/Markdown 和页面报告。真实 .NET 编译输出 3,562,044 字节，限扫 1 MiB 后仍识别 `CS1029`，签名复读、Node 零输出资源观测和取消不可用通过。真实 PostgreSQL/HTTP 与 Chrome 验证报告。继续标准工作站发布、安装态报告和 HTTPS IDE、文件行号与调用栈。见[签名诊断摘要进入报告](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#签名诊断摘要进入报告)。
 
 2026-12-08，`1d3a1c54` 记录运行启动工作树指纹、发布 Git 基线和运行期间变化。签名来宾已验证无变化、改写后恢复、受保护内容以及在途取消，原生 PostgreSQL 复验入队绑定已发布 Git 内容及 HTTP 报告。覆盖率与源码观测合并为新 dev 候选，继续同提交 CI、工作站更新、安装态 HTTPS IDE 及诊断关联。见[运行的源码来源](qa/DEVELOPMENT_WORKSPACE_RUN_SOURCE.md)。
