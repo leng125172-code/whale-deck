@@ -244,7 +244,10 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
               <dt>输出中的异常栈位置</dt>
               <dd>
                 <ol class="diagnostic-locations">
-                  <li v-for="frame in diagnostics.stackFrames.items" :key="`${frame.file}:${frame.line}`">
+                  <li
+                    v-for="frame in diagnostics.stackFrames.items"
+                    :key="`${frame.file}:${frame.line}`"
+                  >
                     <code>{{ frame.file }}:{{ frame.line }}</code>
                   </li>
                 </ol>
