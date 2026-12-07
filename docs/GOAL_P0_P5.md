@@ -35,13 +35,15 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，`9685f33e` 在签名运行启动快照中读取受支持的依赖锁文件摘要，并写入 JSON、Markdown 与网页报告。隔离 KVM 两次真实运行均读回两个锁文件及工件退役回执，真实 PostgreSQL/HTTP、Chrome、6,291 项单测和标准宿主包校验通过。继续同提交 CI 和工作站实装。见[报告中的依赖锁文件](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告中的依赖锁文件)。
+
 2026-12-08，`4e980ce3` 将冻结环境中的运行时版本和镜像摘要写入运行报告，落库前与同一入队快照复核。真实 PostgreSQL、HTTP 与 Chrome 核对 JSON、Markdown、网页和旧报告；6,290 项单测及标准宿主打包通过。继续按 dev 发布顺序执行同提交 CI 和工作站验收。见[报告中的锁定运行时镜像](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告中的锁定运行时镜像)。
 
 2026-12-08，`225643eb` 让运行报告导出并复制基于冻结任务的空间内复现脚本。真实 PostgreSQL/HTTP 持久化的导出脚本以固定 Node.js 和 .NET SDK 在离线容器复跑正反例，均复现实际测试结果及覆盖率。Chrome、单测与标准打包通过，继续同提交 CI 和工作站验收。见[报告内的空间复现命令](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告内的空间复现命令)。
 
 2026-12-08，`6a6c4fa4` 增加带逐文件摘要及保留期限的诊断 ZIP。真实 PostgreSQL/HTTP 与 Chrome 验证报告字节、下载摘要、授权、撤权及到期，正式宿主打包校验通过。继续同提交 CI 与工作站实装。见[受控诊断 ZIP 下载](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#受控诊断-zip-下载)。
 
-2026-12-08，`269d5881` 增加 Node.js 异常栈的相对文件、行和列。固定 Node.js 签名 KVM 验证 CommonJS 与 ESM 四处位置、JUnit 正反例及实际 LCOV，复读与工件退役成功。真实 PostgreSQL/HTTP、Chrome、宿主测试和标准打包通过，继续同提交 CI 与工作站安装态。见[Node.js 异常栈中的源码位置](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#nodejs-异常栈中的源码位置)。
+2026-12-08，`269d5881` 的 Node.js 异常栈通过同提交 13 项 CI、工作站标准更新及真实 Authentik 验收，网页与 JSON/Markdown 均核对两处失败位置、测试统计、LCOV、下载摘要和普通用户拒绝。维护采样 632 次、零连接错误，`/health/live` 一次约 5.023 秒返回维护页，三秒门槛未通过。诊断 ZIP 候选已推送并启动同提交 CI。见[Node.js 异常栈版的工作站更新](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#nodejs-异常栈版的工作站更新)。
 
 2026-12-08，`.NET` 异常栈修正版 `19541b08` 同提交 CI 的 13 项检查与工作站标准更新均通过。真实 Authentik 登录后在安装态核对两次测试、每次两份 Cobertura、失败位置 `TestTwo/Case.cs:10`、网页和双格式报告、下载摘要及普通用户拒绝。新空间已停用，两名临时验收用户均已清理。前一版的格式门禁失败及合成编译空间的归档退役证据保留。继续 Node.js 异常栈版本的同提交 CI 和安装态验收。见[异常栈版的工作站更新](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#异常栈版的工作站更新)。
 

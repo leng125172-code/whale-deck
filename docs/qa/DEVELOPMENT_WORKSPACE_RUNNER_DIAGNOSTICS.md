@@ -147,6 +147,14 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 
 17 份私有证据位于 `deploy/artifacts/development-workspace-node-stack-269d5881.4N1bNK3G`，清单 SHA256 为 `33416b3e36c7a5d8f08ce591c4bfac3798cf688b17f1adb03084ee4a02828bbe`。
 
+### Node.js 异常栈版的工作站更新
+
+`269d5881` 的 13 项同提交 CI 全部通过。首次读到 CI 终态时，前端汇总任务的结论仍未返回，发布等待退出。复核同一工作流的 13 项终态后执行标准更新，维护单元正常退出，六个组件与 HTTP 回传来源一致，11 个核心容器健康。维护窗口 632 个样本中有 20 个维护页响应 `503`，连接错误为零。一次 `/health/live` 用时 5.023 秒返回维护页，三秒门槛未通过。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47925816663)
+
+8 份部署证据位于 `deploy/artifacts/development-workspace-node-release-269d5881.qx7ahoD2`，清单 SHA256 为 `0070c5434d4357b3a7bdf021c912c20448bb36f8749274082fa21287b7980f49`。前一版合成 .NET 空间已独立核对 HDD 归档、退役和预算释放，四份报告退役前后摘要一致。首轮在登出阶段失败，随后以新临时管理员从已退役空间复读四份报告并完成双端退出，临时身份均已清理。首轮及复读证据分别封存于 `deploy/artifacts/workspace-retirement-dotnet-stack-fixture.pBdDvDy5` 与 `deploy/artifacts/workspace-retirement-dotnet-stack-fixture.recheck.lTeOpPYW`。
+
+新合成空间使用真实 Authentik 权限复验安装态报告。正例 2 项通过，预置反例为 1 项通过、1 项失败，均包含真实 LCOV。失败报告在网页、JSON 与 Markdown 返回 `logic.cjs:2:25` 和 `示例 case.test.mjs:10:52`，正例的位置列表为空。两类下载摘要一致，普通用户被拒绝，空间已停用，两名临时验收身份均清理。22 份安装态证据位于 `deploy/artifacts/workspace-installed-node-stack-269d5881.TM6W52Ll`，清单 SHA256 为 `14e15b361e3bbb146b844d8c40c57073127212e3a5880c3e14aec3951bfb52db`。
+
 ## 受控诊断 ZIP 下载
 
 `6a6c4fa4` 增加运行报告的诊断 ZIP。服务端在同一次工作空间和运行查询中读取两份存档，核对各自 SHA-256，生成包含 `report.json`、`report.md` 和 `manifest.json` 的 ZIP。清单记录文件大小与 SHA-256、空间和运行关联、报告版本、结算时间、保留期限和结构化报告范围。浏览器核验整个 ZIP 的 SHA-256 后保存。重复下载可生成相同字节。下载沿用当前用户、工作空间授权、授权撤销、到期拒绝和审计。
@@ -170,3 +178,11 @@ Chrome 三项报告测试验证网页复制与剪贴板字节一致、旧报告�
 真实 PostgreSQL/HTTP 回归通过 147 个阶段标记，其中 134 个不同。两个运行时的真实持久化报告均与数据库登记的版本和摘要匹配，JSON 与 Markdown 未包含镜像的完整仓库引用。首次集成构建发现断言元组的可空类型不匹配，修正测试后复验通过。Chrome 三场景核对新旧报告、锁定摘要显示、下载和授权。6,290 项 .NET 单测、前端构建及格式检查通过，标准宿主两组件匹配同一提交，707 个文件摘要核对通过。
 
 16 份证据位于 `deploy/artifacts/development-workspace-runtime-pins-4e980ce3.VPgwWtLu`，清单 SHA256 为 `d0b64212755d5686bab0d5fa85ed53666b3180082447de048d5b8d01af96ae07`。已准备安装态浏览器核对，等待前序 dev 候选逐项完成实装验收。
+
+## 报告中的依赖锁文件
+
+Agent 1.91 在经签名请求授权后，从运行启动时的工作树清单保留受支持的依赖锁文件相对路径与 SHA-256。每次最多列八个，单路径不超过 128 个 UTF-8 字节，超出数量或路径范围时标记为部分收录。完整扫描且未发现支持的文件时显示空列表。采集沿用工作树的文件检查，无有效启动快照时保留既有未知状态。旧签名请求和旧报告可继续读取。报告落库时复核同一运行的采集选项和宿主回执。
+
+`9685f33e` 的标准宿主两组件同源，含固定 unpack 工具的 708 个文件摘要全部匹配。隔离 KVM 使用真实 Agent 签名、systemd 与 runc 跑固定 Node.js，正例 2 项通过，预置反例准确失败 2 项。分别核对 `backend/packages.lock.json` 与 `前端/pnpm-lock.yaml` 的原始字节摘要、回执复读和工件退役。关机后独立读回两次启动快照、终态回执和工件退役记录，摘要吻合。
+
+真实 PostgreSQL 与 HTTP 回归通过 148 个阶段标记，其中 135 个不同。验证两种运行的 JSON/Markdown 读回、授权及撤权。Chrome 三场景验证相对路径、摘要、部分收录及旧报告。6,291 项 .NET 单测通过；宿主测试 29 项中 19 项通过，10 项需要额外宿主权限的用例跳过，签名 KVM 单独验证本功能的宿主链。24 份私有证据位于 `deploy/artifacts/development-workspace-dependency-locks-9685f33e.qRv7Dqce`，清单 SHA256 为 `10156242d3bd69bee5fef1f83e61fff8e327c1ef39926b92b364c97e97f66b50`。
