@@ -76,6 +76,7 @@ public sealed partial class NativeNotificationDispatchTests
         await ContainerUploadHttpTests.PrepareWorkspaceRetirementInPostgres(options);
         var retirementDowngrade = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync("20261110154425_WorkspaceArchiveWorkflow"));
         Assert.Equal("workspace_retirement_history_present", retirementDowngrade.MessageText);
+        await db.Database.MigrateAsync();
         await ContainerUploadHttpTests.ExecuteWorkspaceRetirementInPostgres(options);
         await ContainerUploadHttpTests.RetireWorkspaceOverHttpInPostgres(options);
         await ContainerUploadHttpTests.AdmitWorkspaceSessionsInPostgres(options);
