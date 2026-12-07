@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Serilog;
 using Serilog.Formatting.Json;
+using WhaleDeck.Api.Development;
 using WhaleDeck.Api.Middleware;
 using WhaleDeck.Api.Options;
 using WhaleDeck.Api.Security;
@@ -67,6 +68,10 @@ try
     }
     // The global MVC antiforgery filter depends on ViewFeatures services even
     // though Whale Deck itself exposes controller APIs rather than Razor views.
+    var ideSettings = builder.Configuration.GetSection(WorkspaceIdeSettings.Section).Get<WorkspaceIdeSettings>() ?? new();
+    builder.Services.AddSingleton(new WorkspaceIdeRoutes(ideSettings));
+    builder.Services.AddSingleton<WorkspaceIdeHandoff>();
+    builder.Services.AddSingleton<WorkspaceIdeProxy>();
     builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
     builder.Services.AddProblemDetails();
     builder.Services.AddOpenApi(options => options.AddOperationTransformer(WhaleDeck.Api.Files.FileUploadOpenApi.TransformAsync));
@@ -141,6 +146,9 @@ try
     var app = builder.Build();
     app.UseForwardedHeaders();
     app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+    // IDE assets and upgrades use scoped browser credentials. Their URLs are
+    // excluded from the panel request logger, including reconnect queries.
+    app.UseMiddleware<WorkspaceIdeMiddleware>();
     // Keep request logging outside the exception handler. Expected conflicts
     // are converted to their final Problem Details response before Serilog
     // observes the status, so a normal 409 is not emitted as a 500 stack trace.
