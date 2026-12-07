@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，`22b94008` 补齐固定 Python 测试镜像的宿主安装入口。隔离 KVM 使用实际镜像导入器验证坏包拒绝、重复导入、配置冲突和主策略保留，随后完成签名 pytest 正反例。Docker Compose 核对 API 与 Worker 使用相同固定摘要，主策略优先。工作站 Python 策略文件仍待管理员登记。见[运行时安装与隔离验收](qa/DEVELOPMENT_WORKSPACE_TEST_REPORTS.md#运行时安装与隔离验收)。
+
 2026-12-08，`09b8a771` 接入固定 Python 测试、JUnit 与 Cobertura。签名 KVM 内真实 pytest 正例 2 通过，预置失败为 1 通过、1 失败，关机后读回原工件复核摘要，两次行覆盖 11/11、分支 2/2。真实 PostgreSQL/HTTP、Chrome、6,294 项单测与标准打包通过，报告导出的原脚本可复跑。桌面扩展 0.7.0 已独立安装核对，工作站仍待登记固定 Python 运行时并验收。见[Python 测试与覆盖率](qa/DEVELOPMENT_WORKSPACE_TEST_REPORTS.md#python-测试与覆盖率)。
 
 2026-12-08，`6e4636f5` 针对 `269d5881` 标准更新中一次 `/health/live` 约 5.023 秒的响应缩短专用路由等待。正式发布包在断网容器内实跑，三次上游无响应分别约 2.024、2.004 和 2.004 秒返回维护页。上游恢复后的 GET、HEAD 和 8081 身份入口转发验证通过。65 项维护测试、6,292 项单测与标准宿主打包通过，待同提交 CI 和工作站发布后复验 P0-05 的三秒门槛。见[维护期间的存活检查响应](qa/STANDARD_UPDATE_HTTP_OBSERVER_RELEASE.md#维护期间的存活检查响应)。

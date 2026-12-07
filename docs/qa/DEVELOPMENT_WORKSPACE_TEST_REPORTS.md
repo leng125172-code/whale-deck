@@ -53,3 +53,9 @@ Release 默认集成 822 项通过，7 项按原生依赖条件跳过。8 项范
 真实 PostgreSQL/HTTP 回归记录 149 个阶段标记，其中 136 个不同，核对旧 Agent 拒绝 Python 入队、授权报告、撤权和工件退役。直接执行真实持久化报告中导出的同一份脚本，两轮复现出相同测试统计和 2/2 分支。Chrome 三场景通过，包含 Python 选项与提交请求。6,294 项 .NET 单测通过。桌面扩展 `0fce2908` 的 0.7.0 VSIX 两次打包一致，在独立 VS Code 配置安装后核对已安装版本与源文件。VSIX SHA-256 为 `d1e817c811ef6cd855378ff7673326b2cee6b2e6866c6c535c687d24a44e7949`。
 
 38 份私有证据位于 `deploy/artifacts/development-workspace-python-09b8a771.FjkcMCyH`，含 OCI 镜像和 VSIX。清单 SHA-256 为 `d4b9f302eb960a7a9abc4a1e677c7579247174eb0278b9bb428d9f32e62ea587`。工作站当前缺少 `python` 运行时登记，待按发布顺序启用镜像并验收已安装平台和桌面入口。
+
+### 运行时安装与隔离验收
+
+`22b94008` 增加管理员安装命令。它复用现有宿主镜像导入器校验固定 OCI 摘要，并生成属主为 root、权限为 `0600` 的可选 Python 策略文件。隔离 KVM 验证损坏的 OCI 包被拒绝且没有生成策略，成功导入后重复运行命中缓存，冲突策略和既有主策略都保留。关闭来宾后独立读取策略及七项检查结果。签名 Agent 随后运行真实 pytest，正例两项通过，反例一项通过、一项失败，两次行覆盖为 11/11、分支为 2/2。
+
+本机使用隔离配置运行 Docker Compose，核对 API 和 Worker 收到相同的版本与镜像摘要，并验证主策略覆盖可选文件。六份私有证据位于 `deploy/artifacts/development-workspace-python-install-22b94008.qXemDeMa`，清单 SHA-256 为 `aa2c019eb6117844893fe415e4106cfa242adf3273d08e8adde97b846f6a81d2`。工作站登记和标准更新仍待执行。 [安装命令](../../deploy/runtime-images/python-test/README.md)
