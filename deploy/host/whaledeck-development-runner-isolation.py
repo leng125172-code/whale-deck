@@ -213,7 +213,9 @@ def runtime_environment(argv, cpu_millis, *, dotnet_toolchain=False):
         # an explicit count the CLR sees host CPUs and can exhaust pids.max
         # while starting compiler/testhost threads. Kernel quotas remain the
         # enforcement boundary; this hint follows the approved CPU budget.
-        environment += ['NUGET_PACKAGES=/work/.nuget/packages',
+        # MSBuild's file-copy workers can hit the shared task limit even
+        # when the CLR's processor count already matches its CPU budget.
+        environment += ['NUGET_PACKAGES=/work/.nuget/packages', 'MSBUILDCOPYTASKPARALLELISM=1',
                         'DOTNET_PROCESSOR_COUNT=' + str(max(1, (cpu_millis + 999) // 1000))]
     return environment
 

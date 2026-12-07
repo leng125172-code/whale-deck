@@ -23,11 +23,14 @@ class RunnerIsolationTests(unittest.TestCase):
                 self.assertEqual([f'DOTNET_PROCESSOR_COUNT={count}'],
                                  [value for value in environment if value.startswith('DOTNET_PROCESSOR_COUNT=')])
                 self.assertIn('NUGET_PACKAGES=/work/.nuget/packages', environment)
+                self.assertIn('MSBUILDCOPYTASKPARALLELISM=1', environment)
         node = isolation.runtime_environment(['/usr/local/bin/node', '--test'], 1000)
-        self.assertFalse(any(value.startswith(('DOTNET_PROCESSOR_COUNT=', 'NUGET_PACKAGES=')) for value in node))
+        self.assertFalse(any(value.startswith(('DOTNET_PROCESSOR_COUNT=', 'NUGET_PACKAGES=',
+                                                'MSBUILDCOPYTASKPARALLELISM=')) for value in node))
         dotnet_ide = isolation.runtime_environment(['/usr/bin/code-server'], 1500, dotnet_toolchain=True)
         self.assertIn('DOTNET_ROOT=/usr/share/dotnet', dotnet_ide)
         self.assertIn('DOTNET_PROCESSOR_COUNT=2', dotnet_ide)
+        self.assertIn('MSBUILDCOPYTASKPARALLELISM=1', dotnet_ide)
         self.assertIn('NUGET_PACKAGES=/work/.nuget/packages', dotnet_ide)
         self.assertIn('UseSharedCompilation=false', dotnet_ide)
         self.assertIn('MSBUILDDISABLENODEREUSE=1', dotnet_ide)
