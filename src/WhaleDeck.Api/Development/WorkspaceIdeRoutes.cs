@@ -38,6 +38,7 @@ public sealed class WorkspaceIdeRoutes
     }
 
     public string? PanelOrigin { get; }
+    public IEnumerable<string> Hosts => PanelOrigin is null ? [] : _hosts.Keys.Append(new Uri(PanelOrigin).IdnHost);
     public WorkspaceSessionTarget? ForWorkspace(Guid id) => _workspaces.GetValueOrDefault(id);
     public WorkspaceSessionTarget? ForHost(string host) => _hosts.GetValueOrDefault(host);
 

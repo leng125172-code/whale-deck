@@ -66,7 +66,11 @@ export async function toApiError(response: Response) {
   return new ApiError(message, response.status, problem, retryAfter)
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  readJson?: (response: Response) => Promise<T>,
+): Promise<T> {
   const method = (init.method || 'GET').toUpperCase()
   const writes = !['GET', 'HEAD', 'OPTIONS'].includes(method)
   const controller = new AbortController()
@@ -93,6 +97,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       throw await toApiError(response)
     }
     if (response.status === 204) return undefined as T
+    if (readJson) return await readJson(response)
     return (await response.json()) as T
   } finally {
     window.clearTimeout(timeout)

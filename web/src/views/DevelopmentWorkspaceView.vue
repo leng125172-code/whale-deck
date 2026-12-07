@@ -10,6 +10,7 @@ import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import {
   developmentWorkspaces as api,
+  redeemWorkspaceIde,
   workspaceError,
   workspacePath,
   type RunInput,
@@ -257,6 +258,16 @@ function preflight() {
     checked.value = true
   })
 }
+function openIde() {
+  const current = workspace.value
+  const origin = current?.ideOrigin
+  if (!current || !origin || !allocated.value || !enabled.value) return
+  void perform('ide', async (signal) => {
+    const launch = await api.launchIde(current.id, signal)
+    if (signal.aborted || workspace.value !== current) return
+    redeemWorkspaceIde(launch, origin)
+  })
+}
 function queue() {
   const input = pending.value?.input ?? picked.value
   if (!input || !allocated.value || !enabled.value) return
@@ -295,6 +306,14 @@ function cancel(run: WorkspaceRun) {
           >源码导入</RouterLink
         >
         <RouterLink :to="detailRoute('development-workspace-runs')">运行记录</RouterLink>
+        <el-button
+          v-if="owned && allocated && enabled && workspace.ideOrigin"
+          :disabled="!!action || loading"
+          :loading="action === 'ide'"
+          @click="openIde"
+        >
+          打开 Web IDE
+        </el-button>
       </nav>
 
       <WorkspaceLifecycle

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WhaleDeck.Api.Development;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Development;
 
@@ -18,8 +19,16 @@ public sealed class DevelopmentWorkspacesController(DevelopmentWorkspaces worksp
         await workspaces.ListAsync((await identity.ReadAsync(HttpContext)).Actor, after, take, token);
 
     [HttpGet("{id:guid}")]
-    public async Task<WorkspaceDefinition> Get(Guid id, CancellationToken token) =>
-        await workspaces.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+    public async Task<WorkspaceDefinition> Get(Guid id, CancellationToken token, [FromServices] WorkspaceIdeRoutes? ide = null)
+    {
+        var actor = (await identity.ReadAsync(HttpContext)).Actor;
+        var workspace = await workspaces.GetAsync(actor, id, token);
+        if (workspace.OwnerSubject == actor.Subject && workspace.State == WorkspaceStorageAllocation.Allocated &&
+            workspace.LifecycleState == WorkspaceLifecycle.Active && ide?.PanelOrigin is { } panel &&
+            WorkspaceIdeRoutes.IsOrigin(Request, panel) && ide.ForWorkspace(id) is { } target)
+            Response.Headers["X-Workspace-Ide-Origin"] = target.Origin;
+        return workspace;
+    }
 
     [HttpGet("{id:guid}/storage-plan")]
     public async Task<WorkspaceStoragePlan> PlanStorage(Guid id, [FromServices] WorkspaceStorageAllocation storage, CancellationToken token) =>

@@ -55,11 +55,21 @@ trap report_failure ERR
 compose_for() {
   local project_root=$1
   shift
+  local https_env=/etc/whaledeck/https/gateway.env
+  local -a https_options=()
+  if [[ -e $https_env || -L $https_env ]]; then
+    if [[ ! -f $https_env || -L $https_env || ! -O $https_env || $(stat -c '%a' "$https_env") != 600 ||
+          ! -f $project_root/compose.workspace-ide.yml ]]; then
+      echo 'HTTPS Gateway settings or the selected release configuration are unavailable.' >&2
+      return 2
+    fi
+    https_options=(--env-file "$https_env" -f "$project_root/compose.workspace-ide.yml")
+  fi
   # compose.yml owns the stable project name (`whaledeck`). Do not override it
   # here or Compose will treat the running control plane as an unrelated stack.
   docker compose --project-directory "$project_root" \
     --env-file "$source_root/.env" --env-file "$source_root/.images.env" \
-    -f "$project_root/compose.yml" "$@"
+    -f "$project_root/compose.yml" "${https_options[@]}" "$@"
 }
 
 deploy_revision() {
@@ -68,8 +78,8 @@ deploy_revision() {
   WHALEDECK_BUILD_REVISION=$(/usr/bin/git -c "safe.directory=$project_root" -C "$project_root" rev-parse HEAD)
   [[ $WHALEDECK_BUILD_REVISION =~ ^[a-f0-9]{40}$ ]] || return 2
   [[ $WHALEDECK_BUILD_REVISION == "$expected_revision" ]] || return 2
-  "$project_root/deploy/host/publish-and-install.sh"
   compose_for "$project_root" --profile tools config --quiet
+  "$project_root/deploy/host/publish-and-install.sh"
   if [[ -f $project_root/deploy/build-images.sh ]]; then
     bash "$project_root/deploy/build-images.sh"
   elif [[ $migrate == false ]]; then

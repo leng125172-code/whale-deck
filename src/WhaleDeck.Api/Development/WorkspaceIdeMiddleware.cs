@@ -14,6 +14,13 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
         var target = routes.ForHost(request.Host.Host.TrimEnd('.'));
         if (target is null)
         {
+            // The dedicated Gateway virtual host must never reach panel API
+            // routes when registration is missing. The marker only denies access.
+            if (request.Headers.ContainsKey("X-WhaleDeck-Workspace-Ingress"))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
             await next(context);
             return;
         }

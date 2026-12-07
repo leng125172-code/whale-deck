@@ -66,12 +66,16 @@ try
         Directory.CreateDirectory(dataProtectionDirectory);
         dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionDirectory));
     }
-    // The global MVC antiforgery filter depends on ViewFeatures services even
-    // though Whale Deck itself exposes controller APIs rather than Razor views.
     var ideSettings = builder.Configuration.GetSection(WorkspaceIdeSettings.Section).Get<WorkspaceIdeSettings>() ?? new();
-    builder.Services.AddSingleton(new WorkspaceIdeRoutes(ideSettings));
+    var ideRoutes = new WorkspaceIdeRoutes(ideSettings);
+    if (ideRoutes.PanelOrigin is not null && builder.Configuration["AllowedHosts"] is { Length: > 0 } panelHosts)
+        builder.Configuration["AllowedHosts"] = string.Join(';', panelHosts.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Concat(ideRoutes.Hosts).Distinct(StringComparer.OrdinalIgnoreCase));
+    builder.Services.AddSingleton(ideRoutes);
     builder.Services.AddSingleton<WorkspaceIdeHandoff>();
     builder.Services.AddSingleton<WorkspaceIdeProxy>();
+    // The global MVC antiforgery filter depends on ViewFeatures services even
+    // though Whale Deck itself exposes controller APIs rather than Razor views.
     builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
     builder.Services.AddProblemDetails();
     builder.Services.AddOpenApi(options => options.AddOperationTransformer(WhaleDeck.Api.Files.FileUploadOpenApi.TransformAsync));

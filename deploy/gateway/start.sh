@@ -6,4 +6,6 @@ envsubst \
   < /usr/share/nginx/runtime-config.template.js \
   > /tmp/runtime-config.js
 
+/usr/local/bin/whaledeck-gateway-https
+
 exec nginx -g 'daemon off;'

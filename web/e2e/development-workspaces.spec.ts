@@ -57,6 +57,8 @@ async function fixture(page: Page, developer = true) {
     badDigest: false,
     registered: false,
     allocated: false,
+    ideOrigin: null as string | null,
+    ideAction: null as string | null,
     queued: false,
     canceled: false,
     loseQueueReply: true,
@@ -157,7 +159,17 @@ async function fixture(page: Page, developer = true) {
         state.registered = true
         return fulfill({ workspace: workspace(), replayed: false }, 201)
       }
-      if (suffix === `/${id}`) return fulfill(workspace())
+      if (suffix === `/${id}`)
+        return route.fulfill({
+          json: workspace(),
+          headers: state.ideOrigin ? { 'X-Workspace-Ide-Origin': state.ideOrigin } : {},
+        })
+      if (suffix === `/${id}/ide/launch` && request.method() === 'POST')
+        return fulfill({
+          action: state.ideAction ?? state.ideOrigin + '/.well-known/whaledeck/workspace-session',
+          handoff: 'fixture-opaque-ide-handoff',
+          expiresAtUtc: new Date(Date.now() + 30_000).toISOString(),
+        })
       if (suffix.startsWith(`/${id}/retirements`)) {
         if (request.method() === 'GET' && suffix.endsWith('/attempts'))
           return fulfill([
@@ -449,6 +461,49 @@ for (const width of [320, 1440])
       })
     })
   }
+test('Web IDE opens the registered origin with an opaque POST handoff', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  const detail = `${workspacePath}/${id}/environment`
+  const open = page.getByRole('button', { name: '打开 Web IDE' })
+  await page.goto(detail)
+  await expect(page.getByRole('heading', { name: 'browser-space' })).toBeVisible()
+  await expect(open).toHaveCount(0)
+
+  state.ideOrigin = 'https://ide.example.test'
+  const action = state.ideOrigin + '/.well-known/whaledeck/workspace-session'
+  await page.route(action, async (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBe('handoff=fixture-opaque-ide-handoff')
+    await route.fulfill({ contentType: 'text/html', body: '<h1>Workspace IDE fixture</h1>' })
+  })
+  await page.reload()
+  await expect(open).toBeVisible()
+  await open.click()
+  await expect(page).toHaveURL(action)
+  await expect(page.getByRole('heading', { name: 'Workspace IDE fixture' })).toBeVisible()
+})
+
+test('Web IDE keeps the handoff on the workspace page when the destination changes', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.ideOrigin = 'https://ide.example.test'
+  state.ideAction = 'https://other.example.test/.well-known/whaledeck/workspace-session'
+  const detail = `${workspacePath}/${id}/environment`
+  let submissions = 0
+  await page.route('https://other.example.test/**', async (route) => {
+    submissions++
+    await route.abort()
+  })
+  await page.goto(detail)
+  await page.getByRole('button', { name: '打开 Web IDE' }).click()
+  await expect(page.getByText('IDE 启动地址已变更或票据已过期，请刷新后重新打开。')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(detail + '$'))
+  expect(submissions).toBe(0)
+})
+
 test('workspace HDD archive: lost replies recover the original operation and cancellation retains the fence until settled', async ({
   page,
 }) => {

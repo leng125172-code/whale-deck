@@ -355,6 +355,15 @@ export WHALEDECK_BUILD_REVISION=$(git -c "safe.directory=$source_dir" -C "$sourc
 write_runtime_environment "$source_dir" "$database_dir"
 rm -f -- "${provisioned_environment:-}"
 compose=(docker compose --project-directory "$source_dir" --env-file "$source_dir/.env" --env-file "$source_dir/.images.env" -f "$source_dir/compose.yml")
+https_gateway_env=/etc/whaledeck/https/gateway.env
+if [[ -e $https_gateway_env || -L $https_gateway_env ]]; then
+  if [[ ! -f $https_gateway_env || -L $https_gateway_env || ! -O $https_gateway_env ||
+        $(stat -c '%a' "$https_gateway_env") != 600 ]]; then
+    echo 'HTTPS Gateway settings must be a root-owned 0600 regular file.' >&2
+    exit 2
+  fi
+  compose+=(--env-file "$https_gateway_env" -f "$source_dir/compose.workspace-ide.yml")
+fi
 "${compose[@]}" --profile tools config --quiet
 bash "$source_dir/deploy/build-images.sh"
 "${compose[@]}" --profile tools run --rm --no-deps migrator

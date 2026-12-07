@@ -28,6 +28,12 @@ export interface Workspace {
   budget: WorkspaceBudget
   environment: { version: number; runtimes: RuntimePin[] }
   environmentSha256: string
+  ideOrigin?: string | null
+}
+interface WorkspaceIdeLaunch {
+  action: string
+  handoff: string
+  expiresAtUtc: string
 }
 export interface WorkspaceCatalog {
   runtimes: RuntimePin[]
@@ -127,7 +133,13 @@ export const developmentWorkspaces = {
   catalog: (signal: AbortSignal) => apiRequest<WorkspaceCatalog>(`${endpoint}/catalog`, { signal }),
   list: (signal: AbortSignal, after?: string) =>
     apiRequest<Page<Workspace>>(endpoint + pageQuery(after), { signal }),
-  get: (id: string, signal: AbortSignal) => apiRequest<Workspace>(scope(id), { signal }),
+  get: (id: string, signal: AbortSignal) =>
+    apiRequest<Workspace>(scope(id), { signal }, async (response) => ({
+      ...((await response.json()) as Workspace),
+      ideOrigin: response.headers.get('X-Workspace-Ide-Origin'),
+    })),
+  launchIde: (id: string, signal: AbortSignal) =>
+    apiRequest<WorkspaceIdeLaunch>(`${scope(id)}/ide/launch`, post(signal)),
   register: (input: WorkspaceRegistration, key: string, signal: AbortSignal) =>
     apiRequest<{ workspace: Workspace; replayed: boolean }>(endpoint, post(signal, input, key)),
   plan: (id: string, signal: AbortSignal) =>
@@ -165,6 +177,46 @@ export const developmentWorkspaces = {
     apiRequest<WorkspaceRun>(`${scope(id)}/runs`, post(signal, input, key)),
   cancel: (id: string, runId: string, signal: AbortSignal) =>
     apiRequest<WorkspaceRun>(`${runScope(id, runId)}/cancel`, post(signal)),
+}
+
+export function redeemWorkspaceIde(launch: WorkspaceIdeLaunch, registeredOrigin: string) {
+  const invalid = 'IDE 启动地址已变更或票据已过期，请刷新后重新打开。'
+  let action: URL
+  try {
+    action = new URL(launch.action)
+  } catch {
+    throw new ApiError(invalid, 422, {})
+  }
+  if (
+    action.protocol !== 'https:' ||
+    action.origin !== registeredOrigin ||
+    action.hostname === window.location.hostname ||
+    action.username ||
+    action.password ||
+    action.pathname !== '/.well-known/whaledeck/workspace-session' ||
+    action.search ||
+    action.hash ||
+    typeof launch.handoff !== 'string' ||
+    launch.handoff.length === 0 ||
+    launch.handoff.length > 4096 ||
+    !(Date.parse(launch.expiresAtUtc) > Date.now())
+  )
+    throw new ApiError(invalid, 422, {})
+
+  const form = document.createElement('form')
+  form.method = 'POST'
+  form.action = action.href
+  const handoff = document.createElement('input')
+  handoff.type = 'hidden'
+  handoff.name = 'handoff'
+  handoff.value = launch.handoff
+  form.append(handoff)
+  document.body.append(form)
+  try {
+    form.submit()
+  } finally {
+    form.remove()
+  }
 }
 
 export async function readRunReport(
