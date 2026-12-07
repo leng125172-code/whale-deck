@@ -15,3 +15,13 @@
 桌面夹具早期未能完成 Xvfb 下的启动和 TLS。使用独立 X11 配置、关闭夹具的代理设置，并只信任本次生成的测试证书后通过。验收使用隔离 BFF 登录身份，物理工作站、真实 Authentik，以及同一 C# 和 Vue 项目的端到端联测仍待完成。
 
 23 份私有测试证据位于 `deploy/artifacts/development-workspace-desktop-ide-27d1c99520109530eafcf4555e4a53aef569599f/`。SHA-256 清单摘要为 `20e22a998b78bcd9b51ea40df944298be00e03dda66fe966a53b50520ed6b11b`，逐文件校验通过。
+
+## 桌面 .NET 调试
+
+`121a8afa` 复用固定 .NET IDE 运行镜像中的 NetCoreDbg。扩展连接原工作空间，在原工作树的源文件上设置断点。启动调试接受工作树内已构建的 DLL，附加调试核对工作负载内的 .NET 可执行文件、用户和工作目录。BFF 在每次 DAP 请求上复核当前登录和运行，工作负载通过私有 Unix Socket 承接已经授权的会话。一条通道绑定一次桌面配对，8 秒没有消息轮询或调试请求会关闭。撤销运行后会停止已附加的调试会话，并回收由调试器启动的程序。[扩展配置](../../deploy/local-ide/vscode/README.md#debug-net-from-the-desktop) · [DAP 规范](https://microsoft.github.io/debug-adapter-protocol/overview.html)
+
+真实 Chrome 从测试 BFF 发起配对，桌面 VS Code 通过独立 HTTPS Gateway、Kestrel 和 PostgreSQL 调试已经构建的 .NET 10 程序。启动和附加均命中工作树内 `Program.cs` 第 12 行，查询调用栈并实际单步，继续后由工作负载读回 `42`。正常退出附加会话后，预先启动的目标进程仍在。另一场景在断点暂停时从数据库取消 IDE 运行，桌面 Session 收到结束事件，独立进程检查确认调试器启动的目标已回收。文件编辑、旧版本保存拒绝和配对重放防护同时复验。
+
+真实签名 Agent、systemd 和 runc 在隔离 KVM 启动同一固定镜像。从 Chrome 的 Web IDE 终端构建含 Portable PDB 的实际项目，再通过已登记的 Unix Socket 验证启动与附加的断点、单步、调用栈、输出和跨会话拒绝。最后签名取消并核对 Socket 清除，宿主停用后原工作树仍可读。来宾桥脚本与 Git 提交逐字节匹配。
+
+848 项普通 .NET 集成测试和 18 项 Runner 测试通过，分别跳过 7 项专用依赖测试和 5 项需宿主权限的用例。`workspace-desktop-0.2.0.vsix` 两次离线打包字节一致，在隔离 VS Code 扩展目录安装后核实版本。VSIX SHA-256 为 `7d4a905a903477dbb6b9c509fcf3318c26da2dd2896ca5eeb9570cf3635ac921`。20 份私有证据位于 `deploy/artifacts/development-workspace-desktop-dotnet-121a8afaadd49e85f3bc51ded8ad5ae0e2e5bd4b/`，清单 SHA-256 为 `1c05443e0315b939b8e3235e778b06a549bfcfe7eb653c8e4de85c85a8d7fc85`。桌面 Node.js、Python、远程测试、C# 与 Vue 组合联测及目标工作站与真实 Authentik 安装态验收继续。[本批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47842473911)
