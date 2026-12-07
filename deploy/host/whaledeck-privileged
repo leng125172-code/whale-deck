@@ -24,8 +24,11 @@ run_transient() {
 }
 
 reserve_workspace_slice() {
-  local slice=$1 nonce=$2 cpu_millis=$3 memory_mib=$4 attempt reservation group
+  local slice=$1 nonce=$2 cpu_millis=$3 memory_mib=$4 attempt reservation group tasks_max=192
   local auxiliary=()
+  if (( memory_mib >= 4096 )); then
+    tasks_max=256
+  fi
   group="/sys/fs/cgroup/whaledeck.slice/whaledeck-workspace.slice/$slice"
   for attempt in 1 2 3; do
     reservation="whaledeck-development-reserve-$nonce-$attempt.service"
@@ -35,7 +38,7 @@ reserve_workspace_slice() {
       # An empty StopWhenUnneeded slice would otherwise disappear before use.
       auxiliary=(1 "$slice" 7
         CPUQuotaPerSecUSec t "$((cpu_millis * 1000))" CPUQuotaPeriodUSec t 100000
-        MemoryMax t "$((memory_mib * 1024 * 1024))" MemorySwapMax t 0 TasksMax t 192
+        MemoryMax t "$((memory_mib * 1024 * 1024))" MemorySwapMax t 0 TasksMax t "$tasks_max"
         CollectMode s inactive-or-failed StopWhenUnneeded b true)
     fi
     if /usr/bin/busctl --system --timeout=3 --allow-interactive-authorization=no call \

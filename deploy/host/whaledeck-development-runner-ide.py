@@ -49,7 +49,7 @@ def configure_debugger(config, digest):
     config['process']['env'].extend(('UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'))
     if digest == DOTNET_NODE_IMAGE:
         # The combined editor starts both language toolchains and preview relays.
-        # The parent still enforces the 192-task limit across both slots.
+        # The parent enforces the workspace-wide task limit across both slots.
         config['linux']['resources']['pids']['limit'] = COMBINED_IDE_TASKS_MAX
     if digest == PYTHON_IMAGE:
         # The Python extension keeps its per-session rendezvous files here.

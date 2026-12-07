@@ -149,6 +149,15 @@ class RunnerTests(unittest.TestCase):
                     with self.assertRaisesRegex(runner.RunError, 'WORKSPACE_RUN_BUDGET_MISMATCH'):
                         control.shared_budget(self.driver, task, self.request, slot='task', refuse=runner.refuse)
                     (limits / key).write_text(value + '\n', encoding='ascii')
+            for memory, tasks, wrong_limit in ((4095, 192, 256), (4096, 256, 192)):
+                with self.subTest(memory=memory):
+                    request = self.request | {'memoryMiB': memory}
+                    (limits / 'memory.max').write_text(str(memory * 1024 * 1024) + '\n')
+                    (limits / 'pids.max').write_text(str(tasks) + '\n')
+                    self.assertTrue(control.shared_budget(self.driver, task, request, slot='task', refuse=runner.refuse))
+                    (limits / 'pids.max').write_text(str(wrong_limit) + '\n')
+                    with self.assertRaisesRegex(runner.RunError, 'WORKSPACE_RUN_BUDGET_MISMATCH'):
+                        control.shared_budget(self.driver, task, request, slot='task', refuse=runner.refuse)
 
     def test_dotnet_report_recognizes_restore_and_legacy_receipts(self):
         current = ['/usr/share/dotnet/dotnet', 'test', '--results-directory', runner.REPORT_SLOT,

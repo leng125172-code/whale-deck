@@ -20,6 +20,8 @@ CANCEL = 'cancel'
 DIR = os.O_RDONLY | os.O_DIRECTORY
 STOP_SECONDS = 12
 WORKSPACE_TASKS_MAX = 192
+LARGE_WORKSPACE_TASKS_MAX = 256
+LARGE_WORKSPACE_MEMORY_MIB = 4096
 
 
 def valid_scope(path, workspace=None, slot=None):
@@ -42,7 +44,8 @@ def shared_budget(driver, path, request, *, slot, refuse):
         'cpu.max': f"{request['cpuMillis'] * 100} 100000",
         'memory.max': str(request['memoryMiB'] * 1024 * 1024),
         'memory.swap.max': '0',
-        'pids.max': str(WORKSPACE_TASKS_MAX),
+        'pids.max': str(LARGE_WORKSPACE_TASKS_MAX if request['memoryMiB'] >= LARGE_WORKSPACE_MEMORY_MIB
+                        else WORKSPACE_TASKS_MAX),
     }
     with driver.absolute(CGROUP_ROOT) as root, driver.opened(root, parent[1:], DIR) as group:
         for name, value in expected.items():
