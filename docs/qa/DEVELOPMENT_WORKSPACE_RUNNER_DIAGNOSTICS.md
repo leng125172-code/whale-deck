@@ -131,6 +131,12 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 
 `aa5da96b` 的合成编译验收空间经 HDD 归档捕获和独立校验后退役。退役前后 JSON 与 Markdown 下载字节一致，PostgreSQL 确认退役账本，登记用量回到 7,000 毫核。13 份退役证据位于 `deploy/artifacts/workspace-retirement-compiler-fixture.L39kGlFf`，清单 SHA256 为 `3daefe8a0d97634d87e9fa7aba720da360eee5585be986118c067d72b8d54ed7`。
 
+### 异常栈版的工作站更新
+
+`19541b08` 同提交 CI 的 13 项检查通过。已安装的维护入口完成标准更新并正常退出。六个组件和 HTTP 回传来源一致，11 个核心容器健康。608 个维护期 HTTP 样本中有 20 个维护响应 `503`，连接错误和超过 3 秒的响应均为零。7 份部署证据位于 `deploy/artifacts/development-workspace-stack-release-19541b08.TbGZT9kS`，清单 SHA256 为 `140d47d12fc203c2bb984b73003a28b0da6ed7221dd322a63327013fedba25cc`。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47919081751)
+
+真实 Authentik 管理员在独立合成工作空间运行两个 .NET 测试项目。正例为 2 通过、零失败，异常栈为空。预置失败为 1 通过、1 失败，在网页、JSON 和 Markdown 读回 `TestTwo/Case.cs:10`。两次各有两份 Cobertura，报告下载摘要核对一致。普通用户被拒绝，空间已停用，两名临时 Authentik 用户均已清理。19 份安装态证据位于 `deploy/artifacts/workspace-installed-stack-19541b08.JT5lVVck`，清单 SHA256 为 `e2fc664123cf20a4c4e29ea88661adbdf6719f42f6918bd1afff6867e66d587d`。
+
 ## Node.js 异常栈中的源码位置
 
 `269d5881` 的 Agent 1.90 在授权的 Node.js 固定测试命令加入 `spec` 报告器，由宿主沿用有界扫描与工作树校验。CommonJS 位置和 ESM 文件 URL 统一写为相对文件、行、列。路径解码拒绝编码的分隔符，旧版 Agent 继续使用原测试参数。
