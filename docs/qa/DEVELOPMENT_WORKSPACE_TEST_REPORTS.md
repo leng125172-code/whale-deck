@@ -36,3 +36,10 @@ Release 默认集成 822 项通过，7 项按原生依赖条件跳过。8 项范
 独立 PostgreSQL 18.6 回归执行 1 项并通过，125 个阶段包含真实 HTTP 入队、汇总持久化、授权下载、撤权和工件退役。该持久化回归使用双 TRX 测试工件。首轮回归误把有全局报告权限的管理员当成拒绝用例，复验改用已撤去分组授权的开发者。另通过 6,281 项后端单测和 33 项隔离宿主专项检查。23 个私有文件位于 `deploy/artifacts/development-multi-trx-16a8e03f.pcyy7i8r/`，清单 SHA-256 为 `e64251de0e2df05db38bfb97a8faae0dc4314929a80fd748f46aadaa88c8c47d`。
 
 `e2e7f3dd` 修正宿主标准发布的文件归属。使用普通工作站账号按同一标准脚本生成 Agent、MaintenanceHost 和固定 umoci，708 个文件的校验和全部通过，两个实际程序报告的源码提交一致。初次普通账号构建产物的两个 `appsettings.json` 归容器 root 持有，导致发布脚本在生成校验清单时退出。修复后的标准流程直接完成产物生成与复核。多项目报告仍待物理工作站安装态验收。
+
+
+## 多项目报告版本的工作站更新
+
+2026-12-08，工作站运行检出从 `e211fafb` 快进到 `e2e7f3dd`，本次 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47895676220) 的 13 项全部通过。使用临时 Authentik 管理员登录，由已安装的平台维护页对应的 BFF 提交一次更新。任务完成后继续等到更新单元退出，维护入口回到 `Ready/healthy`。已复核六个组件均来自该提交、11 个核心容器健康、Worker 心跳和指标推进、8 个依赖容器及已有数据保留。临时 Authentik 管理员已移除。
+
+维护窗口 616 个 HTTP 样本包含 444 个 200、148 个预期登录重定向和 24 个维护 503，零连接错误，零超过 3 秒。14 份私有证据位于 `deploy/artifacts/development-workspace-installed-e2e7f3dd.c6Mjjup7`，清单 SHA256 为 `62ce7d7ee7e0db0986286968530dfa383ad53a33a77c1df4ae2bdafd599341a8`。工作站 HTTPS IDE 与页面内多项目报告的交互验收仍待进行。

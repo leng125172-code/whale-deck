@@ -230,6 +230,26 @@ public sealed class DevelopmentRunnerRpcTests
             Assert.Equal(WorkspaceTestFormat.Trx, bundled.TestReport!.Format);
             Assert.True(DevelopmentRunnerBinding.IsTrxBundle(receiver.LastRequest!));
             Assert.Equal(beforeBundle + 1, receiver.Calls);
+
+            var coverage = WorkspaceRuns.BindCommand(Guid.NewGuid(), dotnetWorkspace, new("dotnet", "test"), 14,
+                useSharedBudget: true, useCoverage: true);
+            var beforeCoverage = receiver.Calls;
+            foreach (var (minor, enabled) in new[] { (84u, true), (85u, false) })
+            {
+                capabilities.Minor = minor;
+                capabilities.CoverageEnabled = enabled;
+                Assert.False(await gateway.SupportsCoverageAsync(timeout.Token));
+                var coverageUnavailable = await Assert.ThrowsAsync<WorkspaceRunnerException>(() =>
+                    gateway.StartAsync(Actor, dotnetWorkspace, coverage, timeout.Token));
+                Assert.Equal(WorkspaceRunnerFailure.Unsupported, coverageUnavailable.Failure);
+                Assert.Equal(beforeCoverage, receiver.Calls);
+            }
+            capabilities.CoverageEnabled = true;
+            Assert.True(await gateway.SupportsCoverageAsync(timeout.Token));
+            var covered = await gateway.StartAsync(Actor, dotnetWorkspace, coverage, timeout.Token);
+            Assert.Equal(WorkspaceTestFormat.Trx, covered.TestReport!.Format);
+            Assert.True(DevelopmentRunnerBinding.IsCoverage(receiver.LastRequest!));
+            Assert.Equal(beforeCoverage + 1, receiver.Calls);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -299,6 +319,7 @@ public sealed class DevelopmentRunnerRpcTests
         public bool IdeEnabled { get; set; }
         public bool SharedBudgetEnabled { get; set; }
         public bool TrxBundleEnabled { get; set; }
+        public bool CoverageEnabled { get; set; }
         public uint? Minor { get; set; }
 
         public override Task<CapabilitiesResponse> GetCapabilities(Google.Protobuf.WellKnownTypes.Empty request, ServerCallContext context)
@@ -315,6 +336,7 @@ public sealed class DevelopmentRunnerRpcTests
             if (IdeEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.IdeCapability);
             if (SharedBudgetEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.SharedBudgetCapability);
             if (TrxBundleEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.TrxBundleCapability);
+            if (CoverageEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.CoverageCapability);
             return Task.FromResult(result);
         }
     }

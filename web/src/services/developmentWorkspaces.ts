@@ -104,6 +104,10 @@ export interface Page<T> {
   items: T[]
   nextAfter: string | null
 }
+interface CoverageMetric {
+  covered: number
+  total: number
+}
 export interface RunReport {
   workspaceId: string
   runId: string
@@ -126,6 +130,7 @@ export interface RunReport {
       result: {
         state: string
         counts: { passed: number; failed: number; errors: number; skipped: number } | null
+        coverage?: { lines: CoverageMetric; branches: CoverageMetric | null }
       } | null
     }[]
   }[]

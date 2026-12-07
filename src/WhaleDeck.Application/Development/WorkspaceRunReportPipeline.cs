@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -81,58 +82,91 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             "dotnet" => WorkspaceTestFormat.Trx,
             _ => throw new InvalidDataException("WORKSPACE_REPORT_FORMAT_INVALID")
         } : (WorkspaceTestFormat?)null;
-        WorkspaceRegisteredTestArtifact? artifact = null;
-        WorkspaceReportTestSlot? slot = null;
-        byte[]? content = null;
+        List<WorkspaceReportTestSlot> slots = [];
+        Dictionary<WorkspaceRegisteredTestArtifact, ArraySegment<byte>> artifacts = [];
+        string? collectionSha256 = null;
         if (format is { } testFormat)
         {
-            var collection = WorkspaceArtifactCollectionState.Unavailable;
+            var coverageFormat = testFormat == WorkspaceTestFormat.Trx ? WorkspaceTestFormat.Cobertura : WorkspaceTestFormat.Lcov;
+            var state = WorkspaceArtifactCollectionState.Unavailable;
+            var coverageState = state;
+            var coverageCount = 0;
             if (receipt?.TestReport is { } manifest)
             {
-                if (manifest.Format != testFormat || !Enum.TryParse(manifest.State, out collection) || !Enum.IsDefined(collection))
+                if (manifest.Format != testFormat || !Enum.TryParse(manifest.State, out state) || !Enum.IsDefined(state))
                     throw new InvalidDataException("WORKSPACE_REPORT_MANIFEST_INVALID");
-                if (collection == WorkspaceArtifactCollectionState.Present)
+                coverageState = state;
+                if (state == WorkspaceArtifactCollectionState.Present)
                 {
                     try
                     {
-                        content = await gateway.ReadTestArtifactAsync(actor, workspace, command, receipt, token);
-                        artifact = new(run.WorkspaceId, run.RunId, stepId, artifactId, testFormat, manifest.Sha256);
+                        var content = await gateway.ReadTestArtifactAsync(actor, workspace, command, receipt, token);
+                        if (!command.UseCoverage)
+                            Register(artifactId, testFormat, new(content), manifest.Sha256);
+                        else if (WorkspaceCoverageCollection.Read(content, manifest) is { } collection)
+                        {
+                            collectionSha256 = manifest.Sha256;
+                            state = collection.TestState;
+                            coverageState = collection.CoverageState;
+                            if (collection.Tests.Count > 0)
+                                Register(artifactId, testFormat, collection.Tests);
+                            coverageCount = collection.Coverage.Length;
+                            for (var index = 0; index < coverageCount; index++)
+                                Register(ScopedId(run.RunId, "coverage", index), coverageFormat, collection.Coverage[index]);
+                        }
+                        else
+                            state = coverageState = WorkspaceArtifactCollectionState.IntegrityFailure;
                     }
                     catch (WorkspaceRunnerException error) when (error.Failure is WorkspaceRunnerFailure.Integrity or WorkspaceRunnerFailure.NotFound)
                     {
-                        collection = error.Failure == WorkspaceRunnerFailure.Integrity
+                        state = coverageState = error.Failure == WorkspaceRunnerFailure.Integrity
                             ? WorkspaceArtifactCollectionState.IntegrityFailure : WorkspaceArtifactCollectionState.Missing;
                     }
                 }
             }
-            slot = new(artifactId, testFormat, collection);
+            slots.Add(new(artifactId, testFormat, state));
+            if (command.UseCoverage)
+            {
+                for (var index = 0; index < Math.Max(1, coverageCount); index++)
+                    slots.Add(new(ScopedId(run.RunId, "coverage", index), coverageFormat, coverageState));
+            }
         }
         var started = dispatched ?? run.CreatedAtUtc;
         var hasHostResult = receipt is not null;
         var step = new WorkspaceReportStepEvidence(stepId, run.Runtime + "-" + run.Task,
             hasHostResult ? outcome : WorkspaceRunOutcome.Skipped, hasHostResult ? dispatched : null,
-            hasHostResult ? completed : null, receipt?.RuntimeExitCode, slot is null ? [] : [slot]);
+            hasHostResult ? completed : null, receipt?.RuntimeExitCode, [.. slots]);
         var environment = new WorkspaceReportEnvironment(workspace.EnvironmentSha256, workspace.Version,
             [.. workspace.Environment.Runtimes.Select(runtime => new WorkspaceReportTool(runtime.Key, runtime.Version))]);
         var input = new WorkspaceRunReportEvidence(run.WorkspaceId, run.RunId, run.RunId, actor.TraceId, actor.Subject,
             started, completed, completed.AddDays(Retention(command)), outcome, receipt?.RuntimeExitCode,
             new(null, null, null, null), environment, [step]);
-        return await new WorkspaceRunReports(new SingleArtifact(artifact, content)).BuildAsync(input,
-            artifact is null ? [] : [artifact], token);
+        var report = await new WorkspaceRunReports(new CollectedArtifacts(artifacts)).BuildAsync(input, [.. artifacts.Keys], token);
+        return collectionSha256 is null ? report : report with
+        {
+            Steps = [report.Steps[0] with { CollectionSha256 = collectionSha256 }]
+        };
+
+        void Register(Guid id, WorkspaceTestFormat itemFormat, ArraySegment<byte> content, string? sha256 = null)
+        {
+            sha256 ??= Convert.ToHexStringLower(SHA256.HashData(content.AsSpan()));
+            artifacts.Add(new(run.WorkspaceId, run.RunId, stepId, id, itemFormat, sha256), content);
+        }
     }
 
-    private static Guid ScopedId(Guid run, string slot) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes($"workspace-report:{run:N}:{slot}")).AsSpan(0, 16));
+    private static Guid ScopedId(Guid run, string slot, int? ordinal = null) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"workspace-report:{run:N}:{slot}{ordinal}"))).AsSpan(0, 16));
 
     private static int Retention(WorkspaceRunCommand command) => command.ReportRetentionDays
         ?? throw new InvalidDataException("WORKSPACE_REPORT_RETENTION_MISSING");
 
-    private sealed class SingleArtifact(WorkspaceRegisteredTestArtifact? expected, byte[]? content) : IWorkspaceReportArtifactReader
+    private sealed class CollectedArtifacts(IReadOnlyDictionary<WorkspaceRegisteredTestArtifact, ArraySegment<byte>> artifacts) : IWorkspaceReportArtifactReader
     {
         public ValueTask<Stream?> OpenAsync(WorkspaceRegisteredTestArtifact artifact, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult<Stream?>(artifact == expected && content is not null ? new MemoryStream(content, writable: false) : null);
+            return ValueTask.FromResult<Stream?>(artifacts.TryGetValue(artifact, out var content)
+                ? new MemoryStream(content.Array!, content.Offset, content.Count, writable: false) : null);
         }
     }
 }

@@ -126,8 +126,15 @@ const states: Record<string, string> = {
   IntegrityFailure: '完整性核验失败',
   Parsed: '已解析',
   Invalid: '格式无效',
+  Unreadable: '无法读取',
+  Inconsistent: '报告计数不一致',
+  NoCases: '没有测试用例',
+  NoCoverage: '没有可测量的覆盖率',
+  TooComplex: '超出解析限制',
 }
 const label = (value: string) => states[value] ?? value
+const coverageLabel = (metric: { covered: number; total: number } | null) =>
+  metric?.total ? `${metric.covered}/${metric.total}` : '无可测量项'
 </script>
 
 <template>
@@ -190,6 +197,10 @@ const label = (value: string) => states[value] ?? value
           <p v-if="test.result?.counts">
             通过 {{ test.result.counts.passed }} · 失败 {{ test.result.counts.failed }} · 错误
             {{ test.result.counts.errors }} · 跳过 {{ test.result.counts.skipped }}
+          </p>
+          <p v-if="test.result?.coverage">
+            行覆盖 {{ coverageLabel(test.result.coverage.lines) }} · 分支覆盖
+            {{ coverageLabel(test.result.coverage.branches) }}
           </p>
         </div>
       </el-card>

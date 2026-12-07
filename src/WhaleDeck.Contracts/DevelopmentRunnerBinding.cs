@@ -18,6 +18,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint IdeProtocolMinor = 82;
     public const uint SharedBudgetProtocolMinor = 83;
     public const uint TrxBundleProtocolMinor = 84;
+    public const uint CoverageProtocolMinor = 85;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -26,6 +27,7 @@ public static partial class DevelopmentRunnerBinding
     public const string IdeCapability = "development.run.ide";
     public const string SharedBudgetCapability = "development.run.shared-budget";
     public const string TrxBundleCapability = "development.run.trx-bundle";
+    public const string CoverageCapability = "development.run.test-coverage";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -50,13 +52,28 @@ public static partial class DevelopmentRunnerBinding
     private static readonly string[] DotnetReportBundle =
         ["/usr/share/dotnet/dotnet", "test", "--results-directory", "/tmp/whaledeck-results", "--logger", "trx;LogFilePrefix=tests",
             "-maxcpucount:1", "-p:TestTfmsInParallel=false", "--disable-build-servers"];
+    private static readonly string[] NodeCoverage =
+        ["/usr/local/bin/node", "--test", "--experimental-test-coverage", "--test-reporter=junit",
+            "--test-reporter-destination=/tmp/whaledeck-results/tests.xml", "--test-reporter=lcov",
+            "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov"];
+    private static readonly string[] DotnetCoverage = [.. DotnetReportBundle, "--collect", "XPlat Code Coverage"];
     private static readonly string[] DotnetBuild = ["/usr/share/dotnet/dotnet", "build"];
 
     public static bool RequiresRestoreSupport(WorkspaceRunRequest request) => request.Runtime == "dotnet" &&
-        (request.Argv.SequenceEqual(DotnetBuild) || request.Argv.SequenceEqual(DotnetReport) || IsTrxBundle(request));
+        (request.Argv.SequenceEqual(DotnetBuild) || request.Argv.SequenceEqual(DotnetReport) || IsTrxBundle(request) || IsCoverage(request));
 
     public static bool IsTrxBundle(WorkspaceRunRequest request) =>
         request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetReportBundle);
+
+    public static bool IsCoverage(WorkspaceRunRequest request) => request.Runtime switch
+    {
+        "node" => request.Argv.SequenceEqual(NodeCoverage),
+        "dotnet" => request.Argv.SequenceEqual(DotnetCoverage),
+        _ => false
+    };
+
+    public static bool SupportsCoverage(CapabilitiesResponse value) => SupportsTrxBundle(value) &&
+        value.ProtocolMinor >= CoverageProtocolMinor && value.Capabilities.Contains(CoverageCapability);
 
     public static bool SupportsTrxBundle(CapabilitiesResponse value) => SupportsRestore(value) &&
         value.ProtocolMinor >= TrxBundleProtocolMinor && value.Capabilities.Contains(TrxBundleCapability) &&
@@ -135,6 +152,7 @@ public static partial class DevelopmentRunnerBinding
 
     public static string? ReportFormat(WorkspaceRunRequest request)
     {
+        if (IsCoverage(request)) return request.Runtime == "node" ? "JUnit" : "Trx";
         if (request.Runtime == "node" && request.Argv.SequenceEqual(NodeReport)) return "JUnit";
         if (IsTrxBundle(request) || request.Runtime == "dotnet" &&
             (request.Argv.SequenceEqual(DotnetReport) || request.Argv.SequenceEqual(LegacyDotnetReport))) return "Trx";

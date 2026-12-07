@@ -154,7 +154,15 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
     private static string RetirementStage(WorkspaceRunReportClaim claim, WorkspaceRunReport report)
     {
         if (claim.Receipt?.TestReport is not { State: "Present" } manifest) return "Complete";
-        var test = report.Steps.Single().Tests.SingleOrDefault();
+        var step = report.Steps.Single();
+        if (claim.Execution.Command.UseCoverage)
+            return step.CollectionSha256 == manifest.Sha256 && step.Tests.Length >= 2 &&
+                step.Tests[0].Format == manifest.Format &&
+                step.Tests.All(test => test is { Integrity: WorkspaceArtifactIntegrity.Matched, Collection: WorkspaceArtifactCollectionState.Present }
+                    || test is { Integrity: WorkspaceArtifactIntegrity.Missing, Collection: WorkspaceArtifactCollectionState.Missing or
+                        WorkspaceArtifactCollectionState.Rejected or WorkspaceArtifactCollectionState.TooLarge or WorkspaceArtifactCollectionState.Unavailable })
+                ? "Retire" : "Attention";
+        var test = step.Tests.SingleOrDefault();
         return test is { Integrity: WorkspaceArtifactIntegrity.Matched, Collection: WorkspaceArtifactCollectionState.Present } &&
             test.Format == manifest.Format && test.Result?.ArtifactSha256 == manifest.Sha256 ? "Retire" : "Attention";
     }

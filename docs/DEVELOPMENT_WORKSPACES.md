@@ -1,6 +1,6 @@
 # Whale Deck 开发空间与开发环境
 
-对应完整目标 P3-13–P3-18。当前实现覆盖空间登记、运行时锁定、预算、签名存储分配，以及 Node 和 .NET 固定任务的持久运行、历史分页和取消。报告 Worker 采集 JUnit/TRX、持久化脱敏 JSON/Markdown 后退役原件。Vue 已提供上述工作流的操作与报告查看下载。Cobertura/LCOV 已有解析器，继续自动采集、真实源码、IDE/预览和物理工作站验收。[完整目标](GOAL_P0_P5.md) · [Vue 验证](qa/DEVELOPMENT_WORKSPACE_VUE.md) · [报告委派验证](qa/DEVELOPMENT_WORKSPACE_REPORT_GRANTS.md)
+对应完整目标 P3-13–P3-18。当前实现覆盖空间登记、运行时锁定、预算、签名存储分配，以及 Node 和 .NET 固定任务的持久运行、历史分页和取消。报告 Worker 采集 JUnit/TRX、持久化脱敏 JSON/Markdown 后退役原件。Vue 已提供上述工作流的操作与报告查看下载。Agent 1.85 起可自动采集 Cobertura 与 LCOV，报告展示已测行和分支。继续真实源码、IDE/预览和物理工作站验收。[完整目标](GOAL_P0_P5.md) · [Vue 验证](qa/DEVELOPMENT_WORKSPACE_VUE.md) · [报告委派验证](qa/DEVELOPMENT_WORKSPACE_REPORT_GRANTS.md)
 
 2026-10-21修订：六项开发空间需求完整保留，按[单工作站实用版](SCOPE_SINGLE_WORKSTATION.md)实施。不依赖tenant/node/套餐/VM；保留资源上限、空间所有者和显式开发授权。以下“配额”仅指主机安全预算，不是商业订阅。
 
@@ -97,9 +97,11 @@ Webhook 引入时沿用签名/防重放/固定仓库约束；本功能可先手�
 | RPC-DEV-003 | Agent 1.64 `development.run` 的 Start / Observe | 绑定空间、运行 ID、环境摘要、受控 argv 和预算。Worker 使用快照中的固定命令，要求 Agent 同时支持签名运行控制 |
 | RPC-DEV-004 | Agent 1.65 `development.run.control` 的 Cancel / Reclaim | 绑定原运行请求和目标 cgroup 身份，只结束或回收对应运行 |
 | RPC-DEV-005 | OpenWorkspaceSession / CloseWorkspaceSession | 类型 IDE/terminal/debug/preview、主体/空间/目标、一次性 capability 和过期 |
-| RPC-DEV-006 | 1.66 支持宿主采集与回执清单，1.67 增加 `development.run.test-artifact.transfer`，1.84 增加 `development.run.trx-bundle` | 从固定输出槽封存 JUnit/TRX，多项目 .NET 运行封存最多 64 份 TRX，封装计入 16 MiB 总上限。读取及退役绑定原运行、摘要和字节数。Worker 提交脱敏报告后才退役摘要匹配的原件 |
+| RPC-DEV-006 | 1.66 支持宿主采集与回执清单，1.67 增加 `development.run.test-artifact.transfer`，1.84 增加 `development.run.trx-bundle`，1.85 增加 `development.run.test-coverage` | 从固定输出槽封存 JUnit/TRX 与 Cobertura/LCOV，多项目 .NET 运行封存最多 64 份 TRX，封装计入 16 MiB 总上限。读取及退役绑定原运行、摘要和字节数。Worker 提交脱敏报告后才退役摘要匹配的原件 |
 | RPC-DEV-007 | ManageWorkspaceLifecycle | 登记空间/计划、start/stop/rebuild/snapshot/delete 枚举及数据保留策略 |
 | RPC-DEV-008 | Agent 1.77内部归档 Start/Observe/Cancel；持久 Plan/确认/Capture/Verify | 原task/archive、完整storage/停机epoch/phase/plan和服务端原capture摘要绑定；单次nonce签名。本地真实PG、准确CI及b46f1bbc标准部署后的真实身份Plan取消/确认/Capture/独立Verify/恢复通过；当前授权、重授权和旧Resume围栏已实现，真实故障/撤权矩阵继续，不能删除源码/释放配额。见[实盘协议](qa/DEVELOPMENT_ARCHIVE_RPC.md)及[持久业务实机证据](qa/DEVELOPMENT_WORKSPACE_ARCHIVE_WORKFLOW.md) |
+
+Agent 1.85 会在 Node.js 内置测试进程中同时启用 JUnit 和 LCOV。使用 VSTest 的 .NET 项目在已有 `coverlet.collector` 时生成 Cobertura。没有采集器时仍记录 TRX 与测试退出码，覆盖率标为缺失。每次最多采集七份 Cobertura，逐份展示行和分支计数，避免同一源文件跨测试项目重复统计。测试和覆盖率共用一个签名采集包，报告保存包的摘要与各工件摘要，导出只包含有界脱敏数据。
 
 Agent 只管理登记工作负载与只读白名单路径。空间容器没有宿主 Agent/Docker Socket；run 的代码执行由空间内 runner/debug adapter 执行。Worker 协调任务、会话过期/孤儿回收、指标/工件持久化、报告生成与保留清理。跨重启凭原 run/operation 恢复观察，不重复启动测试；不可恢复的交互会话明确终态为中断，保留可用报告。
 

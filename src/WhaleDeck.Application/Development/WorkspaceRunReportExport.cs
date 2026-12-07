@@ -52,6 +52,7 @@ public static class WorkspaceRunReportExport
             Field(output, "结束 UTC", Time(step.FinishedAtUtc));
             Field(output, "耗时毫秒", step.DurationMilliseconds?.ToString("0.####", CultureInfo.InvariantCulture));
             Field(output, "退出码", Number(step.ExitCode));
+            if (step.CollectionSha256 is { } sha256) Field(output, "采集包 SHA256", sha256);
 
             foreach (var test in step.Tests)
             {

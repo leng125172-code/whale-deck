@@ -32,6 +32,10 @@ REPORT_RETIRE_STAGING = '.test-report-retirement-staging'
 REPORT_LIMIT = 16 * 1024 * 1024
 TRX_BUNDLE_MAGIC = b'WDTRX\x01'
 TRX_BUNDLE_MAX_FILES = 64
+COVERAGE_MAGIC = b'WDTEST\x01'
+COVERAGE_MAX_FILES = 7
+COLLECTION_STATUS = {'Present': 0, 'Missing': 1, 'Rejected': 2, 'TooLarge': 3, 'Unavailable': 4}
+COVERAGE_DIRECTORY = re.compile(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\Z')
 REPORT_SLOT_MAX_ENTRIES = 1024
 REPORT_SLOT = '/tmp/whaledeck-results'
 DIAGNOSTICS = 'diagnostics.json'
@@ -45,6 +49,12 @@ REPORT_COMMANDS = {
 TRX_BUNDLE_COMMAND = ['/usr/share/dotnet/dotnet', 'test', '--results-directory', REPORT_SLOT,
                       '--logger', 'trx;LogFilePrefix=tests', '-maxcpucount:1',
                       '-p:TestTfmsInParallel=false', '--disable-build-servers']
+COVERAGE_COMMANDS = {
+    'node': ['/usr/local/bin/node', '--test', '--experimental-test-coverage', '--test-reporter=junit',
+             '--test-reporter-destination=' + REPORT_SLOT + '/tests.xml', '--test-reporter=lcov',
+             '--test-reporter-destination=' + REPORT_SLOT + '/coverage.lcov'],
+    'dotnet': [*TRX_BUNDLE_COMMAND, '--collect', 'XPlat Code Coverage'],
+}
 KEY = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 VERSION = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,47}\Z')
 RUN_ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -159,6 +169,8 @@ def verify_work(driver, payload, proof):
 
 def report_spec(request):
     spec = REPORT_COMMANDS.get(request['runtime'])
+    if spec is not None and request['argv'] == COVERAGE_COMMANDS[request['runtime']]:
+        return spec[1], 'coverage'
     if request['runtime'] == 'dotnet' and request['argv'] == TRX_BUNDLE_COMMAND:
         return 'Trx', None
     if request['runtime'] == 'dotnet' and request['argv'] == [
@@ -216,39 +228,115 @@ def copy_report(driver, output, name, write, remaining, *, bundle):
             raise ReportCollectionError('Rejected')
 
 
+def copy_test_reports(driver, output, name, target):
+    if name is not None:
+        copy_report(driver, output, name, target.write, REPORT_LIMIT - target.tell(), bundle=False)
+        return
+    names = trx_report_names(output)
+    target.write(TRX_BUNDLE_MAGIC + struct.pack('<I', len(names)))
+    for member in names:
+        copy_report(driver, output, member, target.write, REPORT_LIMIT - target.tell(), bundle=True)
+
+
+def copy_coverage_reports(driver, output, format_name, target):
+    if format_name == 'JUnit':
+        copy_report(driver, output, 'coverage.lcov', target.write, REPORT_LIMIT - target.tell(), bundle=True)
+        return 1
+    folders = []
+    with os.scandir(output) as entries:
+        for index, entry in enumerate(entries):
+            if index >= REPORT_SLOT_MAX_ENTRIES:
+                raise ReportCollectionError('TooLarge')
+            if COVERAGE_DIRECTORY.fullmatch(entry.name):
+                folders.append(entry.name)
+    count = 0
+    for name in sorted(folders):
+        with driver.opened(output, name, DIRECTORY) as folder:
+            info = os.fstat(folder)
+            if info.st_uid != RUN_UID or info.st_gid != RUN_UID:
+                raise ReportCollectionError('Rejected')
+            try:
+                copy_report(driver, folder, 'coverage.cobertura.xml', target.write,
+                            REPORT_LIMIT - target.tell(), bundle=True)
+            except FileNotFoundError:
+                continue
+            count += 1
+            if count > COVERAGE_MAX_FILES:
+                raise ReportCollectionError('TooLarge')
+    if count == 0:
+        raise FileNotFoundError
+    return count
+
+
+def collection_failure(error):
+    if isinstance(error, ReportCollectionError):
+        return str(error)
+    if isinstance(error, FileNotFoundError):
+        return 'Missing'
+    if error.errno in (errno.ELOOP, errno.EXDEV, errno.ENXIO, errno.ENODEV, errno.EISDIR, errno.ENOTDIR):
+        return 'Rejected'
+    return 'Unavailable'
+
+
+def copy_coverage_collection(driver, output, format_name, target):
+    # Both groups share one signed transfer. Individual failures leave the
+    # other group's verified bytes intact.
+    target.write(COVERAGE_MAGIC)
+    test_header = target.tell()
+    target.write(bytes(5))
+    test_start = target.tell()
+    test_state = 'Present'
+    try:
+        copy_test_reports(driver, output, 'tests.xml' if format_name == 'JUnit' else None, target)
+        # Reserve the second group's header, even if coverage is absent.
+        if target.tell() + 2 > REPORT_LIMIT:
+            raise ReportCollectionError('TooLarge')
+    except (OSError, ReportCollectionError) as error:
+        test_state = collection_failure(error)
+        target.seek(test_start)
+        target.truncate()
+    coverage_header = target.tell()
+    target.seek(test_header)
+    target.write(struct.pack('<BI', COLLECTION_STATUS[test_state], coverage_header - test_start))
+    target.seek(coverage_header)
+    target.write(bytes(2))
+    coverage_start = target.tell()
+    coverage_state = 'Present'
+    try:
+        count = copy_coverage_reports(driver, output, format_name, target)
+    except (OSError, ReportCollectionError) as error:
+        coverage_state = collection_failure(error)
+        count = 0
+        target.seek(coverage_start)
+        target.truncate()
+    end = target.tell()
+    target.seek(coverage_header)
+    target.write(struct.pack('<BB', COLLECTION_STATUS[coverage_state], count))
+    target.seek(end)
+
+
 def seal_report(driver, output, directory, spec):
     """Copy the bounded report bytes after the workload has stopped."""
     format_name, name = spec
     result = {'format': format_name}
     staging = '.report-' + uuid.uuid4().hex
     try:
-        bundle = name is None
-        names = trx_report_names(output) if bundle else [name]
-        digest = hashlib.sha256()
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-        with os.fdopen(os.open(staging, flags, 0o600, dir_fd=directory), 'wb') as target:
-            def write(block):
-                digest.update(block)
-                target.write(block)
-
-            if bundle:
-                write(TRX_BUNDLE_MAGIC + struct.pack('<I', len(names)))
-            for member in names:
-                copy_report(driver, output, member, write, REPORT_LIMIT - target.tell(), bundle=bundle)
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        with os.fdopen(os.open(staging, flags, 0o600, dir_fd=directory), 'w+b') as target:
+            if name == 'coverage':
+                copy_coverage_collection(driver, output, format_name, target)
+            else:
+                copy_test_reports(driver, output, name, target)
             count = target.tell()
             target.flush()
             os.fsync(target.fileno())
+            target.seek(0)
+            digest = hashlib.file_digest(target, 'sha256').hexdigest()
         driver.files.exchange(directory, staging, directory, REPORT, 1)
         os.fsync(directory)
-        return dict(result, state='Present', size=count, sha256=digest.hexdigest())
-    except ReportCollectionError as error:
-        return dict(result, state=str(error))
-    except FileNotFoundError:
-        return dict(result, state='Missing')
-    except OSError as error:
-        if error.errno in (errno.ELOOP, errno.EXDEV, errno.ENXIO, errno.ENODEV, errno.EISDIR):
-            return dict(result, state='Rejected')
-        return dict(result, state='Unavailable')
+        return dict(result, state='Present', size=count, sha256=digest)
+    except (OSError, ReportCollectionError) as error:
+        return dict(result, state=collection_failure(error))
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(staging, dir_fd=directory)

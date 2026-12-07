@@ -291,6 +291,64 @@ public sealed partial class ContainerUploadHttpTests
         directory.LiveMembership = true;
         Console.WriteLine("INBOX_PHASE=workspace-trx-bundle-real-http-postgres-persist-retire-and-owner-download");
 
+        runner.CoverageEnabled = true;
+        using var ordinary = await original.Client("ordinary-subject", false, TimeSpan.FromHours(1));
+        foreach (var (runtime, coverageFormat) in new[] { ("node", "Lcov"), ("dotnet", "Cobertura") })
+        {
+            using var coverageQueued = await Enqueue(developer, csrf, new WorkspaceRunInput(runtime, "test"), Guid.NewGuid());
+            var coverageRun = await Accepted(coverageQueued);
+            await Tick(restarted.CreateAsyncScope());
+            clock.Advance(5);
+            await Tick(restarted.CreateAsyncScope());
+            await TickReport(restarted.CreateAsyncScope());
+            Assert.Equal("Retire", await Stage(coverageRun.RunId));
+            await TickReport(restarted.CreateAsyncScope());
+            Assert.Equal("Complete", await Stage(coverageRun.RunId));
+            var reportPath = $"{path}/{coverageRun.RunId:D}/report";
+            var reportJson = await developer.GetFromJsonAsync<JsonElement>(reportPath + "/json");
+            var step = reportJson.GetProperty("steps")[0];
+            Assert.Equal(64, step.GetProperty("collectionSha256").GetString()!.Length);
+            var covered = step.GetProperty("tests");
+            Assert.Equal(runtime == "node" ? 2 : 3, covered.GetArrayLength());
+            Assert.Equal("Parsed", covered[0].GetProperty("result").GetProperty("state").GetString());
+            foreach (var item in covered.EnumerateArray().Skip(1))
+            {
+                Assert.Equal(coverageFormat, item.GetProperty("format").GetString());
+                Assert.Equal("Matched", item.GetProperty("integrity").GetString());
+                var quantities = item.GetProperty("result").GetProperty("coverage");
+                Assert.Equal(1, quantities.GetProperty("lines").GetProperty("covered").GetInt64());
+                Assert.Equal(2, quantities.GetProperty("branches").GetProperty("total").GetInt64());
+            }
+            Assert.DoesNotContain("coverage-fixture-private", reportJson.GetRawText());
+            var markdown = await developer.GetStringAsync(reportPath + "/markdown");
+            Assert.Contains("覆盖率工件", markdown);
+            Assert.Contains("行覆盖", markdown);
+            Assert.DoesNotContain("coverage-fixture-private", markdown);
+            using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
+            Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
+            using var wrongWorkspace = await admin.GetAsync(
+                $"/api/v1/development/workspaces/{Guid.NewGuid():D}/runs/{coverageRun.RunId:D}/report/json");
+            Assert.Equal(HttpStatusCode.NotFound, wrongWorkspace.StatusCode);
+            directory.LiveMembership = false;
+            using var revokedCoverage = await developer.GetAsync(reportPath + "/markdown");
+            Assert.Equal(HttpStatusCode.Forbidden, revokedCoverage.StatusCode);
+            directory.LiveMembership = true;
+        }
+
+        runner.CorruptArtifact = true;
+        var corruptCoverage = await NewRun();
+        await Tick(restarted.CreateAsyncScope());
+        clock.Advance(5);
+        await Tick(restarted.CreateAsyncScope());
+        await TickReport(restarted.CreateAsyncScope());
+        Assert.Equal("Attention", await Stage(corruptCoverage.RunId));
+        var corruptReport = await developer.GetFromJsonAsync<JsonElement>($"{path}/{corruptCoverage.RunId:D}/report/json");
+        var corruptStep = corruptReport.GetProperty("steps")[0];
+        Assert.False(corruptStep.TryGetProperty("collectionSha256", out _));
+        Assert.All(corruptStep.GetProperty("tests").EnumerateArray(), item =>
+            Assert.Equal("IntegrityFailure", item.GetProperty("collection").GetString()));
+        Console.WriteLine("INBOX_PHASE=workspace-coverage-real-http-postgres-owner-download-and-retirement");
+
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
 
@@ -370,6 +428,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool LoseRetirementReply { get; set; }
         public bool SharedBudgetEnabled { get; set; }
         public bool TrxBundleEnabled { get; set; }
+        public bool CoverageEnabled { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
@@ -380,6 +439,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
             SharedBudgetProbe?.Invoke(token) ?? Task.FromResult(SharedBudgetEnabled);
+
+        public Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(CoverageEnabled);
 
         public Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(TrxBundleEnabled);
 
@@ -399,6 +460,12 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Equal(14, command.ReportRetentionDays);
                 Assert.Contains("trx;LogFilePrefix=tests", command.Arguments);
                 Assert.Contains("-p:TestTfmsInParallel=false", command.Arguments);
+                Assert.Equal(command.UseCoverage, command.Arguments.Contains("XPlat Code Coverage"));
+            }
+            else if (command.UseCoverage)
+            {
+                Assert.Contains("--experimental-test-coverage", command.Arguments);
+                Assert.Contains("--test-reporter=lcov", command.Arguments);
             }
             else
             {
@@ -419,7 +486,7 @@ public sealed partial class ContainerUploadHttpTests
 
         private WorkspaceRunnerArtifact Manifest(WorkspaceRunCommand command)
         {
-            var bytes = command.Runtime == "dotnet" ? _trxBundle : _artifact;
+            var bytes = Artifact(command);
             return new(command.Runtime == "dotnet" ? WorkspaceTestFormat.Trx : WorkspaceTestFormat.JUnit,
                 "Present", bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));
         }
@@ -445,7 +512,7 @@ public sealed partial class ContainerUploadHttpTests
             WorkspaceRunnerReceipt receipt, CancellationToken token)
         {
             ArtifactReads++;
-            return Task.FromResult(CorruptArtifact ? new byte[] { 0x41 } : command.Runtime == "dotnet" ? _trxBundle : _artifact);
+            return Task.FromResult(CorruptArtifact ? new byte[] { 0x41 } : Artifact(command));
         }
 
         public async Task RetireTestArtifactAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
@@ -457,6 +524,49 @@ public sealed partial class ContainerUploadHttpTests
             if (!LoseRetirementReply) return;
             LoseRetirementReply = false;
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable);
+        }
+
+        private byte[] Artifact(WorkspaceRunCommand command)
+        {
+            var dotnet = command.Runtime == "dotnet";
+            var tests = dotnet ? _trxBundle : _artifact;
+            if (!command.UseCoverage) return tests;
+
+            const string cobertura = """
+                <coverage lines-covered="1" lines-valid="1" branches-covered="1" branches-valid="2">
+                  <packages><package name="fixture"><classes><class filename="coverage-fixture-private" name="Fixture">
+                    <lines><line number="1" hits="1" branch="True" condition-coverage="50% (1/2)"/></lines>
+                  </class></classes></package></packages>
+                </coverage>
+                """;
+            const string lcov = """
+                TN:
+                SF:coverage-fixture-private
+                DA:1,1
+                LF:1
+                LH:1
+                BRDA:1,0,0,1
+                BRDA:1,0,1,0
+                BRF:2
+                BRH:1
+                end_of_record
+                """;
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+            writer.Write("WDTEST\u0001"u8);
+            writer.Write((byte)0);
+            writer.Write(tests.Length);
+            writer.Write(tests);
+            writer.Write((byte)0);
+            writer.Write(dotnet ? (byte)2 : (byte)1);
+            var member = Encoding.UTF8.GetBytes(dotnet ? cobertura : lcov);
+            for (var index = 0; index < (dotnet ? 2 : 1); index++)
+            {
+                writer.Write(member.Length);
+                writer.Write(member);
+            }
+            writer.Flush();
+            return stream.ToArray();
         }
 
         private static byte[] TrxBundle()

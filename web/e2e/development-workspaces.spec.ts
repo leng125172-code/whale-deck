@@ -56,6 +56,7 @@ async function fixture(page: Page, developer = true) {
     previewOrigin: '',
     developer,
     reportAllowed: true,
+    reportJson: json,
     badDigest: false,
     registered: false,
     allocated: false,
@@ -147,7 +148,7 @@ async function fixture(page: Page, developer = true) {
       if (suffix.startsWith(`/${id}/runs/${runId}/report/`)) {
         if (!state.reportAllowed) return fulfill({ code: 'WORKSPACE_REPORT_READER_REQUIRED' }, 403)
         const isJson = suffix.endsWith('/json')
-        const body = isJson ? json : markdown
+        const body = isJson ? state.reportJson : markdown
         const hash = state.badDigest
           ? '0'.repeat(64)
           : createHash('sha256').update(body).digest('hex')
@@ -800,6 +801,53 @@ test('guards the workspace and verifies delegated report downloads on a narrow v
   await page.getByRole('button', { name: '下载 Markdown' }).click()
   await expect(page.getByText(/当前账号没有这项开发空间权限/)).toBeVisible()
   await expect(page.getByText('运行结论')).toHaveCount(0)
+})
+
+test('shows coverage for a failed run and distinguishes an absent collector', async ({ page }) => {
+  const state = await fixture(page)
+  state.reportJson = JSON.stringify({
+    ...report,
+    outcome: 'Failed',
+    exitCode: 1,
+    steps: [
+      {
+        ...report.steps[0],
+        outcome: 'Failed',
+        exitCode: 1,
+        tests: [
+          {
+            artifactId: id,
+            format: 'Lcov',
+            integrity: 'Matched',
+            collection: 'Present',
+            result: {
+              state: 'Parsed',
+              counts: null,
+              coverage: { lines: { covered: 2, total: 3 }, branches: null },
+            },
+          },
+        ],
+      },
+    ],
+  })
+  await page.goto(reportUrl)
+  await expect(page.getByText('行覆盖 2/3 · 分支覆盖 无可测量项')).toBeVisible()
+  const present = JSON.parse(state.reportJson)
+  present.steps[0].key = 'dotnet-test'
+  present.steps[0].tests = [
+    {
+      artifactId: id,
+      format: 'Cobertura',
+      integrity: 'Missing',
+      collection: 'Missing',
+      result: null,
+    },
+  ]
+  state.reportJson = JSON.stringify(present)
+  await page.reload()
+  const missing = page.locator('.report-test').filter({ hasText: 'Cobertura' })
+  await expect(missing.getByText('缺失', { exact: true }).first()).toBeVisible()
+  await expect(missing.getByText(/行覆盖/)).toHaveCount(0)
 })
 
 const sourcePath = `${workspacePath}/${id}/source`

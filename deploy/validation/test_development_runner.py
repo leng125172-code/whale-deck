@@ -350,6 +350,53 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(b'first', alpha.read_bytes())
 
     @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
+    def test_coverage_collection_binds_both_groups_and_preserves_independent_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'output'
+            run = Path(temporary) / 'run'
+            output.mkdir()
+            run.mkdir()
+            with self.driver.absolute(output) as slot, self.driver.absolute(run) as destination:
+                def capture(format_name, expected):
+                    manifest = runner.seal_report(self.driver, slot, destination, (format_name, 'coverage'))
+                    report = run / runner.REPORT
+                    self.assertEqual(expected, report.read_bytes())
+                    self.assertEqual({'format': format_name, 'state': 'Present', 'size': len(expected),
+                                      'sha256': hashlib.sha256(expected).hexdigest()}, manifest)
+                    report.unlink()
+
+                def member(path, content):
+                    path.write_bytes(content)
+                    os.chown(path, runner.RUN_UID, runner.RUN_UID)
+
+                header = b'WDTEST\x01'
+                tests = struct.pack('<BI', 0, 1) + b'J'
+                coverage = bytes((0, 1)) + struct.pack('<I', 1) + b'L'
+                member(output / 'tests.xml', b'J')
+                member(output / 'coverage.lcov', b'L')
+                capture('JUnit', header + tests + coverage)
+                (output / 'tests.xml').unlink()
+                capture('JUnit', header + struct.pack('<BI', 1, 0) + coverage)
+
+                member(output / 'tests_a.trx', b'T')
+                trx = b'WDTRX\x01' + struct.pack('<II', 1, 1) + b'T'
+                tests = struct.pack('<BI', 0, len(trx)) + trx
+                folder = output / '539dc038-d289-435c-9342-c0f7f9ff10fd'
+                folder.mkdir()
+                os.chown(folder, runner.RUN_UID, runner.RUN_UID)
+                report = folder / 'coverage.cobertura.xml'
+                member(report, b'C')
+                coverage = bytes((0, 1)) + struct.pack('<I', 1) + b'C'
+                capture('Trx', header + tests + coverage)
+                with patch.object(runner, 'REPORT_LIMIT', len(header + tests + coverage) - 1):
+                    capture('Trx', header + tests + bytes((3, 0)))
+                report.unlink()
+                report.symlink_to(output / 'coverage.lcov')
+                capture('Trx', header + tests + bytes((2, 0)))
+                report.unlink()
+                capture('Trx', header + tests + bytes((1, 0)))
+
+    @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
     def test_report_slot_refuses_indirection_and_seals_only_bounded_workload_output(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

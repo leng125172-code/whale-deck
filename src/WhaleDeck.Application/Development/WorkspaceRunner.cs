@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Development;
 
 public sealed record WorkspaceRunCommand(Guid RunId, string Runtime, string[] Arguments, int CpuMillis, int MemoryMiB, int DeadlineSeconds,
-    bool RequireControl = false, int? ReportRetentionDays = null, bool UseSharedBudget = false);
+    bool RequireControl = false, int? ReportRetentionDays = null, bool UseSharedBudget = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool UseCoverage = false);
 public sealed record WorkspaceRunnerArtifact(WorkspaceTestFormat Format, string State, int Size, string Sha256);
 public sealed record WorkspaceRunnerReceipt(Guid RunId, string RequestSha256, string Status, int? RuntimeExitCode,
     WorkspaceRunnerArtifact? TestReport = null);
@@ -16,6 +18,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 public interface IWorkspaceRunnerGateway
 {
     Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(false);
     Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token);

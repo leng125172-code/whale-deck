@@ -41,6 +41,9 @@ public sealed record WorkspaceReportStep(
     Guid StepId, string Key, WorkspaceRunOutcome Outcome, DateTimeOffset? StartedAtUtc,
     DateTimeOffset? FinishedAtUtc, int? ExitCode, ImmutableArray<WorkspaceReportTest> Tests)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CollectionSha256 { get; init; }
+
     public decimal? DurationMilliseconds => StartedAtUtc is { } start && FinishedAtUtc is { } end
         ? (decimal)(end - start).Ticks / TimeSpan.TicksPerMillisecond : null;
 }
