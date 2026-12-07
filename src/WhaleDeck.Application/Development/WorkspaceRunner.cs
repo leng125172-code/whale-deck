@@ -40,7 +40,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 }
 
 public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
-    bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false);
+    bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false, bool PythonTests = false);
 
 public interface IWorkspaceRunnerGateway
 {
@@ -59,7 +59,8 @@ public interface IWorkspaceRunnerGateway
             _ => false
         };
         var dependencyLocks = source && await SupportsDependencyLocksAsync(token);
-        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks);
+        var pythonTests = input is { Runtime: "python", Task: "test" } && await SupportsPythonTestsAsync(token);
+        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks, pythonTests);
     }
 
 
@@ -70,6 +71,7 @@ public interface IWorkspaceRunnerGateway
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsPythonTestsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(false);
     Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,

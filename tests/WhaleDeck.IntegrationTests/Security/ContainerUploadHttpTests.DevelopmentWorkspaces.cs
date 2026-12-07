@@ -27,7 +27,9 @@ public sealed partial class ContainerUploadHttpTests
             ["DevelopmentWorkspaces:Runtimes:dotnet:Version"] = "10.0.402",
             ["DevelopmentWorkspaces:Runtimes:dotnet:Image"] = "mcr.microsoft.com/dotnet/sdk@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa",
             ["DevelopmentWorkspaces:Runtimes:node:Version"] = "24.15.0",
-            ["DevelopmentWorkspaces:Runtimes:node:Image"] = "docker.io/library/node@sha256:152aceace5c03e2597988763165ee33e3fd3633636db0fc983cd2e126b02cfde"
+            ["DevelopmentWorkspaces:Runtimes:node:Image"] = "docker.io/library/node@sha256:152aceace5c03e2597988763165ee33e3fd3633636db0fc983cd2e126b02cfde",
+            ["DevelopmentWorkspaces:Runtimes:python:Version"] = "3.13.18-pytest9.2.0",
+            ["DevelopmentWorkspaces:Runtimes:python:Image"] = "whaledeck/python-test@sha256:a10794623a496700504fa58c137b88217d3a79cf35c944628657ae1a224bc1ed"
         }).Build();
         var policy = configuration.GetSection("DevelopmentWorkspaces").Get<WorkspaceRegistrationPolicy>()!;
         DevelopmentWorkspaces.ValidatePolicy(policy);
@@ -54,8 +56,8 @@ public sealed partial class ContainerUploadHttpTests
         var developerToken = await Csrf(developer);
         var strangerToken = await Csrf(stranger);
         var manifest = await developer.GetFromJsonAsync<WorkspaceCatalog>(path + "/catalog");
-        Assert.Equal(2, manifest!.Runtimes.Length);
-        var command = new WorkspaceRegistrationCommand("alpha", "qa-workspace-root", ["node", "dotnet"], new(1000, 1024, 2048));
+        Assert.Equal(3, manifest!.Runtimes.Length);
+        var command = new WorkspaceRegistrationCommand("alpha", "qa-workspace-root", ["node", "python", "dotnet"], new(1000, 1024, 2048));
         using (var denied = await Register(stranger, strangerToken, command, Guid.NewGuid()))
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         using (var unsafeRoot = await Register(admin, adminToken, command with { StorageRootId = "unapproved" }, Guid.NewGuid()))
@@ -78,7 +80,8 @@ public sealed partial class ContainerUploadHttpTests
         Assert.Equal(original.Workspace.EnvironmentSha256, duplicate.Workspace.EnvironmentSha256);
         Assert.Equal("Registered", original.Workspace.State);
         Assert.Collection(original.Workspace.Environment.Runtimes,
-            runtime => Assert.Equal("dotnet", runtime.Key), runtime => Assert.Equal("node", runtime.Key));
+            runtime => Assert.Equal("dotnet", runtime.Key), runtime => Assert.Equal("node", runtime.Key),
+            runtime => Assert.Equal("python", runtime.Key));
         using (var keyConflict = await Register(admin, adminToken, command with { Slug = "different" }, key))
             Assert.Equal(HttpStatusCode.Conflict, keyConflict.StatusCode);
         using (var slugConflict = await Register(developer, developerToken, command, Guid.NewGuid()))

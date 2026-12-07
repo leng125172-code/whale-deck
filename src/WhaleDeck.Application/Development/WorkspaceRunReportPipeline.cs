@@ -78,7 +78,7 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
         var artifactId = ScopedId(run.RunId, "test");
         var format = run.Task == "test" ? run.Runtime switch
         {
-            "node" => WorkspaceTestFormat.JUnit,
+            "node" or "python" => WorkspaceTestFormat.JUnit,
             "dotnet" => WorkspaceTestFormat.Trx,
             _ => throw new InvalidDataException("WORKSPACE_REPORT_FORMAT_INVALID")
         } : (WorkspaceTestFormat?)null;
@@ -87,7 +87,7 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
         string? collectionSha256 = null;
         if (format is { } testFormat)
         {
-            var coverageFormat = testFormat == WorkspaceTestFormat.Trx ? WorkspaceTestFormat.Cobertura : WorkspaceTestFormat.Lcov;
+            var coverageFormat = run.Runtime == "node" ? WorkspaceTestFormat.Lcov : WorkspaceTestFormat.Cobertura;
             var state = WorkspaceArtifactCollectionState.Unavailable;
             var coverageState = state;
             var coverageCount = 0;

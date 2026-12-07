@@ -502,6 +502,33 @@ public sealed class DevelopmentRunnerRpcTests
         Assert.Equal("JUnit", DevelopmentRunnerBinding.ReportFormat(request));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PythonTestsUseTheBoundPytestReportCommand(bool coverage)
+    {
+        var environment = new WorkspaceEnvironment(1, [new("python", "3.13.18", "registry.example/python@sha256:" + new string('d', 64))]);
+        var environmentJson = DevelopmentWorkspaces.EncodeEnvironment(environment);
+        var workspace = new WorkspaceDefinition(Guid.NewGuid(), "workspace", Actor.Subject, "nvme-main", WorkspaceStorageAllocation.Allocated,
+            2, new(1000, 1024, 1024), environment, DevelopmentRunnerBinding.Digest(environmentJson), DateTimeOffset.UtcNow);
+        var command = WorkspaceRuns.BindCommand(Guid.NewGuid(), workspace, new("python", "test"), 14,
+            useCoverage: coverage, captureSource: true, captureDiagnostics: true);
+        var request = new WorkspaceRunRequest
+        {
+            RunId = command.RunId.ToString("N"), Runtime = command.Runtime, EnvironmentJson = environmentJson,
+            CpuMillis = 1000, MemoryMib = 1024, DeadlineSeconds = 180, CaptureSource = true, CaptureDiagnostics = true,
+            Storage = new() { StorageRootId = workspace.StorageRootId, WorkspaceId = workspace.Id.ToString("D"),
+                EnvironmentSha256 = workspace.EnvironmentSha256, DiskMib = 1024, ActorSubject = Actor.Subject, TraceId = Actor.TraceId }
+        };
+        request.Argv.AddRange(command.Arguments);
+        Assert.True(DevelopmentRunnerBinding.IsValid(request));
+        Assert.Equal(coverage, DevelopmentRunnerBinding.IsCoverage(request));
+        Assert.Equal("JUnit", DevelopmentRunnerBinding.ReportFormat(request));
+        request.Argv.Add("--collect-only");
+        Assert.False(DevelopmentRunnerBinding.IsValid(request));
+        Assert.Null(DevelopmentRunnerBinding.ReportFormat(request));
+    }
+
     private static Metadata Headers(string value) => new() { { "x-whaledeck-capability", value } };
 
     [Theory]

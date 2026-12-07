@@ -63,6 +63,7 @@ async function fixture(page: Page, developer = true) {
     ideOrigin: null as string | null,
     ideAction: null as string | null,
     ideRuntime: false,
+    pythonRuntime: false,
     queued: false,
     canceled: false,
     loseQueueReply: true,
@@ -99,8 +100,14 @@ async function fixture(page: Page, developer = true) {
     },
   }
   const runtime = { key: 'node', version: '22', image: 'registry.example/node@sha256:' + digest }
+  const testRuntime = () =>
+    state.pythonRuntime
+      ? { key: 'python', version: '3.13', image: 'registry.example/python@sha256:' + digest }
+      : runtime
   const workspaceTask = () =>
-    state.ideRuntime ? { runtime: 'code-server', task: 'ide' } : { runtime: 'node', task: 'test' }
+    state.ideRuntime
+      ? { runtime: 'code-server', task: 'ide' }
+      : { runtime: testRuntime().key, task: 'test' }
   const budget = { cpuMillis: 500, memoryMiB: 512, diskMiB: 1024 }
   const workspace = () => ({
     id,
@@ -122,7 +129,7 @@ async function fixture(page: Page, developer = true) {
               image: 'registry.example/code-server@sha256:' + digest,
             },
           ]
-        : [runtime],
+        : [testRuntime()],
     },
     environmentSha256: digest,
   })
@@ -808,6 +815,14 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
   expect(bundle.suggestedFilename()).toBe(`workspace-run-${runId}-diagnostics.zip`)
   expect(await readFile((await bundle.path())!)).toEqual(sampleZip(0x44))
   await page.screenshot({ path: info.outputPath('workspace-report-desktop.png') })
+
+  state.pythonRuntime = true
+  state.queued = state.canceled = false
+  await page.goto(`${workspacePath}/${id}/runs`)
+  await expect(page.getByRole('main').getByText('Python 测试', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '提交运行' }).click()
+  await expect(page.getByText('python · test', { exact: true })).toBeVisible()
+  expect(state.queueKeys).toHaveLength(3)
 })
 
 test('guards the workspace and verifies delegated report downloads on a narrow viewport', async ({

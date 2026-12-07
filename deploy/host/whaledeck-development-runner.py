@@ -81,11 +81,14 @@ DIAGNOSTIC_RESOURCE_FIELDS = {
     'memory.peak': {'bytes'},
 }
 DIAGNOSTIC_RESOURCES = {f'{file}:{key}' for file, keys in DIAGNOSTIC_RESOURCE_FIELDS.items() for key in keys}
+PYTHON_REPORT_COMMAND = ['/usr/local/bin/python3', '-I', '-B', '-m', 'pytest', '-p', 'no:cacheprovider', '-o',
+                         'pythonpath=.', '--junitxml=' + REPORT_SLOT + '/tests.xml']
 REPORT_COMMANDS = {
     'node': (['/usr/local/bin/node', '--test', '--test-reporter=junit',
               '--test-reporter-destination=' + REPORT_SLOT + '/tests.xml'], 'JUnit', 'tests.xml'),
     'dotnet': (['/usr/share/dotnet/dotnet', 'test', '--results-directory', REPORT_SLOT,
                 '--logger', 'trx;LogFileName=tests.trx'], 'Trx', 'tests.trx'),
+    'python': (PYTHON_REPORT_COMMAND, 'JUnit', 'tests.xml'),
 }
 TRX_BUNDLE_COMMAND = ['/usr/share/dotnet/dotnet', 'test', '--results-directory', REPORT_SLOT,
                       '--logger', 'trx;LogFilePrefix=tests', '-maxcpucount:1',
@@ -95,6 +98,8 @@ COVERAGE_COMMANDS = {
              '--test-reporter-destination=' + REPORT_SLOT + '/tests.xml', '--test-reporter=lcov',
              '--test-reporter-destination=' + REPORT_SLOT + '/coverage.lcov'],
     'dotnet': [*TRX_BUNDLE_COMMAND, '--collect', 'XPlat Code Coverage'],
+    'python': [*PYTHON_REPORT_COMMAND, '--cov=.', '--cov-branch', '--cov-config=/dev/null',
+               '--cov-report=xml:' + REPORT_SLOT + '/coverage.cobertura.xml'],
 }
 NODE_STACK_REPORTER = ['--test-reporter=spec', '--test-reporter-destination=stderr']
 KEY = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
@@ -192,6 +197,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if request.get('captureDiagnosticLocations') and (not request.get('captureDiagnostics') or selected != 'dotnet'):
         refuse('REQUEST_INVALID')
     if request.get('captureDependencyLocks') and not request.get('captureSource'):
+        refuse('REQUEST_INVALID')
+    if selected == 'python' and report_spec(request) is None:
         refuse('REQUEST_INVALID')
     if (request.get('captureSource') or request.get('captureDiagnostics')) and report_spec(request) is None and (
             selected != 'dotnet' or request['argv'] != ['/usr/share/dotnet/dotnet', 'build']):
@@ -328,7 +335,7 @@ def report_spec(request):
             return 'JUnit', 'coverage'
         return spec[1:] if request['argv'] == [*spec[0], *NODE_STACK_REPORTER] else None
     if spec is not None and request['argv'] == COVERAGE_COMMANDS[request['runtime']]:
-        return spec[1], 'coverage'
+        return spec[1], 'python-coverage' if request['runtime'] == 'python' else 'coverage'
     if request['runtime'] == 'dotnet' and request['argv'] == TRX_BUNDLE_COMMAND:
         return 'Trx', None
     if request['runtime'] == 'dotnet' and request['argv'] == [
@@ -396,9 +403,10 @@ def copy_test_reports(driver, output, name, target):
         copy_report(driver, output, member, target.write, REPORT_LIMIT - target.tell(), bundle=True)
 
 
-def copy_coverage_reports(driver, output, format_name, target):
+def copy_coverage_reports(driver, output, format_name, target, *, python=False):
     if format_name == 'JUnit':
-        copy_report(driver, output, 'coverage.lcov', target.write, REPORT_LIMIT - target.tell(), bundle=True)
+        filename = 'coverage.cobertura.xml' if python else 'coverage.lcov'
+        copy_report(driver, output, filename, target.write, REPORT_LIMIT - target.tell(), bundle=True)
         return 1
     folders = []
     with os.scandir(output) as entries:
@@ -436,7 +444,7 @@ def collection_failure(error):
     return 'Unavailable'
 
 
-def copy_coverage_collection(driver, output, format_name, target):
+def copy_coverage_collection(driver, output, format_name, target, *, python=False):
     # Both groups share one signed transfer. Individual failures leave the
     # other group's verified bytes intact.
     target.write(COVERAGE_MAGIC)
@@ -461,7 +469,7 @@ def copy_coverage_collection(driver, output, format_name, target):
     coverage_start = target.tell()
     coverage_state = 'Present'
     try:
-        count = copy_coverage_reports(driver, output, format_name, target)
+        count = copy_coverage_reports(driver, output, format_name, target, python=python)
     except (OSError, ReportCollectionError) as error:
         coverage_state = collection_failure(error)
         count = 0
@@ -481,8 +489,8 @@ def seal_report(driver, output, directory, spec):
     try:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
         with os.fdopen(os.open(staging, flags, 0o600, dir_fd=directory), 'w+b') as target:
-            if name == 'coverage':
-                copy_coverage_collection(driver, output, format_name, target)
+            if name in ('coverage', 'python-coverage'):
+                copy_coverage_collection(driver, output, format_name, target, python=name == 'python-coverage')
             else:
                 copy_test_reports(driver, output, name, target)
             count = target.tell()
@@ -1176,6 +1184,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                     'source': os.path.join(os.readlink(f'/proc/self/fd/{bundle}'), 'test-output'),
                     'options': ['bind', 'rw', 'nosuid', 'nodev', 'noexec', 'rprivate'],
                 })
+                if spec == ('JUnit', 'python-coverage'):
+                    config['process']['env'].append('COVERAGE_FILE=' + REPORT_SLOT + '/.coverage')
             if cgroup_parent:
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
             diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,

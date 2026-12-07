@@ -46,6 +46,12 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         ["/usr/share/dotnet/dotnet", "test", "--results-directory", "/tmp/whaledeck-results", "--logger", "trx;LogFileName=tests.trx"];
     private static readonly string[] LegacyDotnetTestArguments =
         [.. DotnetTestArguments[..2], "--no-restore", .. DotnetTestArguments[2..]];
+    private static readonly string[] PythonTestArguments =
+        ["/usr/local/bin/python3", "-I", "-B", "-m", "pytest", "-p", "no:cacheprovider", "-o", "pythonpath=.",
+            "--junitxml=/tmp/whaledeck-results/tests.xml"];
+    private static readonly string[] PythonCoverageArguments =
+        [.. PythonTestArguments, "--cov=.", "--cov-branch", "--cov-config=/dev/null",
+            "--cov-report=xml:/tmp/whaledeck-results/coverage.cobertura.xml"];
 
     public Task<WorkspaceRunView> EnqueueAsync(TerminalActor actor, Guid id, Guid key, WorkspaceRunInput input, CancellationToken token) =>
         EnqueueCoreAsync(actor, id, key, input, token);
@@ -70,6 +76,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             !workspace.Environment.Runtimes.Any(pin => pin.Key == input.Runtime))
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
         var features = runner is null ? default : await runner.GetFeaturesAsync(input, token);
+        if (input.Runtime == "python" && !features.PythonTests)
+            throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
         var coverage = input.Task == "test" && features.Coverage;
         var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && features.TrxBundle;
         return await queue.EnqueueAsync(workspace, actor, key, input, token, features.SharedBudget, desktop, bundle, coverage,
@@ -112,7 +120,10 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     public async Task<string[]> ListDesktopTestRuntimesAsync(TerminalActor actor, Guid id, CancellationToken token)
     {
         var workspace = await RequireAsync(actor, id, token);
-        return workspace.Environment.Runtimes.Where(pin => pin.Key is "node" or "dotnet").Select(pin => pin.Key).ToArray();
+        var python = workspace.Environment.Runtimes.Any(pin => pin.Key == "python") && runner is not null &&
+            (await runner.GetFeaturesAsync(new("python", "test"), token)).PythonTests;
+        return workspace.Environment.Runtimes.Where(pin => pin.Key is "node" or "dotnet" || python && pin.Key == "python")
+            .Select(pin => pin.Key).ToArray();
     }
 
     internal async Task<WorkspaceDefinition> RequireAsync(TerminalActor actor, Guid id, CancellationToken token)
@@ -148,6 +159,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         bool nodeStackFrames = false) =>
         (input.Runtime, input.Task) switch
     {
+        ("python", "test") => useCoverage ? [.. PythonCoverageArguments] : [.. PythonTestArguments],
         ("dotnet", "test") when useCoverage => [.. DotnetBundleArguments, "--collect", "XPlat Code Coverage"],
         ("node", "test") => NodeTestArguments(useCoverage, nodeStackFrames),
         ("dotnet", "build") => ["/usr/share/dotnet/dotnet", "build"],
@@ -182,6 +194,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         {
             { Runtime: "node", Task: "test" } => command.Arguments.SequenceEqual(
                 Arguments(input, useCoverage: command.UseCoverage, nodeStackFrames: command.CaptureStackFrames)),
+            { Runtime: "python", Task: "test" } => command.Arguments.SequenceEqual(Arguments(input, useCoverage: command.UseCoverage)),
             { Runtime: "dotnet", Task: "build" } => !command.UseCoverage && command.Arguments.SequenceEqual(Arguments(input)),
             { Runtime: "dotnet", Task: "test" } when command.UseCoverage =>
                 command.Arguments.SequenceEqual(Arguments(input, useCoverage: true)),
@@ -191,9 +204,13 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         };
         if (!approved) return null;
 
-        var tool = run.Runtime == "dotnet"
-            ? FormattableString.Invariant($"DOTNET_PROCESSOR_COUNT={(command.CpuMillis + 999) / 1000} dotnet")
-            : "node";
+        var tool = run.Runtime switch
+        {
+            "dotnet" => FormattableString.Invariant($"DOTNET_PROCESSOR_COUNT={(command.CpuMillis + 999) / 1000} dotnet"),
+            "python" when command.UseCoverage => "COVERAGE_FILE=\"$wd_result_dir/.coverage\" python3",
+            "python" => "python3",
+            _ => "node"
+        };
         var invocation = tool + " " + string.Join(' ', command.Arguments.Skip(1).Select(ShellArgument));
         var script = run.Task == "test"
             ? "(\n  set -e\n  wd_result_dir=\"$(mktemp -d)\"\n  printf '%s\\n' \"$wd_result_dir\"\n  " + invocation + "\n)"
@@ -205,6 +222,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             "/tmp/whaledeck-results" => "\"$wd_result_dir\"",
             "--test-reporter-destination=/tmp/whaledeck-results/tests.xml" => "--test-reporter-destination=\"$wd_result_dir/tests.xml\"",
             "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov" => "--test-reporter-destination=\"$wd_result_dir/coverage.lcov\"",
+            "--junitxml=/tmp/whaledeck-results/tests.xml" => "--junitxml=\"$wd_result_dir/tests.xml\"",
+            "--cov-report=xml:/tmp/whaledeck-results/coverage.cobertura.xml" => "--cov-report=xml:\"$wd_result_dir/coverage.cobertura.xml\"",
             _ when argument.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '=') => argument,
             _ => "'" + argument.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'"
         };

@@ -53,6 +53,10 @@ const tasks = computed(() =>
   (workspace.value?.environment.runtimes ?? []).flatMap((pin) => {
     if (pin.key === 'node')
       return [{ key: 'node-test', label: 'Node 测试', input: { runtime: 'node', task: 'test' } }]
+    if (pin.key === 'python')
+      return [
+        { key: 'python-test', label: 'Python 测试', input: { runtime: 'python', task: 'test' } },
+      ]
     if (pin.key === 'dotnet')
       return [
         { key: 'dotnet-build', label: '.NET 构建', input: { runtime: 'dotnet', task: 'build' } },

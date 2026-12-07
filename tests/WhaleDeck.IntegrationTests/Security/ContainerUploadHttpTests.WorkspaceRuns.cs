@@ -297,8 +297,16 @@ public sealed partial class ContainerUploadHttpTests
         runner.SourceEnabled = true;
         runner.DiagnosticsEnabled = true;
         runner.DependencyLocksEnabled = true;
+        using (var unsupported = await Enqueue(developer, csrf, new WorkspaceRunInput("python", "test"), Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.Conflict, unsupported.StatusCode);
+        runner.PythonTestsEnabled = true;
         using var ordinary = await original.Client("ordinary-subject", false, TimeSpan.FromHours(1));
-        foreach (var (runtime, coverageFormat) in new[] { ("node", "Lcov"), ("dotnet", "Cobertura") })
+        foreach (var (runtime, coverageFormat, coverageCommand) in new[]
+        {
+            ("node", "Lcov", "--test-reporter=lcov"),
+            ("dotnet", "Cobertura", "--collect 'XPlat Code Coverage'"),
+            ("python", "Cobertura", "--cov-report=xml:\"$wd_result_dir/coverage.cobertura.xml\"")
+        })
         {
             using var coverageQueued = await Enqueue(developer, csrf, new WorkspaceRunInput(runtime, "test"), Guid.NewGuid());
             var coverageRun = await Accepted(coverageQueued);
@@ -325,7 +333,7 @@ public sealed partial class ContainerUploadHttpTests
             var script = Assert.IsType<string>(reproduction.GetProperty("script").GetString());
             Assert.Contains("wd_result_dir=\"$(mktemp -d)\"", script);
             Assert.DoesNotContain("/tmp/whaledeck-results", script);
-            Assert.Contains(runtime == "node" ? "--test-reporter=lcov" : "--collect 'XPlat Code Coverage'", script);
+            Assert.Contains(coverageCommand, script);
             var observed = reportJson.GetProperty("diagnostics").GetProperty("observations");
             Assert.Equal(2_000_000, observed.GetProperty("outputBytes").GetInt64());
             Assert.True(observed.GetProperty("scanLimited").GetBoolean());
@@ -342,13 +350,18 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Equal(10, frame.GetProperty("line").GetInt32());
                 Assert.False(frame.TryGetProperty("column", out _));
             }
-            else
+            else if (runtime == "node")
             {
                 Assert.False(observed.TryGetProperty("locations", out _));
                 var frame = observed.GetProperty("stackFrames").GetProperty("items")[0];
                 Assert.Equal("src/测试.mjs", frame.GetProperty("file").GetString());
                 Assert.Equal(7, frame.GetProperty("line").GetInt32());
                 Assert.Equal(12, frame.GetProperty("column").GetInt32());
+            }
+            else
+            {
+                Assert.False(observed.TryGetProperty("locations", out _));
+                Assert.False(observed.TryGetProperty("stackFrames", out _));
             }
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
@@ -363,7 +376,7 @@ public sealed partial class ContainerUploadHttpTests
             var step = reportJson.GetProperty("steps")[0];
             Assert.Equal(64, step.GetProperty("collectionSha256").GetString()!.Length);
             var covered = step.GetProperty("tests");
-            Assert.Equal(runtime == "node" ? 2 : 3, covered.GetArrayLength());
+            Assert.Equal(runtime == "dotnet" ? 3 : 2, covered.GetArrayLength());
             Assert.Equal("Parsed", covered[0].GetProperty("result").GetProperty("state").GetString());
             foreach (var item in covered.EnumerateArray().Skip(1))
             {
@@ -395,7 +408,7 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Contains("src/源码.cs:21:4", markdown);
                 Assert.Contains("src/Case.cs:10", markdown);
             }
-            else Assert.Contains("src/测试.mjs:7:12", markdown);
+            else if (runtime == "node") Assert.Contains("src/测试.mjs:7:12", markdown);
             Assert.DoesNotContain("coverage-fixture-private", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
@@ -430,6 +443,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-reproduction-real-http-postgres-export");
         Console.WriteLine("INBOX_PHASE=workspace-runtime-pins-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-dependency-locks-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-python-pytest-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -514,6 +528,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool SourceEnabled { get; set; }
         public bool DiagnosticsEnabled { get; set; }
         public bool DependencyLocksEnabled { get; set; }
+        public bool PythonTestsEnabled { get; set; }
         public bool OmitDiagnostics { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
@@ -538,6 +553,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(DependencyLocksEnabled);
 
+        public Task<bool> SupportsPythonTestsAsync(CancellationToken token) => Task.FromResult(PythonTestsEnabled);
+
         public Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(CoverageEnabled);
 
         public Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(TrxBundleEnabled);
@@ -559,6 +576,12 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Contains("trx;LogFilePrefix=tests", command.Arguments);
                 Assert.Contains("-p:TestTfmsInParallel=false", command.Arguments);
                 Assert.Equal(command.UseCoverage, command.Arguments.Contains("XPlat Code Coverage"));
+            }
+            else if (command.Runtime == "python")
+            {
+                Assert.Equal(["/usr/local/bin/python3", "-I", "-B", "-m", "pytest"], command.Arguments[..5]);
+                Assert.Contains("--junitxml=/tmp/whaledeck-results/tests.xml", command.Arguments);
+                Assert.Equal(command.UseCoverage, command.Arguments.Contains("--cov-report=xml:/tmp/whaledeck-results/coverage.cobertura.xml"));
             }
             else if (command.UseCoverage)
             {
@@ -666,7 +689,7 @@ public sealed partial class ContainerUploadHttpTests
             writer.Write(tests);
             writer.Write((byte)0);
             writer.Write(dotnet ? (byte)2 : (byte)1);
-            var member = Encoding.UTF8.GetBytes(dotnet ? cobertura : lcov);
+            var member = Encoding.UTF8.GetBytes(command.Runtime == "node" ? lcov : cobertura);
             for (var index = 0; index < (dotnet ? 2 : 1); index++)
             {
                 writer.Write(member.Length);

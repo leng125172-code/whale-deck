@@ -13,7 +13,7 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
         {
             AgentVersion = typeof(AgentGrpcService).Assembly.GetName().Version?.ToString() ?? "0.1.0",
             ProtocolMajor = 1,
-            ProtocolMinor = DevelopmentRunnerBinding.DependencyLocksProtocolMinor,
+            ProtocolMinor = DevelopmentRunnerBinding.PythonTestsProtocolMinor,
             OperatingSystem = System.Runtime.InteropServices.RuntimeInformation.OSDescription
         };
         response.Capabilities.AddRange([
@@ -34,6 +34,7 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
             DevelopmentRunnerBinding.StackFramesCapability,
             DevelopmentRunnerBinding.NodeStackFramesCapability,
             DevelopmentRunnerBinding.DependencyLocksCapability,
+            DevelopmentRunnerBinding.PythonTestsCapability,
             DevelopmentLifecycleBinding.Capability,
             DevelopmentArchiveBinding.Capability,
             DevelopmentRetirementBinding.Capability,

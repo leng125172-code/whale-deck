@@ -39,6 +39,8 @@ For runner-managed IDE instances, configure a `ManagedTargets` entry under `Deve
 
 The [Python debugging image](../runtime-images/code-server-python/README.md), the [.NET debugging image](../runtime-images/code-server-dotnet/README.md), and the [Node.js debugging image](../runtime-images/code-server-node/README.md) are alternate `code-server` runtimes for Linux x86-64. Their recipes document build, offline import and runtime version selection. For a C# and Vue workspace, use the [combined .NET and Node.js image](../runtime-images/code-server-dotnet/README.md#use-net-and-nodejs-in-the-same-ide) to make both toolchains available in the same managed IDE.
 
+For managed pytest runs, import the [Python test image](../runtime-images/python-test/README.md) and register the `python` runtime separately in the workspace policy. The same workspace can also include its selected `code-server` IDE. Pytest tasks require Agent 1.92 and produce JUnit and Cobertura evidence.
+
 The [desktop VS Code extension](../local-ide/vscode/README.md) uses the same managed IDE run and HTTPS origin. The host installer supplies `whaledeck-local-ide` to the IDE workload. Start it in that workload before authorizing the extension from the run page. Desktop .NET debugging uses the pinned .NET Web IDE runtime and a project built with portable PDBs. Desktop Python debugging uses the pinned Python Web IDE runtime and its bundled debugpy.
 
 ```bash

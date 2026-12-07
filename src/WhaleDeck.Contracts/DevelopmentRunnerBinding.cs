@@ -25,6 +25,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint StackFramesProtocolMinor = 89;
     public const uint NodeStackFramesProtocolMinor = 90;
     public const uint DependencyLocksProtocolMinor = 91;
+    public const uint PythonTestsProtocolMinor = 92;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -40,6 +41,7 @@ public static partial class DevelopmentRunnerBinding
     public const string StackFramesCapability = "development.run.stack-frames";
     public const string NodeStackFramesCapability = "development.run.node-stack-frames";
     public const string DependencyLocksCapability = "development.run.dependency-locks";
+    public const string PythonTestsCapability = "development.run.python-tests";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -77,6 +79,12 @@ public static partial class DevelopmentRunnerBinding
     private static readonly string[] NodeCoverageWithStackFrames = [.. NodeCoverage, .. NodeStackReporter];
     private static readonly string[] DotnetCoverage = [.. DotnetReportBundle, "--collect", "XPlat Code Coverage"];
     private static readonly string[] DotnetBuild = ["/usr/share/dotnet/dotnet", "build"];
+    private static readonly string[] PythonReport =
+        ["/usr/local/bin/python3", "-I", "-B", "-m", "pytest", "-p", "no:cacheprovider", "-o", "pythonpath=.",
+            "--junitxml=/tmp/whaledeck-results/tests.xml"];
+    private static readonly string[] PythonCoverage =
+        [.. PythonReport, "--cov=.", "--cov-branch", "--cov-config=/dev/null",
+            "--cov-report=xml:/tmp/whaledeck-results/coverage.cobertura.xml"];
 
     public static bool RequiresRestoreSupport(WorkspaceRunRequest request) => request.Runtime == "dotnet" &&
         (request.Argv.SequenceEqual(DotnetBuild) || request.Argv.SequenceEqual(DotnetReport) || IsTrxBundle(request) || IsCoverage(request));
@@ -88,6 +96,7 @@ public static partial class DevelopmentRunnerBinding
     {
         "node" => request.Argv.SequenceEqual(request.CaptureStackFrames ? NodeCoverageWithStackFrames : NodeCoverage),
         "dotnet" => request.Argv.SequenceEqual(DotnetCoverage),
+        "python" => request.Argv.SequenceEqual(PythonCoverage),
         _ => false
     };
 
@@ -115,6 +124,10 @@ public static partial class DevelopmentRunnerBinding
 
     public static bool SupportsDependencyLocks(CapabilitiesResponse value) => SupportsSource(value) &&
         value.ProtocolMinor >= DependencyLocksProtocolMinor && value.Capabilities.Contains(DependencyLocksCapability);
+
+    public static bool SupportsPythonTests(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
+        value.ProtocolMinor >= PythonTestsProtocolMinor && value.Capabilities.Contains(PythonTestsCapability) &&
+        value.Capabilities.Contains(ReportCapability) && value.Capabilities.Contains(ArtifactTransferCapability);
 
     public static bool SupportsCoverage(CapabilitiesResponse value) => SupportsTrxBundle(value) &&
         value.ProtocolMinor >= CoverageProtocolMinor && value.Capabilities.Contains(CoverageCapability);
@@ -158,6 +171,7 @@ public static partial class DevelopmentRunnerBinding
             request.CaptureStackFrames && !ValidStackFrameRequest(request) ||
             request.CaptureDependencyLocks && !request.CaptureSource ||
             request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
+            request.Runtime == "python" && ReportFormat(request) is null ||
             (request.CaptureSource || request.CaptureDiagnostics) && ReportFormat(request) is null &&
                 !(request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetBuild)))
             return false;
@@ -214,7 +228,8 @@ public static partial class DevelopmentRunnerBinding
 
     public static string? ReportFormat(WorkspaceRunRequest request)
     {
-        if (IsCoverage(request)) return request.Runtime == "node" ? "JUnit" : "Trx";
+        if (IsCoverage(request)) return request.Runtime == "dotnet" ? "Trx" : "JUnit";
+        if (request.Runtime == "python" && request.Argv.SequenceEqual(PythonReport)) return "JUnit";
         if (request.Runtime == "node" && request.Argv.SequenceEqual(
                 request.CaptureStackFrames ? NodeReportWithStackFrames : NodeReport)) return "JUnit";
         if (IsTrxBundle(request) || request.Runtime == "dotnet" &&

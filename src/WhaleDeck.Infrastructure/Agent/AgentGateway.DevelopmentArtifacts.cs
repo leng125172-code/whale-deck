@@ -88,6 +88,7 @@ public sealed partial class AgentGateway
             DevelopmentRunnerBinding.IsCoverage(run) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             run.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
             run.CaptureDependencyLocks && !DevelopmentRunnerBinding.SupportsDependencyLocks(caps) ||
+            run.Runtime == "python" && !DevelopmentRunnerBinding.SupportsPythonTests(caps) ||
             run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             run.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             run.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, run.Runtime))

@@ -26,7 +26,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps),
             (input.Runtime == "dotnet" || tests && input.Runtime == "node") &&
                 DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime),
-            reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps));
+            reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps),
+            input is { Runtime: "python", Task: "test" } && DevelopmentRunnerBinding.SupportsPythonTests(caps));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
@@ -111,6 +112,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             DevelopmentRunnerBinding.IsCoverage(request) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
             request.CaptureDependencyLocks && !DevelopmentRunnerBinding.SupportsDependencyLocks(caps) ||
+            request.Runtime == "python" && !DevelopmentRunnerBinding.SupportsPythonTests(caps) ||
             request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             request.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, request.Runtime) ||

@@ -9,7 +9,7 @@ const scheme = 'whaledeck-workspace'
 const reportScheme = 'whaledeck-workspace-report'
 const runIdPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 const reportPath = new RegExp('^/test-(' + runIdPattern + ')\\.json$')
-const runtimeNames = { node: 'Node.js', dotnet: '.NET' }
+const runtimeNames = { node: 'Node.js', dotnet: '.NET', python: 'Python' }
 const reportStates = { Available: 'Report ready', Pending: 'Report pending',
   ArtifactAttention: 'Artifact needs attention', Expired: 'Report expired' }
 
