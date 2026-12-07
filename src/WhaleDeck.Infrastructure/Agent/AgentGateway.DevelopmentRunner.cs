@@ -12,12 +12,18 @@ namespace WhaleDeck.Infrastructure.Agent;
 
 public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTestArtifactGateway
 {
-    public async Task<bool> SupportsSharedBudgetAsync(CancellationToken token)
+    public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSharedBudget, token);
+
+    public Task<bool> SupportsTrxBundleAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsTrxBundle, token);
+
+    private async Task<bool> SupportsRunnerCapabilityAsync(Func<CapabilitiesResponse, bool> supported, CancellationToken token)
     {
         try
         {
             var caps = await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
-            return DevelopmentRunnerBinding.SupportsSharedBudget(caps);
+            return supported(caps);
         }
         catch (RpcException) when (!token.IsCancellationRequested)
         {
@@ -64,6 +70,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         if (DevelopmentRunnerBinding.RequiresRestoreSupport(request) && !DevelopmentRunnerBinding.SupportsRestore(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.RestoreRequired);
         if (!DevelopmentRunnerBinding.IsSupported(caps, method) ||
+            DevelopmentRunnerBinding.IsTrxBundle(request) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
             command.RequireControl && !DevelopmentRunnerBinding.IsSupported(caps, DevelopmentRunnerBinding.Reclaim) ||
             DevelopmentRunnerBinding.ReportFormat(request) is not null &&

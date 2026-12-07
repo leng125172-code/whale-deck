@@ -14,6 +14,7 @@ import re
 import selectors
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import time
@@ -29,6 +30,9 @@ REPORT = 'test-report.xml'
 REPORT_RETIRED = 'test-report-retired.json'
 REPORT_RETIRE_STAGING = '.test-report-retirement-staging'
 REPORT_LIMIT = 16 * 1024 * 1024
+TRX_BUNDLE_MAGIC = b'WDTRX\x01'
+TRX_BUNDLE_MAX_FILES = 64
+REPORT_SLOT_MAX_ENTRIES = 1024
 REPORT_SLOT = '/tmp/whaledeck-results'
 DIAGNOSTICS = 'diagnostics.json'
 DIAGNOSTIC_SCAN_LIMIT = 1024 * 1024
@@ -38,6 +42,9 @@ REPORT_COMMANDS = {
     'dotnet': (['/usr/share/dotnet/dotnet', 'test', '--results-directory', REPORT_SLOT,
                 '--logger', 'trx;LogFileName=tests.trx'], 'Trx', 'tests.trx'),
 }
+TRX_BUNDLE_COMMAND = ['/usr/share/dotnet/dotnet', 'test', '--results-directory', REPORT_SLOT,
+                      '--logger', 'trx;LogFilePrefix=tests', '-maxcpucount:1',
+                      '-p:TestTfmsInParallel=false', '--disable-build-servers']
 KEY = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 VERSION = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,47}\Z')
 RUN_ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -152,6 +159,8 @@ def verify_work(driver, payload, proof):
 
 def report_spec(request):
     spec = REPORT_COMMANDS.get(request['runtime'])
+    if request['runtime'] == 'dotnet' and request['argv'] == TRX_BUNDLE_COMMAND:
+        return 'Trx', None
     if request['runtime'] == 'dotnet' and request['argv'] == [
             '/usr/share/dotnet/dotnet', 'test', '--no-restore', '--results-directory', REPORT_SLOT,
             '--logger', 'trx;LogFileName=tests.trx']:
@@ -163,41 +172,77 @@ def report_unavailable(spec):
     return {'format': spec[0], 'state': 'Unavailable'} if spec else None
 
 
+class ReportCollectionError(Exception):
+    pass
+
+
+def trx_report_names(output):
+    names = []
+    with os.scandir(output) as entries:
+        for index, entry in enumerate(entries):
+            if index >= REPORT_SLOT_MAX_ENTRIES:
+                raise ReportCollectionError('TooLarge')
+            if entry.name.startswith('tests_') and entry.name.endswith('.trx'):
+                names.append(entry.name)
+                if len(names) > TRX_BUNDLE_MAX_FILES:
+                    raise ReportCollectionError('TooLarge')
+    if not names:
+        raise FileNotFoundError
+    return sorted(names)
+
+
+def copy_report(driver, output, name, write, remaining, *, bundle):
+    entry = os.stat(name, dir_fd=output, follow_symlinks=False)
+    if not stat.S_ISREG(entry.st_mode):
+        raise ReportCollectionError('Rejected')
+    with driver.opened(output, name, READ) as source:
+        identity = os.fstat(source)
+        if (identity != entry or identity.st_uid != RUN_UID or identity.st_gid != RUN_UID
+                or identity.st_nlink != 1 or identity.st_size == 0):
+            raise ReportCollectionError('Rejected')
+        if identity.st_size + (4 if bundle else 0) > remaining:
+            raise ReportCollectionError('TooLarge')
+        if bundle:
+            write(struct.pack('<I', identity.st_size))
+        count = 0
+        while block := os.read(source, min(65536, identity.st_size + 1 - count)):
+            count += len(block)
+            if count > identity.st_size:
+                raise ReportCollectionError('Rejected')
+            write(block)
+        after = os.fstat(source)
+        if (count != identity.st_size or after.st_ctime_ns != identity.st_ctime_ns
+                or after.st_mtime_ns != identity.st_mtime_ns or after.st_size != identity.st_size):
+            raise ReportCollectionError('Rejected')
+
+
 def seal_report(driver, output, directory, spec):
-    """Copy one bounded regular file after the workload has stopped."""
+    """Copy the bounded report bytes after the workload has stopped."""
     format_name, name = spec
     result = {'format': format_name}
     staging = '.report-' + uuid.uuid4().hex
     try:
-        entry = os.stat(name, dir_fd=output, follow_symlinks=False)
-        if not stat.S_ISREG(entry.st_mode):
-            return dict(result, state='Rejected')
-        with driver.opened(output, name, READ) as source:
-            identity = os.fstat(source)
-            if (identity != entry or identity.st_uid != RUN_UID or identity.st_gid != RUN_UID
-                    or identity.st_nlink != 1 or identity.st_size == 0):
-                return dict(result, state='Rejected')
-            if identity.st_size > REPORT_LIMIT:
-                return dict(result, state='TooLarge')
-            digest = hashlib.sha256()
-            count = 0
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-            with os.fdopen(os.open(staging, flags, 0o600, dir_fd=directory), 'wb') as target:
-                while block := os.read(source, min(65536, identity.st_size + 1 - count)):
-                    count += len(block)
-                    if count > identity.st_size:
-                        return dict(result, state='Rejected')
-                    digest.update(block)
-                    target.write(block)
-                after = os.fstat(source)
-                if (count != identity.st_size or after.st_ctime_ns != identity.st_ctime_ns
-                        or after.st_mtime_ns != identity.st_mtime_ns or after.st_size != identity.st_size):
-                    return dict(result, state='Rejected')
-                target.flush()
-                os.fsync(target.fileno())
+        bundle = name is None
+        names = trx_report_names(output) if bundle else [name]
+        digest = hashlib.sha256()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        with os.fdopen(os.open(staging, flags, 0o600, dir_fd=directory), 'wb') as target:
+            def write(block):
+                digest.update(block)
+                target.write(block)
+
+            if bundle:
+                write(TRX_BUNDLE_MAGIC + struct.pack('<I', len(names)))
+            for member in names:
+                copy_report(driver, output, member, write, REPORT_LIMIT - target.tell(), bundle=bundle)
+            count = target.tell()
+            target.flush()
+            os.fsync(target.fileno())
         driver.files.exchange(directory, staging, directory, REPORT, 1)
         os.fsync(directory)
         return dict(result, state='Present', size=count, sha256=digest.hexdigest())
+    except ReportCollectionError as error:
+        return dict(result, state=str(error))
     except FileNotFoundError:
         return dict(result, state='Missing')
     except OSError as error:

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
@@ -29,6 +30,8 @@ public static class WorkspaceTestReports
     private const int MaxXmlDepth = 32;
     private const int MaxXmlNodes = 300_000;
     private const int MaxIssues = 100;
+    private const int MaxTrxBundleFiles = 64;
+    private static ReadOnlySpan<byte> TrxBundleMagic => "WDTRX\u0001"u8;
     private static readonly XNamespace TrxNamespace = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
 
     public static async Task<WorkspaceTestReport> AnalyzeAsync(
@@ -60,10 +63,35 @@ public static class WorkspaceTestReports
             return new(format, WorkspaceTestReportState.Unreadable, null);
         }
 
-        var digest = Convert.ToHexStringLower(SHA256.HashData(content.GetBuffer().AsSpan(0, (int)content.Length)));
+        var bytes = content.GetBuffer();
+        var length = (int)content.Length;
+        var digest = Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, length)));
         content.Position = 0;
         if (format == WorkspaceTestFormat.Lcov)
             return WorkspaceCoverageReports.ReadLcov(content, digest, cancellationToken);
+        try
+        {
+            if (format == WorkspaceTestFormat.Trx && bytes.AsSpan(0, length).StartsWith(TrxBundleMagic))
+                return AnalyzeTrxBundle(bytes, length, digest, cancellationToken);
+            var nodes = 0;
+            var root = ReadXml(content, cancellationToken, ref nodes);
+            if (root is null) return new(format, WorkspaceTestReportState.TooComplex, digest);
+            if (format == WorkspaceTestFormat.Cobertura)
+                return WorkspaceCoverageReports.ReadCobertura(root, digest, cancellationToken);
+            var observations = new Observations(cancellationToken);
+            var consistent = format == WorkspaceTestFormat.Trx
+                ? ReadTrx(root, observations, [])
+                : ReadJUnit(root, observations);
+            return Summarize(format, digest, observations, consistent);
+        }
+        catch (XmlException)
+        {
+            return new(format, WorkspaceTestReportState.Invalid, digest);
+        }
+    }
+
+    private static XElement? ReadXml(Stream content, CancellationToken token, ref int nodes)
+    {
         var settings = new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit,
@@ -72,50 +100,76 @@ public static class WorkspaceTestReports
             IgnoreProcessingInstructions = true,
             MaxCharactersInDocument = MaxArtifactBytes
         };
-        try
+        using (var check = XmlReader.Create(content, settings))
         {
-            content.Position = 0;
-            using (var check = XmlReader.Create(content, settings))
+            while (check.Read())
             {
-                var nodes = 0;
-                while (check.Read())
-                {
-                    if (check.NodeType != XmlNodeType.Element) continue;
-                    cancellationToken.ThrowIfCancellationRequested();
-                    nodes += 1 + check.AttributeCount;
-                    if (check.Depth >= MaxXmlDepth || nodes > MaxXmlNodes)
-                        return new(format, WorkspaceTestReportState.TooComplex, digest);
-                }
+                if (check.NodeType != XmlNodeType.Element) continue;
+                token.ThrowIfCancellationRequested();
+                nodes += 1 + check.AttributeCount;
+                if (check.Depth >= MaxXmlDepth || nodes > MaxXmlNodes)
+                    return null;
             }
-
-            content.Position = 0;
-            using var reader = XmlReader.Create(content, settings);
-            var root = XDocument.Load(reader).Root!;
-            if (format == WorkspaceTestFormat.Cobertura)
-                return WorkspaceCoverageReports.ReadCobertura(root, digest, cancellationToken);
-            var observations = new Observations(cancellationToken);
-            var consistent = format == WorkspaceTestFormat.Trx
-                ? ReadTrx(root, observations)
-                : ReadJUnit(root, observations);
-            var counts = observations.Counts;
-            var state = !consistent || counts.Other > 0 ? WorkspaceTestReportState.Inconsistent
-                : counts.Total == 0 ? WorkspaceTestReportState.NoCases : WorkspaceTestReportState.Parsed;
-            return new(format, state, digest, counts, observations.Issues.ToArray(), observations.IssuesTruncated);
         }
-        catch (XmlException)
-        {
-            return new(format, WorkspaceTestReportState.Invalid, digest);
-        }
+        content.Position = 0;
+        using var reader = XmlReader.Create(content, settings);
+        return XDocument.Load(reader).Root!;
     }
 
-    private static bool ReadTrx(XElement root, Observations observations)
+    private static WorkspaceTestReport AnalyzeTrxBundle(byte[] bytes, int length, string digest, CancellationToken token)
+    {
+        const WorkspaceTestFormat format = WorkspaceTestFormat.Trx;
+        var offset = TrxBundleMagic.Length;
+        var count = ReadBundleSize(bytes, length, ref offset);
+        if (count is < 1 or > MaxTrxBundleFiles)
+            return new(format, WorkspaceTestReportState.Invalid, digest);
+        var observations = new Observations(token);
+        var executions = new HashSet<Guid>();
+        var consistent = true;
+        var emptyMember = false;
+        var nodes = 0;
+        for (var member = 0; member < count; member++)
+        {
+            token.ThrowIfCancellationRequested();
+            var size = ReadBundleSize(bytes, length, ref offset);
+            if (size <= 0 || size > length - offset)
+                return new(format, WorkspaceTestReportState.Invalid, digest);
+            using var stream = new MemoryStream(bytes, offset, size, writable: false);
+            var root = ReadXml(stream, token, ref nodes);
+            if (root is null) return new(format, WorkspaceTestReportState.TooComplex, digest);
+            var before = observations.Counts.Total;
+            consistent &= ReadTrx(root, observations, executions);
+            emptyMember |= observations.Counts.Total == before;
+            offset += size;
+        }
+        return offset == length ? Summarize(format, digest, observations, consistent && (!emptyMember || observations.Counts.Total == 0))
+            : new(format, WorkspaceTestReportState.Invalid, digest);
+    }
+
+    private static int ReadBundleSize(byte[] bytes, int length, ref int offset)
+    {
+        if (length - offset < sizeof(int)) return -1;
+        var size = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, sizeof(int)));
+        offset += sizeof(int);
+        return size;
+    }
+
+    private static WorkspaceTestReport Summarize(WorkspaceTestFormat format, string digest, Observations observations, bool consistent)
+    {
+        var counts = observations.Counts;
+        var state = !consistent || counts.Other > 0 ? WorkspaceTestReportState.Inconsistent
+            : counts.Total == 0 ? WorkspaceTestReportState.NoCases : WorkspaceTestReportState.Parsed;
+        return new(format, state, digest, counts, observations.Issues.ToArray(), observations.IssuesTruncated);
+    }
+
+    private static bool ReadTrx(XElement root, Observations observations, HashSet<Guid> uniqueExecutions)
     {
         if (root.Name != TrxNamespace + "TestRun") throw new XmlException();
         var results = Single(root, TrxNamespace + "Results");
         var summary = Single(root, TrxNamespace + "ResultSummary");
         var counters = summary is null ? null : Single(summary, TrxNamespace + "Counters");
         var resultName = TrxNamespace + "UnitTestResult";
-        var uniqueExecutions = new HashSet<Guid>();
+        var before = observations.Counts;
         if (results is not null)
         {
             foreach (var test in results.Elements())
@@ -135,7 +189,9 @@ public static class WorkspaceTestReports
             }
         }
 
-        var counts = observations.Counts;
+        var after = observations.Counts;
+        var counts = new WorkspaceTestCounts(after.Passed - before.Passed, after.Failed - before.Failed,
+            after.Errors - before.Errors, after.Skipped - before.Skipped, after.Other - before.Other);
         // Nested TRX rollups require adapter-specific semantics. Do not count them as flat cases.
         return root.Descendants(resultName).Count() == counts.Total && counters is not null &&
             Matches(counters, "total", counts.Total, required: true) &&

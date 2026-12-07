@@ -210,6 +210,26 @@ public sealed class DevelopmentRunnerRpcTests
             Assert.True(await gateway.SupportsSharedBudgetAsync(timeout.Token));
             Assert.Equal(started, await gateway.StartAsync(Actor, workspace, shared, timeout.Token));
             Assert.Equal(beforeShared + 3, receiver.Calls);
+
+            var bundle = WorkspaceRuns.BindCommand(Guid.NewGuid(), dotnetWorkspace, new("dotnet", "test"), 14,
+                useSharedBudget: true, useTrxBundle: true);
+            var beforeBundle = receiver.Calls;
+            foreach (var (minor, enabled) in new[] { (83u, true), (84u, false) })
+            {
+                capabilities.Minor = minor;
+                capabilities.TrxBundleEnabled = enabled;
+                Assert.False(await gateway.SupportsTrxBundleAsync(timeout.Token));
+                var bundleUnavailable = await Assert.ThrowsAsync<WorkspaceRunnerException>(() =>
+                    gateway.StartAsync(Actor, dotnetWorkspace, bundle, timeout.Token));
+                Assert.Equal(WorkspaceRunnerFailure.Unsupported, bundleUnavailable.Failure);
+                Assert.Equal(beforeBundle, receiver.Calls);
+            }
+            capabilities.TrxBundleEnabled = true;
+            Assert.True(await gateway.SupportsTrxBundleAsync(timeout.Token));
+            var bundled = await gateway.StartAsync(Actor, dotnetWorkspace, bundle, timeout.Token);
+            Assert.Equal(WorkspaceTestFormat.Trx, bundled.TestReport!.Format);
+            Assert.True(DevelopmentRunnerBinding.IsTrxBundle(receiver.LastRequest!));
+            Assert.Equal(beforeBundle + 1, receiver.Calls);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -278,6 +298,7 @@ public sealed class DevelopmentRunnerRpcTests
         public bool RestoreEnabled { get; set; }
         public bool IdeEnabled { get; set; }
         public bool SharedBudgetEnabled { get; set; }
+        public bool TrxBundleEnabled { get; set; }
         public uint? Minor { get; set; }
 
         public override Task<CapabilitiesResponse> GetCapabilities(Google.Protobuf.WellKnownTypes.Empty request, ServerCallContext context)
@@ -293,6 +314,7 @@ public sealed class DevelopmentRunnerRpcTests
             if (RestoreEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.RestoreCapability);
             if (IdeEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.IdeCapability);
             if (SharedBudgetEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.SharedBudgetCapability);
+            if (TrxBundleEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.TrxBundleCapability);
             return Task.FromResult(result);
         }
     }

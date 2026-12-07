@@ -264,6 +264,33 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal(HttpStatusCode.NotFound, wrongOwner.StatusCode);
         Console.WriteLine("INBOX_PHASE=workspace-run-history-real-http-postgres-owner-keyset");
 
+        runner.CorruptArtifact = false;
+        runner.TrxBundleEnabled = true;
+        using var bundleResponse = await Enqueue(developer, csrf, new WorkspaceRunInput("dotnet", "test"), Guid.NewGuid());
+        var bundleRun = await Accepted(bundleResponse);
+        await Tick(restarted.CreateAsyncScope());
+        clock.Advance(5);
+        await Tick(restarted.CreateAsyncScope());
+        await TickReport(restarted.CreateAsyncScope());
+        Assert.Equal("Retire", await Stage(bundleRun.RunId));
+        await TickReport(restarted.CreateAsyncScope());
+        Assert.Equal("Complete", await Stage(bundleRun.RunId));
+        var bundleReport = await developer.GetFromJsonAsync<JsonElement>($"{path}/{bundleRun.RunId:D}/report/json");
+        var bundleTest = bundleReport.GetProperty("steps")[0].GetProperty("tests")[0];
+        Assert.Equal("Matched", bundleTest.GetProperty("integrity").GetString());
+        var result = bundleTest.GetProperty("result");
+        Assert.Equal("Parsed", result.GetProperty("state").GetString());
+        var counts = result.GetProperty("counts");
+        Assert.Equal(2, counts.GetProperty("total").GetInt32());
+        Assert.Equal(1, counts.GetProperty("passed").GetInt32());
+        Assert.Equal(1, counts.GetProperty("failed").GetInt32());
+        Assert.DoesNotContain("bundle-fixture-private", bundleReport.GetRawText());
+        directory.LiveMembership = false;
+        using (var bundleDenied = await developer.GetAsync($"{path}/{bundleRun.RunId:D}/report/json"))
+            Assert.Equal(HttpStatusCode.Forbidden, bundleDenied.StatusCode);
+        directory.LiveMembership = true;
+        Console.WriteLine("INBOX_PHASE=workspace-trx-bundle-real-http-postgres-persist-retire-and-owner-download");
+
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
 
@@ -342,15 +369,19 @@ public sealed partial class ContainerUploadHttpTests
         public bool CorruptArtifact { get; set; }
         public bool LoseRetirementReply { get; set; }
         public bool SharedBudgetEnabled { get; set; }
+        public bool TrxBundleEnabled { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
         public int RetireEffects { get; private set; }
         public Func<Guid, Task>? RetireProbe { get; set; }
         private readonly byte[] _artifact = Encoding.UTF8.GetBytes(Report);
+        private readonly byte[] _trxBundle = TrxBundle();
 
         public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
             SharedBudgetProbe?.Invoke(token) ?? Task.FromResult(SharedBudgetEnabled);
+
+        public Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(TrxBundleEnabled);
 
         public Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {
@@ -361,6 +392,13 @@ public sealed partial class ContainerUploadHttpTests
             {
                 Assert.Null(command.ReportRetentionDays);
                 Assert.Equal("/usr/bin/code-server", command.Arguments[0]);
+            }
+            else if (command.Runtime == "dotnet")
+            {
+                Assert.True(TrxBundleEnabled);
+                Assert.Equal(14, command.ReportRetentionDays);
+                Assert.Contains("trx;LogFilePrefix=tests", command.Arguments);
+                Assert.Contains("-p:TestTfmsInParallel=false", command.Arguments);
             }
             else
             {
@@ -376,8 +414,15 @@ public sealed partial class ContainerUploadHttpTests
         public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token) =>
             ObserveFinished
                 ? Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('c', 64), "Failed", 1,
-                    new(WorkspaceTestFormat.JUnit, "Present", _artifact.Length, Convert.ToHexStringLower(SHA256.HashData(_artifact)))))
+                    Manifest(command)))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
+
+        private WorkspaceRunnerArtifact Manifest(WorkspaceRunCommand command)
+        {
+            var bytes = command.Runtime == "dotnet" ? _trxBundle : _artifact;
+            return new(command.Runtime == "dotnet" ? WorkspaceTestFormat.Trx : WorkspaceTestFormat.JUnit,
+                "Present", bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        }
 
         public Task<WorkspaceRunnerReceipt> ReclaimAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {
@@ -400,7 +445,7 @@ public sealed partial class ContainerUploadHttpTests
             WorkspaceRunnerReceipt receipt, CancellationToken token)
         {
             ArtifactReads++;
-            return Task.FromResult(CorruptArtifact ? new byte[] { 0x41 } : _artifact);
+            return Task.FromResult(CorruptArtifact ? new byte[] { 0x41 } : command.Runtime == "dotnet" ? _trxBundle : _artifact);
         }
 
         public async Task RetireTestArtifactAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
@@ -412,6 +457,31 @@ public sealed partial class ContainerUploadHttpTests
             if (!LoseRetirementReply) return;
             LoseRetirementReply = false;
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable);
+        }
+
+        private static byte[] TrxBundle()
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+            writer.Write("WDTRX\u0001"u8);
+            writer.Write(2);
+            foreach (var (id, state, passed, failed) in new[]
+            {
+                ("539dc038-d289-435c-9342-c0f7f9ff10fd", "Passed", 1, 0),
+                ("ee03c873-61a7-4857-9edc-ce2ad314a818", "Failed", 0, 1)
+            })
+            {
+                var member = Encoding.UTF8.GetBytes($"""
+                    <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+                      <Results><UnitTestResult executionId="{id}" outcome="{state}" testName="bundle-fixture-private"/></Results>
+                      <ResultSummary outcome="Completed"><Counters total="1" passed="{passed}" failed="{failed}"/></ResultSummary>
+                    </TestRun>
+                    """);
+                writer.Write(member.Length);
+                writer.Write(member);
+            }
+            writer.Flush();
+            return stream.ToArray();
         }
     }
 }

@@ -16,6 +16,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 public interface IWorkspaceRunnerGateway
 {
     Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(false);
     Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token);
     Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,

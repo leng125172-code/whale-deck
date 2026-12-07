@@ -18,7 +18,7 @@ public interface IWorkspaceRunStore
     Task<WorkspaceRunView?> ReplayAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token);
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
-        CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null);
+        CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null, bool useTrxBundle = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false, bool activeOnly = false);
@@ -61,7 +61,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             !workspace.Environment.Runtimes.Any(pin => pin.Key == input.Runtime))
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
         var shared = runner is not null && await runner.SupportsSharedBudgetAsync(token);
-        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared, desktop);
+        var bundle = input is { Runtime: "dotnet", Task: "test" } && runner is not null && await runner.SupportsTrxBundleAsync(token);
+        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared, desktop, bundle);
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
@@ -111,16 +112,19 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     }
 
     public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays,
-        bool useSharedBudget = false) =>
-        new(runId, input.Runtime, Arguments(input), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
+        bool useSharedBudget = false, bool useTrxBundle = false) =>
+        new(runId, input.Runtime, Arguments(input, useTrxBundle), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
             input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
             ReportRetentionDays: input.Task == "ide" ? null : retentionDays, UseSharedBudget: useSharedBudget);
 
-    private static string[] Arguments(WorkspaceRunInput input) => (input.Runtime, input.Task) switch
+    private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false) => (input.Runtime, input.Task) switch
     {
         ("node", "test") => ["/usr/local/bin/node", "--test", "--test-reporter=junit",
             "--test-reporter-destination=/tmp/whaledeck-results/tests.xml"],
         ("dotnet", "build") => ["/usr/share/dotnet/dotnet", "build"],
+        ("dotnet", "test") when useTrxBundle => ["/usr/share/dotnet/dotnet", "test", "--results-directory",
+            "/tmp/whaledeck-results", "--logger", "trx;LogFilePrefix=tests", "-maxcpucount:1",
+            "-p:TestTfmsInParallel=false", "--disable-build-servers"],
         ("dotnet", "test") => ["/usr/share/dotnet/dotnet", "test", "--results-directory",
             "/tmp/whaledeck-results", "--logger", "trx;LogFileName=tests.trx"],
         ("code-server", "ide") => ["/usr/bin/code-server", "--socket", "/tmp/whaledeck-ide/ide.sock",

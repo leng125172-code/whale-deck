@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -165,6 +166,7 @@ class RunnerTests(unittest.TestCase):
         legacy = current[:2] + ['--no-restore'] + current[2:]
         for command in (current, legacy):
             self.assertEqual(('Trx', 'tests.trx'), runner.report_spec({'runtime': 'dotnet', 'argv': command}))
+        self.assertEqual(('Trx', None), runner.report_spec({'runtime': 'dotnet', 'argv': runner.TRX_BUNDLE_COMMAND}))
         self.assertIsNone(runner.report_spec({'runtime': 'dotnet', 'argv': current + ['--logger', 'other']}))
 
     def setUp(self):
@@ -306,6 +308,46 @@ class RunnerTests(unittest.TestCase):
 
             instance.refresh_previews(cgroup[3:] + '/different', 6)
             self.assertEqual([], list(registered.iterdir()))
+
+    @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
+    def test_trx_bundle_seals_all_members_and_rejects_partial_sets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'output'
+            run = Path(temporary) / 'run'
+            output.mkdir()
+            run.mkdir()
+            with self.driver.absolute(output) as slot, self.driver.absolute(run) as destination:
+                def capture():
+                    return runner.seal_report(self.driver, slot, destination, ('Trx', None))
+
+                def member(name, content):
+                    path = output / name
+                    path.write_bytes(content)
+                    os.chown(path, runner.RUN_UID, runner.RUN_UID)
+                    return path
+
+                self.assertEqual('Missing', capture()['state'])
+                beta = member('tests_beta.trx', b'second')
+                alpha = member('tests_alpha.trx', b'first')
+                member('attachment.bin', b'not a report')
+                unsafe = output / 'tests_extra.trx'
+                unsafe.symlink_to(beta)
+                self.assertEqual('Rejected', capture()['state'])
+                self.assertEqual([], list(run.iterdir()))
+                unsafe.unlink()
+                with open(beta, 'wb') as stream:
+                    stream.truncate(runner.REPORT_LIMIT - 1)
+                self.assertEqual('TooLarge', capture()['state'])
+                self.assertEqual([], list(run.iterdir()))
+                beta.write_bytes(b'second')
+                with patch.object(runner, 'TRX_BUNDLE_MAX_FILES', 1):
+                    self.assertEqual('TooLarge', capture()['state'])
+                expected = (b'WDTRX\x01' + struct.pack('<II', 2, 5) + b'first' +
+                            struct.pack('<I', 6) + b'second')
+                self.assertEqual({'format': 'Trx', 'state': 'Present', 'size': len(expected),
+                                  'sha256': hashlib.sha256(expected).hexdigest()}, capture())
+                self.assertEqual(expected, (run / runner.REPORT).read_bytes())
+                self.assertEqual(b'first', alpha.read_bytes())
 
     @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
     def test_report_slot_refuses_indirection_and_seals_only_bounded_workload_output(self):

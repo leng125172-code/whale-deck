@@ -83,7 +83,8 @@ public sealed partial class AgentGateway
         if (DevelopmentRunnerBinding.RequiresRestoreSupport(run) && !DevelopmentRunnerBinding.SupportsRestore(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.RestoreRequired);
         if (!DevelopmentRunnerBinding.IsSupported(caps) || caps.ProtocolMinor < DevelopmentRunnerBinding.ArtifactTransferProtocolMinor ||
-            !caps.Capabilities.Contains(DevelopmentRunnerBinding.ArtifactTransferCapability))
+            !caps.Capabilities.Contains(DevelopmentRunnerBinding.ArtifactTransferCapability) ||
+            DevelopmentRunnerBinding.IsTrxBundle(run) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
     }
 

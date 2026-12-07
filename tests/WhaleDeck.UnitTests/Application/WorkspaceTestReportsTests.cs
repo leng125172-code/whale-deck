@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using WhaleDeck.Application.Development;
@@ -90,6 +91,78 @@ public sealed class WorkspaceTestReportsTests
             """, WorkspaceTestFormat.Trx);
         Assert.Equal(WorkspaceTestReportState.Invalid, result.State);
         Assert.Null(result.Counts);
+    }
+
+    [Fact]
+    public async Task TrxBundleChecksEveryDocumentAndUsesGlobalCaseOrdinals()
+    {
+        var passed = TrxCase("539dc038-d289-435c-9342-c0f7f9ff10fd", "Passed", 1, 0);
+        var failed = TrxCase("ee03c873-61a7-4857-9edc-ce2ad314a818", "Failed", 0, 1);
+        using var payload = TrxBundle(passed, failed);
+        var result = await WorkspaceTestReports.AnalyzeAsync(payload, WorkspaceTestFormat.Trx, default);
+        Assert.Equal(WorkspaceTestReportState.Parsed, result.State);
+        Assert.Equal(new WorkspaceTestCounts(1, 1, 0, 0, 0), result.Counts);
+        Assert.Equal([new(2, WorkspaceTestOutcome.Failed)], result.Issues);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(payload.ToArray())), result.ArtifactSha256);
+        Assert.DoesNotContain("private-test-name", JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
+    public async Task TrxBundleRefusesDuplicateResultsBadFramingAndIncompleteXml()
+    {
+        var passed = TrxCase("539dc038-d289-435c-9342-c0f7f9ff10fd", "Passed", 1, 0);
+        using var duplicate = TrxBundle(passed, passed);
+        using var unfinished = TrxBundle(passed, "<unclosed");
+        using var tooMany = TrxBundle(Enumerable.Repeat(passed, 65).ToArray());
+        using var trailing = TrxBundle(passed);
+        trailing.Position = trailing.Length;
+        trailing.WriteByte(0);
+        using var truncated = TrxBundle(passed);
+        truncated.SetLength(truncated.Length - 1);
+        foreach (var artifact in new[] { duplicate, unfinished, tooMany, trailing, truncated })
+        {
+            artifact.Position = 0;
+            var result = await WorkspaceTestReports.AnalyzeAsync(artifact, WorkspaceTestFormat.Trx, default);
+            Assert.Equal(WorkspaceTestReportState.Invalid, result.State);
+            Assert.Null(result.Counts);
+        }
+    }
+
+    [Fact]
+    public async Task TrxBundleMarksMissingCasesInOneMemberAsInconsistent()
+    {
+        using var artifact = TrxBundle(TrxCase("539dc038-d289-435c-9342-c0f7f9ff10fd", "Passed", 1, 0), """
+            <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+              <ResultSummary outcome="Completed"><Counters total="0" executed="0" passed="0" failed="0"/></ResultSummary>
+            </TestRun>
+            """);
+        var result = await WorkspaceTestReports.AnalyzeAsync(artifact, WorkspaceTestFormat.Trx, default);
+        Assert.Equal(WorkspaceTestReportState.Inconsistent, result.State);
+        Assert.Equal(1, result.Counts!.Passed);
+    }
+
+    private static string TrxCase(string id, string outcome, int passed, int failed) => $"""
+        <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+          <Results><UnitTestResult executionId="{id}" outcome="{outcome}" testName="private-test-name"/></Results>
+          <ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="{passed}" failed="{failed}"/></ResultSummary>
+        </TestRun>
+        """;
+
+    private static MemoryStream TrxBundle(params string[] documents)
+    {
+        var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write("WDTRX\u0001"u8);
+        writer.Write(documents.Length);
+        foreach (var document in documents)
+        {
+            var bytes = Encoding.UTF8.GetBytes(document);
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
+        writer.Flush();
+        stream.Position = 0;
+        return stream;
     }
 
     [Fact]
