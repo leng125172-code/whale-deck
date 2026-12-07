@@ -15,6 +15,9 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSharedBudget, token);
 
+    public Task<bool> SupportsSourceAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSource, token);
+
     public Task<bool> SupportsCoverageAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsCoverage, token);
 
@@ -75,6 +78,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         if (!DevelopmentRunnerBinding.IsSupported(caps, method) ||
             DevelopmentRunnerBinding.IsTrxBundle(request) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(request) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
+            request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
             command.RequireControl && !DevelopmentRunnerBinding.IsSupported(caps, DevelopmentRunnerBinding.Reclaim) ||
             DevelopmentRunnerBinding.ReportFormat(request) is not null &&
@@ -106,7 +110,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         var manifest = receipt.TestReport;
         return new(command.RunId, receipt.RequestSha256, receipt.Status, receipt.HasRuntimeExitCode ? receipt.RuntimeExitCode : null,
             manifest is null ? null : new(System.Enum.Parse<WorkspaceTestFormat>(manifest.Format), manifest.State,
-                (int)manifest.Size, manifest.Sha256));
+                (int)manifest.Size, manifest.Sha256),
+            receipt.Source is { } source ? new(source.Fingerprint, source.HasChangedDuringRun ? source.ChangedDuringRun : null) : null);
     }
 
     private static WorkspaceRunRequest CreateWorkspaceRunRequest(TerminalActor actor, WorkspaceDefinition workspace,
@@ -130,7 +135,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             },
             RunId = command.RunId.ToString("N"), EnvironmentJson = DevelopmentWorkspaces.EncodeEnvironment(workspace.Environment),
             Runtime = command.Runtime, CpuMillis = (uint)command.CpuMillis, MemoryMib = (uint)command.MemoryMiB,
-            DeadlineSeconds = (uint)command.DeadlineSeconds
+            DeadlineSeconds = (uint)command.DeadlineSeconds, CaptureSource = command.CaptureSource
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))

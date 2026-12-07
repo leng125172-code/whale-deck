@@ -26,6 +26,8 @@ RUN_UID = 10001
 RUNS = '.runner-runs'
 REQUEST = 'request.json'
 RESULT = 'result.json'
+SOURCE_START = 'source-start.json'
+SOURCE_SCAN_SECONDS = 4
 REPORT = 'test-report.xml'
 REPORT_RETIRED = 'test-report-retired.json'
 REPORT_RETIRE_STAGING = '.test-report-retirement-staging'
@@ -104,7 +106,12 @@ def enforce_staging_quota():
 
 
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
-    if set(request) != {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}:
+    expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
+    if 'captureSource' in request:
+        expected.add('captureSource')
+        if request['captureSource'] is not True:
+            refuse('REQUEST_INVALID')
+    if set(request) != expected:
         refuse('REQUEST_INVALID')
     run_id = request['runId']
     if (not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id) or run_id == '0' * 32
@@ -135,6 +142,9 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     selected = request['runtime']
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
+    if request.get('captureSource') and report_spec(request) is None and (
+            selected != 'dotnet' or request['argv'] != ['/usr/share/dotnet/dotnet', 'build']):
+        refuse('REQUEST_INVALID')
     if selected == 'code-server' and (ide is None or request['argv'] != ide.ARGV or
                                       rootfs.reference_digest(pins[selected]) not in ide.APPROVED_IMAGES):
         refuse('IDE_PIN_INVALID')
@@ -165,6 +175,57 @@ def verify_work(driver, payload, proof):
         if info.st_uid != RUN_UID or info.st_gid != RUN_UID or stat.S_IMODE(info.st_mode) != 0o700:
             refuse('WORK_IDENTITY_CHANGED')
         driver.quota.verify(work, proof['projectId'], proof['diskMiB'])
+
+
+def source_snapshot(driver, payload, source):
+    deadline = time.monotonic() + SOURCE_SCAN_SECONDS
+
+    def check():
+        if time.monotonic() >= deadline:
+            raise source.SourceError('WORKSPACE_SOURCE_DEADLINE')
+
+    try:
+        with driver.opened(payload, 'work', DIRECTORY) as work:
+            content, version, _, _ = source.work_manifest(driver, work, RUN_UID, check, protect_source=True)
+        return {'fingerprint': content, 'version': version}
+    except (OSError, driver.files.Rejected, source.SourceError):
+        return None
+
+
+def preserve_source_snapshot(driver, rootfs, directory, snapshot):
+    # A full disk can lose optional provenance without preventing a task from
+    # running. Recovery reads only the completed, atomically published record.
+    staging = '.source-start-' + uuid.uuid4().hex
+    try:
+        rootfs.write_metadata(directory, staging, snapshot)
+        driver.files.exchange(directory, staging, directory, SOURCE_START, 1)
+        os.fsync(directory)
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(staging, dir_fd=directory)
+
+
+def surviving_source(driver, directory):
+    try:
+        snapshot = driver.read_json(directory, SOURCE_START, 512)
+    except FileNotFoundError:
+        return None
+    if (not isinstance(snapshot, dict) or set(snapshot) != {'fingerprint', 'version'} or
+            any(not isinstance(value, str) or re.fullmatch(r'[a-f0-9]{64}', value) is None
+                for value in snapshot.values())):
+        refuse('RECEIPT_INVALID')
+    return {'fingerprint': snapshot['fingerprint']}
+
+
+def source_result(before, after):
+    if before is None:
+        return None
+    result = {'fingerprint': before['fingerprint']}
+    if after is not None:
+        result['changedDuringRun'] = before['version'] != after['version']
+    return result
 
 
 def report_spec(request):
@@ -543,13 +604,21 @@ def require_request(driver, directory, binding):
         refuse('REQUEST_CONFLICT')
 
 
-def terminal_result(driver, directory, binding, spec):
+def terminal_result(driver, directory, binding, spec, *, capture_source=False):
     try:
         result = driver.read_json(directory, RESULT, 1024)
     except FileNotFoundError:
         return None
     state, code = result.get('status'), result.get('runtimeExitCode')
     expected = set(binding) | {'status', 'runtimeExitCode'} | ({'testReport'} if spec else set())
+    if 'source' in result and capture_source:
+        source = result['source']
+        if (not isinstance(source, dict) or not {'fingerprint'} <= set(source) <= {'fingerprint', 'changedDuringRun'}
+                or not isinstance(source['fingerprint'], str) or re.fullmatch(r'[a-f0-9]{64}', source['fingerprint']) is None
+                or ('changedDuringRun' in source and
+                    (type(source['changedDuringRun']) is not bool or state not in ('Succeeded', 'Failed', 'TimedOut')))):
+            refuse('RECEIPT_INVALID')
+        expected.add('source')
     if (set(result) != expected
             or any(result.get(key) != value for key, value in binding.items())
             or state not in ('Succeeded', 'Failed', 'TimedOut', 'Cancelled', 'Interrupted')
@@ -561,19 +630,21 @@ def terminal_result(driver, directory, binding, spec):
     return result
 
 
-def read_result(driver, directory, binding, spec):
+def read_result(driver, directory, binding, spec, *, capture_source=False):
     with lock_run(directory):
         require_request(driver, directory, binding)
-        result = terminal_result(driver, directory, binding, spec)
+        result = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
         if result is None:
             refuse('INTERRUPTED')
         return result
 
 
-def persist_result(driver, rootfs, directory, binding, status, code=None, *, report=None):
+def persist_result(driver, rootfs, directory, binding, status, code=None, *, report=None, source=None):
     result = dict(binding, status=status, runtimeExitCode=code)
     if report is not None:
         result['testReport'] = report
+    if source is not None:
+        result['source'] = source
     staging = '.result-' + uuid.uuid4().hex
     try:
         rootfs.write_metadata(directory, staging, result)
@@ -633,7 +704,7 @@ def observe(driver, isolation, rootfs, request, *, ide=None):
         except BlockingIOError:
             refuse('BUSY')
         with open_run(driver, rootfs, payload, binding) as directory:
-            return read_result(driver, directory, binding, report_spec(request))
+            return read_result(driver, directory, binding, report_spec(request), capture_source=request.get("captureSource", False))
 
 
 def artifact(driver, isolation, rootfs, request, *, retire):
@@ -642,6 +713,7 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     run = request['run']
     _, binding = request_binding(driver, isolation, rootfs, run)
     spec = report_spec(run)
+    capture_source = run.get("captureSource", False)
     if (not spec or type(request['size']) is not int or not 0 < request['size'] <= REPORT_LIMIT
             or not isinstance(request['artifactSha256'], str) or not re.fullmatch(r'[a-f0-9]{64}', request['artifactSha256'])):
         refuse('REQUEST_INVALID')
@@ -651,7 +723,7 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     with driver.attested_payload(run['storage']) as (payload, _):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
-            result = terminal_result(driver, directory, binding, spec)
+            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
             if result is None:
                 refuse('INTERRUPTED')
             if result['testReport'] != manifest:
@@ -715,7 +787,8 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
             spec = report_spec(request)
-            result = terminal_result(driver, directory, binding, spec)
+            capture_source = request.get("captureSource", False)
+            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
             if result is not None:
                 return result
             status = control.settle(driver, directory, stop=stop, refuse=refuse,
@@ -728,7 +801,8 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
                     if name == REPORT or re.fullmatch(r'\.report-[a-f0-9]{32}', name):
                         os.unlink(name, dir_fd=directory)
                 os.fsync(directory)
-            return persist_result(driver, rootfs, directory, binding, status, report=report_unavailable(spec))
+            return persist_result(driver, rootfs, directory, binding, status, report=report_unavailable(spec),
+                                  source=surviving_source(driver, directory) if capture_source else None)
 
 
 def run_slot(request):
@@ -743,6 +817,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     slot = run_slot(request)
     shared = cgroup_parent is not None and control.shared_budget(driver, cgroup_parent, request, slot=slot, refuse=refuse)
     spec = report_spec(request)
+    capture_source = request.get('captureSource', False)
+    source_reader = load('whaledeck-development-source.py') if capture_source else None
     run_id = binding['runId']
     enforce_staging_quota()
     namespace = isolation.RunnerMountNamespace()
@@ -762,7 +838,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         except FileExistsError:
             with driver.opened(runs, run_id, DIRECTORY) as directory:
                 rootfs.private_directory(directory)
-                return read_result(driver, directory, binding, spec)
+                return read_result(driver, directory, binding, spec, capture_source=capture_source)
         os.fsync(runs)
         directory = stack.enter_context(driver.opened(runs, run_id, DIRECTORY))
         rootfs.private_directory(directory)
@@ -812,17 +888,26 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                     isolation.configure_ide_terminal(config)
                     ide.configure_debugger(config, ide_digest)
                 rootfs.write_metadata(bundle, 'config.json', config)
+                before = source_snapshot(driver, projected, source_reader) if source_reader is not None else None
+                if before is not None:
+                    with lock_run(directory, wait=True):
+                        existing = terminal_result(driver, directory, binding, spec, capture_source=True)
+                        if existing is not None:
+                            return existing
+                        preserve_source_snapshot(driver, rootfs, directory, before)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,
                                        cgroup_parent=cgroup_parent, readiness=readiness, control=control, slot=slot)
+                after = source_snapshot(driver, projected, source_reader) if before is not None else None
         with lock_run(directory, wait=True):
-            existing = terminal_result(driver, directory, binding, spec)
+            existing = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
             if existing is not None:
                 return existing
             report = (seal_report(driver, output, directory, spec) if output is not None and code is not None
                       else report_unavailable(spec))
             discard_bundle(driver, rootfs, directory)
-            result = persist_result(driver, rootfs, directory, binding, status, code, report=report)
+            result = persist_result(driver, rootfs, directory, binding, status, code, report=report,
+                                    source=source_result(before, after))
             persist_diagnostics(rootfs, directory, binding, status, code, diagnostics)
             return result
 

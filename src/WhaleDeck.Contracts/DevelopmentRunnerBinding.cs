@@ -19,6 +19,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint SharedBudgetProtocolMinor = 83;
     public const uint TrxBundleProtocolMinor = 84;
     public const uint CoverageProtocolMinor = 85;
+    public const uint SourceProtocolMinor = 86;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -28,6 +29,7 @@ public static partial class DevelopmentRunnerBinding
     public const string SharedBudgetCapability = "development.run.shared-budget";
     public const string TrxBundleCapability = "development.run.trx-bundle";
     public const string CoverageCapability = "development.run.test-coverage";
+    public const string SourceCapability = "development.run.source-snapshot";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -43,6 +45,10 @@ public static partial class DevelopmentRunnerBinding
     public const int ObserveSeconds = 20;
     public const int ControlSeconds = 48;
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions HostRequestJson = new(Json)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
     private static readonly string[] NodeReport =
         ["/usr/local/bin/node", "--test", "--test-reporter=junit", "--test-reporter-destination=/tmp/whaledeck-results/tests.xml"];
     private static readonly string[] DotnetReport =
@@ -71,6 +77,9 @@ public static partial class DevelopmentRunnerBinding
         "dotnet" => request.Argv.SequenceEqual(DotnetCoverage),
         _ => false
     };
+
+    public static bool SupportsSource(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
+        value.ProtocolMinor >= SourceProtocolMinor && value.Capabilities.Contains(SourceCapability);
 
     public static bool SupportsCoverage(CapabilitiesResponse value) => SupportsTrxBundle(value) &&
         value.ProtocolMinor >= CoverageProtocolMinor && value.Capabilities.Contains(CoverageCapability);
@@ -110,7 +119,9 @@ public static partial class DevelopmentRunnerBinding
             request.CpuMillis is < 100 or > 64000 || request.MemoryMib is < 128 or > 1048576 ||
             request.DeadlineSeconds is < 1 or > 3600 || request.Argv.Count is < 1 or > 64 ||
             request.Argv.Any(arg => arg.Length > 4096 || arg.Contains('\0') || Encoding.UTF8.GetByteCount(arg) > 4096) ||
-            request.Argv.Sum(arg => Encoding.UTF8.GetByteCount(arg) + 1) > 16384)
+            request.Argv.Sum(arg => Encoding.UTF8.GetByteCount(arg) + 1) > 16384 ||
+            request.CaptureSource && ReportFormat(request) is null &&
+                !(request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetBuild)))
             return false;
         var executable = request.Argv[0];
         return executable.StartsWith('/') && !executable.Split('/').Skip(1).Any(part => part is "" or "." or "..") &&
@@ -127,8 +138,9 @@ public static partial class DevelopmentRunnerBinding
             environmentSha256 = request.Storage.EnvironmentSha256, diskMiB = request.Storage.DiskMib
         },
         environment = request.EnvironmentJson, runtime = request.Runtime, argv = request.Argv,
-        cpuMillis = request.CpuMillis, memoryMiB = request.MemoryMib, deadlineSeconds = request.DeadlineSeconds
-    }, Json);
+        cpuMillis = request.CpuMillis, memoryMiB = request.MemoryMib, deadlineSeconds = request.DeadlineSeconds,
+        captureSource = request.CaptureSource ? true : (bool?)null
+    }, HostRequestJson);
 
     public static string HostInput(WorkspaceTestArtifactRequest request)
     {
@@ -162,6 +174,8 @@ public static partial class DevelopmentRunnerBinding
     public static bool Matches(WorkspaceRunRequest request, WorkspaceRunReceipt receipt) =>
         receipt.RunId == request.RunId && receipt.InputSha256 == Digest(HostInput(request)) &&
         IsDigest(receipt.RequestSha256) && MatchesReport(ReportFormat(request), receipt) &&
+        (receipt.Source is null || request.CaptureSource && IsDigest(receipt.Source.Fingerprint) &&
+            (!receipt.Source.HasChangedDuringRun || receipt.Status is "Succeeded" or "Failed" or "TimedOut")) &&
         (receipt.Status switch
         {
             "Succeeded" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode == 0,

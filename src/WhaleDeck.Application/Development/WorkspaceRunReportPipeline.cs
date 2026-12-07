@@ -140,7 +140,7 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             [.. workspace.Environment.Runtimes.Select(runtime => new WorkspaceReportTool(runtime.Key, runtime.Version))]);
         var input = new WorkspaceRunReportEvidence(run.WorkspaceId, run.RunId, run.RunId, actor.TraceId, actor.Subject,
             started, completed, completed.AddDays(Retention(command)), outcome, receipt?.RuntimeExitCode,
-            new(null, null, null, null), environment, [step]);
+            Source(claim), environment, [step]);
         var report = await new WorkspaceRunReports(new CollectedArtifacts(artifacts)).BuildAsync(input, [.. artifacts.Keys], token);
         return collectionSha256 is null ? report : report with
         {
@@ -152,6 +152,18 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             sha256 ??= Convert.ToHexStringLower(SHA256.HashData(content.AsSpan()));
             artifacts.Add(new(run.WorkspaceId, run.RunId, stepId, id, itemFormat, sha256), content);
         }
+    }
+
+    public static WorkspaceReportSource Source(WorkspaceRunReportClaim claim)
+    {
+        if (claim.Execution.Command.CaptureSource && claim.Receipt?.Source is { } observed)
+        {
+            var baseline = claim.Execution.Command.SourceBaseline;
+            var dirty = baseline is null ? (bool?)null : baseline.Fingerprint != observed.Fingerprint;
+            return new(observed.Fingerprint, dirty == false ? baseline?.GitCommit : null, dirty,
+                observed.ChangedDuringRun);
+        }
+        return new(null, null, null, null);
     }
 
     private static Guid ScopedId(Guid run, string slot, int? ordinal = null) =>

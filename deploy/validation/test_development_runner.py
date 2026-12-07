@@ -23,6 +23,7 @@ def load(filename):
 
 
 runner = load('whaledeck-development-runner.py')
+source = load('whaledeck-development-source.py')
 ide = load('whaledeck-development-runner-ide.py')
 rootfs = load('whaledeck-development-rootfs.py')
 isolation = load('whaledeck-development-runner-isolation.py')
@@ -32,6 +33,57 @@ control = load('whaledeck-development-runner-control.py')
 
 
 class RunnerTests(unittest.TestCase):
+    def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
+        with tempfile.TemporaryDirectory() as parent:
+            work = Path(parent) / 'work'
+            work.mkdir()
+            sample = work / 'sample.js'
+            sample.write_text('export const value = 1\n')
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                before = runner.source_snapshot(self.driver, fd, source)
+                self.assertEqual({'fingerprint': before['fingerprint'], 'changedDuringRun': False},
+                                 runner.source_result(before, runner.source_snapshot(self.driver, fd, source)))
+                sample.write_text('export const value = 2\n')
+                sample.write_text('export const value = 1\n')
+                after = runner.source_snapshot(self.driver, fd, source)
+                self.assertEqual(before['fingerprint'], after['fingerprint'])
+                self.assertTrue(runner.source_result(before, after)['changedDuringRun'])
+                self.assertEqual({'fingerprint': before['fingerprint']}, runner.source_result(before, None))
+
+                protected = work / '.env.local'
+                protected.write_text('QA_PRIVATE=stub')
+                self.assertIsNone(runner.source_snapshot(self.driver, fd, source))
+                protected.unlink()
+                (work / 'link.js').symlink_to(sample)
+                self.assertIsNone(runner.source_snapshot(self.driver, fd, source))
+                (work / 'link.js').unlink()
+                with patch.object(runner, 'SOURCE_SCAN_SECONDS', 0):
+                    self.assertIsNone(runner.source_snapshot(self.driver, fd, source))
+            finally:
+                os.close(fd)
+
+    @unittest.skipUnless(os.geteuid() == 0, 'Requires a root-owned receipt fixture')
+    def test_source_snapshot_recovery_reads_only_the_published_record(self):
+        with tempfile.TemporaryDirectory() as parent, self.driver.absolute(Path(parent)) as directory:
+            record = {'fingerprint': 'a' * 64, 'version': 'b' * 64}
+
+            def incomplete(fd, name, snapshot):
+                self.assertEqual(record, snapshot)
+                descriptor = os.open(name, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600, dir_fd=fd)
+                with os.fdopen(descriptor, 'wb') as interrupted:
+                    interrupted.write(b'{')
+                raise OSError(errno.EDQUOT, 'test scope full')
+
+            with patch.object(rootfs, 'write_metadata', side_effect=incomplete):
+                runner.preserve_source_snapshot(self.driver, rootfs, directory, record)
+            self.assertEqual([], os.listdir(directory))
+            self.assertIsNone(runner.surviving_source(self.driver, directory))
+            runner.preserve_source_snapshot(self.driver, rootfs, directory, record)
+            self.assertEqual({'fingerprint': record['fingerprint']}, runner.surviving_source(self.driver, directory))
+            runner.preserve_source_snapshot(self.driver, rootfs, directory, {'fingerprint': 'c' * 64, 'version': 'd' * 64})
+            self.assertEqual({'fingerprint': record['fingerprint']}, runner.surviving_source(self.driver, directory))
+
     def test_private_diagnostics_are_bound_to_original_run_and_never_overwrite(self):
         diagnostics = runner.ExecutionDiagnostics()
         diagnostics.consume(b'not-a-real-secret: sample-value; error CS0103: source text')

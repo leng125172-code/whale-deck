@@ -1,6 +1,6 @@
 # Whale Deck 开发空间与开发环境
 
-对应完整目标 P3-13–P3-18。当前实现覆盖空间登记、运行时锁定、预算、签名存储分配，以及 Node 和 .NET 固定任务的持久运行、历史分页和取消。报告 Worker 采集 JUnit/TRX、持久化脱敏 JSON/Markdown 后退役原件。Vue 已提供上述工作流的操作与报告查看下载。Agent 1.85 起可自动采集 Cobertura 与 LCOV，报告展示已测行和分支。继续真实源码、IDE/预览和物理工作站验收。[完整目标](GOAL_P0_P5.md) · [Vue 验证](qa/DEVELOPMENT_WORKSPACE_VUE.md) · [报告委派验证](qa/DEVELOPMENT_WORKSPACE_REPORT_GRANTS.md)
+对应完整目标 P3-13–P3-18。当前实现覆盖空间登记、运行时锁定、预算、签名存储分配，以及 Node 和 .NET 固定任务的持久运行、历史分页和取消。报告 Worker 采集 JUnit/TRX、持久化脱敏 JSON/Markdown 后退役原件。Vue 已提供上述工作流的操作与报告查看下载。Agent 1.85 起可自动采集 Cobertura 与 LCOV，报告展示已测行和分支。Agent 1.86 起采集运行启动时的工作树指纹与结束观测。继续 IDE/预览和物理工作站验收。[完整目标](GOAL_P0_P5.md) · [Vue 验证](qa/DEVELOPMENT_WORKSPACE_VUE.md) · [报告委派验证](qa/DEVELOPMENT_WORKSPACE_REPORT_GRANTS.md)
 
 2026-10-21修订：六项开发空间需求完整保留，按[单工作站实用版](SCOPE_SINGLE_WORKSTATION.md)实施。不依赖tenant/node/套餐/VM；保留资源上限、空间所有者和显式开发授权。以下“配额”仅指主机安全预算，不是商业订阅。
 
@@ -42,7 +42,7 @@ Vue 支持直接选择文件、目录及 ZIP、tar、tar.gz，核对原摘要并
 - Git 请求的 URL/重定向/子模块/协议/下载网络受控，拒绝本地文件协议、越界路径及未批准内部地址；项目脚本不能借导入阶段在宿主执行。
 - 上传支持文件/目录及 ZIP/tar，分块与续传仅写该空间暂存区；校验单文件/总大小、文件数、解压后大小、压缩比、路径、硬链接/符号链接和设备文件。
 - 导入先验证暂存内容再提交到工作区；记录 commit/ref 或文件清单内容摘要。失败/取消不覆盖有效源码；脏工作树和同名文件冲突必须选择保留、差异合并或确认替换。
-- 所有导入和工作树修改形成可追溯 revision。运行绑定启动时的源码快照/指纹；若运行期间允许编辑，报告标明 `sourceChangedDuringRun`，不冒称全部输出来自原 commit。
+- 所有导入和工作树修改形成可追溯 revision。启动固定 Node/.NET 测试或 .NET 构建时，签名 Runner 在执行前后读取同一登记工作树。报告记录启动时的内容指纹，并在两次观测都有效时标明 `sourceChangedDuringRun`。此字段反映工作树变化，包含构建输出或改写后恢复的文件。只有启动内容与入队时绑定的已发布 Git 导入一致时才标出提交。没有可比较的导入、扫描到受保护内容或只有一次观测时，相应字段显示未知。
 
 ### 3.3 IDE、调试和预览
 

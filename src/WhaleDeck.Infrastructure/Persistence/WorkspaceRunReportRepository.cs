@@ -119,6 +119,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
     {
         var now = clock.GetUtcNow();
         var receipt = claim.Receipt is null ? null : JsonSerializer.Serialize(claim.Receipt, Json);
+        var baseline = claim.Execution.Command.SourceBaseline is { } source ? JsonSerializer.Serialize(source, Json) : null;
         return db.Database.SqlQuery<Guid>($"""
             SELECT job.id AS "Value"
             FROM development_workspace_runs run
@@ -129,6 +130,8 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
               AND run.snapshot_json -> 'workspace' ->> 'environmentSha256' = {report.Environment.Digest}
               AND (run.snapshot_json -> 'workspace' ->> 'version')::bigint = {report.Environment.Version}
               AND (run.snapshot_json -> 'command' ->> 'reportRetentionDays')::integer = {claim.Execution.Command.ReportRetentionDays}
+              AND COALESCE((run.snapshot_json -> 'command' ->> 'captureSource')::boolean, false) = {claim.Execution.Command.CaptureSource}
+              AND run.snapshot_json -> 'command' -> 'sourceBaseline' IS NOT DISTINCT FROM CAST({baseline} AS jsonb)
               AND job.job_type = {WorkspaceRunJobBinding.JobType} AND job.resource_id = run.workspace_id
               AND job.actor_subject = {report.ActorSubject}
               AND job.state = {claim.Execution.Run.State} AND job.phase = {claim.Execution.Run.Phase}
@@ -146,7 +149,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
             report.RunId != execution.Run.RunId || report.WorkspaceId != execution.Run.WorkspaceId ||
             report.TraceId != execution.Actor.TraceId || report.ActorSubject != execution.Actor.Subject ||
             report.Outcome != WorkspaceRunReportPipeline.Outcome(execution.Run) || report.ExitCode != claim.Receipt?.RuntimeExitCode ||
-            report.Source != new WorkspaceReportSource(null, null, null, null) ||
+            report.Source != WorkspaceRunReportPipeline.Source(claim) ||
             retentionDays != execution.Command.ReportRetentionDays)
             throw new ArgumentException("WORKSPACE_REPORT_STORAGE_EVIDENCE_INVALID");
     }

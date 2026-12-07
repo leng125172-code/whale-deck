@@ -807,6 +807,12 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
   const state = await fixture(page)
   state.reportJson = JSON.stringify({
     ...report,
+    source: {
+      fingerprint: digest,
+      gitCommit: 'c'.repeat(40),
+      dirty: false,
+      changedDuringRun: true,
+    },
     outcome: 'Failed',
     exitCode: 1,
     steps: [
@@ -831,6 +837,10 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
     ],
   })
   await page.goto(reportUrl)
+  await expect(page.getByText('c'.repeat(40), { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('运行期间工作树变化').locator('xpath=following-sibling::dd[1]'),
+  ).toHaveText('是')
   await expect(page.getByText('行覆盖 2/3 · 分支覆盖 无可测量项')).toBeVisible()
   const present = JSON.parse(state.reportJson)
   present.steps[0].key = 'dotnet-test'

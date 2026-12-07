@@ -147,7 +147,9 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             using var document = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 3 });
             var root = document.RootElement;
             var hasReport = root.TryGetProperty("testReport", out var manifest);
-            if (root.EnumerateObject().Count() != (hasReport ? 6 : 5)) throw new JsonException();
+            var hasSource = root.TryGetProperty("source", out var source);
+            if (root.EnumerateObject().Count() != 5 + (hasReport ? 1 : 0) + (hasSource ? 1 : 0))
+                throw new JsonException();
             var receipt = new WorkspaceRunReceipt
             {
                 RunId = root.GetProperty("runId").GetString()!,
@@ -169,6 +171,13 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
                     Size = present ? manifest.GetProperty("size").GetUInt32() : 0,
                     Sha256 = present ? manifest.GetProperty("sha256").GetString()! : ""
                 };
+            }
+            if (hasSource)
+            {
+                var compared = source.TryGetProperty("changedDuringRun", out var changed);
+                if (source.EnumerateObject().Count() != (compared ? 2 : 1)) throw new JsonException();
+                receipt.Source = new() { Fingerprint = source.GetProperty("fingerprint").GetString()! };
+                if (compared) receipt.Source.ChangedDuringRun = changed.GetBoolean();
             }
             return DevelopmentRunnerBinding.Matches(request, receipt) ? receipt : throw new JsonException();
         }

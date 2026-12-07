@@ -19,7 +19,7 @@ public interface IWorkspaceRunStore
         CancellationToken token);
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
-        bool useTrxBundle = false, bool useCoverage = false);
+        bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false, bool activeOnly = false);
@@ -68,7 +68,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         var coverage = input.Task == "test" && runner is not null && await runner.SupportsCoverageAsync(token);
         var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && runner is not null &&
             await runner.SupportsTrxBundleAsync(token);
-        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared, desktop, bundle, coverage);
+        var captureSource = input.Task != "ide" && runner is not null && await runner.SupportsSourceAsync(token);
+        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared, desktop, bundle, coverage, captureSource);
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
@@ -118,11 +119,14 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     }
 
     public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays,
-        bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false) =>
+        bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false,
+        WorkspaceRunSourceBaseline? sourceBaseline = null) =>
         new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
             input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
             ReportRetentionDays: input.Task == "ide" ? null : retentionDays, UseSharedBudget: useSharedBudget,
-            UseCoverage: input.Task == "test" && useCoverage);
+            UseCoverage: input.Task == "test" && useCoverage,
+            CaptureSource: input.Task != "ide" && captureSource,
+            SourceBaseline: input.Task != "ide" && captureSource ? sourceBaseline : null);
 
     private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false) =>
         (input.Runtime, input.Task) switch

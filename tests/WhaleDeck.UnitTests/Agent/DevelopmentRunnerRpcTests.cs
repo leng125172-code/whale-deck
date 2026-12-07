@@ -295,6 +295,34 @@ public sealed class DevelopmentRunnerRpcTests
             Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(present))).StatusCode);
     }
 
+    [Fact]
+    public void SourceReceiptRequiresARequestedFingerprintAndOnlyKnownComparisons()
+    {
+        var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), CaptureSource = true };
+        var expected = new string('c', 64);
+        string Reply(string fingerprint, bool? changed, string status = "Succeeded")
+        {
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                runId = request.RunId, requestSha256 = new string('a', 64),
+                inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+                status, runtimeExitCode = status == "Succeeded" ? 0 : (int?)null
+            }));
+            var values = document.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => (object)field.Value);
+            values.Add("source", changed is { } result ? new { fingerprint, changedDuringRun = result } : new { fingerprint });
+            return JsonSerializer.Serialize(values);
+        }
+        Assert.True(DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(expected, true)).Source.ChangedDuringRun);
+        var recovered = DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(expected, null, "Interrupted"));
+        Assert.Equal(expected, recovered.Source.Fingerprint);
+        Assert.False(recovered.Source.HasChangedDuringRun);
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(expected, false, "Cancelled")));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply("untrusted", false)));
+        request.CaptureSource = false;
+        Assert.DoesNotContain("captureSource", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(expected, null)));
+    }
+
     private static Metadata Headers(string value) => new() { { "x-whaledeck-capability", value } };
 
     [Theory]

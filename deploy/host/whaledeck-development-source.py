@@ -332,10 +332,11 @@ class SourceTree:
         return {'contentSha256': rows_digest(self.rows), 'fileCount': self.count, 'totalBytes': self.bytes}
 
 
-def work_manifest(driver, root, owner, check, *, durable=False, export_blocks=None):
+def work_manifest(driver, root, owner, check, *, durable=False, export_blocks=None, protect_source=False):
     rows, versions = {}, {}
     total = 0
     normalized = True
+    protect_source = protect_source or export_blocks is not None
 
     def scan(fd, path, info, depth):
         nonlocal total, normalized
@@ -346,7 +347,7 @@ def work_manifest(driver, root, owner, check, *, durable=False, export_blocks=No
         if driver.files.version(os.fstat(fd)) != version:
             refuse('WORK_CHANGED')
         versions[path] = (version,)
-        if export_blocks is not None:
+        if protect_source:
             source_path(driver.files, path, stat.S_ISDIR(info.st_mode))
         mode = stat.S_IMODE(info.st_mode)
         if stat.S_ISDIR(info.st_mode):
@@ -380,8 +381,10 @@ def work_manifest(driver, root, owner, check, *, durable=False, export_blocks=No
             if total > MAX_EXPANDED:
                 refuse('WORK_SCAN_LIMIT')
             digest = hashlib.sha256()
+            if protect_source:
+                carry = b''
             if export_blocks is not None:
-                blocks, carry = [], b''
+                blocks = []
             remaining = info.st_size
             while remaining:
                 check()
@@ -389,11 +392,12 @@ def work_manifest(driver, root, owner, check, *, durable=False, export_blocks=No
                 block = os.read(fd, length)
                 if len(block) != length:
                     refuse('WORK_CHANGED')
-                if export_blocks is not None:
+                if protect_source:
                     probe = carry + block
                     if TOKEN.search(probe):
                         refuse('CREDENTIAL_CONTENT')
                     carry = probe[-256:]
+                if export_blocks is not None:
                     blocks.append(hashlib.sha256(block).digest())
                 digest.update(block)
                 remaining -= len(block)

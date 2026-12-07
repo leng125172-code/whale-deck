@@ -292,6 +292,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-trx-bundle-real-http-postgres-persist-retire-and-owner-download");
 
         runner.CoverageEnabled = true;
+        runner.SourceEnabled = true;
         using var ordinary = await original.Client("ordinary-subject", false, TimeSpan.FromHours(1));
         foreach (var (runtime, coverageFormat) in new[] { ("node", "Lcov"), ("dotnet", "Cobertura") })
         {
@@ -306,6 +307,11 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal("Complete", await Stage(coverageRun.RunId));
             var reportPath = $"{path}/{coverageRun.RunId:D}/report";
             var reportJson = await developer.GetFromJsonAsync<JsonElement>(reportPath + "/json");
+            var source = reportJson.GetProperty("source");
+            Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
+            Assert.True(source.GetProperty("changedDuringRun").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, source.GetProperty("gitCommit").ValueKind);
+            Assert.Equal(JsonValueKind.Null, source.GetProperty("dirty").ValueKind);
             var step = reportJson.GetProperty("steps")[0];
             Assert.Equal(64, step.GetProperty("collectionSha256").GetString()!.Length);
             var covered = step.GetProperty("tests");
@@ -429,6 +435,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool SharedBudgetEnabled { get; set; }
         public bool TrxBundleEnabled { get; set; }
         public bool CoverageEnabled { get; set; }
+        public bool SourceEnabled { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
@@ -439,6 +446,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
             SharedBudgetProbe?.Invoke(token) ?? Task.FromResult(SharedBudgetEnabled);
+
+        public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
 
         public Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(CoverageEnabled);
 
@@ -481,7 +490,7 @@ public sealed partial class ContainerUploadHttpTests
         public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token) =>
             ObserveFinished
                 ? Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('c', 64), "Failed", 1,
-                    Manifest(command)))
+                    Manifest(command), command.CaptureSource ? new(new string('d', 64), true) : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 
         private WorkspaceRunnerArtifact Manifest(WorkspaceRunCommand command)

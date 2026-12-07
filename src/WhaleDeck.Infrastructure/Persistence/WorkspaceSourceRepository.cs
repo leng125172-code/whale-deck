@@ -42,7 +42,7 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
             throw new InvalidOperationException("WORKSPACE_SOURCE_ALREADY_PENDING");
         if (git?.PreviousImportId is { } previous)
         {
-            if (!await PublishedHeads(workspace.Id, actor.Subject).AnyAsync(row => row.Id == previous, token))
+            if (!await PublishedHeads(db, workspace.Id, actor.Subject).AnyAsync(row => row.Id == previous, token))
                 throw new InvalidOperationException("WORKSPACE_SOURCE_WORK_BASE_CONFLICT");
         }
         else if (await db.WorkspaceSourceIntents.AnyAsync(row => row.WorkspaceId == workspace.Id && row.State == Published, token))
@@ -84,7 +84,7 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
 
     public async Task<WorkspaceSourceView?> PublishedAsync(Guid workspaceId, string subject, CancellationToken token)
     {
-        var row = await PublishedHeads(workspaceId, subject).SingleOrDefaultAsync(token);
+        var row = await PublishedHeads(db, workspaceId, subject).SingleOrDefaultAsync(token);
         return row is null ? null : View(row);
     }
 
@@ -99,7 +99,7 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
         await db.SaveChangesAsync(token);
     }
 
-    private IQueryable<WorkspaceSourceIntent> PublishedHeads(Guid workspaceId, string subject) =>
+    internal static IQueryable<WorkspaceSourceIntent> PublishedHeads(PlatformDbContext db, Guid workspaceId, string subject) =>
         db.WorkspaceSourceIntents.AsNoTracking().Where(row => row.WorkspaceId == workspaceId && row.OwnerSubject == subject &&
             row.State == Published && !db.WorkspaceSourceIntents.Any(successor => successor.PreviousImportId == row.Id &&
                 successor.WorkspaceId == workspaceId && successor.OwnerSubject == subject && successor.State == Published));

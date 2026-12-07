@@ -15,7 +15,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
 
     public Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key,
         WorkspaceRunInput input, CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
-        bool useTrxBundle = false, bool useCoverage = false) =>
+        bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
@@ -43,6 +43,11 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             if (prior is not null) return prior;
             if (!useSharedBudget) throw new InvalidOperationException("WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED");
         }
+        var sourceBaseline = captureSource
+            ? await WorkspaceSourceRepository.PublishedHeads(db, workspace.Id, actor.Subject)
+                .Select(source => new WorkspaceRunSourceBaseline(source.ContentSha256!, source.GitCommit))
+                .SingleOrDefaultAsync(token)
+            : null;
         var now = clock.GetUtcNow();
         var job = new OperationJob
         {
@@ -54,7 +59,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             Id = job.Id, WorkspaceId = workspace.Id, Runtime = input.Runtime, Task = input.Task,
             UseSharedBudget = useSharedBudget,
             SnapshotJson = JsonSerializer.Serialize(new Snapshot(workspace,
-                WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays, useSharedBudget, useTrxBundle, useCoverage)), Json),
+                WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays,
+                    useSharedBudget, useTrxBundle, useCoverage, captureSource, sourceBaseline)), Json),
             LoginBinding = actor.LoginBinding, AvailableAtUtc = now
         };
         db.OperationJobs.Add(job);

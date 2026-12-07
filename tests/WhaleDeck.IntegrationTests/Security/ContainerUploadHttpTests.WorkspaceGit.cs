@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
@@ -195,6 +196,21 @@ public sealed partial class ContainerUploadHttpTests
             await Tick();
             Assert.Equal(WorkspaceSources.Published, (await Read(id)).State);
             Assert.Equal(1, host.PublishCount);
+            var definition = Assert.IsType<WorkspaceDefinition>(await new DevelopmentWorkspaceRegistry(db)
+                .FindAsync(workspaceId, old.Actor.Subject, CancellationToken.None));
+            var runs = new WorkspaceRunRepository(db, clock, policy);
+            var queuedSourceRun = await runs.EnqueueAsync(definition, old.Actor, Guid.NewGuid(), new("node", "test"),
+                CancellationToken.None, captureSource: true);
+            var frozen = await db.WorkspaceRunIntents.AsNoTracking().SingleAsync(row => row.Id == queuedSourceRun.RunId);
+            using (var snapshot = JsonDocument.Parse(frozen.SnapshotJson))
+            {
+                var baseline = snapshot.RootElement.GetProperty("command").GetProperty("sourceBaseline");
+                Assert.Equal(staged.Plan!.ContentSha256, baseline.GetProperty("fingerprint").GetString());
+                Assert.Equal(upstream.Commit, baseline.GetProperty("gitCommit").GetString());
+            }
+            Assert.Equal("CanceledBeforeDispatch",
+                (await runs.CancelAsync(workspaceId, queuedSourceRun.RunId, old.Actor, CancellationToken.None)).Phase);
+            Console.WriteLine("INBOX_PHASE=workspace-run-source-baseline-is-frozen-from-published-git-head");
             Assert.Equal(1, await db.AuditEvents.CountAsync(row =>
                 row.Action == "development.workspace.source.git-pin" && row.TargetId == id.ToString("D")));
             var history = collection + "/history";

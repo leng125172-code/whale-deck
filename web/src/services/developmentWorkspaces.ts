@@ -115,7 +115,12 @@ export interface RunReport {
   exitCode: number | null
   finalizedAtUtc: string
   retainUntilUtc: string
-  source: { fingerprint: string | null; gitCommit: string | null }
+  source: {
+    fingerprint: string | null
+    gitCommit: string | null
+    dirty?: boolean | null
+    changedDuringRun?: boolean | null
+  }
   environment: { digest: string; version: number }
   steps: {
     stepId: string

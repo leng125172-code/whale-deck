@@ -524,6 +524,7 @@ message WorkspaceRunRequest {
   uint32 cpu_millis = 6;
   uint32 memory_mib = 7;
   uint32 deadline_seconds = 8;
+  bool capture_source = 9;
 }
 
 message WorkspaceRunReceipt {
@@ -533,6 +534,12 @@ message WorkspaceRunReceipt {
   string status = 4;
   optional int32 runtime_exit_code = 5;
   WorkspaceTestArtifactManifest test_report = 6;
+  WorkspaceRunSourceSnapshot source = 7;
+}
+
+message WorkspaceRunSourceSnapshot {
+  string fingerprint = 1;
+  optional bool changed_during_run = 2;
 }
 
 message WorkspaceTestArtifactManifest {

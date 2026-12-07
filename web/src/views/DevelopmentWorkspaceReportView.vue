@@ -133,6 +133,8 @@ const states: Record<string, string> = {
   TooComplex: '超出解析限制',
 }
 const label = (value: string) => states[value] ?? value
+const observed = (value: boolean | null | undefined) =>
+  value == null ? '未知' : value ? '是' : '否'
 const coverageLabel = (metric: { covered: number; total: number } | null) =>
   metric?.total ? `${metric.covered}/${metric.total}` : '无可测量项'
 </script>
@@ -169,6 +171,10 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
           <dd>
             <code>{{ report.source.gitCommit ?? '未知' }}</code>
           </dd>
+          <dt>与导入内容不同</dt>
+          <dd>{{ observed(report.source.dirty) }}</dd>
+          <dt>运行期间工作树变化</dt>
+          <dd>{{ observed(report.source.changedDuringRun) }}</dd>
           <dt>环境摘要</dt>
           <dd>
             <code>{{ report.environment.digest }}</code>
