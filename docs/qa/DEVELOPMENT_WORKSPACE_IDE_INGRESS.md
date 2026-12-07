@@ -46,4 +46,12 @@ Runner 只在独立、有容量上限的注册挂载内准备 Socket。内核对
 
 本地私有证据位于 `deploy/artifacts/development-workspace-ide-runner-400235e57ab506bd1c6bd781e1f5edb139d6a03f/`。12 个文件通过 SHA-256 校验，清单摘要为 `ea99aebde00f0d63a164461eacce9d6e208398cdf35ef56b2fefcbd74ece1387`。
 
-完整 systemd/runc 工作站启动与取消链、空间停用时的自动进程收尾、真实 Authentik、安装态部署、本地 IDE 接入、多语言调试和私有预览仍待验收。
+## 停用空间时关闭 Web IDE
+
+`76ea6014` 将待关闭的 IDE 任务 ID 纳入停用计划摘要。确认时，在同一 PostgreSQL 事务里把空间置为 `Stopping`、请求取消该 IDE 任务并撤销工作空间会话。排队任务直接进入 `CanceledBeforeDispatch`，运行中的任务由 Worker 走既有签名取消和宿主回收流程。其他运行、导入、归档及尚无收尾证明的任务仍阻止停用。空间保持 `Stopping` 直到 IDE 任务结清，再应用既有宿主停用围栏。
+
+真实 PostgreSQL 与产品 HTTP 测试覆盖旧计划拒绝、替换任务不受旧计划影响、确认幂等、会话原子撤销、尚未派发直接取消、运行中回执丢失与重试。模拟宿主取消回执丢失期间，宿主停用操作尚未执行，UI 持续展示等待确认状态。真实 Chrome 通过 6 项工作空间页面回归，其中新增用例验证停用计划提示、入口隐藏及进程结束后呈现已停用。首次浏览器轮次的隐藏控件点击失败已修正。845 项普通集成测试通过，7 项按专用入口运行的原生用例由普通套件跳过。[本批提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47810321241)
+
+本地私有证据位于 `deploy/artifacts/development-workspace-ide-lifecycle-76ea601497ff8c18b79653e4e3b2b379848f27c6/`。11 个文件通过 SHA-256 校验，清单摘要为 `914aa0d30cee9ad2635affb8fd55c4cc2eab560382f8d541e7054a5b0ab653f6`。上一批 Runner 提交 `400235e5` 的独立 PostgreSQL 回归通过 1 项，记录 121 个阶段并确认资源清理。
+
+完整 systemd/runc 工作站启动与自动停用链、真实 Authentik、安装态部署、本地 IDE 接入、多语言调试和私有预览仍待验收。
