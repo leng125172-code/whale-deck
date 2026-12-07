@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-07，P3-15 的 BFF 已通过 `c7b484fa` 验证宿主 IDE 登记切换。Chrome 在真实 Gateway 和两个 code-server 实例中验证旧 Cookie 拒绝、旧 WebSocket 断开及同域名重新启动进入替换实例。撤下登记后域名返回不可缓存的 404。宿主启动后发布登记、退出后清理、真实 Authentik 和安装态工作站验收继续。见[宿主登记切换验收](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#宿主登记切换验收)。
+
 2026-12-07，P3-15 的 Vue 启动按钮和可选 HTTPS Gateway 已在 `75fccc1c` 联测。Chrome 通过实际 Gateway 镜像、BFF 产品组件、PostgreSQL 和 code-server 完成点击、跨站兑票、WebSocket 与文件保存，错误证书、未登记主机及明文 IDE 均被拒绝。API 镜像 HTTP 与 HTTPS 双监听、23 项生产前端回归、121 个 PostgreSQL 原生验证阶段通过。`e4fc00ea` 修复默认维护顺序，11 项维护回归和 5 项安装器检查通过。宿主实例自动登记、真实 Authentik 和工作站安装态仍待验收。见[页面与 HTTPS Gateway](qa/DEVELOPMENT_WORKSPACE_IDE_GATEWAY.md)。
 
 2026-12-07，P3-15 已在 BFF 接入独立 IDE 站点的会话交接和运行实例 Socket 转发。真实 PostgreSQL、Chrome 和固定摘要 code-server 验证跨站点兑换、进入工作台和实际编辑保存。HTTP/2 WebSocket 已复验，组撤权、到期与空间停用能断开连接。继续宿主实例动态注册、正式 Gateway、Vue 启动入口与工作站验收。见[产品 IDE 入口验收](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md)。
@@ -833,7 +835,7 @@ P0-07 指标子项 2026-10-13 在运行时 `3b5b3d9` 已验证：336 小时/8413
 | P3-12 | 站点/应用级备份恢复与迁移导入 | 待实现 | 站点配置+文件+数据库一致性集，隔离验证和跨空环境恢复 |
 | P3-13 | 开发空间、组合式多语言环境与可重复模板 | 部分实现 | 已接入注册、镜像锁定、版本和预算；同一实机硬配额空间已运行固定 Node/.NET 构建与真实测试。继续可重复组合模板、Node/Vue 项目依赖、CPU/内存约束及独立测试服务 |
 | P3-14 | Git 分支/ref 导入与更新、文件/目录/归档上传 | 部分实现 | 已验证上传、Git 首次导入及历史、签名更新、Worker/BFF 恢复和 Vue 冲突选择。旧树下载、逐文件和逐行差异、选择性合并的业务确认、持久发布、在途撤权与恢复已分层验收。9999 小文件边界及 376 个实际项目文件实测通过，继续安装态物理工作站验收 |
-| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测 BFF、真实工作台编辑保存、WebSocket Origin 与撤权断开，Node.js 调试已隔离预检；已联测 Vue 启动入口与 HTTPS Gateway；继续宿主运行器、真实 Authentik、安装态、本地 IDE、多语言调试和私有预览；宿主 SSH/Docker/Agent Socket 保持隔离 |
+| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测 BFF、真实工作台编辑保存、WebSocket Origin 与撤权断开，Node.js 调试已隔离预检；已联测 Vue、HTTPS Gateway 和宿主实例登记切换；继续宿主运行器启动与清理、真实 Authentik、安装态、本地 IDE、多语言调试和私有预览；宿主 SSH/Docker/Agent Socket 保持隔离 |
 | P3-16 | 构建/测试/运行任务、流水线与运行历史 | 部分实现 | 固定任务、持久运行、取消、恢复和 Vue 历史已分项验收；实机 Node 测试2/2、.NET构建及测试2/2通过。继续项目级多服务依赖、流水线、实时日志与资源趋势 |
 | P3-17 | 调试信息自动收集、测试/覆盖率解析与可用报告 | 部分实现 | 实机 JUnit/TRX 采集、授权转移和工件退役、Worker 双格式入库、Vue 查看与摘要匹配下载通过。继续真实源码来源、多项目 TRX、Cobertura/LCOV 自动采集、错误栈和指标关联 |
 | P3-18 | 开发空间启停/重建/快照/清理、隔离与完整验收 | 待实现 | 空闲停机保留代码、删空间不误删他人/生产资源；NVMe 运行/HDD 备份、配额/保留/敏感信息/跨用户拒绝、两语言真实调试报告闭环 |
