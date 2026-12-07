@@ -49,7 +49,15 @@ whaledeck-preview 1 5173
 whaledeck-preview 2 5180
 ```
 
-宿主只登记本工作负载 UID 和 cgroup 匹配的 Unix Socket。服务重启时产生新的实例 ID，重新从运行记录打开即可获取新票据。签发、兑换和续租同时校验所属空间、服务、实例和正在运行的 IDE 任务。预览 Cookie 限于专用主机，BFF 丢弃转发边界两侧的应用 Cookie 和认证头，并拒绝预览 Service Worker 注册。取消 IDE、撤去权限或票据到期均会撤销转发。
+宿主只登记本工作负载 UID 和 cgroup 匹配的 Unix Socket。重建预览 Socket 时产生新的实例 ID，重新从运行记录打开即可获取新票据。签发、兑换和续租同时校验所属空间、服务、实例和正在运行的 IDE 任务。预览 Cookie 限于专用主机，BFF 丢弃转发边界两侧的应用 Cookie 和认证头，并拒绝预览 Service Worker 注册。取消 IDE、撤去权限或票据到期均会撤销转发。
+
+### 私有预览验收
+
+`25705557` 的宿主代码在隔离 KVM 用真实签名 Agent、systemd、runc 和带项目配额的工作树启动。真实 Chrome 从 Web IDE 私有终端运行 Node 服务和 .NET 10 Kestrel 服务。独立来宾进程以服务组身份连接受管 Socket，分别读到两个服务的实际 HTTP 响应，复核对端属于同一工作负载 cgroup。伪装成 Socket 的文件与符号链接未登记。重新启动一个预览令其实例 ID 更换，另一服务继续可访问。签名取消撤下两个端点，工作空间停用后原工作树保持可读。
+
+另一个隔离验证使用实际 HTTPS Gateway 镜像、当前生产 Vue 构建、Kestrel 产品组件和 PostgreSQL，使用测试身份以及两套真实 HTTP 服务。Chrome 通过面板 POST 兑换并进入两个独立 HTTPS 主机，后端实际收到了 PATCH 请求体。预览 Cookie 保持 `Secure`、`HttpOnly`、`SameSite=Strict`，面板凭据未到达上游，上游 Cookie 也未写入浏览器。无登录、未登记主机、请求跨来源写入、跨来源重定向和 Service Worker 分别验证了拒绝结果。持久化运行取消后，已建立的 WebSocket 关闭，后续 HTTP 请求返回 403。
+
+4 项 Chrome 前端回归、847 项普通 .NET 集成测试及 18 项本地 Runner 测试通过。普通 .NET 套件跳过 7 项单独依赖入口，Runner 跳过 5 项需额外宿主权限的用例。夹具先后修正了非 root 服务读取程序集和 Gateway 读取测试证书的权限、工作空间 IDE 运行时登记和跨 Origin 探针的请求头。18 份本地私有证据通过 SHA-256 复核，位于 `deploy/artifacts/development-workspace-preview-25705557c6d095bbae3f10308f9659acfd2dfaa4/`，清单摘要为 `8fbb6ec5fee4f2d1a8a8c52450d4e55f8e9d70adbbd9023a841805b4ab2446c9`。物理工作站与真实 Authentik、受控本地 IDE 及同一项目的 C# 和 Vue 组合验收继续。[本批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47835539689)
 
 ## 隔离验证
 
