@@ -3,8 +3,15 @@
 const vscode = require('vscode')
 const { randomUUID } = require('node:crypto')
 
-const type = 'whaledeck-desktop-dotnet'
 const scheme = 'whaledeck-workspace'
+const debuggers = {
+  dotnet: { label: '.NET', commandSuffix: 'Dotnet', programPrompt: 'Path to the built DLL relative to /work',
+    programExample: 'bin/Debug/net10.0/App.dll', attachKey: 'processId', attachPrompt: 'Process ID from the Web IDE terminal',
+    attachExample: '123', attachMinimum: 2, attachMaximum: 2147483647 },
+  python: { label: 'Python', commandSuffix: 'Python', programPrompt: 'Path to the Python script relative to /work',
+    programExample: 'app.py', attachKey: 'port', attachPrompt: 'Loopback debugpy port in the Web IDE',
+    attachExample: '5678', attachMinimum: 1024, attachMaximum: 65535 },
+}
 
 function mapSources(value, map) {
   if (Array.isArray(value)) return value.map(item => mapSources(item, map))
@@ -23,9 +30,10 @@ class RemoteAdapter {
   terminated = false
   tail = Promise.resolve()
 
-  constructor(connected, channel) {
+  constructor(connected, channel, debuggerConfig) {
     this.connected = connected
     this.channel = channel
+    this.debuggerConfig = debuggerConfig
     this.onDidSendMessage = this.events.event
     this.connected.adapters.add(this)
     void this.poll()
@@ -60,8 +68,8 @@ class RemoteAdapter {
         await this.request('send', { message: mapped })
       } catch (error) {
         const details = {
-          DEBUG_ADAPTER_UNAVAILABLE: 'This IDE runtime has no desktop .NET debug adapter.',
-          DEBUG_PROGRAM_INVALID: 'Choose a built .NET DLL relative to the workspace.',
+          DEBUG_ADAPTER_UNAVAILABLE: 'This IDE runtime has no matching desktop debug adapter.',
+          DEBUG_PROGRAM_INVALID: this.debuggerConfig.programPrompt + '.',
           DEBUG_PROCESS_OUTSIDE_WORKSPACE: 'Choose a running .NET process from this workspace.',
           DEBUG_ATTACHED_PROCESS_MUST_BE_DETACHED: 'Detach from the running process to end debugging.',
         }
@@ -105,43 +113,58 @@ class RemoteAdapter {
   }
 }
 
-function registerDebug(context, current) {
+function registerLanguage(context, current, language, config) {
+  const type = 'whaledeck-desktop-' + language
   const factory = {
-    async createDebugAdapterDescriptor() {
+    async createDebugAdapterDescriptor(session) {
       const connected = current()
       if (!connected) throw new Error('Pair with Whale Deck before debugging.')
       let channel
       try {
-        ({ channel } = await connected.transport.request('debug', { op: 'start', client: randomUUID() }))
+        const attach = session.configuration.request === 'attach'
+        if (language === 'python' && attach && !validAttach(String(session.configuration.port)))
+          throw new Error('Enter a debugpy port between 1024 and 65535.')
+        const started = await connected.transport.request('debug', { op: 'start', client: randomUUID(), language,
+          ...(language === 'python' && attach ? { port: Number(session.configuration.port) } : {}) })
+        channel = started.channel
       } catch (error) {
         if (error.code === 'DEBUG_ADAPTER_UNAVAILABLE')
-          throw new Error('Choose the Whale Deck .NET Web IDE runtime before debugging.')
+          throw new Error('Choose the Whale Deck ' + config.label + ' Web IDE runtime before debugging.')
         throw error
       }
       if (current() !== connected) {
         await connected.transport.request('debug', { op: 'close', channel }).catch(() => {})
         throw new Error('The Whale Deck pairing changed. Start debugging again.')
       }
-      return new vscode.DebugAdapterInlineImplementation(new RemoteAdapter(connected, channel))
+      return new vscode.DebugAdapterInlineImplementation(new RemoteAdapter(connected, channel, config))
     },
+  }
+
+  function validAttach(value) {
+    return /^[1-9][0-9]*$/.test(value) && Number(value) >= config.attachMinimum && Number(value) <= config.attachMaximum
   }
 
   async function start(request) {
     if (!current()) return vscode.window.showWarningMessage('Pair with Whale Deck before debugging.')
     const launch = request === 'launch'
-    const text = await vscode.window.showInputBox({ title: launch ? 'Whale Deck .NET launch' : 'Whale Deck .NET attach',
-      prompt: launch ? 'Path to the built DLL relative to /work' : 'Process ID displayed in the Web IDE terminal',
-      placeHolder: launch ? 'bin/Debug/net10.0/App.dll' : '123',
-      validateInput: value => !launch && !/^[1-9][0-9]*$/.test(value) ? 'Enter a process ID.' : undefined })
+    const title = 'Whale Deck ' + config.label + ' ' + request
+    const text = await vscode.window.showInputBox({ title,
+      prompt: launch ? config.programPrompt : config.attachPrompt,
+      placeHolder: launch ? config.programExample : config.attachExample,
+      validateInput: value => !launch && !validAttach(value)
+        ? 'Enter an integer between ' + config.attachMinimum + ' and ' + config.attachMaximum + '.' : undefined })
     if (!text) return
-    await vscode.debug.startDebugging(undefined, { type, request,
-      name: launch ? 'Whale Deck .NET launch' : 'Whale Deck .NET attach',
-      ...(launch ? { program: text.trim() } : { processId: Number(text) }) })
+    await vscode.debug.startDebugging(undefined, { type, request, name: title,
+      ...(launch ? { program: text.trim() } : { [config.attachKey]: Number(text) }) })
   }
 
   context.subscriptions.push(vscode.debug.registerDebugAdapterDescriptorFactory(type, factory),
-    vscode.commands.registerCommand('whaledeck.workspace.debugDotnet', () => start('launch')),
-    vscode.commands.registerCommand('whaledeck.workspace.attachDotnet', () => start('attach')))
+    vscode.commands.registerCommand('whaledeck.workspace.debug' + config.commandSuffix, () => start('launch')),
+    vscode.commands.registerCommand('whaledeck.workspace.attach' + config.commandSuffix, () => start('attach')))
+}
+
+function registerDebug(context, current) {
+  for (const [language, config] of Object.entries(debuggers)) registerLanguage(context, current, language, config)
 }
 
 module.exports = { registerDebug }

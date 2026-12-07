@@ -4,10 +4,13 @@ const { spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { constants } = require('node:fs')
 const fs = require('node:fs/promises')
+const { createConnection } = require('node:net')
 const path = require('node:path').posix
 
-const Adapter = '/usr/lib/code-server/lib/vscode/extensions/whaledeck.dotnet-debug/netcoredbg/netcoredbg'
-const Runtime = '/usr/share/dotnet/dotnet'
+const DotnetAdapter = '/usr/lib/code-server/lib/vscode/extensions/whaledeck.dotnet-debug/netcoredbg/netcoredbg'
+const DotnetRuntime = '/usr/share/dotnet/dotnet'
+const PythonRuntime = '/usr/local/bin/python3'
+const PythonAdapter = '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/bundled/libs/debugpy/adapter'
 const MaxMessage = 192 * 1024
 const MaxQueue = 512 * 1024
 const Idle = 8000
@@ -27,15 +30,18 @@ function isUuid(value) {
   return typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
 }
 
-async function launchArguments(args, Failure) {
-  if (typeof args.program !== 'string' || args.program.length > 1024 || !args.program.endsWith('.dll') ||
+async function launchArguments(language, args, Failure) {
+  const python = language === 'python'
+  if (typeof args.program !== 'string' || args.program.length > 1024 || !args.program.endsWith(python ? '.py' : '.dll') ||
       args.program.split('/').some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part)) ||
       (args.args !== undefined && (!Array.isArray(args.args) || args.args.length > 32 ||
         args.args.some(arg => typeof arg !== 'string' || arg.length > 4096 || arg.includes('\0')))))
     throw new Failure(400, 'DEBUG_PROGRAM_INVALID')
-  const dll = await fs.realpath(path.join('/work', args.program)).catch(() => '')
-  if (!insideWork(dll) || !(await fs.stat(dll)).isFile()) throw new Failure(400, 'DEBUG_PROGRAM_INVALID')
-  return { program: Runtime, args: [dll, ...(args.args ?? [])], cwd: '/work',
+  const program = await fs.realpath(path.join('/work', args.program)).catch(() => '')
+  if (!insideWork(program) || !(await fs.stat(program)).isFile()) throw new Failure(400, 'DEBUG_PROGRAM_INVALID')
+  return { ...(python ? { program, python: [PythonRuntime], args: args.args ?? [],
+    subProcess: false, redirectOutput: true } : { program: DotnetRuntime, args: [program, ...(args.args ?? [])] }),
+    cwd: '/work',
     console: 'internalConsole', stopOnEntry: args.stopOnEntry === true, justMyCode: args.justMyCode !== false }
 }
 
@@ -46,7 +52,7 @@ async function attachArguments(args, Failure) {
     const owner = await fs.stat(`/proc/${pid}`)
     const cwd = await fs.readlink(`/proc/${pid}/cwd`)
     const executable = await fs.readlink(`/proc/${pid}/exe`)
-    if (owner.uid === process.getuid() && insideWork(cwd) && executable === Runtime) return { processId: pid }
+    if (owner.uid === process.getuid() && insideWork(cwd) && executable === DotnetRuntime) return { processId: pid }
   } catch (error) {
     if (!['ENOENT', 'EACCES', 'ESRCH'].includes(error.code)) throw error
   }
@@ -65,14 +71,26 @@ class Channel {
   stopped = false
   wake = undefined
 
-  constructor(client) {
+  constructor(client, language, port) {
     this.client = client
-    this.child = spawn(Adapter, ['--interpreter=vscode'], { cwd: '/work', detached: true,
-      stdio: ['pipe', 'pipe', 'ignore'] })
-    this.child.once('error', () => this.finish())
-    this.child.once('close', () => this.finish())
-    this.child.stdin.on('error', () => this.stop())
-    this.child.stdout.on('data', chunk => this.receive(chunk))
+    this.language = language
+    this.port = port
+    if (port !== undefined) {
+      // This connection stays inside the isolated workspace network namespace.
+      this.socket = createConnection({ host: '127.0.0.1', port })
+      this.input = this.output = this.socket
+      this.socket.once('close', () => this.finish())
+    } else {
+      this.child = language === 'python'
+        ? spawn(PythonRuntime, ['-I', PythonAdapter], { cwd: '/work', detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
+        : spawn(DotnetAdapter, ['--interpreter=vscode'], { cwd: '/work', detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
+      this.child.once('error', () => this.finish())
+      this.child.once('close', () => this.finish())
+      this.input = this.child.stdin
+      this.output = this.child.stdout
+    }
+    this.input.on('error', () => this.stop())
+    this.output.on('data', chunk => this.receive(chunk))
   }
 
   finish() {
@@ -108,7 +126,7 @@ class Channel {
 
   write(message) {
     const data = Buffer.from(JSON.stringify(message), 'utf8')
-    return new Promise((resolve, reject) => this.child.stdin.write(Buffer.concat([
+    return new Promise((resolve, reject) => this.input.write(Buffer.concat([
       Buffer.from(`Content-Length: ${data.length}\r\n\r\n`, 'ascii'), data,
     ]), error => error ? reject(error) : resolve()))
   }
@@ -121,7 +139,13 @@ class Channel {
     let args = message.arguments ?? {}
     if (message.command === 'launch' || message.command === 'attach') {
       if (this.mode) throw new Failure(409, 'DEBUG_ALREADY_STARTED')
-      args = message.command === 'launch' ? await launchArguments(args, Failure) : await attachArguments(args, Failure)
+      if (!args || typeof args !== 'object' || Array.isArray(args) ||
+          (this.language === 'python' && (message.command === 'attach') !== (this.port !== undefined)))
+        throw new Failure(400, 'DEBUG_REQUEST_INVALID')
+      if (message.command === 'launch') args = await launchArguments(this.language, args, Failure)
+      else if (this.language === 'python') args = { subProcess: false, justMyCode: args.justMyCode !== false }
+      else args = await attachArguments(args, Failure)
+      if (this.mode) throw new Failure(409, 'DEBUG_ALREADY_STARTED')
       this.mode = message.command
     } else if (message.command === 'initialize') {
       args = { ...args, pathFormat: 'path', supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: false }
@@ -158,18 +182,23 @@ class Channel {
   stop() {
     if (this.stopped) return
     this.stopped = true
-    if (!this.ended && this.child.pid) {
+    if (!this.ended && (this.socket || this.child?.pid)) {
       void this.write({ type: 'request', seq: this.lastSequence + 1, command: 'disconnect',
         arguments: { terminateDebuggee: this.mode === 'launch' } }).catch(() => {})
-      this.child.stdin.end()
-      const guard = setTimeout(() => {
-        if (this.child.exitCode === null && this.child.signalCode === null) {
-          try { process.kill(-this.child.pid, 'SIGKILL') } catch (error) {
-            if (error.code !== 'ESRCH') this.child.kill('SIGKILL')
+      this.input.end()
+      if (this.socket) {
+        const guard = setTimeout(() => this.socket.destroy(), 500)
+        this.socket.once('close', () => clearTimeout(guard))
+      } else {
+        const guard = setTimeout(() => {
+          if (this.child.exitCode === null && this.child.signalCode === null) {
+            try { process.kill(-this.child.pid, 'SIGKILL') } catch (error) {
+              if (error.code !== 'ESRCH') this.child.kill('SIGKILL')
+            }
           }
-        }
-      }, 500)
-      this.child.once('exit', () => clearTimeout(guard))
+        }, 500)
+        this.child.once('exit', () => clearTimeout(guard))
+      }
     }
     this.finish()
   }
@@ -193,15 +222,25 @@ function debugSessions(Failure) {
       throw new Failure(400, 'DEBUG_REQUEST_INVALID')
     let channel = channels.get(session)
     if (body.op === 'start') {
-      if (!isUuid(body.client)) throw new Failure(400, 'DEBUG_REQUEST_INVALID')
-      await fs.access(Adapter, constants.X_OK).catch(() => { throw new Failure(409, 'DEBUG_ADAPTER_UNAVAILABLE') })
+      const language = body.language ?? 'dotnet'
+      const port = body.port
+      if (!isUuid(body.client) || !['dotnet', 'python'].includes(language) ||
+          (port !== undefined && (language !== 'python' || !Number.isSafeInteger(port) || port < 1024 || port > 65535)))
+        throw new Failure(400, 'DEBUG_REQUEST_INVALID')
+      try {
+        if (language === 'python') {
+          await fs.access(PythonRuntime, constants.X_OK)
+          await fs.access(path.join(PythonAdapter, '__main__.py'), constants.R_OK)
+        } else await fs.access(DotnetAdapter, constants.X_OK)
+      } catch { throw new Failure(409, 'DEBUG_ADAPTER_UNAVAILABLE') }
       channel = channels.get(session)
       if (channel && !channel.ended) {
-        if (channel.client !== body.client) throw new Failure(409, 'DEBUG_ALREADY_STARTED')
+        if (channel.client !== body.client || channel.language !== language || channel.port !== port)
+          throw new Failure(409, 'DEBUG_ALREADY_STARTED')
       } else {
         if (!channel && channels.size >= 2) throw new Failure(429, 'DEBUG_CHANNEL_LIMIT')
         if (signal.aborted) throw new Failure(409, 'REQUEST_ABORTED')
-        channel = new Channel(body.client)
+        channel = new Channel(body.client, language, port)
         channels.set(session, channel)
       }
       channel.touched = performance.now()
