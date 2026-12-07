@@ -78,6 +78,19 @@ public sealed class DevelopmentSourceRpcTests
         Assert.False(DevelopmentSourceDiffBinding.IsValid(alternate));
         alternate.KeepLocal[2] = alternate.KeepLocal[0];
         Assert.False(DevelopmentSourceDiffBinding.IsValid(alternate));
+        Assert.False(DevelopmentSourceDiffBinding.IsValidMergePublication(request));
+        var publication = request.Clone();
+        publication.MergeSha256 = new string('a', 64);
+        Assert.True(DevelopmentSourceDiffBinding.IsValidMergePublication(publication));
+        Assert.False(DevelopmentSourceDiffBinding.IsValid(publication));
+        Assert.NotEqual(DevelopmentSourceDiffBinding.Hash(request), DevelopmentSourceDiffBinding.Hash(publication));
+        using var publicationInput = JsonDocument.Parse(DevelopmentSourceDiffBinding.HostInput(publication));
+        Assert.Equal(publication.MergeSha256, publicationInput.RootElement.GetProperty("mergeSha256").GetString());
+        var export = source.Clone();
+        export.ConflictResolution = WorkspaceSourceConflictResolution.SelectiveMerge;
+        Assert.True(DevelopmentSourceBinding.IsValid(export, DevelopmentSourceBinding.ExportPrevious));
+        Assert.False(DevelopmentSourceBinding.IsValid(export, DevelopmentSourceBinding.PublishUpdate));
+        Assert.False(DevelopmentSourceBinding.IsValid(export, DevelopmentSourceBinding.PublishMerge));
         using var input = JsonDocument.Parse(DevelopmentSourceDiffBinding.HostInput(request));
         Assert.Equal(request.KeepLocal.ToArray(), input.RootElement.GetProperty("keepLocal").EnumerateArray().Select(path => path.GetString()));
         var fields = new Dictionary<string, object>

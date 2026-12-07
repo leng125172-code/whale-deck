@@ -158,11 +158,11 @@ case "$action" in
     [[ $# -eq 1 ]] || exit 2
     exec /usr/bin/systemctl stop whaledeck-development-git-acquire.service
     ;;
-  development-source-export-stop|development-source-diff-stop|development-source-textdiff-stop|development-source-mergepreview-stop)
+  development-source-export-stop|development-source-diff-stop|development-source-textdiff-stop|development-source-mergepreview-stop|development-source-publishmerge-stop)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     exec /usr/bin/systemctl stop "whaledeck-${action%-stop}-$2.service"
     ;;
-  development-source-stage|development-source-inspect|development-source-publish|development-source-discard|development-source-abort|development-source-export|development-source-diff|development-source-textdiff|development-source-mergepreview)
+  development-source-stage|development-source-inspect|development-source-publish|development-source-discard|development-source-abort|development-source-export|development-source-diff|development-source-textdiff|development-source-mergepreview|development-source-publishmerge)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     source_syscalls='@system-service prctl capget capset quotactl_fd'
     if [[ "$action" == development-source-export || "$action" == development-source-diff || "$action" == development-source-textdiff || "$action" == development-source-mergepreview ]]; then

@@ -250,7 +250,8 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
         ServerCallContext context,
         UnaryServerMethod<TRequest, TResponse> continuation)
     {
-        if (context.Method is DevelopmentSourceBinding.ReadDiff or DevelopmentSourceBinding.ReadTextDiff or DevelopmentSourceBinding.PreviewMerge)
+        if (context.Method is DevelopmentSourceBinding.ReadDiff or DevelopmentSourceBinding.ReadTextDiff or
+            DevelopmentSourceBinding.PreviewMerge or DevelopmentSourceBinding.PublishMerge)
         {
             var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
             var hash = (context.Method, request) switch
@@ -260,6 +261,8 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
                 (DevelopmentSourceBinding.ReadTextDiff, WorkspaceSourceTextDiffRequest diff) when DevelopmentSourceDiffBinding.IsValid(diff) =>
                     DevelopmentSourceDiffBinding.Hash(diff),
                 (DevelopmentSourceBinding.PreviewMerge, WorkspaceSourceMergeRequest merge) when DevelopmentSourceDiffBinding.IsValid(merge) =>
+                    DevelopmentSourceDiffBinding.Hash(merge),
+                (DevelopmentSourceBinding.PublishMerge, WorkspaceSourceMergeRequest merge) when DevelopmentSourceDiffBinding.IsValidMergePublication(merge) =>
                     DevelopmentSourceDiffBinding.Hash(merge),
                 _ => null
             };

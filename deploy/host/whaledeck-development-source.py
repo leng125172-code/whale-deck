@@ -27,6 +27,8 @@ RECEIPT = 'receipt.json'
 DISCARD = 'discard.json'
 ABORT = 'abort.json'
 UPDATE = 'update.json'
+MERGE_BUNDLE = 'merge-bundle'
+MERGE_CHOICE = 'selective-merge'
 PREVIOUS = 'previous'
 WORK = 'work'
 TREE = 'tree'
@@ -250,7 +252,7 @@ def verify_merge_file(driver, work, path, row):
 class SourceTree:
     def __init__(self, files, root, owner, archive_size, maximum, check):
         self.files, self.root, self.owner, self.check = files, root, owner, check
-        self.maximum = min(maximum, archive_size * MAX_EXPANSION)
+        self.maximum = maximum if archive_size is None else min(maximum, archive_size * MAX_EXPANSION)
         self.rows = {'': ('Directory',)}
         self.bytes = 0
         self.count = 0
@@ -531,7 +533,7 @@ class SourceImports:
     def __init__(self, driver, runner, rootfs, archive):
         self.driver, self.runner, self.rootfs, self.archive = driver, runner, rootfs, archive
 
-    def request(self, request, stage, publish=False):
+    def request(self, request, stage, publish=False, export=False):
         fields = {'storage', 'importId', 'archiveFormat', 'archiveBytes', 'archiveSha256'}
         if not isinstance(request, dict):
             refuse('REQUEST_INVALID')
@@ -554,7 +556,8 @@ class SourceImports:
                 or not 0 < request['archiveBytes'] <= MAX_ARCHIVE
                 or not isinstance(request['archiveSha256'], str) or not DIGEST.fullmatch(request['archiveSha256'])
                 or (update and (request['archiveFormat'] != 'tar' or request['previousImportId'] == request['importId']))
-                or (update and publish and request['conflictResolution'] not in ('clean-only', 'retain-and-replace'))
+                or (update and publish and request['conflictResolution'] not in (
+                    ('clean-only', 'retain-and-replace', MERGE_CHOICE) if export else ('clean-only', 'retain-and-replace')))
                 or (not stage and (not isinstance(request['planSha256'], str) or not DIGEST.fullmatch(request['planSha256'])))):
             refuse('REQUEST_INVALID')
         return {'workspaceId': workspace, 'storageSha256': hashlib.sha256(self.rootfs.canonical(request['storage'])).hexdigest(),
@@ -605,6 +608,18 @@ class SourceImports:
             public['update'] = {key: value for key, value in plan['updateBase'].items() if key not in ('inode', 'fingerprint')}
         return dict(public, planSha256=hashlib.sha256(self.rootfs.canonical(plan)).hexdigest())
 
+    def merge_candidate(self, marker, plan):
+        if not isinstance(marker, dict) or marker.get('conflictResolution') != MERGE_CHOICE:
+            return None
+        if (set(marker) != {'conflictResolution', 'planSha256', 'mergeSha256', 'selectionSha256', 'contentSha256', 'treeInode'}
+                or 'updateBase' not in plan or marker['planSha256'] != self.public_plan(plan)['planSha256']
+                or type(marker['treeInode']) is not int or marker['treeInode'] <= 0
+                or marker['treeInode'] in (plan['treeInode'], plan['updateBase']['inode'])
+                or any(not isinstance(marker[key], str) or not DIGEST.fullmatch(marker[key])
+                       for key in ('mergeSha256', 'selectionSha256', 'contentSha256'))):
+            refuse('RECEIPT_CHANGED')
+        return marker
+
     def verified_plan(self, slot, intent):
         plan = self.metadata(slot, PLAN)
         fields = set(intent) | {'contentSha256', 'fileCount', 'totalBytes', 'treeInode'}
@@ -641,12 +656,13 @@ class SourceImports:
                 plan = self.verified_plan(previous, prior_intent)
                 if plan is None or self.metadata(previous, RECEIPT) != dict(self.public_plan(plan), state='Published'):
                     refuse('WORK_BASE_CONFLICT')
-            self.verify_tree(payload, WORK, plan, proof)
+                published_tree = self.merge_candidate(self.metadata(previous, UPDATE), plan) or plan
+            self.verify_tree(payload, WORK, published_tree, proof)
             with self.driver.opened(payload, WORK, DIR) as work:
                 content, fingerprint, normalized, rows = work_manifest(self.driver, work, self.runner.RUN_UID, check)
         except FileNotFoundError:
             refuse('WORK_BASE_CONFLICT')
-        return ({'inode': plan['treeInode'], 'fingerprint': fingerprint, 'workContentSha256': content,
+        return ({'inode': published_tree['treeInode'], 'fingerprint': fingerprint, 'workContentSha256': content,
                  'previousContentSha256': plan['contentSha256'], 'dirty': not normalized or content != plan['contentSha256']}, rows)
 
     @staticmethod
@@ -744,7 +760,8 @@ class SourceImports:
                 if plan is None or self.public_plan(plan)['planSha256'] != request['planSha256']:
                     refuse('PLAN_CONFLICT')
                 if discard:
-                    if 'updateBase' in plan and self.work_is_candidate(payload, plan):
+                    published_tree = self.merge_candidate(self.metadata(slot, UPDATE), plan) or plan
+                    if 'updateBase' in plan and self.work_is_candidate(payload, published_tree):
                         refuse('PUBLICATION_UNCONFIRMED')
                     return self.discard(slot, plan, proof)
                 if self.metadata(slot, DISCARD) is not None:
@@ -775,14 +792,14 @@ class SourceImports:
                 self.store(slot, RECEIPT, receipt)
                 return receipt
 
-    def update_position(self, payload, plan):
+    def update_position(self, payload, plan, candidate):
         try:
             info = os.stat(WORK, dir_fd=payload, follow_symlinks=False)
         except FileNotFoundError:
             refuse('WORK_BASE_CONFLICT')
         if not stat.S_ISDIR(info.st_mode):
             refuse('WORK_BASE_CONFLICT')
-        if info.st_ino == plan['treeInode']:
+        if info.st_ino == candidate['treeInode']:
             return 'exchanged'
         if info.st_ino == plan['updateBase']['inode']:
             return 'staged'
@@ -795,10 +812,12 @@ class SourceImports:
             return False
         return stat.S_ISDIR(info.st_mode) and info.st_ino == plan['treeInode']
 
-    def publish_update(self, payload, slot, proof, plan, choice):
+    def publish_update(self, payload, slot, proof, plan, choice, merge=None):
         public = self.public_plan(plan)
         receipt = dict(public, state='Published')
-        marker = {'planSha256': public['planSha256'], 'conflictResolution': choice}
+        marker = merge or {'planSha256': public['planSha256'], 'conflictResolution': choice}
+        candidate = merge or plan
+        bundle_name = MERGE_BUNDLE if merge else 'bundle'
         recorded = self.metadata(slot, UPDATE)
         if recorded is not None and recorded != marker:
             refuse('UPDATE_CHOICE_CONFLICT')
@@ -808,20 +827,27 @@ class SourceImports:
             return previous
         base = plan['updateBase']
         old_tree = {'treeInode': base['inode']}
-        position = self.update_position(payload, plan)
+        position = self.update_position(payload, plan, candidate)
         if position == 'staged':
             if self.exists(slot, PREVIOUS):
                 refuse('WORK_BASE_CONFLICT')
             if base['dirty'] and choice == 'clean-only':
                 refuse('WORK_DIRTY')
             self.verify_tree(payload, WORK, old_tree, proof)
-            with self.driver.opened(slot, 'bundle', DIR) as bundle, self.driver.opened(payload, WORK, DIR) as work:
+            if not merge:
+                self.runner.discard_bundle(self.driver, self.rootfs, slot, MERGE_BUNDLE)
+            with self.driver.opened(slot, bundle_name, DIR) as bundle, self.driver.opened(payload, WORK, DIR) as work:
                 self.rootfs.private_directory(bundle)
-                self.verify_tree(bundle, TREE, plan, proof)
+                self.verify_tree(bundle, TREE, candidate, proof)
                 deadline = time.monotonic() + 90
                 def check():
                     if time.monotonic() >= deadline:
                         refuse('DEADLINE')
+                if merge:
+                    with self.driver.opened(bundle, TREE, DIR) as tree:
+                        content, _, normalized, _ = work_manifest(self.driver, tree, self.runner.RUN_UID, check)
+                    if not normalized or content != merge['contentSha256']:
+                        refuse('STAGE_CHANGED')
                 _, fingerprint, _, _ = work_manifest(self.driver, work, self.runner.RUN_UID, check, durable=True)
                 if fingerprint != base['fingerprint']:
                     refuse('WORK_CHANGED')
@@ -832,9 +858,9 @@ class SourceImports:
                 os.fsync(payload)
         elif recorded != marker:
             refuse('RECEIPT_CHANGED')
-        self.verify_tree(payload, WORK, plan, proof)
+        self.verify_tree(payload, WORK, candidate, proof)
         if not self.exists(slot, PREVIOUS):
-            with self.driver.opened(slot, 'bundle', DIR) as bundle:
+            with self.driver.opened(slot, bundle_name, DIR) as bundle:
                 self.rootfs.private_directory(bundle)
                 self.verify_tree(bundle, TREE, old_tree, proof)
                 self.driver.files.exchange(bundle, TREE, slot, PREVIOUS, 1)
@@ -842,14 +868,73 @@ class SourceImports:
                 os.fsync(slot)
         self.verify_tree(slot, PREVIOUS, old_tree, proof)
         os.fsync(payload)
-        if self.exists(slot, 'bundle'):
-            with self.driver.opened(slot, 'bundle', DIR) as bundle:
+        if self.exists(slot, bundle_name):
+            with self.driver.opened(slot, bundle_name, DIR) as bundle:
                 self.rootfs.private_directory(bundle)
                 os.fsync(bundle)
-            os.rmdir('bundle', dir_fd=slot)
+            os.rmdir(bundle_name, dir_fd=slot)
             os.fsync(slot)
+        if merge:
+            self.runner.discard_bundle(self.driver, self.rootfs, slot)
         self.store(slot, RECEIPT, receipt)
         return receipt
+
+    def publish_merge(self, request):
+        if not isinstance(request, dict) or not {'keepLocal', 'mergeSha256'} <= request.keys():
+            refuse('REQUEST_INVALID')
+        paths = merge_paths(self.driver.files, request['keepLocal'])
+        if not isinstance(request['mergeSha256'], str) or not DIGEST.fullmatch(request['mergeSha256']):
+            refuse('REQUEST_INVALID')
+        selection = hashlib.sha256(self.rootfs.canonical(paths)).hexdigest()
+        intent = self.request({key: value for key, value in request.items() if key not in ('keepLocal', 'mergeSha256')}, False)
+        if 'previousImportId' not in intent:
+            refuse('REQUEST_INVALID')
+        with self.locked(request['storage'], mutating=True) as (payload, proof), contextlib.ExitStack() as directories:
+            plan, slot = self.open_update_plan(directories, payload, intent, request['planSha256'])
+            if self.metadata(slot, DISCARD) is not None:
+                refuse('DISCARDED')
+            recorded = self.metadata(slot, UPDATE)
+            merge = self.merge_candidate(recorded, plan)
+            if recorded is not None:
+                if merge is None or merge['selectionSha256'] != selection or merge['mergeSha256'] != request['mergeSha256']:
+                    refuse('UPDATE_CHOICE_CONFLICT')
+            else:
+                if any(self.metadata(slot, name) is not None for name in (ABORT, RECEIPT)):
+                    refuse('DIFF_UNAVAILABLE')
+                with contextlib.ExitStack() as trees:
+                    work, tree, before, after = self.open_update_trees(trees, payload, slot, proof, plan)
+                    projection, rows, local_files = self.project_merge(
+                        self.update_scope(intent, request['planSha256']), plan['updateBase'], proof, before, after, paths)
+                    if projection['mergeSha256'] != request['mergeSha256']:
+                        refuse('MERGE_CHANGED')
+                    merge = self.build_merge(slot, proof, projection, selection, work, tree, rows, local_files)
+            return self.publish_update(payload, slot, proof, plan, MERGE_CHOICE, merge)
+
+    def build_merge(self, slot, proof, projection, selection, work, tree, rows, local_files):
+        self.runner.discard_bundle(self.driver, self.rootfs, slot, MERGE_BUNDLE)
+        try:
+            with self.directory(slot, MERGE_BUNDLE, proof) as bundle, self.directory(bundle.value, TREE, proof) as target:
+                output = SourceTree(self.driver.files, target.value, self.runner.RUN_UID, None,
+                                    min(MAX_EXPANDED, proof['diskMiB'] * 1024**2), lambda: None)
+                for path, row in sorted(rows.items()):
+                    if row == ('Directory',):
+                        output.directory(path)
+                        continue
+                    local = path in local_files
+                    with output.file({'path': path, 'sizeBytes': row[1], 'mode': 0o700 if row[3] else 0o600}) as write:
+                        for block in bound_file_blocks(self.driver, work if local else tree, path, row,
+                                                       'WORK_CHANGED' if local else 'STAGE_CHANGED'):
+                            write(block)
+                if output.finish()['contentSha256'] != projection['contentSha256']:
+                    refuse('MERGE_CHANGED')
+                self.driver.quota.verify(target.value, proof['projectId'], proof['diskMiB'])
+                os.fsync(bundle.value)
+                return {'conflictResolution': MERGE_CHOICE, 'planSha256': projection['planSha256'],
+                        'mergeSha256': projection['mergeSha256'], 'selectionSha256': selection,
+                        'contentSha256': projection['contentSha256'], 'treeInode': os.fstat(target.value).st_ino}
+        except Exception:
+            self.runner.discard_bundle(self.driver, self.rootfs, slot, MERGE_BUNDLE)
+            raise
 
     def inspect(self, request):
         intent = self.request(request, True)
@@ -873,16 +958,17 @@ class SourceImports:
                     if (recorded := self.metadata(slot, name)) is not None:
                         if recorded != dict(public, state=state):
                             refuse('RECEIPT_CHANGED')
-                        if name == DISCARD and self.exists(slot, 'bundle'):
+                        if name == DISCARD and (self.exists(slot, 'bundle') or self.exists(slot, MERGE_BUNDLE)):
                             return dict(public, state='DiscardUnconfirmed')
                         return recorded
-                if 'updateBase' in plan and self.work_is_candidate(payload, plan):
-                    marker = self.metadata(slot, UPDATE)
-                    if (not isinstance(marker, dict) or set(marker) != {'planSha256', 'conflictResolution'}
+                marker = self.metadata(slot, UPDATE)
+                merge = self.merge_candidate(marker, plan)
+                if 'updateBase' in plan and self.work_is_candidate(payload, merge or plan):
+                    if merge is None and (not isinstance(marker, dict) or set(marker) != {'planSha256', 'conflictResolution'}
                             or marker['planSha256'] != public['planSha256']
                             or marker['conflictResolution'] not in ('clean-only', 'retain-and-replace')):
                         refuse('RECEIPT_CHANGED')
-                    self.verify_tree(payload, WORK, plan, proof)
+                    self.verify_tree(payload, WORK, merge or plan, proof)
                     return dict(public, state='PublishUnconfirmed')
                 if self.exists(slot, 'bundle'):
                     with self.driver.opened(slot, 'bundle', DIR) as bundle:
@@ -909,6 +995,7 @@ class SourceImports:
         elif recorded != receipt:
             refuse('RECEIPT_CHANGED')
         self.runner.discard_bundle(self.driver, self.rootfs, slot)
+        self.runner.discard_bundle(self.driver, self.rootfs, slot, MERGE_BUNDLE)
         return receipt
 
     def abort(self, request):
@@ -933,7 +1020,7 @@ class SourceImports:
                 return {'state': 'Aborted'}
 
     def export_previous(self, request, output):
-        intent = self.request(request, False, publish=True)
+        intent = self.request(request, False, publish=True, export=True)
         if 'previousImportId' not in intent:
             refuse('REQUEST_INVALID')
         with self.locked(request['storage']) as (payload, proof), contextlib.ExitStack() as directories:
@@ -951,8 +1038,13 @@ class SourceImports:
                     refuse('PLAN_CONFLICT')
                 if self.metadata(slot, RECEIPT) != dict(public, state='Published'):
                     refuse('NOT_FOUND')
-                if self.metadata(slot, UPDATE) != {'planSha256': public['planSha256'],
-                                                   'conflictResolution': request['conflictResolution']}:
+                marker = self.metadata(slot, UPDATE)
+                expected = {'planSha256': public['planSha256'], 'conflictResolution': request['conflictResolution']}
+                if request['conflictResolution'] == MERGE_CHOICE:
+                    expected = self.merge_candidate(marker, plan)
+                    if expected is None:
+                        refuse('UPDATE_CHOICE_CONFLICT')
+                if marker != expected:
                     refuse('UPDATE_CHOICE_CONFLICT')
                 base = plan['updateBase']
                 self.verify_tree(slot, PREVIOUS, {'treeInode': base['inode']}, proof)
@@ -1007,14 +1099,56 @@ class SourceImports:
             refuse('REQUEST_INVALID')
         paths = merge_paths(self.driver.files, request.get('keepLocal'))
         with self.diff_trees(request, ('keepLocal',)) as (scope, base, proof, work, _, before, after):
-            rows, local_files = merge_rows(self.driver.files, before, after, paths)
-            manifest = merge_manifest(rows, min(MAX_EXPANDED, proof['diskMiB'] * 1024**2))
+            preview, rows, local_files = self.project_merge(scope, base, proof, before, after, paths)
             for path in sorted(local_files):
                 verify_merge_file(self.driver, work, path, rows[path])
-            result = dict(scope, **manifest, keepLocal=paths, workContentSha256=base['workContentSha256'],
-                          candidateContentSha256=rows_digest(after),
-                          retainedEntries=sum(rows.get(key) != after.get(key) for key in rows.keys() | after.keys()))
-            return dict(result, mergeSha256=hashlib.sha256(self.rootfs.canonical(result)).hexdigest())
+            return preview
+
+    def project_merge(self, scope, base, proof, before, after, paths):
+        rows, local_files = merge_rows(self.driver.files, before, after, paths)
+        manifest = merge_manifest(rows, min(MAX_EXPANDED, proof['diskMiB'] * 1024**2))
+        result = dict(scope, **manifest, keepLocal=paths, workContentSha256=base['workContentSha256'],
+                      candidateContentSha256=rows_digest(after),
+                      retainedEntries=sum(rows.get(key) != after.get(key) for key in rows.keys() | after.keys()))
+        return dict(result, mergeSha256=hashlib.sha256(self.rootfs.canonical(result)).hexdigest()), rows, local_files
+
+    def open_update_plan(self, directories, payload, intent, digest):
+        try:
+            imports = directories.enter_context(self.driver.opened(payload, IMPORTS, DIR))
+            self.rootfs.private_directory(imports)
+            slot = directories.enter_context(self.driver.opened(imports, intent['importId'], DIR))
+        except FileNotFoundError:
+            refuse('NOT_FOUND')
+        self.rootfs.private_directory(slot)
+        self.verify_intent(slot, intent)
+        plan = self.verified_plan(slot, intent)
+        if plan is None or self.public_plan(plan)['planSha256'] != digest:
+            refuse('PLAN_CONFLICT')
+        return plan, slot
+
+    def open_update_trees(self, directories, payload, slot, proof, plan):
+        base = plan['updateBase']
+        try:
+            self.verify_tree(payload, WORK, {'treeInode': base['inode']}, proof)
+            work = directories.enter_context(self.driver.opened(payload, WORK, DIR))
+            _, fingerprint, _, before = work_manifest(self.driver, work, self.runner.RUN_UID, lambda: None)
+            if fingerprint != base['fingerprint']:
+                refuse('WORK_CHANGED')
+            bundle = directories.enter_context(self.driver.opened(slot, 'bundle', DIR))
+            self.rootfs.private_directory(bundle)
+            self.verify_tree(bundle, TREE, plan, proof)
+            tree = directories.enter_context(self.driver.opened(bundle, TREE, DIR))
+            content, _, normalized, after = work_manifest(self.driver, tree, self.runner.RUN_UID, lambda: None)
+            if not normalized or content != plan['contentSha256']:
+                refuse('STAGE_CHANGED')
+            return work, tree, before, after
+        except FileNotFoundError:
+            refuse('NOT_FOUND')
+
+    @staticmethod
+    def update_scope(intent, digest):
+        return dict(workspaceId=intent['workspaceId'], importId=intent['importId'],
+                    previousImportId=intent['previousImportId'], planSha256=digest)
 
     @contextlib.contextmanager
     def diff_trees(self, request, extras):
@@ -1022,33 +1156,12 @@ class SourceImports:
         if 'previousImportId' not in intent:
             refuse('REQUEST_INVALID')
         with self.locked(request['storage']) as (payload, proof), contextlib.ExitStack() as directories:
+            plan, slot = self.open_update_plan(directories, payload, intent, request['planSha256'])
+            if any(self.metadata(slot, marker) is not None for marker in (DISCARD, ABORT, RECEIPT, UPDATE)):
+                refuse('DIFF_UNAVAILABLE')
+            work, tree, before, after = self.open_update_trees(directories, payload, slot, proof, plan)
             try:
-                imports = directories.enter_context(self.driver.opened(payload, IMPORTS, DIR))
-                self.rootfs.private_directory(imports)
-                slot = directories.enter_context(self.driver.opened(imports, intent['importId'], DIR))
-                self.rootfs.private_directory(slot)
-                self.verify_intent(slot, intent)
-                plan = self.verified_plan(slot, intent)
-                if plan is None or self.public_plan(plan)['planSha256'] != request['planSha256']:
-                    refuse('PLAN_CONFLICT')
-                if any(self.metadata(slot, marker) is not None for marker in (DISCARD, ABORT, RECEIPT, UPDATE)):
-                    refuse('DIFF_UNAVAILABLE')
-                base = plan['updateBase']
-                self.verify_tree(payload, WORK, {'treeInode': base['inode']}, proof)
-                work = directories.enter_context(self.driver.opened(payload, WORK, DIR))
-                _, fingerprint, _, before = work_manifest(self.driver, work, self.runner.RUN_UID, lambda: None)
-                if fingerprint != base['fingerprint']:
-                    refuse('WORK_CHANGED')
-                bundle = directories.enter_context(self.driver.opened(slot, 'bundle', DIR))
-                self.rootfs.private_directory(bundle)
-                self.verify_tree(bundle, TREE, plan, proof)
-                tree = directories.enter_context(self.driver.opened(bundle, TREE, DIR))
-                content, _, normalized, after = work_manifest(self.driver, tree, self.runner.RUN_UID, lambda: None)
-                if not normalized or content != plan['contentSha256']:
-                    refuse('STAGE_CHANGED')
-                scope = dict(workspaceId=intent['workspaceId'], importId=intent['importId'],
-                             previousImportId=intent['previousImportId'], planSha256=request['planSha256'])
-                yield scope, base, proof, work, tree, before, after
+                yield self.update_scope(intent, request['planSha256']), plan['updateBase'], proof, work, tree, before, after
             except FileNotFoundError:
                 refuse('NOT_FOUND')
 
@@ -1072,7 +1185,7 @@ def main():
     mode = sys.argv[1]
     sandboxed = mode.startswith('service-')
     action = mode.removeprefix('service-')
-    if action not in ('stage', 'inspect', 'publish', 'discard', 'abort', 'export', 'diff', 'textdiff', 'mergepreview'):
+    if action not in ('stage', 'inspect', 'publish', 'publishmerge', 'discard', 'abort', 'export', 'diff', 'textdiff', 'mergepreview'):
         return 2
     from importlib.util import module_from_spec, spec_from_file_location
     try:
@@ -1099,14 +1212,16 @@ def main():
     try:
         signal.signal(signal.SIGALRM, lambda *_: refuse('DEADLINE'))
         signal.setitimer(signal.ITIMER_REAL, 100)
-        maximum_header = {'textdiff': TEXT_DIFF_REQUEST_BYTES, 'mergepreview': MERGE_REQUEST_BYTES}.get(action, 4096)
+        maximum_header = {'textdiff': TEXT_DIFF_REQUEST_BYTES, 'mergepreview': MERGE_REQUEST_BYTES,
+                          'publishmerge': MERGE_REQUEST_BYTES + 128}.get(action, 4096)
         header = sys.stdin.buffer.readline(maximum_header + 1)
         if not header.endswith(b'\n') or len(header) > maximum_header:
             refuse('REQUEST_INVALID')
         request = rootfs.decode(header)
         service = SourceImports(storage.WorkspaceStorage(files, sandboxed=sandboxed, quota=quota), runner, rootfs, archive)
-        if action == 'stage':
+        if action in ('stage', 'publishmerge'):
             runner.enforce_staging_quota()
+        if action == 'stage':
             result = service.stage(request, sys.stdin.buffer)
         else:
             if sys.stdin.buffer.read(1):
@@ -1120,6 +1235,8 @@ def main():
                 result = service.read_update_text_diff(request)
             elif action == 'mergepreview':
                 result = service.preview_merge(request)
+            elif action == 'publishmerge':
+                result = service.publish_merge(request)
             elif action == 'inspect':
                 result = service.inspect(request)
             elif action == 'abort':

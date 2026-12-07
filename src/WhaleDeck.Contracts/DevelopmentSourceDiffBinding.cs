@@ -30,23 +30,31 @@ public static class DevelopmentSourceDiffBinding
     public static string Hash(WorkspaceSourceMergeRequest request) =>
         Convert.ToHexString(SHA256.HashData(request.ToByteArray()));
 
-    public static bool IsValid(WorkspaceSourceMergeRequest request)
+    public static bool IsValid(WorkspaceSourceMergeRequest request) =>
+        request.MergeSha256.Length == 0 && ValidMerge(request, DevelopmentSourceBinding.PreviewMerge, MaximumMergeRequestBytes);
+
+    public static bool IsValidMergePublication(WorkspaceSourceMergeRequest request) =>
+        DevelopmentSourceBinding.IsDigest(request.MergeSha256) &&
+        ValidMerge(request, DevelopmentSourceBinding.PublishMerge, MaximumMergeRequestBytes + 128);
+
+    private static bool ValidMerge(WorkspaceSourceMergeRequest request, string method, int maximumBytes)
     {
         if (request.Source is null || request.Source.CalculateSize() > DevelopmentSourceBinding.MaximumHeaderBytes ||
-            !DevelopmentSourceBinding.IsValid(request.Source, DevelopmentSourceBinding.PreviewMerge) ||
-            request.KeepLocal.Count is < 1 or > MaximumMergePaths || request.CalculateSize() >= MaximumMergeRequestBytes ||
+            !DevelopmentSourceBinding.IsValid(request.Source, method) ||
+            request.KeepLocal.Count is < 1 or > MaximumMergePaths || request.CalculateSize() >= maximumBytes ||
             request.KeepLocal.Any(path => !ValidPath(path)))
             return false;
         var paths = request.KeepLocal.ToHashSet(StringComparer.Ordinal);
         return paths.Count == request.KeepLocal.Count &&
             !paths.Any(path => paths.Any(parent => path.StartsWith(parent + "/", StringComparison.Ordinal))) &&
-            HostInput(request).Length < MaximumMergeRequestBytes;
+            HostInput(request).Length < maximumBytes;
     }
 
     public static byte[] HostInput(WorkspaceSourceMergeRequest request)
     {
         var fields = DevelopmentSourceBinding.HostFields(request.Source);
         fields.Add("keepLocal", request.KeepLocal);
+        if (request.MergeSha256.Length > 0) fields.Add("mergeSha256", request.MergeSha256);
         return JsonSerializer.SerializeToUtf8Bytes(fields, HostTextJson);
     }
 

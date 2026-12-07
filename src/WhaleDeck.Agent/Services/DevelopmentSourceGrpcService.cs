@@ -88,23 +88,23 @@ public sealed partial class DevelopmentSourceGrpcService(BoundedProcessRunner pr
         }
         catch (OperationCanceledException)
         {
-            await StopReadAsync("export", unit);
+            await StopHelperAsync("export", unit);
             throw Error(StatusCode.DeadlineExceeded, "WORKSPACE_SOURCE_DEADLINE");
         }
         catch (InvalidDataException)
         {
-            await StopReadAsync("export", unit);
+            await StopHelperAsync("export", unit);
             throw Error(StatusCode.DataLoss, "WORKSPACE_SOURCE_STREAM_INVALID");
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or Win32Exception)
         {
-            await StopReadAsync("export", unit);
+            await StopHelperAsync("export", unit);
             throw Error(StatusCode.Unavailable, "WORKSPACE_SOURCE_HELPER_UNAVAILABLE");
         }
         finally { Exports.Release(); }
     }
 
-    private async Task StopReadAsync(string action, string unit)
+    private async Task StopHelperAsync(string action, string unit)
     {
         try
         {
@@ -278,7 +278,8 @@ public sealed partial class DevelopmentSourceGrpcService(BoundedProcessRunner pr
                     "WORKSPACE_SOURCE_WORK_BASE_CONFLICT" or "WORKSPACE_SOURCE_WORK_CHANGED" or
                     "WORKSPACE_SOURCE_WORK_DIRTY" or "WORKSPACE_SOURCE_UPDATE_CHOICE_CONFLICT" or
                     "WORKSPACE_SOURCE_DISCARDED" or "WORKSPACE_SOURCE_DIFF_UNAVAILABLE" or
-                    "WORKSPACE_SOURCE_MERGE_SELECTION_UNCHANGED" or "WORKSPACE_SOURCE_MERGE_PARENT_CONFLICT" => StatusCode.Aborted,
+                    "WORKSPACE_SOURCE_MERGE_SELECTION_UNCHANGED" or "WORKSPACE_SOURCE_MERGE_PARENT_CONFLICT" or
+                    "WORKSPACE_SOURCE_MERGE_CHANGED" => StatusCode.Aborted,
                 "WORKSPACE_STORAGE_NOT_PUBLISHED" => StatusCode.FailedPrecondition,
                 "WORKSPACE_SOURCE_PLAN_CHANGED" or "WORKSPACE_SOURCE_STAGE_CHANGED" or
                     "WORKSPACE_SOURCE_RECEIPT_CHANGED" or "WORKSPACE_SOURCE_PUBLICATION_UNCONFIRMED" or

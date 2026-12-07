@@ -14,12 +14,14 @@ public static class DevelopmentSourceBinding
     public const uint DiffProtocolMinor = 73;
     public const uint TextDiffProtocolMinor = 74;
     public const uint MergePreviewProtocolMinor = 79;
+    public const uint MergePublishProtocolMinor = 80;
     public const string Capability = "development.source.archive";
     public const string UpdateCapability = "development.source.update";
     public const string PreviousCapability = "development.source.previous";
     public const string DiffCapability = "development.source.diff";
     public const string TextDiffCapability = "development.source.text-diff";
     public const string MergePreviewCapability = "development.source.merge-preview";
+    public const string MergePublishCapability = "development.source.merge-publish";
     public const string Service = "/whaledeck.agent.v1.DevelopmentSourceService/";
     public const string Stage = Service + "Stage";
     public const string Inspect = Service + "Inspect";
@@ -35,6 +37,7 @@ public static class DevelopmentSourceBinding
     public const string ReadDiff = Service + "ReadDiff";
     public const string ReadTextDiff = Service + "ReadTextDiff";
     public const string PreviewMerge = Service + "PreviewMerge";
+    public const string PublishMerge = Service + "PublishMerge";
     public const string Header = "x-whaledeck-development-source-sha256";
     public const uint MaximumArchiveBytes = 128 * 1024 * 1024;
     public const int ChunkBytes = 64 * 1024;
@@ -67,7 +70,11 @@ public static class DevelopmentSourceBinding
     public static bool SupportsMergePreview(CapabilitiesResponse response) => SupportsUpdate(response) &&
         response.ProtocolMinor >= MergePreviewProtocolMinor && response.Capabilities.Contains(MergePreviewCapability);
 
-    public static bool IsUpdate(string method) => method is StageUpdate or InspectUpdate or PublishUpdate or DiscardUpdate or AbortUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge;
+    public static bool SupportsMergePublish(CapabilitiesResponse response) => SupportsMergePreview(response) &&
+        response.ProtocolMinor >= MergePublishProtocolMinor && response.Capabilities.Contains(MergePublishCapability);
+
+    public static bool IsUpdate(string method) => method is StageUpdate or InspectUpdate or PublishUpdate or DiscardUpdate or
+        AbortUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge or PublishMerge;
 
     public static bool IsMethod(string method) => method is Stage or Inspect or Publish or Discard or Abort || IsUpdate(method);
 
@@ -79,12 +86,13 @@ public static class DevelopmentSourceBinding
         IsImportId(request.ImportId) &&
         request.ArchiveFormat is "zip" or "tar" or "tar.gz" && request.ArchiveBytes is > 0 and <= MaximumArchiveBytes &&
         IsDigest(request.ArchiveSha256) &&
-        (method is Publish or Discard or PublishUpdate or DiscardUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge
+        (method is Publish or Discard or PublishUpdate or DiscardUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge or PublishMerge
             ? IsDigest(request.PlanSha256) : request.PlanSha256.Length == 0) &&
         (IsUpdate(method) ? request.ArchiveFormat == "tar" && IsImportId(request.PreviousImportId) && request.PreviousImportId != request.ImportId
             : request.PreviousImportId.Length == 0) &&
         (method is PublishUpdate or ExportPrevious
-            ? request.ConflictResolution is WorkspaceSourceConflictResolution.CleanOnly or WorkspaceSourceConflictResolution.RetainAndReplace
+            ? request.ConflictResolution is WorkspaceSourceConflictResolution.CleanOnly or WorkspaceSourceConflictResolution.RetainAndReplace ||
+                method == ExportPrevious && request.ConflictResolution is WorkspaceSourceConflictResolution.SelectiveMerge
             : request.ConflictResolution == WorkspaceSourceConflictResolution.Unspecified);
 
     public static byte[] HostInput(WorkspaceSourceRequest request) => JsonSerializer.SerializeToUtf8Bytes(HostFields(request));
@@ -106,6 +114,7 @@ public static class DevelopmentSourceBinding
             {
                 WorkspaceSourceConflictResolution.CleanOnly => "clean-only",
                 WorkspaceSourceConflictResolution.RetainAndReplace => "retain-and-replace",
+                WorkspaceSourceConflictResolution.SelectiveMerge => "selective-merge",
                 _ => throw new ArgumentException("WORKSPACE_SOURCE_REQUEST_INVALID", nameof(request))
             });
         return fields;
@@ -129,7 +138,7 @@ public static class DevelopmentSourceBinding
         {
             Stage or StageUpdate => receipt.State == "Staged",
             Inspect or InspectUpdate => receipt.State is "Staged" or "PublishUnconfirmed" or "Published" or "DiscardUnconfirmed" or "Discarded",
-            Publish or PublishUpdate => receipt.State == "Published",
+            Publish or PublishUpdate or PublishMerge => receipt.State == "Published",
             Discard or DiscardUpdate => receipt.State == "Discarded",
             _ => false
         });

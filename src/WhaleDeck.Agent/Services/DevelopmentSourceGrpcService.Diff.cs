@@ -12,15 +12,23 @@ public sealed partial class DevelopmentSourceGrpcService
     {
         if (!DevelopmentSourceDiffBinding.IsValid(request))
             throw Error(StatusCode.InvalidArgument, "WORKSPACE_SOURCE_MERGE_SELECTION_INVALID");
-        var output = await ReadDiffHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "mergepreview", context.CancellationToken);
+        var output = await RunBoundHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "mergepreview", context.CancellationToken);
         return ParseMergePreview(request, output);
+    }
+
+    public override async Task<WorkspaceSourceReceipt> PublishMerge(WorkspaceSourceMergeRequest request, ServerCallContext context)
+    {
+        if (!DevelopmentSourceDiffBinding.IsValidMergePublication(request))
+            throw Error(StatusCode.InvalidArgument, "WORKSPACE_SOURCE_MERGE_SELECTION_INVALID");
+        var output = await RunBoundHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "publishmerge", context.CancellationToken);
+        return ParseReceipt(request.Source, output, DevelopmentSourceBinding.PublishMerge);
     }
 
     public override async Task<WorkspaceSourceDiffPage> ReadDiff(WorkspaceSourceDiffRequest request, ServerCallContext context)
     {
         if (!DevelopmentSourceDiffBinding.IsValid(request))
             throw Error(StatusCode.InvalidArgument, "WORKSPACE_SOURCE_REQUEST_INVALID");
-        var output = await ReadDiffHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "diff", context.CancellationToken);
+        var output = await RunBoundHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "diff", context.CancellationToken);
         return ParseDiff(request, output);
     }
 
@@ -28,11 +36,11 @@ public sealed partial class DevelopmentSourceGrpcService
     {
         if (!DevelopmentSourceDiffBinding.IsValid(request))
             throw Error(StatusCode.InvalidArgument, "WORKSPACE_SOURCE_REQUEST_INVALID");
-        var output = await ReadDiffHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "textdiff", context.CancellationToken);
+        var output = await RunBoundHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "textdiff", context.CancellationToken);
         return ParseTextDiff(request, output);
     }
 
-    private async Task<string> ReadDiffHostAsync(byte[] header, string action, CancellationToken token)
+    private async Task<string> RunBoundHostAsync(byte[] header, string action, CancellationToken token)
     {
         var unit = Guid.NewGuid().ToString("N");
         try
@@ -41,7 +49,7 @@ public sealed partial class DevelopmentSourceGrpcService
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.DeadlineExceeded)
         {
-            await StopReadAsync(action, unit);
+            await StopHelperAsync(action, unit);
             throw;
         }
     }

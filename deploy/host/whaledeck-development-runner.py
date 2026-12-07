@@ -438,9 +438,9 @@ def open_run(driver, rootfs, payload, binding):
         yield directory
 
 
-def discard_bundle(driver, rootfs, directory):
+def discard_bundle(driver, rootfs, directory, name='bundle'):
     try:
-        with driver.opened(directory, 'bundle', DIRECTORY) as bundle:
+        with driver.opened(directory, name, DIRECTORY) as bundle:
             info = rootfs.private_directory(bundle)
             path = os.readlink(f'/proc/self/fd/{bundle}')
             if not os.path.isabs(path) or not os.path.samestat(info, os.stat(path, follow_symlinks=False)):
@@ -449,7 +449,7 @@ def discard_bundle(driver, rootfs, directory):
         # Confirm a missing slot, rather than a directory disappearing during
         # verification. Other errors such as symlinks/mounts fail closed.
         try:
-            os.stat('bundle', dir_fd=directory, follow_symlinks=False)
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
         except FileNotFoundError:
             return
         refuse('CLEANUP_UNCONFIRMED')
@@ -461,7 +461,7 @@ def discard_bundle(driver, rootfs, directory):
         mount = re.sub(r'\\([0-7]{3})', lambda value: chr(int(value[1], 8)), line.split()[4])
         if mount == path or mount.startswith(path + '/'):
             refuse('CLEANUP_UNCONFIRMED')
-    shutil.rmtree('bundle', dir_fd=directory)
+    shutil.rmtree(name, dir_fd=directory)
     os.fsync(directory)
 
 

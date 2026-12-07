@@ -583,11 +583,15 @@ service DevelopmentSourceService {
   rpc ReadTextDiff(WorkspaceSourceTextDiffRequest) returns (WorkspaceSourceTextDiff);
   // development.source.merge-preview (protocol 1.79).
   rpc PreviewMerge(WorkspaceSourceMergeRequest) returns (WorkspaceSourceMergePreview);
+  // development.source.merge-publish (protocol 1.80).
+  rpc PublishMerge(WorkspaceSourceMergeRequest) returns (WorkspaceSourceReceipt);
 }
 
 message WorkspaceSourceMergeRequest {
   WorkspaceSourceRequest source = 1;
   repeated string keep_local = 2;
+  // Required only for PublishMerge.
+  string merge_sha256 = 3;
 }
 
 message WorkspaceSourceMergePreview {
@@ -686,6 +690,7 @@ enum WorkspaceSourceConflictResolution {
   WORKSPACE_SOURCE_CONFLICT_RESOLUTION_UNSPECIFIED = 0;
   WORKSPACE_SOURCE_CONFLICT_RESOLUTION_CLEAN_ONLY = 1;
   WORKSPACE_SOURCE_CONFLICT_RESOLUTION_RETAIN_AND_REPLACE = 2;
+  WORKSPACE_SOURCE_CONFLICT_RESOLUTION_SELECTIVE_MERGE = 3;
 }
 
 message WorkspaceSourceRequest {

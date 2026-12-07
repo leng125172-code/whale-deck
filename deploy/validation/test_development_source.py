@@ -22,6 +22,7 @@ source = load('development-source')
 files = load('files')
 archive = load('tree-archive')
 storage = load('development-storage')
+rootfs = load('development-rootfs')
 
 
 def zip_bytes(entries, *, compress=zipfile.ZIP_STORED):
@@ -49,6 +50,19 @@ def tar_bytes(entries):
 
 
 class DevelopmentSourceTests(unittest.TestCase):
+    def test_merge_journal_cannot_name_an_original_inode_or_an_unrelated_plan(self):
+        service = source.SourceImports(None, None, rootfs, None)
+        plan = {'treeInode': 200, 'updateBase': {'inode': 100}}
+        marker = {'conflictResolution': source.MERGE_CHOICE, 'treeInode': 300,
+                  'planSha256': service.public_plan(plan)['planSha256'],
+                  'mergeSha256': 'a' * 64, 'selectionSha256': 'b' * 64, 'contentSha256': 'c' * 64}
+        self.assertEqual(marker, service.merge_candidate(marker, plan))
+        self.assertIsNone(service.merge_candidate({'conflictResolution': 'retain-and-replace'}, plan))
+        for changed in (dict(marker, treeInode=100), dict(marker, treeInode=200),
+                        dict(marker, planSha256='0' * 64), dict(marker, selectionSha256='invalid')):
+            with self.subTest(changed=changed), self.assertRaisesRegex(source.SourceError, 'RECEIPT_CHANGED'):
+                service.merge_candidate(changed, plan)
+
     def test_merge_keeps_local_subtree_and_deletion_and_uses_other_candidate_paths(self):
         directory = ('Directory',)
         local = ('File', 5, 'a' * 64, True)
