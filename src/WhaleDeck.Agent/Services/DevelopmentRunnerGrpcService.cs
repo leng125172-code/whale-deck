@@ -230,12 +230,15 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             result.StackFrames = new() { Limited = stackFrames.GetProperty("limited").GetBoolean() };
             foreach (var item in stackFrames.GetProperty("items").EnumerateArray())
             {
-                if (item.EnumerateObject().Count() != 2) throw new JsonException();
-                result.StackFrames.Items.Add(new WorkspaceRunStackFrame
+                var hasColumn = item.TryGetProperty("column", out var column);
+                if (item.EnumerateObject().Count() != (hasColumn ? 3 : 2)) throw new JsonException();
+                var frame = new WorkspaceRunStackFrame
                 {
                     File = item.GetProperty("file").GetString()!,
                     Line = item.GetProperty("line").GetUInt32()
-                });
+                };
+                if (hasColumn) frame.Column = column.GetUInt32();
+                result.StackFrames.Items.Add(frame);
             }
         }
         return result;

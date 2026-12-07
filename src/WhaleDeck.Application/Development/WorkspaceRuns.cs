@@ -122,8 +122,11 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays,
         bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false,
         WorkspaceRunSourceBaseline? sourceBaseline = null, bool captureDiagnostics = false,
-        bool captureDiagnosticLocations = false, bool captureStackFrames = false) =>
-        new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
+        bool captureDiagnosticLocations = false, bool captureStackFrames = false)
+    {
+        var nodeStackFrames = input is { Runtime: "node", Task: "test" } && captureDiagnostics && captureStackFrames;
+        return new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage, nodeStackFrames),
+            workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
             input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
             ReportRetentionDays: input.Task == "ide" ? null : retentionDays, UseSharedBudget: useSharedBudget,
             UseCoverage: input.Task == "test" && useCoverage,
@@ -131,17 +134,16 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             SourceBaseline: input.Task != "ide" && captureSource ? sourceBaseline : null,
             CaptureDiagnostics: input.Task != "ide" && captureDiagnostics,
             CaptureDiagnosticLocations: input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations,
-            CaptureStackFrames: input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames);
+            CaptureStackFrames: nodeStackFrames ||
+                input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames);
+    }
 
-    private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false) =>
+    private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false,
+        bool nodeStackFrames = false) =>
         (input.Runtime, input.Task) switch
     {
-        ("node", "test") when useCoverage => ["/usr/local/bin/node", "--test", "--experimental-test-coverage",
-            "--test-reporter=junit", "--test-reporter-destination=/tmp/whaledeck-results/tests.xml",
-            "--test-reporter=lcov", "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov"],
         ("dotnet", "test") when useCoverage => [.. DotnetBundleArguments, "--collect", "XPlat Code Coverage"],
-        ("node", "test") => ["/usr/local/bin/node", "--test", "--test-reporter=junit",
-            "--test-reporter-destination=/tmp/whaledeck-results/tests.xml"],
+        ("node", "test") => NodeTestArguments(useCoverage, nodeStackFrames),
         ("dotnet", "build") => ["/usr/share/dotnet/dotnet", "build"],
         ("dotnet", "test") when useTrxBundle => [.. DotnetBundleArguments],
         ("dotnet", "test") => ["/usr/share/dotnet/dotnet", "test", "--results-directory",
@@ -152,4 +154,14 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             "--extensions-dir", "/tmp/whaledeck-code-server/extensions", "/work"],
         _ => throw new ArgumentException("WORKSPACE_RUN_TASK_INVALID")
     };
+
+    private static string[] NodeTestArguments(bool coverage, bool stackFrames)
+    {
+        var arguments = new List<string> { "/usr/local/bin/node", "--test" };
+        if (coverage) arguments.Add("--experimental-test-coverage");
+        arguments.AddRange(["--test-reporter=junit", "--test-reporter-destination=/tmp/whaledeck-results/tests.xml"]);
+        if (coverage) arguments.AddRange(["--test-reporter=lcov", "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov"]);
+        if (stackFrames) arguments.AddRange(["--test-reporter=spec", "--test-reporter-destination=stderr"]);
+        return [.. arguments];
+    }
 }

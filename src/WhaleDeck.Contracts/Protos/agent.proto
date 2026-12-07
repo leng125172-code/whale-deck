@@ -580,6 +580,7 @@ message WorkspaceRunStackFrames {
 message WorkspaceRunStackFrame {
   string file = 1;
   uint32 line = 2;
+  optional uint32 column = 3;
 }
 
 message WorkspaceTestArtifactManifest {

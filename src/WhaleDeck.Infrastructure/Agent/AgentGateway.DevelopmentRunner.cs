@@ -24,7 +24,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             reports && DevelopmentRunnerBinding.SupportsSource(caps),
             reports && DevelopmentRunnerBinding.SupportsDiagnostics(caps),
             input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps),
-            input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsStackFrames(caps));
+            (input.Runtime == "dotnet" || tests && input.Runtime == "node") &&
+                DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
@@ -32,6 +33,9 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
 
     public Task<bool> SupportsStackFramesAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsStackFrames, token);
+
+    public Task<bool> SupportsNodeStackFramesAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsNodeStackFrames, token);
 
     public Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsDiagnosticLocations, token);
@@ -107,7 +111,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
             request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             request.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
-            request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps) ||
+            request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, request.Runtime) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
             command.RequireControl && !DevelopmentRunnerBinding.IsSupported(caps, DevelopmentRunnerBinding.Reclaim) ||
             DevelopmentRunnerBinding.ReportFormat(request) is not null &&
@@ -149,7 +153,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
                     [.. locations.Items.Select(item => new WorkspaceRunnerDiagnosticLocation(item.File, (int)item.Line, (int)item.Column, item.Code))],
                     locations.Limited) : null,
                 diagnostics.StackFrames is { } frames ? new(
-                    [.. frames.Items.Select(item => new WorkspaceRunnerStackFrame(item.File, (int)item.Line))],
+                    [.. frames.Items.Select(item => new WorkspaceRunnerStackFrame(item.File, (int)item.Line,
+                        item.HasColumn ? (int)item.Column : null))],
                     frames.Limited) : null) : null);
     }
 

@@ -246,9 +246,12 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
                 <ol class="diagnostic-locations">
                   <li
                     v-for="frame in diagnostics.stackFrames.items"
-                    :key="`${frame.file}:${frame.line}`"
+                    :key="`${frame.file}:${frame.line}:${frame.column}`"
                   >
-                    <code>{{ frame.file }}:{{ frame.line }}</code>
+                    <code
+                      >{{ frame.file }}:{{ frame.line
+                      }}{{ frame.column ? `:${frame.column}` : '' }}</code
+                    >
                   </li>
                 </ol>
               </dd>

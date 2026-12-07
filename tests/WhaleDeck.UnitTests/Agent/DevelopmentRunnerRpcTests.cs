@@ -435,6 +435,45 @@ public sealed class DevelopmentRunnerRpcTests
         Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NodeStackFramesRequireTheBoundReporterCommandAndColumn(bool coverage)
+    {
+        var workspace = new WorkspaceDefinition(Guid.NewGuid(), "workspace", Actor.Subject, "nvme-main", WorkspaceStorageAllocation.Allocated,
+            2, new(1000, 1024, 1024), Environment, DevelopmentRunnerBinding.Digest(EnvironmentJson), DateTimeOffset.UtcNow);
+        var command = WorkspaceRuns.BindCommand(Guid.NewGuid(), workspace, new("node", "test"), 14,
+            useCoverage: coverage, captureDiagnostics: true, captureStackFrames: true);
+        var request = new WorkspaceRunRequest
+        {
+            RunId = command.RunId.ToString("N"), Runtime = command.Runtime, EnvironmentJson = EnvironmentJson,
+            CpuMillis = 1000, MemoryMib = 1024, DeadlineSeconds = 300,
+            CaptureDiagnostics = command.CaptureDiagnostics, CaptureStackFrames = command.CaptureStackFrames,
+            Storage = new() { StorageRootId = workspace.StorageRootId, WorkspaceId = workspace.Id.ToString("D"),
+                EnvironmentSha256 = workspace.EnvironmentSha256, DiskMib = 1024, ActorSubject = Actor.Subject, TraceId = Actor.TraceId }
+        };
+        request.Argv.AddRange(command.Arguments);
+        Assert.True(DevelopmentRunnerBinding.IsValid(request));
+        Assert.Equal(coverage, DevelopmentRunnerBinding.IsCoverage(request));
+        Assert.Equal("JUnit", DevelopmentRunnerBinding.ReportFormat(request));
+        var observed = new WorkspaceRunDiagnostics { OutputBytes = 300, ScannedBytes = 300, ScanLimitBytes = 1048576,
+            StackFrames = new() };
+        var frame = new WorkspaceRunStackFrame { File = "tests/示例 case.mjs", Line = 4, Column = 9 };
+        observed.StackFrames.Items.Add(frame);
+        Assert.True(DevelopmentRunDiagnosticsBinding.IsValid(observed, captureStackFrames: true, nodeStackFrames: true));
+        frame.ClearColumn();
+        Assert.False(DevelopmentRunDiagnosticsBinding.IsValid(observed, captureStackFrames: true, nodeStackFrames: true));
+        frame.Column = 0;
+        Assert.False(DevelopmentRunDiagnosticsBinding.IsValid(observed, captureStackFrames: true, nodeStackFrames: true));
+        Assert.False(DevelopmentRunDiagnosticsBinding.IsValid(observed));
+        request.Argv.RemoveAt(request.Argv.Count - 1);
+        request.Argv.RemoveAt(request.Argv.Count - 1);
+        Assert.False(DevelopmentRunnerBinding.IsValid(request));
+        request.CaptureStackFrames = false;
+        Assert.True(DevelopmentRunnerBinding.IsValid(request));
+        Assert.Equal("JUnit", DevelopmentRunnerBinding.ReportFormat(request));
+    }
+
     private static Metadata Headers(string value) => new() { { "x-whaledeck-capability", value } };
 
     [Theory]

@@ -105,7 +105,9 @@ public static class WorkspaceRunReportExport
                 if (observed.StackFrames is { } frames)
                 {
                     foreach (var frame in frames.Items)
-                        Field(output, "输出中的异常栈位置", FormattableString.Invariant($"{frame.File}:{frame.Line}"));
+                        Field(output, "输出中的异常栈位置", frame.Column is { } column
+                            ? FormattableString.Invariant($"{frame.File}:{frame.Line}:{column}")
+                            : FormattableString.Invariant($"{frame.File}:{frame.Line}"));
                     if (frames.Limited) output.Append("- 异常栈位置候选已截断。\n");
                 }
                 Field(output, "资源采样次数", observed.ResourceSamples > 0 ? Number(observed.ResourceSamples) : null);

@@ -133,6 +133,37 @@ class RunnerTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
+    @unittest.skipUnless(os.geteuid() == 0, 'Requires workload file ownership in the fixture')
+    def test_node_stack_decodes_file_urls_without_expanding_protected_paths(self):
+        with tempfile.TemporaryDirectory() as parent:
+            work = Path(parent) / 'work'
+            work.mkdir()
+            for name in ('示例 case.test.mjs', 'Caller.test.cjs'):
+                sample = work / name
+                sample.touch()
+                os.chown(sample, runner.RUN_UID, runner.RUN_UID)
+            diagnostic = runner.ExecutionDiagnostics(capture_stack_frames=True, node_stack_frames=True)
+            diagnostic.consume(b'      at privateFunction (file:///work/%E7%A4')
+            diagnostic.consume(b'%BA%E4%BE%8B%20case.test.mjs:3:9)\n'
+                               b'      at TestContext.<anonymous> (/work/Caller.test.cjs:5:38)\n'
+                               b'      at file:///work/Caller.test.cjs:5:77\n'
+                               b'      at escaped (file:///work/%2FCaller.test.cjs:1:2)\n'
+                               b'      at outside (file:///etc/private.cjs:1:2)\n'
+                               b'      at escaped (file:///work/%2e%2e/Caller.test.cjs:1:2)\n')
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                frames = diagnostic.verified_stack_frames(self.driver, fd, source)
+                self.assertEqual({'items': [
+                    {'file': '示例 case.test.mjs', 'line': 3, 'column': 9},
+                    {'file': 'Caller.test.cjs', 'line': 5, 'column': 38},
+                    {'file': 'Caller.test.cjs', 'line': 5, 'column': 77},
+                ], 'limited': False}, frames)
+                summary = diagnostic.summary() | {'stackFrames': frames}
+                self.assertTrue(runner.valid_diagnostics_summary(summary, capture_stack_frames=True))
+                self.assertNotIn('privateFunction', json.dumps(summary))
+            finally:
+                os.close(fd)
+
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:
             work = Path(parent) / 'work'

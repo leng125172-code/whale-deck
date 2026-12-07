@@ -864,7 +864,10 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
     limited: true,
   }
   present.diagnostics.observations.stackFrames = {
-    items: [{ file: 'tests/Case.cs', line: 10 }, { file: 'tests/Caller.cs', line: 2 }],
+    items: [
+      { file: 'tests/Case.cs', line: 10 },
+      { file: 'tests/Caller.mjs', line: 2, column: 9 },
+    ],
     limited: true,
   }
   present.steps[0].key = 'dotnet-test'
@@ -881,7 +884,10 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
   await page.reload()
   await expect(page.getByText('src/源码.cs:21:4', { exact: true })).toBeVisible()
   await expect(page.getByText('诊断位置候选已截断。')).toBeVisible()
-  await expect(page.locator('ol.diagnostic-locations li')).toHaveText(['tests/Case.cs:10', 'tests/Caller.cs:2'])
+  await expect(page.locator('ol.diagnostic-locations li')).toHaveText([
+    'tests/Case.cs:10',
+    'tests/Caller.mjs:2:9',
+  ])
   await expect(page.getByText('异常栈位置候选已截断。')).toBeVisible()
   present.diagnostics.observations = null
   state.reportJson = JSON.stringify(present)

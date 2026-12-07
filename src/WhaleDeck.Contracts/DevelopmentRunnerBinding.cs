@@ -23,6 +23,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint DiagnosticsProtocolMinor = 87;
     public const uint DiagnosticLocationsProtocolMinor = 88;
     public const uint StackFramesProtocolMinor = 89;
+    public const uint NodeStackFramesProtocolMinor = 90;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -36,6 +37,7 @@ public static partial class DevelopmentRunnerBinding
     public const string DiagnosticsCapability = "development.run.diagnostics";
     public const string DiagnosticLocationsCapability = "development.run.diagnostic-locations";
     public const string StackFramesCapability = "development.run.stack-frames";
+    public const string NodeStackFramesCapability = "development.run.node-stack-frames";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -68,6 +70,9 @@ public static partial class DevelopmentRunnerBinding
         ["/usr/local/bin/node", "--test", "--experimental-test-coverage", "--test-reporter=junit",
             "--test-reporter-destination=/tmp/whaledeck-results/tests.xml", "--test-reporter=lcov",
             "--test-reporter-destination=/tmp/whaledeck-results/coverage.lcov"];
+    private static readonly string[] NodeStackReporter = ["--test-reporter=spec", "--test-reporter-destination=stderr"];
+    private static readonly string[] NodeReportWithStackFrames = [.. NodeReport, .. NodeStackReporter];
+    private static readonly string[] NodeCoverageWithStackFrames = [.. NodeCoverage, .. NodeStackReporter];
     private static readonly string[] DotnetCoverage = [.. DotnetReportBundle, "--collect", "XPlat Code Coverage"];
     private static readonly string[] DotnetBuild = ["/usr/share/dotnet/dotnet", "build"];
 
@@ -79,7 +84,7 @@ public static partial class DevelopmentRunnerBinding
 
     public static bool IsCoverage(WorkspaceRunRequest request) => request.Runtime switch
     {
-        "node" => request.Argv.SequenceEqual(NodeCoverage),
+        "node" => request.Argv.SequenceEqual(request.CaptureStackFrames ? NodeCoverageWithStackFrames : NodeCoverage),
         "dotnet" => request.Argv.SequenceEqual(DotnetCoverage),
         _ => false
     };
@@ -89,6 +94,16 @@ public static partial class DevelopmentRunnerBinding
 
     public static bool SupportsStackFrames(CapabilitiesResponse value) => SupportsDiagnosticLocations(value) &&
         value.ProtocolMinor >= StackFramesProtocolMinor && value.Capabilities.Contains(StackFramesCapability);
+
+    public static bool SupportsNodeStackFrames(CapabilitiesResponse value) => SupportsDiagnostics(value) &&
+        value.ProtocolMinor >= NodeStackFramesProtocolMinor && value.Capabilities.Contains(NodeStackFramesCapability);
+
+    public static bool SupportsStackFrames(CapabilitiesResponse value, string runtime) => runtime switch
+    {
+        "dotnet" => SupportsStackFrames(value),
+        "node" => SupportsNodeStackFrames(value),
+        _ => false
+    };
 
     public static bool SupportsDiagnostics(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
         value.ProtocolMinor >= DiagnosticsProtocolMinor && value.Capabilities.Contains(DiagnosticsCapability);
@@ -135,7 +150,7 @@ public static partial class DevelopmentRunnerBinding
             request.DeadlineSeconds is < 1 or > 3600 || request.Argv.Count is < 1 or > 64 ||
             request.Argv.Any(arg => arg.Length > 4096 || arg.Contains('\0') || Encoding.UTF8.GetByteCount(arg) > 4096) ||
             request.Argv.Sum(arg => Encoding.UTF8.GetByteCount(arg) + 1) > 16384 ||
-            request.CaptureStackFrames && !request.CaptureDiagnosticLocations ||
+            request.CaptureStackFrames && !ValidStackFrameRequest(request) ||
             request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
             (request.CaptureSource || request.CaptureDiagnostics) && ReportFormat(request) is null &&
                 !(request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetBuild)))
@@ -145,6 +160,14 @@ public static partial class DevelopmentRunnerBinding
             Digest(request.EnvironmentJson) == request.Storage.EnvironmentSha256 &&
             Encoding.UTF8.GetByteCount(HostInput(request)) <= MaximumHostInputBytes;
     }
+
+    private static bool ValidStackFrameRequest(WorkspaceRunRequest request) => request.CaptureDiagnostics &&
+        (request.Runtime switch
+        {
+            "dotnet" => request.CaptureDiagnosticLocations,
+            "node" => ReportFormat(request) is not null,
+            _ => false
+        });
 
     public static string HostInput(WorkspaceRunRequest request) => JsonSerializer.Serialize(new
     {
@@ -185,7 +208,8 @@ public static partial class DevelopmentRunnerBinding
     public static string? ReportFormat(WorkspaceRunRequest request)
     {
         if (IsCoverage(request)) return request.Runtime == "node" ? "JUnit" : "Trx";
-        if (request.Runtime == "node" && request.Argv.SequenceEqual(NodeReport)) return "JUnit";
+        if (request.Runtime == "node" && request.Argv.SequenceEqual(
+                request.CaptureStackFrames ? NodeReportWithStackFrames : NodeReport)) return "JUnit";
         if (IsTrxBundle(request) || request.Runtime == "dotnet" &&
             (request.Argv.SequenceEqual(DotnetReport) || request.Argv.SequenceEqual(LegacyDotnetReport))) return "Trx";
         return null;
@@ -198,7 +222,8 @@ public static partial class DevelopmentRunnerBinding
             (!receipt.Source.HasChangedDuringRun || receipt.Status is "Succeeded" or "Failed" or "TimedOut")) &&
         (receipt.Diagnostics is null || request.CaptureDiagnostics &&
             receipt.Status is "Succeeded" or "Failed" or "TimedOut" &&
-            DevelopmentRunDiagnosticsBinding.IsValid(receipt.Diagnostics, request.CaptureDiagnosticLocations, request.CaptureStackFrames)) &&
+            DevelopmentRunDiagnosticsBinding.IsValid(receipt.Diagnostics, request.CaptureDiagnosticLocations,
+                request.CaptureStackFrames, request.Runtime == "node")) &&
         (receipt.Status switch
         {
             "Succeeded" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode == 0,

@@ -89,7 +89,7 @@ public sealed partial class AgentGateway
             run.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
             run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             run.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
-            run.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps))
+            run.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, run.Runtime))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
     }
 

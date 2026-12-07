@@ -22,7 +22,8 @@ public sealed record WorkspaceRunnerDiagnostics(long OutputBytes, int ScannedByt
 public sealed record WorkspaceRunnerDiagnosticLocations(ImmutableArray<WorkspaceRunnerDiagnosticLocation> Items, bool Limited);
 public sealed record WorkspaceRunnerDiagnosticLocation(string File, int Line, int Column, string Code);
 public sealed record WorkspaceRunnerStackFrames(ImmutableArray<WorkspaceRunnerStackFrame> Items, bool Limited);
-public sealed record WorkspaceRunnerStackFrame(string File, int Line);
+public sealed record WorkspaceRunnerStackFrame(string File, int Line,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Column = null);
 public sealed record WorkspaceRunnerArtifact(WorkspaceTestFormat Format, string State, int Size, string Sha256);
 public sealed record WorkspaceRunnerReceipt(Guid RunId, string RequestSha256, string Status, int? RuntimeExitCode,
     WorkspaceRunnerArtifact? TestReport = null,
@@ -47,13 +48,19 @@ public interface IWorkspaceRunnerGateway
         var source = input.Task != "ide" && await SupportsSourceAsync(token);
         var diagnostics = input.Task != "ide" && await SupportsDiagnosticsAsync(token);
         var diagnosticLocations = diagnostics && input.Runtime == "dotnet" && await SupportsDiagnosticLocationsAsync(token);
-        var stackFrames = diagnosticLocations && await SupportsStackFramesAsync(token);
+        var stackFrames = input switch
+        {
+            { Runtime: "dotnet" } when diagnosticLocations => await SupportsStackFramesAsync(token),
+            { Runtime: "node", Task: "test" } when diagnostics => await SupportsNodeStackFramesAsync(token),
+            _ => false
+        };
         return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames);
     }
 
 
     Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsStackFramesAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsNodeStackFramesAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);

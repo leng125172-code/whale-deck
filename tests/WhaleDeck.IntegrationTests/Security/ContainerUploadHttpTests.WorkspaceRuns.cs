@@ -323,11 +323,15 @@ public sealed partial class ContainerUploadHttpTests
                 var frame = observed.GetProperty("stackFrames").GetProperty("items")[0];
                 Assert.Equal("src/Case.cs", frame.GetProperty("file").GetString());
                 Assert.Equal(10, frame.GetProperty("line").GetInt32());
+                Assert.False(frame.TryGetProperty("column", out _));
             }
             else
             {
                 Assert.False(observed.TryGetProperty("locations", out _));
-                Assert.False(observed.TryGetProperty("stackFrames", out _));
+                var frame = observed.GetProperty("stackFrames").GetProperty("items")[0];
+                Assert.Equal("src/测试.mjs", frame.GetProperty("file").GetString());
+                Assert.Equal(7, frame.GetProperty("line").GetInt32());
+                Assert.Equal(12, frame.GetProperty("column").GetInt32());
             }
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
@@ -358,6 +362,7 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Contains("src/源码.cs:21:4", markdown);
                 Assert.Contains("src/Case.cs:10", markdown);
             }
+            else Assert.Contains("src/测试.mjs:7:12", markdown);
             Assert.DoesNotContain("coverage-fixture-private", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
@@ -388,6 +393,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-diagnostics-real-http-postgres-bounded-and-unavailable");
         Console.WriteLine("INBOX_PHASE=workspace-diagnostic-locations-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-stack-frames-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-node-stack-frames-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -487,6 +493,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsStackFramesAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
+        public Task<bool> SupportsNodeStackFramesAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
@@ -517,6 +525,7 @@ public sealed partial class ContainerUploadHttpTests
             {
                 Assert.Contains("--experimental-test-coverage", command.Arguments);
                 Assert.Contains("--test-reporter=lcov", command.Arguments);
+                Assert.Equal(command.CaptureStackFrames, command.Arguments.Contains("--test-reporter-destination=stderr"));
             }
             else
             {
@@ -537,7 +546,8 @@ public sealed partial class ContainerUploadHttpTests
                         ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
                             ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456),
                             command.CaptureDiagnosticLocations ? new([new("src/源码.cs", 21, 4, "CS0103")], false) : null,
-                            command.CaptureStackFrames ? new([new("src/Case.cs", 10)], false) : null)
+                            command.CaptureStackFrames ? new(command.Runtime == "dotnet" ? [new("src/Case.cs", 10)] :
+                                [new("src/测试.mjs", 7, 12)], false) : null)
                         : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 

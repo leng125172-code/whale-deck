@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 import uuid
+from urllib.parse import unquote_to_bytes
 
 IMAGE_ROOT = Path('/var/lib/whaledeck-development-images')
 RUNC = '/usr/bin/runc'
@@ -53,7 +54,12 @@ DIAGNOSTIC_LOCATION = re.compile(
 DIAGNOSTIC_STACK_FRAME = re.compile(
     rb'^[ \t]{0,12}at [^\r\n]{1,240}? in /work/([^\r\n]{1,192}):line ([1-9][0-9]{0,6})(?=\r?\n)',
     re.MULTILINE)
+NODE_STACK_FRAME = re.compile(
+    rb'^[ \t]{0,12}at (?:[^\r\n]{1,240}? \()?(file://)?/work/([^:\r\n]{1,576})'
+    rb':([1-9][0-9]{0,6}):([1-9][0-9]{0,6})\)?(?=\r?\n)', re.MULTILINE)
+UNSUPPORTED_FILE_URL_ESCAPE = re.compile(rb'%(?![0-9a-f]{2})|%(?:2f|5c|00)', re.IGNORECASE)
 DIAGNOSTIC_SOURCE_SUFFIXES = ('.cs', '.fs', '.vb', '.razor', '.cshtml', '.csproj', '.fsproj', '.vbproj')
+NODE_SOURCE_SUFFIXES = ('.js', '.cjs', '.mjs', '.ts', '.cts', '.mts')
 DIAGNOSTIC_CATEGORIES = {
     b'no space left on device': 'NoSpace',
     b'disk quota exceeded': 'QuotaExceeded',
@@ -84,6 +90,7 @@ COVERAGE_COMMANDS = {
              '--test-reporter-destination=' + REPORT_SLOT + '/coverage.lcov'],
     'dotnet': [*TRX_BUNDLE_COMMAND, '--collect', 'XPlat Code Coverage'],
 }
+NODE_STACK_REPORTER = ['--test-reporter=spec', '--test-reporter-destination=stderr']
 KEY = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 VERSION = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,47}\Z')
 RUN_ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -170,8 +177,11 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     selected = request['runtime']
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
-    if request.get('captureStackFrames') and not request.get('captureDiagnosticLocations'):
-        refuse('REQUEST_INVALID')
+    if request.get('captureStackFrames'):
+        if not request.get('captureDiagnostics') or selected not in ('node', 'dotnet'):
+            refuse('REQUEST_INVALID')
+        if selected == 'dotnet' and not request.get('captureDiagnosticLocations'):
+            refuse('REQUEST_INVALID')
     if request.get('captureDiagnosticLocations') and (not request.get('captureDiagnostics') or selected != 'dotnet'):
         refuse('REQUEST_INVALID')
     if (request.get('captureSource') or request.get('captureDiagnostics')) and report_spec(request) is None and (
@@ -262,6 +272,10 @@ def source_result(before, after):
 
 def report_spec(request):
     spec = REPORT_COMMANDS.get(request['runtime'])
+    if request['runtime'] == 'node' and request.get('captureStackFrames'):
+        if request['argv'] == [*COVERAGE_COMMANDS['node'], *NODE_STACK_REPORTER]:
+            return 'JUnit', 'coverage'
+        return spec[1:] if request['argv'] == [*spec[0], *NODE_STACK_REPORTER] else None
     if spec is not None and request['argv'] == COVERAGE_COMMANDS[request['runtime']]:
         return spec[1], 'coverage'
     if request['runtime'] == 'dotnet' and request['argv'] == TRX_BUNDLE_COMMAND:
@@ -447,8 +461,8 @@ def valid_report(value, spec, status):
             and (status in ('Succeeded', 'Failed') or state == 'Unavailable'))
 
 
-def diagnostic_path(path):
-    if not isinstance(path, str) or not path.lower().endswith(DIAGNOSTIC_SOURCE_SUFFIXES):
+def diagnostic_path(path, suffixes=DIAGNOSTIC_SOURCE_SUFFIXES):
+    if not isinstance(path, str) or not path.lower().endswith(suffixes):
         return False
     if any(not (char.isalnum() or char in ' /._-+()') for char in path):
         return False
@@ -459,9 +473,10 @@ def diagnostic_path(path):
 class ExecutionDiagnostics:
     """Untrusted output is scanned in memory; no arbitrary text is retained."""
 
-    def __init__(self, *, capture_locations=False, capture_stack_frames=False):
+    def __init__(self, *, capture_locations=False, capture_stack_frames=False, node_stack_frames=False):
         self.capture_locations = capture_locations
         self.capture_stack_frames = capture_stack_frames
+        self.node_stack_frames = node_stack_frames
         self.location_tail = b''
         self.locations = set()
         self.locations_limited = False
@@ -511,13 +526,14 @@ class ExecutionDiagnostics:
                 else:
                     self.locations_limited = True
         if self.capture_stack_frames:
-            for file, line, _ in self.source_matches(DIAGNOSTIC_STACK_FRAME, data):
-                position = (file, line)
+            frames = self.node_stack_matches(data) if self.node_stack_frames else (
+                (file, line) for file, line, _ in self.source_matches(DIAGNOSTIC_STACK_FRAME, data))
+            for position in frames:
                 if len(self.stack_frames) < DIAGNOSTIC_LOCATION_LIMIT or position in self.stack_frames:
                     self.stack_frames[position] = None
                 else:
                     self.stack_frames_limited = True
-        offset = max(0, len(data) - 512)
+        offset = max(0, len(data) - (1024 if self.node_stack_frames else 512))
         # Preserve enough of a split compiler prefix to resume scanning. If the
         # bounded tail begins mid-line, keep that fragment from gaining an
         # artificial start-of-line at the beginning of the next pipe read.
@@ -534,14 +550,30 @@ class ExecutionDiagnostics:
             if diagnostic_path(file) and line <= 1_000_000:
                 yield file, line, match
 
+    @staticmethod
+    def node_stack_matches(data):
+        for match in NODE_STACK_FRAME.finditer(data):
+            raw = match[2]
+            if match[1]:
+                if UNSUPPORTED_FILE_URL_ESCAPE.search(raw):
+                    continue
+                raw = unquote_to_bytes(raw)
+            try:
+                file = raw.decode('utf-8', errors='strict')
+            except UnicodeError:
+                continue
+            line, column = int(match[3]), int(match[4])
+            if diagnostic_path(file, NODE_SOURCE_SUFFIXES) and line <= 1_000_000 and column <= 1_000_000:
+                yield file, line, column
+
     def verified_locations(self, driver, payload, source):
         items = [dict(file=file, line=line, column=column, code=code)
                  for file, line, column, code in self.verified_positions(driver, payload, source, sorted(self.locations))]
         return {'items': items, 'limited': self.locations_limited}
 
     def verified_stack_frames(self, driver, payload, source):
-        items = [dict(file=file, line=line)
-                 for file, line in self.verified_positions(driver, payload, source, self.stack_frames)]
+        items = [dict(zip(('file', 'line', 'column'), position))
+                 for position in self.verified_positions(driver, payload, source, self.stack_frames)]
         return {'items': items, 'limited': self.stack_frames_limited}
 
     @staticmethod
@@ -670,10 +702,13 @@ def valid_diagnostic_stack_frames(value, scanned):
         return False
     seen = set()
     for item in value['items']:
-        if (not isinstance(item, dict) or set(item) != {'file', 'line'} or
-                not diagnostic_path(item['file']) or type(item['line']) is not int or not 1 <= item['line'] <= 1_000_000):
+        if not isinstance(item, dict) or set(item) not in ({'file', 'line'}, {'file', 'line', 'column'}):
             return False
-        position = (item['file'], item['line'])
+        suffixes = NODE_SOURCE_SUFFIXES if 'column' in item else DIAGNOSTIC_SOURCE_SUFFIXES
+        coordinates = [item['line'], item['column']] if 'column' in item else [item['line']]
+        if not diagnostic_path(item['file'], suffixes) or any(type(n) is not int or not 1 <= n <= 1_000_000 for n in coordinates):
+            return False
+        position = (item['file'], *coordinates)
         if position in seen:
             return False
         seen.add(position)
@@ -1035,7 +1070,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     capture_diagnostics = request.get('captureDiagnostics', False)
     capture_locations = request.get('captureDiagnosticLocations', False)
     capture_stack_frames = request.get('captureStackFrames', False)
-    source_reader = load('whaledeck-development-source.py') if capture_source or capture_locations else None
+    source_reader = load('whaledeck-development-source.py') if capture_source or capture_locations or capture_stack_frames else None
     run_id = binding['runId']
     enforce_staging_quota()
     namespace = isolation.RunnerMountNamespace()
@@ -1098,7 +1133,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 })
             if cgroup_parent:
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
-            diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames)
+            diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,
+                                               node_stack_frames=capture_stack_frames and request['runtime'] == 'node')
             with contextlib.ExitStack() as execution:
                 readiness = None
                 if ide is not None:

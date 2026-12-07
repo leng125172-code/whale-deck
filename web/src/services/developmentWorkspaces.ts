@@ -138,7 +138,7 @@ export interface RunReport {
         limited: boolean
       }
       stackFrames?: {
-        items: { file: string; line: number }[]
+        items: { file: string; line: number; column?: number }[]
         limited: boolean
       }
     } | null

@@ -14,6 +14,7 @@ public static partial class DevelopmentRunDiagnosticsBinding
     private const int MaximumLocations = 8;
     private const int MaximumPathBytes = 192;
     private static readonly string[] SourceSuffixes = [".cs", ".fs", ".vb", ".razor", ".cshtml", ".csproj", ".fsproj", ".vbproj"];
+    private static readonly string[] NodeSourceSuffixes = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"];
 
     private static readonly HashSet<string> Categories =
         ["NoSpace", "QuotaExceeded", "OutOfMemory", "RuntimeStartupFailure", "PermissionDenied", "ResourceUnavailable"];
@@ -22,7 +23,8 @@ public static partial class DevelopmentRunDiagnosticsBinding
         ["memory.events:oom", "memory.events:oom_kill", "memory.events:max", "pids.events:max",
             "cpu.stat:usage_usec", "cpu.stat:nr_throttled", "cpu.stat:throttled_usec", "memory.peak:bytes"];
 
-    public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false, bool captureStackFrames = false) =>
+    public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false, bool captureStackFrames = false,
+        bool nodeStackFrames = false) =>
         value.OutputBytes <= MaximumExactNumber && value.ScanLimitBytes == ScanLimitBytes &&
         value.ScannedBytes == Math.Min(value.OutputBytes, ScanLimitBytes) &&
         value.ScanLimited == (value.OutputBytes > value.ScannedBytes) &&
@@ -35,15 +37,18 @@ public static partial class DevelopmentRunDiagnosticsBinding
         (value.ResourceSamples == 0) == (value.ResourceMaxima.Count == 0) &&
         value.ResourceMaxima.All(item => ResourceFields.Contains(item.Key) && item.Value <= MaximumExactNumber) &&
         (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null) &&
-        (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes) : value.StackFrames is null);
+        (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes, nodeStackFrames)
+            : value.StackFrames is null);
 
-    private static bool ValidStackFrames(WorkspaceRunStackFrames frames, uint scannedBytes)
+    private static bool ValidStackFrames(WorkspaceRunStackFrames frames, uint scannedBytes, bool nodeStackFrames)
     {
         if (frames.Items.Count > MaximumLocations || scannedBytes == 0 && (frames.Items.Count != 0 || frames.Limited))
             return false;
-        var seen = new HashSet<(string File, uint Line)>();
+        var seen = new HashSet<(string File, uint Line, uint Column)>();
+        var suffixes = nodeStackFrames ? NodeSourceSuffixes : SourceSuffixes;
         return frames.Items.All(frame => frame.Line is >= 1 and <= 1_000_000 &&
-            ValidPath(frame.File) && seen.Add((frame.File, frame.Line)));
+            (nodeStackFrames ? frame.HasColumn && frame.Column is >= 1 and <= 1_000_000 : !frame.HasColumn) &&
+            ValidPath(frame.File, suffixes) && seen.Add((frame.File, frame.Line, frame.Column)));
     }
 
     private static bool ValidLocations(WorkspaceRunDiagnosticLocations locations)
@@ -53,16 +58,16 @@ public static partial class DevelopmentRunDiagnosticsBinding
         foreach (var position in locations.Items)
         {
             if (position.Line is < 1 or > 1_000_000 || position.Column is < 1 or > 1_000_000 ||
-                !ErrorCode().IsMatch(position.Code) || !ValidPath(position.File) ||
+                !ErrorCode().IsMatch(position.Code) || !ValidPath(position.File, SourceSuffixes) ||
                 !seen.Add((position.File, position.Line, position.Column, position.Code)))
                 return false;
         }
         return true;
     }
 
-    private static bool ValidPath(string path) =>
+    private static bool ValidPath(string path, string[] suffixes) =>
         Encoding.UTF8.GetByteCount(path) <= MaximumPathBytes &&
-        SourceSuffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) &&
+        suffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) &&
         path.EnumerateRunes().All(character => Rune.IsLetterOrDigit(character) || Rune.IsNumber(character) ||
             character.Value is ' ' or '/' or '.' or '_' or '-' or '+' or '(' or ')') &&
         path.Split('/').All(part => part.Length != 0 && part is not ("." or "..") &&
