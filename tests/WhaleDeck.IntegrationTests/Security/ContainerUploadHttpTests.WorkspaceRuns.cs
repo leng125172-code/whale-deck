@@ -320,9 +320,15 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Equal("src/源码.cs", position.GetProperty("file").GetString());
                 Assert.Equal(21, position.GetProperty("line").GetInt32());
                 Assert.Equal(4, position.GetProperty("column").GetInt32());
+                var frame = observed.GetProperty("stackFrames").GetProperty("items")[0];
+                Assert.Equal("src/Case.cs", frame.GetProperty("file").GetString());
+                Assert.Equal(10, frame.GetProperty("line").GetInt32());
             }
             else
+            {
                 Assert.False(observed.TryGetProperty("locations", out _));
+                Assert.False(observed.TryGetProperty("stackFrames", out _));
+            }
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
             Assert.True(source.GetProperty("changedDuringRun").GetBoolean());
@@ -347,7 +353,11 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Contains("行覆盖", markdown);
             Assert.Contains("运行诊断", markdown);
             Assert.Contains("CS0103", markdown);
-            if (runtime == "dotnet") Assert.Contains("src/源码.cs:21:4", markdown);
+            if (runtime == "dotnet")
+            {
+                Assert.Contains("src/源码.cs:21:4", markdown);
+                Assert.Contains("src/Case.cs:10", markdown);
+            }
             Assert.DoesNotContain("coverage-fixture-private", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
@@ -377,6 +387,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-coverage-real-http-postgres-owner-download-and-retirement");
         Console.WriteLine("INBOX_PHASE=workspace-diagnostics-real-http-postgres-bounded-and-unavailable");
         Console.WriteLine("INBOX_PHASE=workspace-diagnostic-locations-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-stack-frames-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -474,6 +485,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
+        public Task<bool> SupportsStackFramesAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
@@ -523,7 +536,8 @@ public sealed partial class ContainerUploadHttpTests
                     command.CaptureDiagnostics && !OmitDiagnostics
                         ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
                             ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456),
-                            command.CaptureDiagnosticLocations ? new([new("src/源码.cs", 21, 4, "CS0103")], false) : null)
+                            command.CaptureDiagnosticLocations ? new([new("src/源码.cs", 21, 4, "CS0103")], false) : null,
+                            command.CaptureStackFrames ? new([new("src/Case.cs", 10)], false) : null)
                         : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 

@@ -102,6 +102,12 @@ public static class WorkspaceRunReportExport
                             FormattableString.Invariant($"{location.File}:{location.Line}:{location.Column} {location.Code}"));
                     if (locations.Limited) output.Append("- 诊断位置候选已截断。\n");
                 }
+                if (observed.StackFrames is { } frames)
+                {
+                    foreach (var frame in frames.Items)
+                        Field(output, "输出中的异常栈位置", FormattableString.Invariant($"{frame.File}:{frame.Line}"));
+                    if (frames.Limited) output.Append("- 异常栈位置候选已截断。\n");
+                }
                 Field(output, "资源采样次数", observed.ResourceSamples > 0 ? Number(observed.ResourceSamples) : null);
                 foreach (var metric in observed.ResourceMaxima) Field(output, "资源采样最大值 " + Code(metric.Key), Number(metric.Value));
             }

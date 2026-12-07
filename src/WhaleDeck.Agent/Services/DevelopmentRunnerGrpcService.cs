@@ -190,7 +190,9 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
     private static WorkspaceRunDiagnostics ParseDiagnostics(JsonElement source)
     {
         var hasLocations = source.TryGetProperty("locations", out var locations);
-        if (source.EnumerateObject().Count() != (hasLocations ? 10 : 9)) throw new JsonException();
+        var hasStackFrames = source.TryGetProperty("stackFrames", out var stackFrames);
+        if (source.EnumerateObject().Count() != 9 + (hasLocations ? 1 : 0) + (hasStackFrames ? 1 : 0))
+            throw new JsonException();
         var result = new WorkspaceRunDiagnostics
         {
             OutputBytes = source.GetProperty("outputBytes").GetUInt64(),
@@ -219,6 +221,20 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
                     Line = item.GetProperty("line").GetUInt32(),
                     Column = item.GetProperty("column").GetUInt32(),
                     Code = item.GetProperty("code").GetString()!
+                });
+            }
+        }
+        if (hasStackFrames)
+        {
+            if (stackFrames.EnumerateObject().Count() != 2) throw new JsonException();
+            result.StackFrames = new() { Limited = stackFrames.GetProperty("limited").GetBoolean() };
+            foreach (var item in stackFrames.GetProperty("items").EnumerateArray())
+            {
+                if (item.EnumerateObject().Count() != 2) throw new JsonException();
+                result.StackFrames.Items.Add(new WorkspaceRunStackFrame
+                {
+                    File = item.GetProperty("file").GetString()!,
+                    Line = item.GetProperty("line").GetUInt32()
                 });
             }
         }

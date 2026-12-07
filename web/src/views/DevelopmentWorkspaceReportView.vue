@@ -240,6 +240,16 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
                 </ul>
               </dd>
             </template>
+            <template v-if="diagnostics.stackFrames?.items.length">
+              <dt>输出中的异常栈位置</dt>
+              <dd>
+                <ol class="diagnostic-locations">
+                  <li v-for="frame in diagnostics.stackFrames.items" :key="`${frame.file}:${frame.line}`">
+                    <code>{{ frame.file }}:{{ frame.line }}</code>
+                  </li>
+                </ol>
+              </dd>
+            </template>
             <dt>资源采样次数</dt>
             <dd>{{ diagnostics.resourceSamples || '未知' }}</dd>
             <template v-for="(value, name) in diagnostics.resourceMaxima" :key="name">
@@ -252,6 +262,7 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
           </p>
           <p v-if="diagnostics.errorCodesLimited">错误代码列表已截断。</p>
           <p v-if="diagnostics.locations?.limited">诊断位置候选已截断。</p>
+          <p v-if="diagnostics.stackFrames?.limited">异常栈位置候选已截断。</p>
           <p v-if="report.outcome === 'TimedOut'">以上为超时前已采集的观测。</p>
         </template>
         <p v-else>没有可用的诊断观测。</p>

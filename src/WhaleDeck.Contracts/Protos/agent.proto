@@ -527,6 +527,7 @@ message WorkspaceRunRequest {
   bool capture_source = 9;
   bool capture_diagnostics = 10;
   bool capture_diagnostic_locations = 11;
+  bool capture_stack_frames = 12;
 }
 
 message WorkspaceRunReceipt {
@@ -556,6 +557,7 @@ message WorkspaceRunDiagnostics {
   uint32 resource_samples = 8;
   map<string, uint64> resource_maxima = 9;
   WorkspaceRunDiagnosticLocations locations = 10;
+  WorkspaceRunStackFrames stack_frames = 11;
 }
 
 message WorkspaceRunDiagnosticLocations {
@@ -568,6 +570,16 @@ message WorkspaceRunDiagnosticLocation {
   uint32 line = 2;
   uint32 column = 3;
   string code = 4;
+}
+
+message WorkspaceRunStackFrames {
+  repeated WorkspaceRunStackFrame items = 1;
+  bool limited = 2;
+}
+
+message WorkspaceRunStackFrame {
+  string file = 1;
+  uint32 line = 2;
 }
 
 message WorkspaceTestArtifactManifest {

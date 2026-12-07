@@ -42,7 +42,7 @@ REPORT_SLOT_MAX_ENTRIES = 1024
 REPORT_SLOT = '/tmp/whaledeck-results'
 DIAGNOSTICS = 'diagnostics.json'
 DIAGNOSTIC_SCAN_LIMIT = 1024 * 1024
-RECEIPT_LIMIT = 8192
+RECEIPT_LIMIT = 16384
 MAX_EXACT_NUMBER = 9007199254740991
 DIAGNOSTIC_ERROR_CODE = re.compile(rb'(?:MSB|CS|NETSDK|NU|VSTEST)[0-9]{4,5}')
 DIAGNOSTIC_LOCATION_LIMIT = 8
@@ -50,6 +50,9 @@ DIAGNOSTIC_PATH_BYTES = 192
 DIAGNOSTIC_LOCATION = re.compile(
     rb'^[ \t]{0,8}/work/([^\r\n]{1,192})\(([1-9][0-9]{0,6}),([1-9][0-9]{0,6})\):[ \t]+error[ \t]+('
     + DIAGNOSTIC_ERROR_CODE.pattern + rb'):', re.MULTILINE)
+DIAGNOSTIC_STACK_FRAME = re.compile(
+    rb'^[ \t]{0,12}at [^\r\n]{1,240}? in /work/([^\r\n]{1,192}):line ([1-9][0-9]{0,6})(?=\r?\n)',
+    re.MULTILINE)
 DIAGNOSTIC_SOURCE_SUFFIXES = ('.cs', '.fs', '.vb', '.razor', '.cshtml', '.csproj', '.fsproj', '.vbproj')
 DIAGNOSTIC_CATEGORIES = {
     b'no space left on device': 'NoSpace',
@@ -131,7 +134,7 @@ def enforce_staging_quota():
 
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
     expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
-    for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations'):
+    for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations', 'captureStackFrames'):
         if option in request:
             expected.add(option)
             if request[option] is not True:
@@ -167,6 +170,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     selected = request['runtime']
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
+    if request.get('captureStackFrames') and not request.get('captureDiagnosticLocations'):
+        refuse('REQUEST_INVALID')
     if request.get('captureDiagnosticLocations') and (not request.get('captureDiagnostics') or selected != 'dotnet'):
         refuse('REQUEST_INVALID')
     if (request.get('captureSource') or request.get('captureDiagnostics')) and report_spec(request) is None and (
@@ -454,11 +459,14 @@ def diagnostic_path(path):
 class ExecutionDiagnostics:
     """Untrusted output is scanned in memory; no arbitrary text is retained."""
 
-    def __init__(self, *, capture_locations=False):
+    def __init__(self, *, capture_locations=False, capture_stack_frames=False):
         self.capture_locations = capture_locations
+        self.capture_stack_frames = capture_stack_frames
         self.location_tail = b''
         self.locations = set()
         self.locations_limited = False
+        self.stack_frames = {}
+        self.stack_frames_limited = False
         self.output_bytes = 0
         self.scanned_bytes = 0
         self.tail = b''
@@ -475,7 +483,7 @@ class ExecutionDiagnostics:
             return
         data = self.tail + block[:allowed]
         self.scanned_bytes += allowed
-        if self.capture_locations:
+        if self.capture_locations or self.capture_stack_frames:
             self.consume_locations(block[:allowed])
         for match in re.findall(rb'\berror[ \t]+(' + DIAGNOSTIC_ERROR_CODE.pattern + rb')\b', data):
             code = match.decode('ascii')
@@ -492,44 +500,70 @@ class ExecutionDiagnostics:
 
     def consume_locations(self, block):
         data = self.location_tail + block
-        for match in DIAGNOSTIC_LOCATION.finditer(data):
-            try:
-                file = match[1].decode('utf-8', errors='strict')
-            except UnicodeError:
-                continue
-            line, column = int(match[2]), int(match[3])
-            if not diagnostic_path(file) or line > 1_000_000 or column > 1_000_000:
-                continue
-            location = (file, line, column, match[4].decode('ascii'))
-            if len(self.locations) < DIAGNOSTIC_LOCATION_LIMIT or location in self.locations:
-                self.locations.add(location)
-            else:
-                self.locations_limited = True
+        if self.capture_locations:
+            for file, line, match in self.source_matches(DIAGNOSTIC_LOCATION, data):
+                column = int(match[3])
+                if column > 1_000_000:
+                    continue
+                position = (file, line, column, match[4].decode('ascii'))
+                if len(self.locations) < DIAGNOSTIC_LOCATION_LIMIT or position in self.locations:
+                    self.locations.add(position)
+                else:
+                    self.locations_limited = True
+        if self.capture_stack_frames:
+            for file, line, _ in self.source_matches(DIAGNOSTIC_STACK_FRAME, data):
+                position = (file, line)
+                if len(self.stack_frames) < DIAGNOSTIC_LOCATION_LIMIT or position in self.stack_frames:
+                    self.stack_frames[position] = None
+                else:
+                    self.stack_frames_limited = True
         offset = max(0, len(data) - 512)
         # Preserve enough of a split compiler prefix to resume scanning. If the
         # bounded tail begins mid-line, keep that fragment from gaining an
         # artificial start-of-line at the beginning of the next pipe read.
         self.location_tail = (b'\0' if offset and data[offset - 1] != 10 else b'') + data[offset:]
 
-    def verified_locations(self, driver, payload, source):
-        locations = []
-        if self.locations:
+    @staticmethod
+    def source_matches(pattern, data):
+        for match in pattern.finditer(data):
             try:
-                with driver.opened(payload, 'work', DIRECTORY) as work:
-                    for file, line, column, code in sorted(self.locations):
-                        try:
-                            source.source_path(driver.files, file, False)
-                            if source.TOKEN.search(file.encode('utf-8')):
-                                continue
-                            with driver.opened(work, file, os.O_PATH) as descriptor:
-                                info = os.fstat(descriptor)
-                                if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == RUN_UID:
-                                    locations.append(dict(file=file, line=line, column=column, code=code))
-                        except (OSError, driver.files.Rejected, source.SourceError):
+                file = match[1].decode('utf-8', errors='strict')
+            except UnicodeError:
+                continue
+            line = int(match[2])
+            if diagnostic_path(file) and line <= 1_000_000:
+                yield file, line, match
+
+    def verified_locations(self, driver, payload, source):
+        items = [dict(file=file, line=line, column=column, code=code)
+                 for file, line, column, code in self.verified_positions(driver, payload, source, sorted(self.locations))]
+        return {'items': items, 'limited': self.locations_limited}
+
+    def verified_stack_frames(self, driver, payload, source):
+        items = [dict(file=file, line=line)
+                 for file, line in self.verified_positions(driver, payload, source, self.stack_frames)]
+        return {'items': items, 'limited': self.stack_frames_limited}
+
+    @staticmethod
+    def verified_positions(driver, payload, source, positions):
+        if not positions:
+            return
+        try:
+            with driver.opened(payload, 'work', DIRECTORY) as work:
+                for position in positions:
+                    file = position[0]
+                    try:
+                        source.source_path(driver.files, file, False)
+                        if source.TOKEN.search(file.encode('utf-8')):
                             continue
-            except (OSError, driver.files.Rejected):
-                pass
-        return {'items': locations, 'limited': self.locations_limited}
+                        with driver.opened(work, file, os.O_PATH) as descriptor:
+                            info = os.fstat(descriptor)
+                            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == RUN_UID:
+                                yield position
+                    except (OSError, driver.files.Rejected, source.SourceError):
+                        continue
+        except (OSError, driver.files.Rejected):
+            return
 
     def sample(self, group):
         if group is None:
@@ -567,7 +601,7 @@ class ExecutionDiagnostics:
                 'resourceSamples': self.samples, 'resourceMaxima': self.resources}
 
 
-def valid_diagnostics_summary(value, *, capture_locations=False):
+def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_frames=False):
     if not isinstance(value, dict):
         return False
     expected = {
@@ -575,6 +609,8 @@ def valid_diagnostics_summary(value, *, capture_locations=False):
             'errorCodesLimited', 'untrustedCategories', 'resourceSamples', 'resourceMaxima'}
     if capture_locations:
         expected.add('locations')
+    if capture_stack_frames:
+        expected.add('stackFrames')
     if set(value) != expected:
         return False
     if capture_locations and not valid_diagnostic_locations(value['locations']):
@@ -584,6 +620,8 @@ def valid_diagnostics_summary(value, *, capture_locations=False):
         return type(number) is int and 0 <= number <= maximum
 
     output, scanned = value['outputBytes'], value['scannedBytes']
+    if capture_stack_frames and not valid_diagnostic_stack_frames(value['stackFrames'], scanned):
+        return False
     errors, categories = value['untrustedErrorCodes'], value['untrustedCategories']
     maxima, samples = value['resourceMaxima'], value['resourceSamples']
     return (
@@ -621,6 +659,24 @@ def valid_diagnostic_locations(value):
         if location in seen:
             return False
         seen.add(location)
+    return True
+
+
+def valid_diagnostic_stack_frames(value, scanned):
+    if (not isinstance(value, dict) or set(value) != {'items', 'limited'} or
+            type(value['limited']) is not bool or not isinstance(value['items'], list) or
+            len(value['items']) > DIAGNOSTIC_LOCATION_LIMIT or
+            (scanned == 0 and (value['items'] or value['limited']))):
+        return False
+    seen = set()
+    for item in value['items']:
+        if (not isinstance(item, dict) or set(item) != {'file', 'line'} or
+                not diagnostic_path(item['file']) or type(item['line']) is not int or not 1 <= item['line'] <= 1_000_000):
+            return False
+        position = (item['file'], item['line'])
+        if position in seen:
+            return False
+        seen.add(position)
     return True
 
 
@@ -737,7 +793,8 @@ def require_request(driver, directory, binding):
         refuse('REQUEST_CONFLICT')
 
 
-def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False, capture_locations=False):
+def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
+                    capture_locations=False, capture_stack_frames=False):
     try:
         result = driver.read_json(directory, RESULT, RECEIPT_LIMIT)
     except FileNotFoundError:
@@ -754,7 +811,7 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
         expected.add('source')
     if 'diagnostics' in result and capture_diagnostics:
         if state not in ('Succeeded', 'Failed', 'TimedOut') or not valid_diagnostics_summary(
-                result['diagnostics'], capture_locations=capture_locations):
+                result['diagnostics'], capture_locations=capture_locations, capture_stack_frames=capture_stack_frames):
             refuse('RECEIPT_INVALID')
         expected.add('diagnostics')
     if (set(result) != expected
@@ -768,11 +825,13 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
     return result
 
 
-def read_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False, capture_locations=False):
+def read_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
+                capture_locations=False, capture_stack_frames=False):
     with lock_run(directory):
         require_request(driver, directory, binding)
         result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations)
+                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
+                                     capture_stack_frames=capture_stack_frames)
         if result is None:
             refuse('INTERRUPTED')
         return result
@@ -848,7 +907,8 @@ def observe(driver, isolation, rootfs, request, *, ide=None):
             return read_result(driver, directory, binding, report_spec(request),
                                capture_source=request.get('captureSource', False),
                                capture_diagnostics=request.get('captureDiagnostics', False),
-                               capture_locations=request.get('captureDiagnosticLocations', False))
+                               capture_locations=request.get('captureDiagnosticLocations', False),
+                               capture_stack_frames=request.get('captureStackFrames', False))
 
 
 def artifact(driver, isolation, rootfs, request, *, retire):
@@ -860,6 +920,7 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     capture_source = run.get('captureSource', False)
     capture_diagnostics = run.get('captureDiagnostics', False)
     capture_locations = run.get('captureDiagnosticLocations', False)
+    capture_stack_frames = run.get('captureStackFrames', False)
     if (not spec or type(request['size']) is not int or not 0 < request['size'] <= REPORT_LIMIT
             or not isinstance(request['artifactSha256'], str) or not re.fullmatch(r'[a-f0-9]{64}', request['artifactSha256'])):
         refuse('REQUEST_INVALID')
@@ -870,7 +931,8 @@ def artifact(driver, isolation, rootfs, request, *, retire):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
             result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations)
+                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
+                                     capture_stack_frames=capture_stack_frames)
             if result is None:
                 refuse('INTERRUPTED')
             if result['testReport'] != manifest:
@@ -937,8 +999,10 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
             capture_source = request.get('captureSource', False)
             capture_diagnostics = request.get('captureDiagnostics', False)
             capture_locations = request.get('captureDiagnosticLocations', False)
+            capture_stack_frames = request.get('captureStackFrames', False)
             result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations)
+                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
+                                     capture_stack_frames=capture_stack_frames)
             if result is not None:
                 return result
             status = control.settle(driver, directory, stop=stop, refuse=refuse,
@@ -970,6 +1034,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     capture_source = request.get('captureSource', False)
     capture_diagnostics = request.get('captureDiagnostics', False)
     capture_locations = request.get('captureDiagnosticLocations', False)
+    capture_stack_frames = request.get('captureStackFrames', False)
     source_reader = load('whaledeck-development-source.py') if capture_source or capture_locations else None
     run_id = binding['runId']
     enforce_staging_quota()
@@ -991,7 +1056,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             with driver.opened(runs, run_id, DIRECTORY) as directory:
                 rootfs.private_directory(directory)
                 return read_result(driver, directory, binding, spec, capture_source=capture_source,
-                                   capture_diagnostics=capture_diagnostics, capture_locations=capture_locations)
+                                   capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
+                                   capture_stack_frames=capture_stack_frames)
         os.fsync(runs)
         directory = stack.enter_context(driver.opened(runs, run_id, DIRECTORY))
         rootfs.private_directory(directory)
@@ -1032,7 +1098,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 })
             if cgroup_parent:
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
-            diagnostics = ExecutionDiagnostics(capture_locations=capture_locations)
+            diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames)
             with contextlib.ExitStack() as execution:
                 readiness = None
                 if ide is not None:
@@ -1045,7 +1111,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 if before is not None:
                     with lock_run(directory, wait=True):
                         existing = terminal_result(driver, directory, binding, spec, capture_source=True,
-                                                   capture_diagnostics=capture_diagnostics, capture_locations=capture_locations)
+                                                   capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
+                                                   capture_stack_frames=capture_stack_frames)
                         if existing is not None:
                             return existing
                         preserve_source_snapshot(driver, rootfs, directory, before)
@@ -1056,9 +1123,12 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 summary = diagnostics.summary() if capture_diagnostics else None
                 if capture_locations:
                     summary['locations'] = diagnostics.verified_locations(driver, projected, source_reader)
+                if capture_stack_frames:
+                    summary['stackFrames'] = diagnostics.verified_stack_frames(driver, projected, source_reader)
         with lock_run(directory, wait=True):
             existing = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations)
+                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
+                                     capture_stack_frames=capture_stack_frames)
             if existing is not None:
                 return existing
             report = (seal_report(driver, output, directory, spec) if output is not None and code is not None

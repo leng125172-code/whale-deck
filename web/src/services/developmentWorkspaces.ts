@@ -137,6 +137,10 @@ export interface RunReport {
         items: { file: string; line: number; column: number; code: string }[]
         limited: boolean
       }
+      stackFrames?: {
+        items: { file: string; line: number }[]
+        limited: boolean
+      }
     } | null
   }
   steps: {

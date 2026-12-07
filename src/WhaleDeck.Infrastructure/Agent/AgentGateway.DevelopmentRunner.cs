@@ -23,11 +23,15 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             tests && DevelopmentRunnerBinding.SupportsCoverage(caps),
             reports && DevelopmentRunnerBinding.SupportsSource(caps),
             reports && DevelopmentRunnerBinding.SupportsDiagnostics(caps),
-            input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps));
+            input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps),
+            input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsStackFrames(caps));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSharedBudget, token);
+
+    public Task<bool> SupportsStackFramesAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsStackFrames, token);
 
     public Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsDiagnosticLocations, token);
@@ -103,6 +107,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
             request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             request.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
+            request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
             command.RequireControl && !DevelopmentRunnerBinding.IsSupported(caps, DevelopmentRunnerBinding.Reclaim) ||
             DevelopmentRunnerBinding.ReportFormat(request) is not null &&
@@ -142,7 +147,10 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
                 diagnostics.ResourceMaxima.ToImmutableSortedDictionary(item => item.Key, item => (long)item.Value, StringComparer.Ordinal),
                 diagnostics.Locations is { } locations ? new(
                     [.. locations.Items.Select(item => new WorkspaceRunnerDiagnosticLocation(item.File, (int)item.Line, (int)item.Column, item.Code))],
-                    locations.Limited) : null) : null);
+                    locations.Limited) : null,
+                diagnostics.StackFrames is { } frames ? new(
+                    [.. frames.Items.Select(item => new WorkspaceRunnerStackFrame(item.File, (int)item.Line))],
+                    frames.Limited) : null) : null);
     }
 
     private static WorkspaceRunRequest CreateWorkspaceRunRequest(TerminalActor actor, WorkspaceDefinition workspace,
@@ -168,7 +176,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             Runtime = command.Runtime, CpuMillis = (uint)command.CpuMillis, MemoryMib = (uint)command.MemoryMiB,
             DeadlineSeconds = (uint)command.DeadlineSeconds, CaptureSource = command.CaptureSource,
             CaptureDiagnostics = command.CaptureDiagnostics,
-            CaptureDiagnosticLocations = command.CaptureDiagnosticLocations
+            CaptureDiagnosticLocations = command.CaptureDiagnosticLocations,
+            CaptureStackFrames = command.CaptureStackFrames
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))

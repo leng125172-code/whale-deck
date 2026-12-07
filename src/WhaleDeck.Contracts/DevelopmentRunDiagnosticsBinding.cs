@@ -6,7 +6,7 @@ namespace WhaleDeck.Contracts;
 
 public static partial class DevelopmentRunDiagnosticsBinding
 {
-    public const int MaximumReceiptBytes = 8192;
+    public const int MaximumReceiptBytes = 16384;
     private const ulong MaximumExactNumber = 9_007_199_254_740_991;
     private const uint ScanLimitBytes = 1024 * 1024;
     private const uint MaximumResourceSamples = 20_000;
@@ -22,7 +22,7 @@ public static partial class DevelopmentRunDiagnosticsBinding
         ["memory.events:oom", "memory.events:oom_kill", "memory.events:max", "pids.events:max",
             "cpu.stat:usage_usec", "cpu.stat:nr_throttled", "cpu.stat:throttled_usec", "memory.peak:bytes"];
 
-    public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false) =>
+    public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false, bool captureStackFrames = false) =>
         value.OutputBytes <= MaximumExactNumber && value.ScanLimitBytes == ScanLimitBytes &&
         value.ScannedBytes == Math.Min(value.OutputBytes, ScanLimitBytes) &&
         value.ScanLimited == (value.OutputBytes > value.ScannedBytes) &&
@@ -34,7 +34,17 @@ public static partial class DevelopmentRunDiagnosticsBinding
         value.ResourceSamples <= MaximumResourceSamples &&
         (value.ResourceSamples == 0) == (value.ResourceMaxima.Count == 0) &&
         value.ResourceMaxima.All(item => ResourceFields.Contains(item.Key) && item.Value <= MaximumExactNumber) &&
-        (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null);
+        (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null) &&
+        (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes) : value.StackFrames is null);
+
+    private static bool ValidStackFrames(WorkspaceRunStackFrames frames, uint scannedBytes)
+    {
+        if (frames.Items.Count > MaximumLocations || scannedBytes == 0 && (frames.Items.Count != 0 || frames.Limited))
+            return false;
+        var seen = new HashSet<(string File, uint Line)>();
+        return frames.Items.All(frame => frame.Line is >= 1 and <= 1_000_000 &&
+            ValidPath(frame.File) && seen.Add((frame.File, frame.Line)));
+    }
 
     private static bool ValidLocations(WorkspaceRunDiagnosticLocations locations)
     {

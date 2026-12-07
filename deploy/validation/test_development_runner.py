@@ -95,6 +95,44 @@ class RunnerTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
+    @unittest.skipUnless(os.geteuid() == 0, 'Requires workload file ownership in the fixture')
+    def test_stack_frames_keep_observation_order_and_relative_positions_only(self):
+        with tempfile.TemporaryDirectory() as parent:
+            work = Path(parent) / 'work'
+            work.mkdir()
+            for name in ('Test.cs', 'Caller.cs'):
+                sample = work / name
+                sample.touch()
+                os.chown(sample, runner.RUN_UID, runner.RUN_UID)
+            (work / 'link.cs').symlink_to(work / 'Test.cs')
+            credential_name = 'ghp_' + 'A' * 40 + '.cs'
+            protected = work / credential_name
+            protected.touch()
+            os.chown(protected, runner.RUN_UID, runner.RUN_UID)
+            diagnostic = runner.ExecutionDiagnostics(capture_locations=True, capture_stack_frames=True)
+            diagnostic.consume(b'   at Test.Failure(private-name) in /work/Test.cs:line 1')
+            diagnostic.consume(b'0\r\n   at Caller.Invoke() in /work/Caller.cs:line 2\n')
+            diagnostic.consume(b'   at Test.Failure(private-name) in /work/Test.cs:line 10\n'
+                               b'   at Test.NotSource() in /work/link.cs:line 1\n'
+                               b'   at Test.Outside() in /etc/Private.cs:line 2\n'
+                               b'   at Test.Partial() in /work/Test.cs:line 89 invalid\n')
+            diagnostic.consume(f'   at Test.Sensitive() in /work/{credential_name}:line 2\n'.encode())
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                frames = diagnostic.verified_stack_frames(self.driver, fd, source)
+                self.assertEqual({'items': [{'file': 'Test.cs', 'line': 10}, {'file': 'Caller.cs', 'line': 2}],
+                                  'limited': False}, frames)
+                summary = diagnostic.summary() | {'locations': {'items': [], 'limited': False}, 'stackFrames': frames}
+                self.assertTrue(runner.valid_diagnostics_summary(summary, capture_locations=True, capture_stack_frames=True))
+                self.assertFalse(runner.valid_diagnostics_summary(summary, capture_locations=True))
+                self.assertNotIn('private-name', json.dumps(summary))
+                self.assertNotIn(credential_name, json.dumps(summary))
+                for number in range(20, 32):
+                    diagnostic.consume(f'   at Test.Fail() in /work/Test.cs:line {number}\n'.encode())
+                self.assertTrue(diagnostic.verified_stack_frames(self.driver, fd, source)['limited'])
+            finally:
+                os.close(fd)
+
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:
             work = Path(parent) / 'work'

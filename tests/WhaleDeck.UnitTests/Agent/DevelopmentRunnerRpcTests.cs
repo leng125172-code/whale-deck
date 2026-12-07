@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Google.Protobuf;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -393,6 +394,44 @@ public sealed class DevelopmentRunnerRpcTests
             Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, invalid));
         request.CaptureDiagnosticLocations = false;
         Assert.DoesNotContain("captureDiagnosticLocations", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
+    }
+
+    [Fact]
+    public void StackFramesAreBoundToOptInAndKeepReportedOrder()
+    {
+        var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",
+            CaptureDiagnostics = true, CaptureDiagnosticLocations = true, CaptureStackFrames = true };
+        string Reply(string firstFile = "tests/Case.cs", uint firstLine = 10, bool includeFrames = true, int scanned = 289)
+        {
+            var body = JsonSerializer.SerializeToNode(new
+            {
+                runId = request.RunId, requestSha256 = new string('a', 64),
+                inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+                status = "Failed", runtimeExitCode = 1,
+                diagnostics = new
+                {
+                    outputBytes = scanned, scannedBytes = scanned, scanLimitBytes = 1048576, scanLimited = false,
+                    untrustedErrorCodes = Array.Empty<string>(), errorCodesLimited = false,
+                    untrustedCategories = Array.Empty<string>(), resourceSamples = 0,
+                    resourceMaxima = new Dictionary<string, ulong>(),
+                    locations = new { items = Array.Empty<object>(), limited = false },
+                    stackFrames = new { items = new[] { new { file = firstFile, line = firstLine },
+                        new { file = "tests/Caller.cs", line = 2u } }, limited = false }
+                }
+            })!.AsObject();
+            if (!includeFrames) body["diagnostics"]!.AsObject().Remove("stackFrames");
+            return body.ToJsonString();
+        }
+        Assert.Contains("captureStackFrames", DevelopmentRunnerBinding.HostInput(request));
+        var frames = DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()).Diagnostics.StackFrames.Items;
+        Assert.Equal(new[] { ("tests/Case.cs", 10u), ("tests/Caller.cs", 2u) }, frames.Select(frame => (frame.File, frame.Line)));
+        foreach (var invalid in new[] { Reply("/etc/Case.cs"), Reply(firstLine: 0), Reply("tests/Caller.cs", 2),
+                                       Reply(includeFrames: false), Reply(scanned: 0) })
+            Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, invalid));
+        request.CaptureStackFrames = false;
+        Assert.DoesNotContain("captureStackFrames", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Null(DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(includeFrames: false)).Diagnostics.StackFrames);
         Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
     }
 
