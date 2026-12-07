@@ -36,4 +36,14 @@
 
 845 项普通集成测试通过，7 项专用原生检查由独立入口执行。8 项 IDE 专项零跳过。本地私有证据位于 `deploy/artifacts/development-workspace-ide-managed-c7b484faa54ad40db795e651a9e2fe70ecfdf519/`。19 个文件逐一通过 SHA-256 复核，清单摘要为 `e68b1dc627c58aa56552d77798583cc4b9fd9fb6201d4c77dcbc6813cb9935b8`。
 
-工作空间运行器动态注册与退出清理、主面板启动按钮、标准 Gateway 与认证部署、安装态工作站、本地 IDE、私有预览和多语言调试继续验收。隔离测试用的运行容器、Socket 注册和测试登录由夹具创建与清理。
+## 运行器登记与撤下
+
+`400235e5` 把 `code-server` 的 `ide` 任务加入 Vue、持久任务队列和签名的 Agent Runner RPC。工作空间须显式登记固定摘要的运行时。宿主只接受固定命令和固定镜像摘要，沿用磁盘投影、无网络、无新增权限、cgroup 预算及唯一活动任务。IDE 运行最长 30 分钟，取消沿用当前任务的 cgroup 回收。IDE 状态变化不生成构建或测试报告。
+
+Runner 只在独立、有容量上限的注册挂载内准备 Socket。内核对端 UID 和本次工作负载 cgroup 须匹配，Unix Socket 的健康检查须返回成功。通过后将该 Socket 发布给受信任服务组，并原子替换 `active`。退出与回收清理自己的链接和暂存路径。若当前登记已属于替换实例，晚到的旧实例清理保持替换实例可用。挂载随宿主组件安装，按需启用。[安装与启用](../../deploy/install/README.md)
+
+实际隔离容器在有上限的 tmpfs 中运行两个 code-server 进程。验证了就绪前无登记、错误 cgroup 拒绝、健康后发布、强杀旧进程后清理保留替换实例、正常退出撤下登记及共享文件系统拒绝。浏览器用例以隔离 API 回执验证 Vue 提交 IDE 任务、在运行页面等待登记及登记撤下后隐藏打开按钮。试验修正了镜像默认非 root 用户导致的夹具准备失败，以及 Element Plus 下拉框的重复文本定位。三项 Chrome 用例、23 项 .NET 专项、845 项普通集成测试、15 项本地 Runner 测试和 5 项安装器 CLI 检查通过。普通集成跳过 7 项专用原生用例，本地 Runner 跳过 5 项需要特权的用例。上一批 `c7b484fa` 的原生 PostgreSQL 回归实际执行 1 项，记录 121 个阶段并完成临时资源清理。[本批提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47808462930)
+
+本地私有证据位于 `deploy/artifacts/development-workspace-ide-runner-400235e57ab506bd1c6bd781e1f5edb139d6a03f/`。12 个文件通过 SHA-256 校验，清单摘要为 `ea99aebde00f0d63a164461eacce9d6e208398cdf35ef56b2fefcbd74ece1387`。
+
+完整 systemd/runc 工作站启动与取消链、空间停用时的自动进程收尾、真实 Authentik、安装态部署、本地 IDE 接入、多语言调试和私有预览仍待验收。
