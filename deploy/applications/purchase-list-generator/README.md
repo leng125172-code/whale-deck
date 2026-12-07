@@ -65,4 +65,8 @@ curl --fail --noproxy '*' http://127.0.0.1:18766/healthz
 
 以原 SQLite 的在线备份实际启动 Compose，容器健康检查通过，进程 UID/GID 为 1000，根文件系统只读，端口只发布到 `127.0.0.1:18767`。启动前后数据库逻辑摘要相同。首页、BOM、历史清单、数据库结构图、历史 XLSX 导出和两份现有 XLSX 下载通过验证。错误的 Host 或写入 Origin 返回 403。写入一张测试清单后重新创建容器，能读取该清单并导出 XLSX。测试容器和网络已清理。
 
-正式实例尚待写入托管应用目录并验收 Whale Deck 的发现和生命周期操作。原 systemd 服务继续在 `127.0.0.1:18766` 提供业务服务。
+以 `7161ec91` 的 Whale Deck Agent 在同一工作站使用独立注册目录、SQLite 快照和真实 Docker 复验。Compose 项目预检、启动、重启、重新部署和停止通过。重启保留容器，重新部署替换容器，重建后的 HTTP 健康检查通过，停止后 SQLite 挂载仍在。验收结束后已清理测试容器、网络和 SQLite 副本，旧服务入口重新核对为 HTTP 200。
+
+私有证据包 `deploy/artifacts/purchase-list-generator-managed-lifecycle-7161ec91a37384c3186bffa6d44c2650783ca2fa/` 含 5 个文件，清单 SHA-256 为 `03f21ffec7a4d61cba7feb5b04926291ef20801a76562ba4b5dee6927707af2e`，逐文件复验通过。
+
+正式实例尚待写入托管应用目录，并以已安装的 Whale Deck 网页验收项目发现和业务。当前会话的 `NoNewPrivs=1` 阻止用 sudo 写入该目录。原 systemd 服务继续在 `127.0.0.1:18766` 提供业务服务。
