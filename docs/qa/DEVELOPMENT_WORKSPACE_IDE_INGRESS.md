@@ -65,3 +65,13 @@ Runner 只在独立、有容量上限的注册挂载内准备 Socket。内核对
 本地私有证据位于 `deploy/artifacts/development-workspace-ide-kvm-ed362c2ccb2393674410e4e0ec4412ba967ad4bf/`。22 个文件通过 SHA-256 校验，清单摘要为 `f782639aa20797b1c5450dceabbcf243fdaa87fd4393bf7666948133b6fcff67`。保留了夹具缓存位置、导入超时、Socket 探针转义和缓存重用的首次失败。
 
 完整的浏览器到工作站自动启停、真实 Authentik、本地 IDE 接入、多语言调试与私有预览仍待验收。
+
+## Web IDE 交互终端的 KVM 验收
+
+用 `9170c086` 复现问题。真实 Chrome 进入签名启动的工作台，集成终端命令没有留下执行回执。来宾内核回读确认该 Runner 缺少私有 `/dev/pts/ptmx`。
+
+`59b60440` 为固定摘要的 code-server 任务挂载独立 devpts，每个实例最多 32 个终端。设备策略只追加 PTY 多路复用器和对应从设备的读写权限，seccomp 只追加五个精确的终端控制请求。普通构建、测试仍使用原配置。实际来宾验证了 `/dev/ptmx` 指向本次实例的多路复用器，以及正向工作负载的 `NoNewPrivs=1`、零有效 capability 和仅有回环接口。权限回归比较了两份 seccomp 配置和设备规则。
+
+Chrome 经仅绑定工作站回环的验收转发进入实际登记的 Unix Socket。信任隔离夹具目录后，从集成终端在项目配额工作树写入回执。来宾读回 `10001 /dev/pts/0`，确认文件所有者为 UID 10001，且当时仍运行的测试命令位于该 IDE 的 cgroup。工作负载活跃时，宿主拒绝直接停用。随后签名取消回收终端进程、cgroup、Socket、登记和 bundle。停用重试成功，原工作树内容保持。Chrome 与 QEMU 均正常退出，回环转发关闭。转发只用于这次 KVM 验收。工作站安装态的 HTTPS Gateway 与真实 Authentik 联测仍待进行。
+
+本地 Runner 测试实际通过 16 项，5 项依赖宿主特权的用例跳过。独立容器加载相同 seccomp 配置，镜像随包 node-pty 启动后也返回 UID 10001 和 `/dev/pts/0`。修正了浏览器夹具未等待目录信任弹窗、来宾在终端写完前读到空回执的问题。私有证据位于 `deploy/artifacts/development-workspace-ide-pty-59b60440dc338ef5c8c7e2258c366d9de66f4f3b/`。21 个文件通过 SHA-256 核验，清单摘要为 `85488b5e086b34330a41f5e56d6e123931997ed639fbd35b6de9aa1cfe8c9435`。[候选提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47815352156)

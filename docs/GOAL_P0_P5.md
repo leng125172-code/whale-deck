@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-07，P3-15 在 `59b60440` 为 Web IDE 提供独立且有上限的 PTY。真实 Chrome、KVM systemd/runc 和固定摘要 code-server 验证集成终端命令以 UID 10001 执行，签名取消回收运行中的终端、Socket 与 cgroup，停用后原工作树内容保持。工作站安装态与真实 Authentik 仍待联测。见[交互终端验收](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#web-ide-交互终端的-kvm-验收)。
+
 2026-12-07，P3-15 的宿主链在无网络 KVM 用 `ed362c2c` 正式发布包完成真实 Agent、systemd、runc、虚拟 NVMe 和 code-server 验收。确认运行中拒绝停用，签名取消和回执重放后 cgroup、Socket、登记与 bundle 清理，再停用至 epoch 2，原工作树保留。`ebc6e793` 修正原生测试历史写入顺序，聚焦 PostgreSQL 分别复验生命周期与会话历史的降级保护。真实工作站与 Authentik 仍待验收。见[KVM 宿主链](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#kvm-实测签名启动取消和宿主停用)。
 
 2026-12-07，P3-15 在 `76ea6014` 接通停用空间时关闭 IDE。确认绑定具体运行，真实 PostgreSQL 与产品 HTTP 验证旧计划拒绝、会话撤销、排队任务取消、运行任务回执丢失后保持 `Stopping`、收到宿主回执后完成停用。6 项 Chrome 和 845 项普通集成测试通过。真实 systemd/runc 与 Authentik 的安装态自动停用仍待验收。见[停用空间时关闭 Web IDE](qa/DEVELOPMENT_WORKSPACE_IDE_INGRESS.md#停用空间时关闭-web-ide)。
@@ -841,7 +843,7 @@ P0-07 指标子项 2026-10-13 在运行时 `3b5b3d9` 已验证：336 小时/8413
 | P3-12 | 站点/应用级备份恢复与迁移导入 | 待实现 | 站点配置+文件+数据库一致性集，隔离验证和跨空环境恢复 |
 | P3-13 | 开发空间、组合式多语言环境与可重复模板 | 部分实现 | 已接入注册、镜像锁定、版本和预算；同一实机硬配额空间已运行固定 Node/.NET 构建与真实测试。继续可重复组合模板、Node/Vue 项目依赖、CPU/内存约束及独立测试服务 |
 | P3-14 | Git 分支/ref 导入与更新、文件/目录/归档上传 | 部分实现 | 已验证上传、Git 首次导入及历史、签名更新、Worker/BFF 恢复和 Vue 冲突选择。旧树下载、逐文件和逐行差异、选择性合并的业务确认、持久发布、在途撤权与恢复已分层验收。9999 小文件边界及 376 个实际项目文件实测通过，继续安装态物理工作站验收 |
-| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测 BFF、真实工作台编辑保存、WebSocket Origin 与撤权断开，Node.js 调试已隔离预检；已联测 Vue、HTTPS Gateway 和停用 IDE 业务收尾；KVM 实测 systemd/runc 签名启停链；继续物理工作站、真实 Authentik、本地 IDE、多语言调试和私有预览；宿主 SSH/Docker/Agent Socket 保持隔离 |
+| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测 BFF、真实工作台编辑保存、WebSocket Origin 与撤权断开，Node.js 调试已隔离预检；已联测 Vue、HTTPS Gateway 和停用 IDE 业务收尾；KVM 实测 systemd/runc 签名启停、Chrome 私有终端执行与回收；继续物理工作站、真实 Authentik、本地 IDE、多语言调试和私有预览；宿主 SSH/Docker/Agent Socket 保持隔离 |
 | P3-16 | 构建/测试/运行任务、流水线与运行历史 | 部分实现 | 固定任务、持久运行、取消、恢复和 Vue 历史已分项验收；实机 Node 测试2/2、.NET构建及测试2/2通过。继续项目级多服务依赖、流水线、实时日志与资源趋势 |
 | P3-17 | 调试信息自动收集、测试/覆盖率解析与可用报告 | 部分实现 | 实机 JUnit/TRX 采集、授权转移和工件退役、Worker 双格式入库、Vue 查看与摘要匹配下载通过。继续真实源码来源、多项目 TRX、Cobertura/LCOV 自动采集、错误栈和指标关联 |
 | P3-18 | 开发空间启停/重建/快照/清理、隔离与完整验收 | 待实现 | 空闲停机保留代码、删空间不误删他人/生产资源；NVMe 运行/HDD 备份、配额/保留/敏感信息/跨用户拒绝、两语言真实调试报告闭环 |
