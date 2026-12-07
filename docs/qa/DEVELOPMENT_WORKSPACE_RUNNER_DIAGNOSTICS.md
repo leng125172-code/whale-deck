@@ -207,12 +207,20 @@ Agent 1.91 在经签名请求授权后，从运行启动时的工作树清单保
 
 真实 PostgreSQL 与 HTTP 回归通过 148 个阶段标记，其中 135 个不同。验证两种运行的 JSON/Markdown 读回、授权及撤权。Chrome 三场景验证相对路径、摘要、部分收录及旧报告。6,291 项 .NET 单测通过；宿主测试 29 项中 19 项通过，10 项需要额外宿主权限的用例跳过，签名 KVM 单独验证本功能的宿主链。24 份私有证据位于 `deploy/artifacts/development-workspace-dependency-locks-9685f33e.qRv7Dqce`，清单 SHA256 为 `10156242d3bd69bee5fef1f83e61fff8e327c1ef39926b92b364c97e97f66b50`。
 
+### 依赖锁报告的工作站验收
+
+2026-12-08，`9685f33e` 同提交 CI 13 项成功，工作站维护更新正常退出。六组件与 HTTP 构建信息同源，11 个核心容器健康。680 个维护样本为 492 个 200、164 个预期登录重定向和 24 个维护 503，零连接错误、零超过三秒。 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47944761786)
+
+真实 Authentik 管理员导入合成 Node.js 工程并运行正反例，正例 2 项通过，反例 1 项通过、1 项失败。网页、结构化 JSON 和 Markdown 均核对 `backend/packages.lock.json` 与 `前端/pnpm-lock.yaml` 及两文件的精确摘要。普通用户下载被拒绝，临时身份清理完毕。首次验收从原始 JSON 字节查找中文文件名而中止，读回的结构化文件名和摘要本身正确。断言修正为比对解析后的 JSON 和 Markdown 中的文件名，整轮复验通过。
+
+首次和复验用的两个合成空间分别完成 HDD 归档校验与退役。前后独立下载的报告字节一致，CPU 预留回到 7,000 毫核。42 份私有证据位于 `deploy/artifacts/development-workspace-locks-installed-9685f33e.ZkLWp7Hb`，清单 SHA-256 为 `73400e811991b43b006e7f87d672985df887cbbd4e89593b132d658bca5632c3`。 [维护路由候选 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47948938914)
+
 ## 任务资源时间序列
 
 `9d8e5338` 通过 Agent 1.94 协商并签名绑定资源时序选项。采集任务专属 cgroup 的累计 CPU 时间与当前内存，用单调时钟标注经过时间。每次最多保存 64 个点，长任务降低采样密度并保留首尾。浏览器按实际采样时间绘图，用相邻 CPU 计数的差值计算区间平均毫核。JSON 与 Markdown 保留原始点，资源不可用时标明缺少时序数据。旧报告使用原结构。
 
-同提交的 Agent 与宿主 helper 在隔离 KVM 中运行真实 pytest。正例 2 项通过，保留 20 个点和约 2.632 秒累计 CPU 增量。反例 1 项通过、1 项失败，保留 19 个点和约 2.399 秒累计 CPU 增量。约 30.486 秒的长任务保留 39 个点并标记降低采样密度。关机后读回三次签名终态、独立诊断文件及工件退役回执，重新核对原始 JUnit、Cobertura 与整包摘要。三次行覆盖为 16/16、分支为 2/2。
+同提交的 Agent 与宿主 helper 在隔离 KVM 中运行真实 pytest。正例 2 项通过，保留 20 个点和约 2.632 秒累计 CPU 增量。反例 1 项通过、1 项失败，保留 19 个点和约 2.399 秒累计 CPU 增量。约 30.486 秒的长任务保留 39 个点并标记降低采样密度。关机后读回三次签名终态、独立诊断文件及工件退役回执，重新核对原始 JUnit、Cobertura 与整包摘要。三次行覆盖为 16/16、分支为 2/2。另一次在 5 秒达到时限，独立读回超时终态和一致的诊断文件，保留 24 个真实采样点，末点为第 4.844 秒。
 
 真实 PostgreSQL 和 HTTP 回归验证 JSON、Markdown 下载及权限，共 153 个阶段标记，其中 140 个不同。生产构建的两个 Chrome 场景验证时序图、采样明细、旧报告和窄屏权限，6,297 项 .NET 单测通过。本地宿主测试 21 项执行通过，另有 10 项依赖宿主权限而跳过。首次标准打包在计算摘要时终止，重跑后两组件同源、708 个文件摘要一致。
 
-37 份私有证据位于 `deploy/artifacts/development-workspace-resource-timeline-9d8e5338.4annNxIw`，清单 SHA-256 为 `aa1493c2dfcd8aac39241b3705be9d7e9c0e4465f2a70459c31c90cb894397e7`。同提交 CI、工作站实装及运行期间的实时日志和监测继续。
+使用最大长度的 Unicode 诊断路径、依赖锁摘要及 64 个采样点构造回执，编码后为 20,672 字节，在 32,768 字节上限以内。42 份私有证据位于 `deploy/artifacts/development-workspace-resource-timeline-9d8e5338.4annNxIw`，清单 SHA-256 为 `83a7be4c52ede1aa7df330bdaef47be47438ac0f507e6f7694372187d3bd1367`。同提交 CI、工作站实装及运行期间的实时日志和监测继续。
