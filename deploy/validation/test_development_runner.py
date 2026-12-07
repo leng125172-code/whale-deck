@@ -175,11 +175,13 @@ class RunnerTests(unittest.TestCase):
             bind(pinned, ['/usr/bin/code-server', '--bind-addr', '0.0.0.0:8080'])
 
     def test_only_the_python_ide_image_gets_writable_debugger_state(self):
-        config = {'mounts': [], 'process': {'user': {'uid': 10001, 'gid': 10001}}}
+        config = {'mounts': [], 'process': {'user': {'uid': 10001, 'gid': 10001}, 'env': []}}
         ide.configure_debugger(config, ide.IMAGE)
         self.assertEqual([], config['mounts'])
+        self.assertEqual([], config['process']['env'])
 
         ide.configure_debugger(config, ide.PYTHON_IMAGE)
+        self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
         self.assertEqual([{
             'destination': '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints',
             'type': 'tmpfs', 'source': 'tmpfs',

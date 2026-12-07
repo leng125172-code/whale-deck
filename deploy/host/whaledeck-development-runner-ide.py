@@ -30,6 +30,8 @@ HANDLE = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 def configure_debugger(config, digest):
     if digest != PYTHON_IMAGE:
         return
+    # Leave room for the Python debugger and language server under pids.max.
+    config['process']['env'].extend(('UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'))
     # The pinned extension keeps per-session rendezvous files in this directory.
     user = config['process']['user']
     config['mounts'].append({
