@@ -13,7 +13,10 @@ import struct
 import uuid
 
 IMAGE = 'sha256:d79d40986afbbfc859d9879536f3e22f03135b69886d378b54067ab3a5d50d1f'
+PYTHON_IMAGE = 'sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c6802ae8'
+APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE))
 MOUNT = '/tmp/whaledeck-ide'
+DEBUGPY_ENDPOINTS = '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints'
 ARGV = ['/usr/bin/code-server', '--socket', MOUNT + '/ide.sock', '--socket-mode', '0600',
         '--auth', 'none', '--disable-telemetry', '--disable-update-check', '--disable-proxy',
         '--disable-file-downloads', '--user-data-dir', '/tmp/whaledeck-code-server/data',
@@ -22,6 +25,18 @@ REGISTRY_PARENT = '/run/whaledeck'
 REGISTRY = 'workspace-ide'
 DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 HANDLE = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def configure_debugger(config, digest):
+    if digest != PYTHON_IMAGE:
+        return
+    # The pinned extension keeps per-session rendezvous files in this directory.
+    user = config['process']['user']
+    config['mounts'].append({
+        'destination': DEBUGPY_ENDPOINTS, 'type': 'tmpfs', 'source': 'tmpfs',
+        'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=1m', 'nr_inodes=128',
+                    f"uid={user['uid']}", f"gid={user['gid']}"],
+    })
 MAX_REGISTRY_BYTES = 8 * 1024**2
 MAX_REGISTRY_INODES = 4096
 

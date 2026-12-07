@@ -37,6 +37,8 @@ The optional workspace IDE HTTPS Gateway uses the root-owned mode-`0600` file `/
 
 For runner-managed IDE instances, configure a `ManagedTargets` entry under `DevelopmentWorkspaceIde`, pin `DevelopmentWorkspaces__Runtimes__code-server__Version` to `4.146.0`, and pin the image to `codercom/code-server@sha256:d79d40986afbbfc859d9879536f3e22f03135b69886d378b54067ab3a5d50d1f`. Import the pinned image into the host runner cache and assign it to the intended workspace. Managed IDE runs require Agent protocol 1.82 and the bounded registry mount installed with the host components. For a fresh registry, the path `/run/whaledeck/workspace-ide` must be empty before starting the mount. Coordinate any existing manually registered sockets before switching that path. Enable the mount before recreating the API so its read-only bind includes the registry.
 
+The [Python debugging image](../runtime-images/code-server-python/README.md) is an alternate `code-server` runtime for Linux x86-64. Its build, offline import and runtime version are documented alongside the image recipe.
+
 ```bash
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/whaledeck-workspace-ide.conf
 sudo systemctl enable --now 'run-whaledeck-workspace\x2dide.mount'

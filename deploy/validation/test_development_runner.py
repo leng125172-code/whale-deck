@@ -167,10 +167,25 @@ class RunnerTests(unittest.TestCase):
 
         pinned = 'codercom/code-server@' + ide.IMAGE
         self.assertEqual(pinned, bind(pinned, ide.ARGV.copy())[0])
+        python = 'whaledeck/code-server-python@' + ide.PYTHON_IMAGE
+        self.assertEqual(python, bind(python, ide.ARGV.copy())[0])
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
             bind(self.image, ide.ARGV.copy())
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
             bind(pinned, ['/usr/bin/code-server', '--bind-addr', '0.0.0.0:8080'])
+
+    def test_only_the_python_ide_image_gets_writable_debugger_state(self):
+        config = {'mounts': [], 'process': {'user': {'uid': 10001, 'gid': 10001}}}
+        ide.configure_debugger(config, ide.IMAGE)
+        self.assertEqual([], config['mounts'])
+
+        ide.configure_debugger(config, ide.PYTHON_IMAGE)
+        self.assertEqual([{
+            'destination': '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints',
+            'type': 'tmpfs', 'source': 'tmpfs',
+            'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=1m', 'nr_inodes=128',
+                        'uid=10001', 'gid=10001'],
+        }], config['mounts'])
 
     @unittest.skipUnless(os.geteuid() == 0, 'Requires a privileged test fixture for workload ownership')
     def test_report_slot_refuses_indirection_and_seals_only_bounded_workload_output(self):

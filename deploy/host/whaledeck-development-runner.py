@@ -119,7 +119,7 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
     if selected == 'code-server' and (ide is None or request['argv'] != ide.ARGV or
-                                      rootfs.reference_digest(pins[selected]) != ide.IMAGE):
+                                      rootfs.reference_digest(pins[selected]) not in ide.APPROVED_IMAGES):
         refuse('IDE_PIN_INVALID')
     fingerprint = hashlib.sha256(rootfs.canonical(request)).hexdigest()
     return pins[selected], {'runId': run_id, 'requestSha256': fingerprint}
@@ -660,6 +660,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                     readiness = execution.enter_context(ide.stage(proof['workspaceId'], run_id, RUN_UID))
                     readiness.configure(config)
                     isolation.configure_ide_terminal(config)
+                    ide.configure_debugger(config, rootfs.reference_digest(image))
                 rootfs.write_metadata(bundle, 'config.json', config)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,
