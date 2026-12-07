@@ -264,10 +264,19 @@ try {
         assert.equal(report.exitCode, 0)
         if (task === 'test') {
           const tests = report.steps.flatMap(step => step.tests)
-          assert.equal(tests.length, 1)
-          assert.equal(tests[0].integrity, 'Matched')
-          assert.equal(tests[0].result.state, 'Parsed')
-          assert.deepEqual(tests[0].result.counts, { passed: 2, failed: 0, errors: 0, skipped: 0, other: 0, total: 2 })
+          const format = runtime === 'node' ? 'JUnit' : 'Trx'
+          const coverageFormat = runtime === 'node' ? 'Lcov' : 'Cobertura'
+          const [test] = tests.filter(item => item.format === format)
+          assert.ok(test)
+          assert.equal(tests.filter(item => item.format === format).length, 1)
+          assert.ok(tests.every(item => item.format === format || item.format === coverageFormat))
+          assert.equal(test.integrity, 'Matched')
+          assert.equal(test.result.state, 'Parsed')
+          assert.deepEqual(test.result.counts, { passed: 2, failed: 0, errors: 0, skipped: 0, other: 0, total: 2 })
+          if (tests.some(item => item.format === coverageFormat)) {
+            const step = report.steps.find(item => item.tests.some(artifact => artifact.artifactId === test.artifactId))
+            assert.match(step.collectionSha256, /^[a-f0-9]{64}$/)
+          }
         }
       }
       await writeFile(join(evidence, `${runtime}-${task}-report.${format === 'json' ? 'json' : 'md'}`), bytes, { mode: 0o600 })
