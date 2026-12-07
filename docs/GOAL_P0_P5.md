@@ -35,7 +35,7 @@
 
 ## 3. 当前证据与暂停恢复点
 
-2026-12-07，P3-15 已实现工作空间会话持久化准入。隔离 PostgreSQL 实测一次性兑换、登录与目标实例绑定、并发配额、过期及停用原子撤销，修正嵌套降级后开发空间子链 23 阶段通过。Chrome 确认同一 IP 跨端口仍发送匹配路径的 Cookie，独立 IP 隔开仅限原主机的 Cookie。Chrome 通过无网络容器中的固定摘要 code-server 实际编辑保存并执行非 root 终端。继续产品入口、WebSocket 撤权断开、真实断点与预览、物理工作站部署。见[会话与 IDE 验收](qa/DEVELOPMENT_WORKSPACE_SESSION_ADMISSION.md)。
+2026-12-07，P3-15 已实现工作空间会话持久化准入。隔离 PostgreSQL 实测一次性兑换、登录与目标实例绑定、并发配额、过期及停用原子撤销，修正嵌套降级后开发空间子链 23 阶段与原生 PostgreSQL CI 通过。Chrome 通过无网络容器中的固定摘要 code-server 实际编辑保存、执行非 root 终端和 Node.js 启动调试，断点、单步与继续执行均实测。独立 HTTPS 域名预检通过 Cookie 隔离和 Service Worker 激活。继续产品入口、WebSocket 撤权断开、附加与多语言调试、私有预览和物理工作站部署。见[会话与 IDE 验收](qa/DEVELOPMENT_WORKSPACE_SESSION_ADMISSION.md)。
 
 2026-12-07，P3-14 `e1df3230` 修复原样上传 `git archive` 的兼容性，`7286a22b` 补齐选择性合并期间的撤权取消。376 个实际 Whale Deck 前端文件在隔离 KVM ext4 验证导入、选择性合并、旧树导出和下一次比较基线，38 项 Linux 归档回归、6278 项后端单测通过。真实 HTTP/Unix Socket/PostgreSQL 验证撤权跨暂时读取失败保留，签名 KVM 验证实际 systemd 单元停止。工作站标准部署继续。见[实际 Git 归档及在途撤权验收](qa/DEVELOPMENT_WORKSPACE_SOURCE_INGRESS_REVOCATION.md)。
 
