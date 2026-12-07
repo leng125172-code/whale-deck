@@ -39,6 +39,7 @@ MAX_REGISTRY_BYTES = 8 * 1024**2
 MAX_REGISTRY_INODES = 4096
 PREVIEW_SLOTS = range(9)  # Slot zero is reserved for the desktop IDE transport.
 PREVIEW_INTERVAL = 3
+COMBINED_IDE_TASKS_MAX = 144
 
 
 def configure_debugger(config, digest):
@@ -46,6 +47,10 @@ def configure_debugger(config, digest):
         return
     # Leave room for language tooling and the debuggee under pids.max.
     config['process']['env'].extend(('UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'))
+    if digest == DOTNET_NODE_IMAGE:
+        # The combined editor starts both language toolchains and preview relays.
+        # The parent still enforces the 192-task limit across both slots.
+        config['linux']['resources']['pids']['limit'] = COMBINED_IDE_TASKS_MAX
     if digest == PYTHON_IMAGE:
         # The Python extension keeps its per-session rendezvous files here.
         destination, capacity = DEBUGPY_ENDPOINTS, '1m'

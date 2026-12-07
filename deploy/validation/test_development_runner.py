@@ -216,7 +216,8 @@ class RunnerTests(unittest.TestCase):
             bind(pinned, ['/usr/bin/code-server', '--bind-addr', '0.0.0.0:8080'])
 
     def test_debugger_state_is_bounded_and_specific_to_the_ide_image(self):
-        config = {'mounts': [], 'process': {'user': {'uid': 10001, 'gid': 10001}, 'env': []}}
+        config = {'mounts': [], 'process': {'user': {'uid': 10001, 'gid': 10001}, 'env': []},
+                  'linux': {'resources': {'pids': {'limit': 128}}}}
         ide.configure_debugger(config, ide.IMAGE)
         self.assertEqual([], config['mounts'])
         self.assertEqual([], config['process']['env'])
@@ -231,12 +232,14 @@ class RunnerTests(unittest.TestCase):
             'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=4m', 'nr_inodes=128',
                         'uid=10001', 'gid=10001'],
         }
-        for digest in (ide.DOTNET_IMAGE, ide.DOTNET_NODE_IMAGE):
+        for digest, tasks in ((ide.DOTNET_IMAGE, 128), (ide.DOTNET_NODE_IMAGE, 144)):
             ide.configure_debugger(config, digest)
             self.assertEqual([dotnet_mount], config['mounts'])
             self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
+            self.assertEqual({'limit': tasks}, config['linux']['resources']['pids'])
             config['mounts'].clear()
             config['process']['env'].clear()
+            config['linux']['resources']['pids']['limit'] = 128
 
         ide.configure_debugger(config, ide.PYTHON_IMAGE)
         self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
