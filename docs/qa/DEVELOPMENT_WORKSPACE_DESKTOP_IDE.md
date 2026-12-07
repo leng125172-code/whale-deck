@@ -25,3 +25,15 @@
 真实签名 Agent、systemd 和 runc 在隔离 KVM 启动同一固定镜像。从 Chrome 的 Web IDE 终端构建含 Portable PDB 的实际项目，再通过已登记的 Unix Socket 验证启动与附加的断点、单步、调用栈、输出和跨会话拒绝。最后签名取消并核对 Socket 清除，宿主停用后原工作树仍可读。来宾桥脚本与 Git 提交逐字节匹配。
 
 848 项普通 .NET 集成测试和 18 项 Runner 测试通过，分别跳过 7 项专用依赖测试和 5 项需宿主权限的用例。`workspace-desktop-0.2.0.vsix` 两次离线打包字节一致，在隔离 VS Code 扩展目录安装后核实版本。VSIX SHA-256 为 `7d4a905a903477dbb6b9c509fcf3318c26da2dd2896ca5eeb9570cf3635ac921`。20 份私有证据位于 `deploy/artifacts/development-workspace-desktop-dotnet-121a8afaadd49e85f3bc51ded8ad5ae0e2e5bd4b/`，清单 SHA-256 为 `1c05443e0315b939b8e3235e778b06a549bfcfe7eb653c8e4de85c85a8d7fc85`。桌面 Node.js、Python、远程测试、C# 与 Vue 组合联测及目标工作站与真实 Authentik 安装态验收继续。[本批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47842473911)
+
+## 桌面 Python 调试
+
+2026-12-07，`3f26534e` 新增桌面 Python 启动与附加。启动使用工作空间内的固定 Python 和 debugpy，附加连接工作负载网络命名空间的 IPv4 回环端口。桌面继续使用既有 HTTPS 配对。服务仅转发受限 DAP 请求、响应和事件，附加会话只允许分离。
+
+真实桌面 VS Code 1.149.0 经 Chrome、HTTPS Gateway、Kestrel 和独立 PostgreSQL 完成配对。Python 3.13.18 与 debugpy 1.8.20 的启动及附加均命中原工作树断点，调用栈回到桌面编辑器的工作树源文件，单步后继续生成结果 `42`。分离后原附加进程仍存活，取消 IDE 运行后服务端拒绝文件和调试请求，先前停在断点的启动进程被回收。同一版本完整复验 .NET 启动、附加、分离和撤权回收。隔离测试使用合成认证身份，目标工作站与真实 Authentik 仍需验收。
+
+848 项 .NET 集成测试及 15 项 Runner 测试通过，分别跳过 7 项专用依赖和 4 项需宿主权限的测试。`workspace-desktop-0.3.0.vsix` 两次离线打包字节一致，隔离安装确认扩展版本。VSIX SHA-256 为 `d88e3a686ee47cf62125962c6a8dedb0ed0e98bac58d7aaf471b7b73f867d561`。[扩展使用说明](../../deploy/local-ide/vscode/README.md)
+
+在独立 KVM 使用真实 Agent 签名启动、systemd、runc 和 NVMe 项目配额复验。测试夹具以签名工作负载的原进程配置启动桌面桥和附加目标，核对 UID 10001、无 capability、`NoNewPrivs=1`、共有的工作负载 cgroup 以及网络中仅有回环。通过注册的 Unix Socket 分别执行 Python 启动与附加，验证断点、栈帧、单步及两次输出 `42`。错误语言、低位端口及其他会话的调试通道返回拒绝。签名取消完成后移除 cgroup、Socket 和运行登记，宿主停用后原工作树保留。另在固定 .NET 容器中以旧版请求格式启动真实 NetCoreDbg，确认兼容性。
+
+测试首轮修复了夹具目录读取权限及扩展启动请求被 JavaScript 自动分号插入规则跳过的问题。KVM 浏览器的工作区信任流程未启动测试终端，独立 Runner 复验由来宾夹具按原工作负载配置启动桥接进程。19 份私有证据位于 `deploy/artifacts/development-workspace-desktop-python-3f26534e3a96baf949427d4d206b1a73806590b5/`，清单 SHA-256 为 `351993f075c6c5c9c2d2fd152921b73ed5e29e0c469c98c67f27cff8ba77ce66`。上一批 .NET 改动的 CI 13 项任务全部通过。[上一批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47842473911)
