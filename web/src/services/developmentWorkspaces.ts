@@ -120,6 +120,7 @@ export interface RunReport {
     gitCommit: string | null
     dirty?: boolean | null
     changedDuringRun?: boolean | null
+    dependencyLocks?: { files: { file: string; sha256: string }[]; limited: boolean }
   }
   environment: {
     digest: string

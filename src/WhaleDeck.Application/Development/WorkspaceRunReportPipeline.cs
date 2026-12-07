@@ -172,7 +172,7 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             var baseline = claim.Execution.Command.SourceBaseline;
             var dirty = baseline is null ? (bool?)null : baseline.Fingerprint != observed.Fingerprint;
             return new(observed.Fingerprint, dirty == false ? baseline?.GitCommit : null, dirty,
-                observed.ChangedDuringRun);
+                observed.ChangedDuringRun, claim.Execution.Command.CaptureDependencyLocks ? observed.DependencyLocks : null);
         }
         return new(null, null, null, null);
     }

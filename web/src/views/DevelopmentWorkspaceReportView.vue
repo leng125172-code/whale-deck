@@ -229,6 +229,21 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
             <code>{{ digest }}</code>
           </dd>
         </dl>
+        <section v-if="report.source.dependencyLocks" aria-label="启动时的依赖锁文件">
+          <h3>启动时的依赖锁文件</h3>
+          <dl v-if="report.source.dependencyLocks.files.length">
+            <template v-for="lock in report.source.dependencyLocks.files" :key="lock.file">
+              <dt>
+                <code>{{ lock.file }}</code>
+              </dt>
+              <dd>
+                <code>{{ lock.sha256 }}</code>
+              </dd>
+            </template>
+          </dl>
+          <p v-else-if="!report.source.dependencyLocks.limited">未发现受支持的依赖锁文件。</p>
+          <p v-if="report.source.dependencyLocks.limited">部分候选未纳入报告。</p>
+        </section>
         <div class="report-actions">
           <el-button :disabled="downloading" @click="download('json')">下载 JSON</el-button>
           <el-button :disabled="downloading" @click="download('markdown')">下载 Markdown</el-button>

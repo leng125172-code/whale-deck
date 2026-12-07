@@ -176,9 +176,24 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             if (hasSource)
             {
                 var compared = source.TryGetProperty("changedDuringRun", out var changed);
-                if (source.EnumerateObject().Count() != (compared ? 2 : 1)) throw new JsonException();
+                var hasLocks = source.TryGetProperty("dependencyLocks", out var locks);
+                if (source.EnumerateObject().Count() != 1 + (compared ? 1 : 0) + (hasLocks ? 1 : 0)) throw new JsonException();
                 receipt.Source = new() { Fingerprint = source.GetProperty("fingerprint").GetString()! };
                 if (compared) receipt.Source.ChangedDuringRun = changed.GetBoolean();
+                if (hasLocks)
+                {
+                    if (locks.EnumerateObject().Count() != 2) throw new JsonException();
+                    receipt.Source.DependencyLocks = new() { Limited = locks.GetProperty("limited").GetBoolean() };
+                    foreach (var file in locks.GetProperty("files").EnumerateArray())
+                    {
+                        if (file.EnumerateObject().Count() != 2) throw new JsonException();
+                        receipt.Source.DependencyLocks.Files.Add(new WorkspaceRunDependencyLock
+                        {
+                            File = file.GetProperty("file").GetString() ?? throw new JsonException(),
+                            Sha256 = file.GetProperty("sha256").GetString() ?? throw new JsonException()
+                        });
+                    }
+                }
             }
             if (hasDiagnostics) receipt.Diagnostics = ParseDiagnostics(diagnostics);
             return DevelopmentRunnerBinding.Matches(request, receipt) ? receipt : throw new JsonException();

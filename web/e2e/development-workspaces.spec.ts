@@ -731,8 +731,16 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
   const state = await fixture(page)
   const reproduction = 'node --test --test-reporter=spec --test-reporter-destination=stderr'
   const imageDigest = 'sha256:' + 'd'.repeat(64)
+  const lockDigest = 'e'.repeat(64)
   state.reportJson = JSON.stringify({
     ...report,
+    source: {
+      ...report.source,
+      dependencyLocks: {
+        files: [{ file: '前端/pnpm-lock.yaml', sha256: lockDigest }],
+        limited: true,
+      },
+    },
     environment: { ...report.environment, tools: [{ name: 'node', version: '22', imageDigest }] },
     reproduction: {
       runtime: 'node',
@@ -776,6 +784,9 @@ test('registers a space, confirms storage, recovers a lost submission and downlo
   await expect(page.getByText('已取消', { exact: true })).toBeVisible()
   await expect(page.getByText('node 锁定镜像', { exact: true })).toBeVisible()
   await expect(page.getByText(imageDigest, { exact: true })).toBeVisible()
+  await expect(page.getByText('前端/pnpm-lock.yaml', { exact: true })).toBeVisible()
+  await expect(page.getByText(lockDigest, { exact: true })).toBeVisible()
+  await expect(page.getByText('部分候选未纳入报告。', { exact: true })).toBeVisible()
   await expect(page.locator('.reproduction-command')).toHaveText(reproduction)
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.getByRole('button', { name: '复制复现命令', exact: true }).click()
@@ -816,6 +827,7 @@ test('guards the workspace and verifies delegated report downloads on a narrow v
   await expect(page.getByText('运行结论')).toBeVisible()
   await expect(page.getByText('node 版本', { exact: true })).toBeVisible()
   await expect(page.getByText('node 锁定镜像', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '启动时的依赖锁文件' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '复制复现命令', exact: true })).toHaveCount(0)
   const viewport = await page.evaluate(() => ({
     width: window.innerWidth,

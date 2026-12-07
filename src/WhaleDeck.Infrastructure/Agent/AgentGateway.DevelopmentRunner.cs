@@ -25,7 +25,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             reports && DevelopmentRunnerBinding.SupportsDiagnostics(caps),
             input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps),
             (input.Runtime == "dotnet" || tests && input.Runtime == "node") &&
-                DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime));
+                DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime),
+            reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
@@ -109,6 +110,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             DevelopmentRunnerBinding.IsTrxBundle(request) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(request) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
+            request.CaptureDependencyLocks && !DevelopmentRunnerBinding.SupportsDependencyLocks(caps) ||
             request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             request.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, request.Runtime) ||
@@ -144,7 +146,9 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         return new(command.RunId, receipt.RequestSha256, receipt.Status, receipt.HasRuntimeExitCode ? receipt.RuntimeExitCode : null,
             manifest is null ? null : new(System.Enum.Parse<WorkspaceTestFormat>(manifest.Format), manifest.State,
                 (int)manifest.Size, manifest.Sha256),
-            receipt.Source is { } source ? new(source.Fingerprint, source.HasChangedDuringRun ? source.ChangedDuringRun : null) : null,
+            receipt.Source is { } source ? new(source.Fingerprint, source.HasChangedDuringRun ? source.ChangedDuringRun : null,
+                source.DependencyLocks is { } locks ? new([.. locks.Files.Select(file => new WorkspaceDependencyLock(file.File, file.Sha256))],
+                    locks.Limited) : null) : null,
             receipt.Diagnostics is { } diagnostics ? new((long)diagnostics.OutputBytes, (int)diagnostics.ScannedBytes,
                 (int)diagnostics.ScanLimitBytes, diagnostics.ScanLimited, [.. diagnostics.UntrustedErrorCodes],
                 diagnostics.ErrorCodesLimited, [.. diagnostics.UntrustedCategories], (int)diagnostics.ResourceSamples,
@@ -182,7 +186,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             DeadlineSeconds = (uint)command.DeadlineSeconds, CaptureSource = command.CaptureSource,
             CaptureDiagnostics = command.CaptureDiagnostics,
             CaptureDiagnosticLocations = command.CaptureDiagnosticLocations,
-            CaptureStackFrames = command.CaptureStackFrames
+            CaptureStackFrames = command.CaptureStackFrames,
+            CaptureDependencyLocks = command.CaptureDependencyLocks
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))

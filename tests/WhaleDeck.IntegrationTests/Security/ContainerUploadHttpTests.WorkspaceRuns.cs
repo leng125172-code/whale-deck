@@ -296,6 +296,7 @@ public sealed partial class ContainerUploadHttpTests
         runner.CoverageEnabled = true;
         runner.SourceEnabled = true;
         runner.DiagnosticsEnabled = true;
+        runner.DependencyLocksEnabled = true;
         using var ordinary = await original.Client("ordinary-subject", false, TimeSpan.FromHours(1));
         foreach (var (runtime, coverageFormat) in new[] { ("node", "Lcov"), ("dotnet", "Cobertura") })
         {
@@ -352,6 +353,11 @@ public sealed partial class ContainerUploadHttpTests
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
             Assert.True(source.GetProperty("changedDuringRun").GetBoolean());
+            var locks = source.GetProperty("dependencyLocks");
+            Assert.False(locks.GetProperty("limited").GetBoolean());
+            var dependencyLock = Assert.Single(locks.GetProperty("files").EnumerateArray());
+            Assert.Equal("前端/pnpm-lock.yaml", dependencyLock.GetProperty("file").GetString());
+            Assert.Equal(new string('e', 64), dependencyLock.GetProperty("sha256").GetString());
             Assert.Equal(JsonValueKind.Null, source.GetProperty("gitCommit").ValueKind);
             Assert.Equal(JsonValueKind.Null, source.GetProperty("dirty").ValueKind);
             var step = reportJson.GetProperty("steps")[0];
@@ -369,6 +375,9 @@ public sealed partial class ContainerUploadHttpTests
             }
             Assert.DoesNotContain("coverage-fixture-private", reportJson.GetRawText());
             var markdown = await developer.GetStringAsync(reportPath + "/markdown");
+            Assert.Contains("启动时的依赖锁文件", markdown);
+            Assert.Contains("前端/pnpm-lock.yaml", markdown);
+            Assert.Contains(new string('e', 64), markdown);
             Assert.All(registeredEnvironment.Runtimes, pin =>
             {
                 Assert.Contains(pin.Image.Split('@')[1], markdown);
@@ -420,6 +429,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-node-stack-frames-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-reproduction-real-http-postgres-export");
         Console.WriteLine("INBOX_PHASE=workspace-runtime-pins-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-dependency-locks-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -503,6 +513,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool CoverageEnabled { get; set; }
         public bool SourceEnabled { get; set; }
         public bool DiagnosticsEnabled { get; set; }
+        public bool DependencyLocksEnabled { get; set; }
         public bool OmitDiagnostics { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
@@ -524,6 +535,8 @@ public sealed partial class ContainerUploadHttpTests
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
+
+        public Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(DependencyLocksEnabled);
 
         public Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(CoverageEnabled);
 
@@ -567,7 +580,8 @@ public sealed partial class ContainerUploadHttpTests
         public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token) =>
             ObserveFinished
                 ? Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('c', 64), "Failed", 1,
-                    Manifest(command), command.CaptureSource ? new(new string('d', 64), true) : null,
+                    Manifest(command), command.CaptureSource ? new(new string('d', 64), true, command.CaptureDependencyLocks
+                        ? new([new("前端/pnpm-lock.yaml", new string('e', 64))], false) : null) : null,
                     command.CaptureDiagnostics && !OmitDiagnostics
                         ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
                             ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456),

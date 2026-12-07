@@ -20,7 +20,7 @@ public interface IWorkspaceRunStore
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
         bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false, bool captureDiagnostics = false,
-        bool captureDiagnosticLocations = false, bool captureStackFrames = false);
+        bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false, bool activeOnly = false);
@@ -74,7 +74,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && features.TrxBundle;
         return await queue.EnqueueAsync(workspace, actor, key, input, token, features.SharedBudget, desktop, bundle, coverage,
             input.Task != "ide" && features.Source, input.Task != "ide" && features.Diagnostics,
-            input.Runtime == "dotnet" && features.Diagnostics && features.DiagnosticLocations, features.StackFrames);
+            input.Runtime == "dotnet" && features.Diagnostics && features.DiagnosticLocations, features.StackFrames,
+            features.DependencyLocks);
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
@@ -126,7 +127,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays,
         bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false,
         WorkspaceRunSourceBaseline? sourceBaseline = null, bool captureDiagnostics = false,
-        bool captureDiagnosticLocations = false, bool captureStackFrames = false)
+        bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false)
     {
         var nodeStackFrames = input is { Runtime: "node", Task: "test" } && captureDiagnostics && captureStackFrames;
         return new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage, nodeStackFrames),
@@ -139,7 +140,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             CaptureDiagnostics: input.Task != "ide" && captureDiagnostics,
             CaptureDiagnosticLocations: input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations,
             CaptureStackFrames: nodeStackFrames ||
-                input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames);
+                input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames,
+            CaptureDependencyLocks: input.Task != "ide" && captureSource && captureDependencyLocks);
     }
 
     private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false,

@@ -87,6 +87,7 @@ public sealed partial class AgentGateway
             DevelopmentRunnerBinding.IsTrxBundle(run) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(run) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             run.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
+            run.CaptureDependencyLocks && !DevelopmentRunnerBinding.SupportsDependencyLocks(caps) ||
             run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             run.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             run.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, run.Runtime))

@@ -7,7 +7,8 @@ public enum WorkspaceRunOutcome { Succeeded, Failed, Canceled, TimedOut, Interru
 public enum WorkspaceArtifactIntegrity { Missing, Unverified, Mismatch, Matched }
 
 public sealed record WorkspaceReportSource(
-    string? Fingerprint, string? GitCommit, bool? Dirty, bool? ChangedDuringRun);
+    string? Fingerprint, string? GitCommit, bool? Dirty, bool? ChangedDuringRun,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceDependencyLocks? DependencyLocks = null);
 public sealed record WorkspaceReportTool(string Name, string Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageDigest = null);
 public sealed record WorkspaceReportEnvironment(

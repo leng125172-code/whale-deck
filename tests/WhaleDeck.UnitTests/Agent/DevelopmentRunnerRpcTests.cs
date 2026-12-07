@@ -398,6 +398,34 @@ public sealed class DevelopmentRunnerRpcTests
     }
 
     [Fact]
+    public void DependencyLocksAreBoundToTheSignedSourceRequest()
+    {
+        var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(),
+            CaptureSource = true, CaptureDependencyLocks = true };
+        var digest = new string('d', 64);
+        string Reply(object source) => JsonSerializer.Serialize(new
+        {
+            runId = request.RunId, requestSha256 = new string('a', 64),
+            inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+            status = "Interrupted", runtimeExitCode = (int?)null, source
+        });
+        string WithLock(string file, string sha256) => Reply(new
+        {
+            fingerprint = digest,
+            dependencyLocks = new { files = new[] { new { file, sha256 } }, limited = false }
+        });
+        var result = DevelopmentRunnerGrpcService.ParseReceipt(request, WithLock("前端/pnpm-lock.yaml", digest));
+        Assert.Equal("前端/pnpm-lock.yaml", Assert.Single(result.Source.DependencyLocks.Files).File);
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, WithLock("../yarn.lock", digest)));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, WithLock("private.txt", digest)));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, WithLock("yarn.lock", "unknown")));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(new { fingerprint = digest })));
+        request.CaptureDependencyLocks = false;
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, WithLock("yarn.lock", digest)));
+        Assert.Null(DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(new { fingerprint = digest })).Source.DependencyLocks);
+    }
+
+    [Fact]
     public void StackFramesAreBoundToOptInAndKeepReportedOrder()
     {
         var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",

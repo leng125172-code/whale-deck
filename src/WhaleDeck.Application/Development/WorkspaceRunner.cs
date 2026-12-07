@@ -11,9 +11,13 @@ public sealed record WorkspaceRunCommand(Guid RunId, string Runtime, string[] Ar
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRunSourceBaseline? SourceBaseline = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnostics = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnosticLocations = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureStackFrames = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureStackFrames = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDependencyLocks = false);
 public sealed record WorkspaceRunSourceBaseline(string Fingerprint, string? GitCommit);
-public sealed record WorkspaceRunnerSourceSnapshot(string Fingerprint, bool? ChangedDuringRun);
+public sealed record WorkspaceRunnerSourceSnapshot(string Fingerprint, bool? ChangedDuringRun,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceDependencyLocks? DependencyLocks = null);
+public sealed record WorkspaceDependencyLocks(ImmutableArray<WorkspaceDependencyLock> Files, bool Limited);
+public sealed record WorkspaceDependencyLock(string File, string Sha256);
 public sealed record WorkspaceRunnerDiagnostics(long OutputBytes, int ScannedBytes, int ScanLimitBytes,
     bool ScanLimited, ImmutableArray<string> UntrustedErrorCodes, bool ErrorCodesLimited,
     ImmutableArray<string> UntrustedCategories, int ResourceSamples, ImmutableSortedDictionary<string, long> ResourceMaxima,
@@ -36,7 +40,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 }
 
 public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
-    bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false);
+    bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false);
 
 public interface IWorkspaceRunnerGateway
 {
@@ -54,7 +58,8 @@ public interface IWorkspaceRunnerGateway
             { Runtime: "node", Task: "test" } when diagnostics => await SupportsNodeStackFramesAsync(token),
             _ => false
         };
-        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames);
+        var dependencyLocks = source && await SupportsDependencyLocksAsync(token);
+        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks);
     }
 
 
@@ -64,6 +69,7 @@ public interface IWorkspaceRunnerGateway
     Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(false);
     Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,

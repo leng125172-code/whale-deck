@@ -92,6 +92,16 @@ public static class WorkspaceRunReportExport
                 Field(output, "锁定镜像 " + Code(tool.Name), imageDigest);
         }
 
+        if (report.Source.DependencyLocks is { } dependencyLocks)
+        {
+            output.Append("\n### 启动时的依赖锁文件\n\n");
+            if (dependencyLocks.Files.IsEmpty && !dependencyLocks.Limited)
+                output.Append("未发现受支持的依赖锁文件。\n");
+            foreach (var file in dependencyLocks.Files)
+                Field(output, Code(file.File), file.Sha256);
+            if (dependencyLocks.Limited) output.Append("部分候选未纳入报告。\n");
+        }
+
         if (report.Reproduction is { } reproduction)
         {
             output.Append("\n## 空间内复现\n\n请核对上面的源码指纹和环境摘要，再从开发空间根目录执行。\n\n");

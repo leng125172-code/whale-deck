@@ -194,6 +194,36 @@ class RunnerTests(unittest.TestCase):
             finally:
                 os.close(fd)
 
+    def test_dependency_locks_come_from_the_start_snapshot_and_remain_bounded(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root) / 'work'
+            node = work / '前端' / 'pnpm-lock.yaml'
+            dotnet = work / 'backend' / 'packages.lock.json'
+            for lock in (node, dotnet):
+                lock.parent.mkdir(parents=True)
+                lock.write_bytes(b'private-fixture-content')
+            (work / 'private.txt').write_text('not a lock file')
+            with self.driver.absolute(Path(root)) as fd:
+                before = runner.source_snapshot(self.driver, fd, source, capture_dependency_locks=True)
+                expected = hashlib.sha256(b'private-fixture-content').hexdigest()
+                self.assertEqual({'limited': False, 'files': [
+                    {'file': 'backend/packages.lock.json', 'sha256': expected},
+                    {'file': '前端/pnpm-lock.yaml', 'sha256': expected},
+                ]}, before['dependencyLocks'])
+                node.write_text('changed during execution')
+                after = runner.source_snapshot(self.driver, fd, source)
+                result = runner.source_result(before, after)
+                self.assertTrue(result['changedDuringRun'])
+                self.assertEqual(result['dependencyLocks'], before['dependencyLocks'])
+                self.assertNotIn('private-fixture-content', json.dumps(result))
+                rows = {f'package-{index}/package-lock.json': ('File', 1, expected, False) for index in range(12)}
+                limited = runner.dependency_locks(rows)
+                self.assertEqual(8, len(limited['files']))
+                self.assertTrue(limited['limited'])
+                self.assertTrue(runner.valid_dependency_locks(limited))
+                self.assertFalse(runner.valid_dependency_locks({'files': [limited['files'][0]] * 2, 'limited': False}))
+                self.assertFalse(runner.valid_dependency_locks({'files': [{'file': '../yarn.lock', 'sha256': expected}], 'limited': False}))
+
     @unittest.skipUnless(os.geteuid() == 0, 'Requires a root-owned receipt fixture')
     def test_source_snapshot_recovery_reads_only_the_published_record(self):
         with tempfile.TemporaryDirectory() as parent, self.driver.absolute(Path(parent)) as directory:

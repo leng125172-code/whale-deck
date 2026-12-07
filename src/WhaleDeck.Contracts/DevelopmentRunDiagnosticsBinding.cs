@@ -66,8 +66,10 @@ public static partial class DevelopmentRunDiagnosticsBinding
     }
 
     private static bool ValidPath(string path, string[] suffixes) =>
+        suffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) && SafeRelativePath(path);
+
+    internal static bool SafeRelativePath(string path) =>
         Encoding.UTF8.GetByteCount(path) <= MaximumPathBytes &&
-        suffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) &&
         path.EnumerateRunes().All(character => Rune.IsLetterOrDigit(character) || Rune.IsNumber(character) ||
             character.Value is ' ' or '/' or '.' or '_' or '-' or '+' or '(' or ')') &&
         path.Split('/').All(part => part.Length != 0 && part is not ("." or "..") &&

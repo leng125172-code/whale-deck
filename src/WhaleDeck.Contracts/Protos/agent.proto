@@ -528,6 +528,7 @@ message WorkspaceRunRequest {
   bool capture_diagnostics = 10;
   bool capture_diagnostic_locations = 11;
   bool capture_stack_frames = 12;
+  bool capture_dependency_locks = 13;
 }
 
 message WorkspaceRunReceipt {
@@ -544,6 +545,17 @@ message WorkspaceRunReceipt {
 message WorkspaceRunSourceSnapshot {
   string fingerprint = 1;
   optional bool changed_during_run = 2;
+  WorkspaceRunDependencyLocks dependency_locks = 3;
+}
+
+message WorkspaceRunDependencyLocks {
+  repeated WorkspaceRunDependencyLock files = 1;
+  bool limited = 2;
+}
+
+message WorkspaceRunDependencyLock {
+  string file = 1;
+  string sha256 = 2;
 }
 
 message WorkspaceRunDiagnostics {

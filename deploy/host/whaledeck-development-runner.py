@@ -29,6 +29,12 @@ REQUEST = 'request.json'
 RESULT = 'result.json'
 SOURCE_START = 'source-start.json'
 SOURCE_SCAN_SECONDS = 4
+DEPENDENCY_LOCK_LIMIT = 8
+DEPENDENCY_LOCK_PATH_BYTES = 128
+DEPENDENCY_LOCK_NAMES = frozenset((
+    'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb',
+    'packages.lock.json', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile.lock', 'requirements.lock',
+))
 REPORT = 'test-report.xml'
 REPORT_RETIRED = 'test-report-retired.json'
 REPORT_RETIRE_STAGING = '.test-report-retirement-staging'
@@ -141,7 +147,8 @@ def enforce_staging_quota():
 
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
     expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
-    for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations', 'captureStackFrames'):
+    for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations', 'captureStackFrames',
+                   'captureDependencyLocks'):
         if option in request:
             expected.add(option)
             if request[option] is not True:
@@ -184,6 +191,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
             refuse('REQUEST_INVALID')
     if request.get('captureDiagnosticLocations') and (not request.get('captureDiagnostics') or selected != 'dotnet'):
         refuse('REQUEST_INVALID')
+    if request.get('captureDependencyLocks') and not request.get('captureSource'):
+        refuse('REQUEST_INVALID')
     if (request.get('captureSource') or request.get('captureDiagnostics')) and report_spec(request) is None and (
             selected != 'dotnet' or request['argv'] != ['/usr/share/dotnet/dotnet', 'build']):
         refuse('REQUEST_INVALID')
@@ -219,7 +228,7 @@ def verify_work(driver, payload, proof):
         driver.quota.verify(work, proof['projectId'], proof['diskMiB'])
 
 
-def source_snapshot(driver, payload, source):
+def source_snapshot(driver, payload, source, *, capture_dependency_locks=False):
     deadline = time.monotonic() + SOURCE_SCAN_SECONDS
 
     def check():
@@ -228,8 +237,11 @@ def source_snapshot(driver, payload, source):
 
     try:
         with driver.opened(payload, 'work', DIRECTORY) as work:
-            content, version, _, _ = source.work_manifest(driver, work, RUN_UID, check, protect_source=True)
-        return {'fingerprint': content, 'version': version}
+            content, version, _, rows = source.work_manifest(driver, work, RUN_UID, check, protect_source=True)
+        snapshot = {'fingerprint': content, 'version': version}
+        if capture_dependency_locks:
+            snapshot['dependencyLocks'] = dependency_locks(rows)
+        return snapshot
     except (OSError, driver.files.Rejected, source.SourceError):
         return None
 
@@ -249,25 +261,64 @@ def preserve_source_snapshot(driver, rootfs, directory, snapshot):
             os.unlink(staging, dir_fd=directory)
 
 
-def surviving_source(driver, directory):
+def surviving_source(driver, directory, *, capture_dependency_locks=False):
     try:
-        snapshot = driver.read_json(directory, SOURCE_START, 512)
+        snapshot = driver.read_json(directory, SOURCE_START, RECEIPT_LIMIT if capture_dependency_locks else 512)
     except FileNotFoundError:
         return None
-    if (not isinstance(snapshot, dict) or set(snapshot) != {'fingerprint', 'version'} or
-            any(not isinstance(value, str) or re.fullmatch(r'[a-f0-9]{64}', value) is None
-                for value in snapshot.values())):
+    keys = {'fingerprint', 'version'} | ({'dependencyLocks'} if capture_dependency_locks else set())
+    if (not isinstance(snapshot, dict) or set(snapshot) != keys or
+            not valid_source_digest(snapshot['fingerprint']) or not valid_source_digest(snapshot['version']) or
+            (capture_dependency_locks and not valid_dependency_locks(snapshot['dependencyLocks']))):
         refuse('RECEIPT_INVALID')
-    return {'fingerprint': snapshot['fingerprint']}
+    return source_result(snapshot, None)
 
 
 def source_result(before, after):
     if before is None:
         return None
     result = {'fingerprint': before['fingerprint']}
+    if 'dependencyLocks' in before:
+        result['dependencyLocks'] = before['dependencyLocks']
     if after is not None:
         result['changedDuringRun'] = before['version'] != after['version']
     return result
+
+
+def valid_source_digest(value):
+    return isinstance(value, str) and re.fullmatch(r'[a-f0-9]{64}', value) is not None
+
+
+def dependency_locks(rows):
+    files = []
+    limited = False
+    for path, row in sorted(rows.items()):
+        if row[0] != 'File' or path.rsplit('/', 1)[-1] not in DEPENDENCY_LOCK_NAMES:
+            continue
+        if not dependency_lock_path(path) or len(files) == DEPENDENCY_LOCK_LIMIT:
+            limited = True
+            continue
+        files.append({'file': path, 'sha256': row[2]})
+    return {'files': files, 'limited': limited}
+
+
+def dependency_lock_path(path):
+    return (safe_report_path(path) and len(path.encode('utf-8')) <= DEPENDENCY_LOCK_PATH_BYTES
+            and path.rsplit('/', 1)[-1] in DEPENDENCY_LOCK_NAMES)
+
+
+def valid_dependency_locks(value):
+    if (not isinstance(value, dict) or set(value) != {'files', 'limited'} or type(value['limited']) is not bool or
+            not isinstance(value['files'], list) or len(value['files']) > DEPENDENCY_LOCK_LIMIT):
+        return False
+    paths = set()
+    for item in value['files']:
+        if (not isinstance(item, dict) or set(item) != {'file', 'sha256'} or not dependency_lock_path(item['file']) or
+                item['file'] in paths or
+                not valid_source_digest(item['sha256'])):
+            return False
+        paths.add(item['file'])
+    return True
 
 
 def report_spec(request):
@@ -462,9 +513,11 @@ def valid_report(value, spec, status):
 
 
 def diagnostic_path(path, suffixes=DIAGNOSTIC_SOURCE_SUFFIXES):
-    if not isinstance(path, str) or not path.lower().endswith(suffixes):
-        return False
-    if any(not (char.isalnum() or char in ' /._-+()') for char in path):
+    return isinstance(path, str) and path.lower().endswith(suffixes) and safe_report_path(path)
+
+
+def safe_report_path(path):
+    if not isinstance(path, str) or any(not (char.isalnum() or char in ' /._-+()') for char in path):
         return False
     return (len(path.encode('utf-8')) <= DIAGNOSTIC_PATH_BYTES
             and all(part and part[0] != ' ' and part[-1] != ' ' and part not in ('.', '..') for part in path.split('/')))
@@ -828,8 +881,16 @@ def require_request(driver, directory, binding):
         refuse('REQUEST_CONFLICT')
 
 
+def observation_options(request):
+    return {'capture_source': request.get('captureSource', False),
+            'capture_diagnostics': request.get('captureDiagnostics', False),
+            'capture_locations': request.get('captureDiagnosticLocations', False),
+            'capture_stack_frames': request.get('captureStackFrames', False),
+            'capture_dependency_locks': request.get('captureDependencyLocks', False)}
+
+
 def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
-                    capture_locations=False, capture_stack_frames=False):
+                    capture_locations=False, capture_stack_frames=False, capture_dependency_locks=False):
     try:
         result = driver.read_json(directory, RESULT, RECEIPT_LIMIT)
     except FileNotFoundError:
@@ -838,8 +899,10 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
     expected = set(binding) | {'status', 'runtimeExitCode'} | ({'testReport'} if spec else set())
     if 'source' in result and capture_source:
         source = result['source']
-        if (not isinstance(source, dict) or not {'fingerprint'} <= set(source) <= {'fingerprint', 'changedDuringRun'}
-                or not isinstance(source['fingerprint'], str) or re.fullmatch(r'[a-f0-9]{64}', source['fingerprint']) is None
+        required = {'fingerprint'} | ({'dependencyLocks'} if capture_dependency_locks else set())
+        if (not isinstance(source, dict) or not required <= set(source) <= required | {'changedDuringRun'}
+                or not valid_source_digest(source['fingerprint'])
+                or (capture_dependency_locks and not valid_dependency_locks(source['dependencyLocks']))
                 or ('changedDuringRun' in source and
                     (type(source['changedDuringRun']) is not bool or state not in ('Succeeded', 'Failed', 'TimedOut')))):
             refuse('RECEIPT_INVALID')
@@ -860,13 +923,10 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
     return result
 
 
-def read_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
-                capture_locations=False, capture_stack_frames=False):
+def read_result(driver, directory, binding, spec, **options):
     with lock_run(directory):
         require_request(driver, directory, binding)
-        result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
-                                     capture_stack_frames=capture_stack_frames)
+        result = terminal_result(driver, directory, binding, spec, **options)
         if result is None:
             refuse('INTERRUPTED')
         return result
@@ -939,11 +999,7 @@ def observe(driver, isolation, rootfs, request, *, ide=None):
         except BlockingIOError:
             refuse('BUSY')
         with open_run(driver, rootfs, payload, binding) as directory:
-            return read_result(driver, directory, binding, report_spec(request),
-                               capture_source=request.get('captureSource', False),
-                               capture_diagnostics=request.get('captureDiagnostics', False),
-                               capture_locations=request.get('captureDiagnosticLocations', False),
-                               capture_stack_frames=request.get('captureStackFrames', False))
+            return read_result(driver, directory, binding, report_spec(request), **observation_options(request))
 
 
 def artifact(driver, isolation, rootfs, request, *, retire):
@@ -952,10 +1008,6 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     run = request['run']
     _, binding = request_binding(driver, isolation, rootfs, run)
     spec = report_spec(run)
-    capture_source = run.get('captureSource', False)
-    capture_diagnostics = run.get('captureDiagnostics', False)
-    capture_locations = run.get('captureDiagnosticLocations', False)
-    capture_stack_frames = run.get('captureStackFrames', False)
     if (not spec or type(request['size']) is not int or not 0 < request['size'] <= REPORT_LIMIT
             or not isinstance(request['artifactSha256'], str) or not re.fullmatch(r'[a-f0-9]{64}', request['artifactSha256'])):
         refuse('REQUEST_INVALID')
@@ -965,9 +1017,7 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     with driver.attested_payload(run['storage']) as (payload, _):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
-            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
-                                     capture_stack_frames=capture_stack_frames)
+            result = terminal_result(driver, directory, binding, spec, **observation_options(run))
             if result is None:
                 refuse('INTERRUPTED')
             if result['testReport'] != manifest:
@@ -1031,13 +1081,8 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
             spec = report_spec(request)
-            capture_source = request.get('captureSource', False)
-            capture_diagnostics = request.get('captureDiagnostics', False)
-            capture_locations = request.get('captureDiagnosticLocations', False)
-            capture_stack_frames = request.get('captureStackFrames', False)
-            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
-                                     capture_stack_frames=capture_stack_frames)
+            options = observation_options(request)
+            result = terminal_result(driver, directory, binding, spec, **options)
             if result is not None:
                 return result
             status = control.settle(driver, directory, stop=stop, refuse=refuse,
@@ -1050,8 +1095,9 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
                     if name == REPORT or re.fullmatch(r'\.report-[a-f0-9]{32}', name):
                         os.unlink(name, dir_fd=directory)
                 os.fsync(directory)
-            return persist_result(driver, rootfs, directory, binding, status, report=report_unavailable(spec),
-                                  source=surviving_source(driver, directory) if capture_source else None)
+            source = (surviving_source(driver, directory, capture_dependency_locks=options['capture_dependency_locks'])
+                      if options['capture_source'] else None)
+            return persist_result(driver, rootfs, directory, binding, status, report=report_unavailable(spec), source=source)
 
 
 def run_slot(request):
@@ -1070,6 +1116,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     capture_diagnostics = request.get('captureDiagnostics', False)
     capture_locations = request.get('captureDiagnosticLocations', False)
     capture_stack_frames = request.get('captureStackFrames', False)
+    options = observation_options(request)
     source_reader = load('whaledeck-development-source.py') if capture_source or capture_locations or capture_stack_frames else None
     run_id = binding['runId']
     enforce_staging_quota()
@@ -1090,9 +1137,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         except FileExistsError:
             with driver.opened(runs, run_id, DIRECTORY) as directory:
                 rootfs.private_directory(directory)
-                return read_result(driver, directory, binding, spec, capture_source=capture_source,
-                                   capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
-                                   capture_stack_frames=capture_stack_frames)
+                return read_result(driver, directory, binding, spec, **options)
         os.fsync(runs)
         directory = stack.enter_context(driver.opened(runs, run_id, DIRECTORY))
         rootfs.private_directory(directory)
@@ -1143,12 +1188,12 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                     isolation.configure_ide_terminal(config)
                     ide.configure_debugger(config, ide_digest)
                 rootfs.write_metadata(bundle, 'config.json', config)
-                before = source_snapshot(driver, projected, source_reader) if capture_source else None
+                before = (source_snapshot(driver, projected, source_reader,
+                                          capture_dependency_locks=options['capture_dependency_locks'])
+                          if capture_source else None)
                 if before is not None:
                     with lock_run(directory, wait=True):
-                        existing = terminal_result(driver, directory, binding, spec, capture_source=True,
-                                                   capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
-                                                   capture_stack_frames=capture_stack_frames)
+                        existing = terminal_result(driver, directory, binding, spec, **options)
                         if existing is not None:
                             return existing
                         preserve_source_snapshot(driver, rootfs, directory, before)
@@ -1162,9 +1207,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 if capture_stack_frames:
                     summary['stackFrames'] = diagnostics.verified_stack_frames(driver, projected, source_reader)
         with lock_run(directory, wait=True):
-            existing = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
-                                     capture_diagnostics=capture_diagnostics, capture_locations=capture_locations,
-                                     capture_stack_frames=capture_stack_frames)
+            existing = terminal_result(driver, directory, binding, spec, **options)
             if existing is not None:
                 return existing
             report = (seal_report(driver, output, directory, spec) if output is not None and code is not None

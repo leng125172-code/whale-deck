@@ -24,6 +24,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint DiagnosticLocationsProtocolMinor = 88;
     public const uint StackFramesProtocolMinor = 89;
     public const uint NodeStackFramesProtocolMinor = 90;
+    public const uint DependencyLocksProtocolMinor = 91;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -38,6 +39,7 @@ public static partial class DevelopmentRunnerBinding
     public const string DiagnosticLocationsCapability = "development.run.diagnostic-locations";
     public const string StackFramesCapability = "development.run.stack-frames";
     public const string NodeStackFramesCapability = "development.run.node-stack-frames";
+    public const string DependencyLocksCapability = "development.run.dependency-locks";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -111,6 +113,9 @@ public static partial class DevelopmentRunnerBinding
     public static bool SupportsSource(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
         value.ProtocolMinor >= SourceProtocolMinor && value.Capabilities.Contains(SourceCapability);
 
+    public static bool SupportsDependencyLocks(CapabilitiesResponse value) => SupportsSource(value) &&
+        value.ProtocolMinor >= DependencyLocksProtocolMinor && value.Capabilities.Contains(DependencyLocksCapability);
+
     public static bool SupportsCoverage(CapabilitiesResponse value) => SupportsTrxBundle(value) &&
         value.ProtocolMinor >= CoverageProtocolMinor && value.Capabilities.Contains(CoverageCapability);
 
@@ -151,6 +156,7 @@ public static partial class DevelopmentRunnerBinding
             request.Argv.Any(arg => arg.Length > 4096 || arg.Contains('\0') || Encoding.UTF8.GetByteCount(arg) > 4096) ||
             request.Argv.Sum(arg => Encoding.UTF8.GetByteCount(arg) + 1) > 16384 ||
             request.CaptureStackFrames && !ValidStackFrameRequest(request) ||
+            request.CaptureDependencyLocks && !request.CaptureSource ||
             request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
             (request.CaptureSource || request.CaptureDiagnostics) && ReportFormat(request) is null &&
                 !(request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetBuild)))
@@ -182,7 +188,8 @@ public static partial class DevelopmentRunnerBinding
         captureSource = request.CaptureSource ? true : (bool?)null,
         captureDiagnostics = request.CaptureDiagnostics ? true : (bool?)null,
         captureDiagnosticLocations = request.CaptureDiagnosticLocations ? true : (bool?)null,
-        captureStackFrames = request.CaptureStackFrames ? true : (bool?)null
+        captureStackFrames = request.CaptureStackFrames ? true : (bool?)null,
+        captureDependencyLocks = request.CaptureDependencyLocks ? true : (bool?)null
     }, HostRequestJson);
 
     public static string HostInput(WorkspaceTestArtifactRequest request)
@@ -219,6 +226,8 @@ public static partial class DevelopmentRunnerBinding
         receipt.RunId == request.RunId && receipt.InputSha256 == Digest(HostInput(request)) &&
         IsDigest(receipt.RequestSha256) && MatchesReport(ReportFormat(request), receipt) &&
         (receipt.Source is null || request.CaptureSource && IsDigest(receipt.Source.Fingerprint) &&
+            (request.CaptureDependencyLocks ? receipt.Source.DependencyLocks is { } locks && ValidDependencyLocks(locks)
+                : receipt.Source.DependencyLocks is null) &&
             (!receipt.Source.HasChangedDuringRun || receipt.Status is "Succeeded" or "Failed" or "TimedOut")) &&
         (receipt.Diagnostics is null || request.CaptureDiagnostics &&
             receipt.Status is "Succeeded" or "Failed" or "TimedOut" &&
@@ -231,6 +240,17 @@ public static partial class DevelopmentRunnerBinding
             "TimedOut" or "Cancelled" or "Interrupted" => !receipt.HasRuntimeExitCode,
             _ => false
         });
+
+    private static bool ValidDependencyLocks(WorkspaceRunDependencyLocks locks)
+    {
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        return locks.Files.Count <= 8 && locks.Files.All(file => IsDigest(file.Sha256) &&
+            Encoding.UTF8.GetByteCount(file.File) <= 128 && DevelopmentRunDiagnosticsBinding.SafeRelativePath(file.File) &&
+            paths.Add(file.File) &&
+            file.File[(file.File.LastIndexOf('/') + 1)..] is "package-lock.json" or "npm-shrinkwrap.json" or
+                "pnpm-lock.yaml" or "yarn.lock" or "bun.lock" or "bun.lockb" or "packages.lock.json" or
+                "uv.lock" or "poetry.lock" or "pdm.lock" or "Pipfile.lock" or "requirements.lock");
+    }
 
     private static bool MatchesReport(string? format, WorkspaceRunReceipt receipt)
     {
