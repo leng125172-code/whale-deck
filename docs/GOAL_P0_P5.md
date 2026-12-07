@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，P3-15 在 `cb4f3e36` 接通 PostgreSQL 双槽准入和 Agent 协议 1.83 能力协商。真实 HTTP 与隔离 PostgreSQL 验证四请求只接受一个 IDE 和一个测试、旧运行独占、取消测试保持 IDE、派发前宿主降级拒绝、双运行拒绝数据库降级及排空后重升保留历史标记。修正验收迁移顺序后完整原生套件 136 个阶段标记通过，KVM 复验实际 Agent 1.83 协商后签名并行、取消和 JUnit。继续接通桌面发起和取消，完成 C# 与 Vue 组合及物理工作站与 Authentik 验收。见[并行准入和降级验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#postgresql-并行准入和-agent-能力)。
+
 2026-12-08，P3-15 在 `17250307` 接通宿主 IDE 和任务并行预算。隔离 KVM 以真实签名 Agent、systemd 和 runc 验证同一配额工作树中 code-server 与 Node.js 测试并行，2 核、2 GiB、零 swap、192 任务合计上限真实生效。同类重复启动拒绝，取消测试保持 IDE 在线，旧回执重放后新测试完成并产出 JUnit，最后清理工作空间 slice。继续 PostgreSQL 双槽准入、Agent 能力协商、桌面发起和取消以及工作站安装态。见[宿主并行验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#ide-与测试共享宿主预算)。
 
 2026-12-07，P3-15 在 `21e9eb16` 接通桌面 VS Code 测试历史和只读报告。真实 VS Code 经 HTTPS Gateway、Kestrel 和 PostgreSQL 验证分页、实际 Node.js JUnit 与 .NET TRX 报告、摘要校验、跨空间拒绝、下载审计及运行撤权。现有单活动运行限制仍适用于 IDE 与测试任务，继续工作空间并行资源预算、从桌面发起及取消测试、C# 与 Vue 联测及工作站与真实 Authentik 安装态。见[桌面测试历史与报告](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#桌面测试历史与报告)。
