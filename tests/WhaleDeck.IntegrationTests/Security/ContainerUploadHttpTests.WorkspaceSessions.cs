@@ -137,6 +137,8 @@ public sealed partial class ContainerUploadHttpTests
         var downgrade = await Assert.ThrowsAsync<PostgresException>(() =>
             db.GetService<IMigrator>().MigrateAsync("20261207084402_DevelopmentWorkspaceSourceMergePublication", token));
         Assert.Equal("workspace_session_history_present", downgrade.MessageText);
+        // A later migration can already be removed when the older history guard rejects the downgrade.
+        await db.Database.MigrateAsync(token);
         Assert.Equal(all.Length, await db.WorkspaceSessions.CountAsync(row => row.WorkspaceId == workspaceId, token));
         Console.WriteLine("INBOX_PHASE=workspace-session-real-postgres-origin-instance-one-use-grant-run-stop-and-history");
 
