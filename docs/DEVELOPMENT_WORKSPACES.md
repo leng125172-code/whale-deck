@@ -36,7 +36,7 @@
 
 ### 3.2 Git 与其他导入
 
-Vue 已支持直接选择文件、目录及 ZIP、tar、tar.gz，核对原摘要并续传。直接选择的内容使用可重现 TAR 封装。BFF 分块、数据库密文暂存、Worker 接管和显式确认首次发布共用同一流程。Agent 1.69 提供签名传输、状态查询与未完成上传的取消标记。Git、已有工作树变更和编辑后的运行指纹继续实施。见[文件与目录验收](qa/DEVELOPMENT_WORKSPACE_SOURCE_FILES.md)与[归档流程和接口](qa/DEVELOPMENT_WORKSPACE_SOURCE_WORKFLOW.md)。
+Vue 支持直接选择文件、目录及 ZIP、tar、tar.gz，核对原摘要并续传。直接选择的内容使用可重现 TAR 封装。BFF 分块、数据库密文暂存、Worker 接管和显式确认首次发布共用同一流程。已接入受控 Git 仓库的分支/ref 导入、工作树差异、选择性合并、旧树下载及交换中断恢复。Worker 复核在途合并授权，宿主接受 Git 原样归档开头的提交备注。安装态和运行期间编辑的指纹继续验收。见[文件与目录验收](qa/DEVELOPMENT_WORKSPACE_SOURCE_FILES.md)、[归档流程和接口](qa/DEVELOPMENT_WORKSPACE_SOURCE_WORKFLOW.md)、[选择性合并](qa/DEVELOPMENT_WORKSPACE_SELECTIVE_PUBLICATION.md)与[Git 原样归档和在途撤权](qa/DEVELOPMENT_WORKSPACE_SOURCE_INGRESS_REVOCATION.md)。
 
 - Git 支持公开/私有仓库、分支/ref 选择、浅克隆、手动拉取及差异；凭据来自 Secret 引用，不出现在 URL、命令日志或报告。
 - Git 请求的 URL/重定向/子模块/协议/下载网络受控，拒绝本地文件协议、越界路径及未批准内部地址；项目脚本不能借导入阶段在宿主执行。
