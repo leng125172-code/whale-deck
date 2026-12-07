@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-07，P3-15 在 `5961c326` 接通桌面 VS Code 的 Node.js 启动与附加调试。真实桌面 VS Code 经 HTTPS Gateway、Kestrel 和 PostgreSQL 验证断点、调用栈、单步、分离及撤权回收，Python 和 .NET 桌面调试回归通过。独立签名 Runner 复验两种调试、取消和原工作树保留。继续远程测试、C# 与 Vue 组合联测及工作站与真实 Authentik 验收。见[桌面 Node.js 调试验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#桌面-nodejs-调试)。
+
 2026-12-07，P3-15 在 `3f26534e` 接通桌面 VS Code 的 Python 启动和附加调试。真实桌面 VS Code 经 HTTPS Gateway、Kestrel 和 PostgreSQL 验证源码断点、调用栈、单步、继续、分离及撤权后的进程回收，并复验桌面 .NET 调试。独立 KVM 签名 Runner 验证两种 Python 调试输出及取消后撤下 Socket、保留原工作树。继续桌面 Node.js、远程测试、C# 与 Vue 组合以及工作站与真实 Authentik 验收。见[桌面 Python 调试验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#桌面-python-调试)。
 
 2026-12-07，P3-15 在 `121a8afa` 接通桌面 VS Code 的 .NET 启动与附加调试。真实桌面编辑器经 HTTPS Gateway、Kestrel 和 PostgreSQL 验证源码断点、调用栈、单步、继续、附加分离和运行取消回收。真实签名 KVM Runner 复验两个调试场景的输出及 Socket 撤下。继续桌面 Node.js、Python、远程测试、C# 与 Vue 组合验收，以及真实工作站与 Authentik 安装态验证。见[桌面 .NET 调试验收](qa/DEVELOPMENT_WORKSPACE_DESKTOP_IDE.md#桌面-net-调试)。
@@ -857,7 +859,7 @@ P0-07 指标子项 2026-10-13 在运行时 `3b5b3d9` 已验证：336 小时/8413
 | P3-12 | 站点/应用级备份恢复与迁移导入 | 待实现 | 站点配置+文件+数据库一致性集，隔离验证和跨空环境恢复 |
 | P3-13 | 开发空间、组合式多语言环境与可重复模板 | 部分实现 | 已接入注册、镜像锁定、版本和预算；同一实机硬配额空间已运行固定 Node/.NET 构建与真实测试。继续可重复组合模板、Node/Vue 项目依赖、CPU/内存约束及独立测试服务 |
 | P3-14 | Git 分支/ref 导入与更新、文件/目录/归档上传 | 部分实现 | 已验证上传、Git 首次导入及历史、签名更新、Worker/BFF 恢复和 Vue 冲突选择。旧树下载、逐文件和逐行差异、选择性合并的业务确认、持久发布、在途撤权与恢复已分层验收。9999 小文件边界及 376 个实际项目文件实测通过，继续安装态物理工作站验收 |
-| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测浏览器内的 Node.js、Python 和 .NET 调试与私有终端、多服务 HTTPS 预览及桌面 VS Code 配对、原工作树编辑、Python 和 .NET 调试。真实签名 Runner 验证隔离和取消回收。继续桌面 Node.js、远程测试、物理工作站及真实 Authentik、C# 和 Vue 组合验收。 |
+| P3-15 | Web IDE、本地 IDE 接入、多语言调试与私有预览 | 部分实现 | 隔离环境实测浏览器内的 Node.js、Python 和 .NET 调试与私有终端、多服务 HTTPS 预览，桌面 VS Code 配对、原工作树编辑及三种语言的启动与附加调试。真实签名 Runner 验证隔离和取消回收。继续桌面远程测试、物理工作站及真实 Authentik、C# 和 Vue 组合验收。 |
 | P3-16 | 构建/测试/运行任务、流水线与运行历史 | 部分实现 | 固定任务、持久运行、取消、恢复和 Vue 历史已分项验收；实机 Node 测试2/2、.NET构建及测试2/2通过。继续项目级多服务依赖、流水线、实时日志与资源趋势 |
 | P3-17 | 调试信息自动收集、测试/覆盖率解析与可用报告 | 部分实现 | 实机 JUnit/TRX 采集、授权转移和工件退役、Worker 双格式入库、Vue 查看与摘要匹配下载通过。继续真实源码来源、多项目 TRX、Cobertura/LCOV 自动采集、错误栈和指标关联 |
 | P3-18 | 开发空间启停/重建/快照/清理、隔离与完整验收 | 待实现 | 空闲停机保留代码、删空间不误删他人/生产资源；NVMe 运行/HDD 备份、配额/保留/敏感信息/跨用户拒绝、两语言真实调试报告闭环 |

@@ -37,3 +37,15 @@
 在独立 KVM 使用真实 Agent 签名启动、systemd、runc 和 NVMe 项目配额复验。测试夹具以签名工作负载的原进程配置启动桌面桥和附加目标，核对 UID 10001、无 capability、`NoNewPrivs=1`、共有的工作负载 cgroup 以及网络中仅有回环。通过注册的 Unix Socket 分别执行 Python 启动与附加，验证断点、栈帧、单步及两次输出 `42`。错误语言、低位端口及其他会话的调试通道返回拒绝。签名取消完成后移除 cgroup、Socket 和运行登记，宿主停用后原工作树保留。另在固定 .NET 容器中以旧版请求格式启动真实 NetCoreDbg，确认兼容性。
 
 测试首轮修复了夹具目录读取权限及扩展启动请求被 JavaScript 自动分号插入规则跳过的问题。KVM 浏览器的工作区信任流程未启动测试终端，独立 Runner 复验由来宾夹具按原工作负载配置启动桥接进程。19 份私有证据位于 `deploy/artifacts/development-workspace-desktop-python-3f26534e3a96baf949427d4d206b1a73806590b5/`，清单 SHA-256 为 `351993f075c6c5c9c2d2fd152921b73ed5e29e0c469c98c67f27cff8ba77ce66`。上一批 .NET 改动的 CI 13 项任务全部通过。[上一批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47842473911)
+
+## 桌面 Node.js 调试
+
+2026-12-07，`5961c326` 在固定摘要的 Node.js Web IDE 镜像中加入 Microsoft JavaScript Debugger 1.140.1，使用 Node.js 24.22.1。桥接进程在工作负载内的私有 Unix Socket 建立调试连接，在本地处理适配器的子会话握手，并等待其完成断点和异常配置。桌面仍使用 HTTPS 配对。附加通过工作负载的 IPv4 回环 Inspector 端口，禁止向桌面转发反向请求。
+
+真实桌面 VS Code 1.149.0 经 Chrome、HTTPS Gateway、Kestrel 和独立 PostgreSQL 验证配对、Node.js 启动及附加、源码断点、调用栈、单步和继续，两次输出均为 `42`。分离保留原附加进程，取消 IDE 运行后拒绝文件与调试请求，回收停在断点的启动进程。Python 与 .NET 的桌面启动、附加、分离和撤权回收也通过回归。隔离调试协议复验了 Node.js 直接运行 TypeScript，以及 TypeScript 编译为 JavaScript 后用 Source Map 命中原文件断点和调用栈。
+
+独立 KVM 使用真实签名 Agent、systemd、runc 和 NVMe 项目配额工作树复验。来宾夹具使用相同的工作负载配置启动桥接和附加目标，核对 UID 10001、空 capability 集和 `NoNewPrivs=1`。启动及附加均命中断点、调用栈和单步，并读回两次 `42`。签名取消后撤下 Socket 和运行登记，回收 cgroup，停用后保留原工作树。
+
+首轮定位并修复了调试器的内置模块事件挤满队列、会话结束后适配器仍占用通道，以及子会话未就绪就返回成功的问题。短时 TypeScript 编译产物通过在入口处等待 Source Map 完成来绑定断点。上一批 Python 改动的 CI 13 项任务全部通过。本轮通过 848 项 .NET 集成测试和 15 项 Runner 测试，分别跳过 7 项专用依赖和 4 项需宿主权限的用例。两份独立 OCI 产物及两份 VSIX 各自字节一致。目标工作站与真实 Authentik、桌面远程测试和 C# 与 Vue 组合验收仍需继续。[上一批 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47847117982) · [镜像与导入说明](../../deploy/runtime-images/code-server-node/README.md)
+
+33 份私有证据位于 `deploy/artifacts/development-workspace-desktop-node-5961c326d1034f04e87022cf4c2f4edd2f6ed090/`，清单 SHA-256 为 `7a128ba796236167551cafaf33f17f6a58b3a7c84e452bc5540ef0014253d237`。`workspace-desktop-0.4.0.vsix` 的 SHA-256 为 `563e60a1bcd6760b4dbea905eb38d085b0edb2dedb110e75b1552073dd66d211`，已在隔离的 VS Code 配置中安装并核实版本。OCI 归档的 SHA-256 为 `aff82cd011a686a484ca6f5735769d9afd21f821dd5825dbf077666e6ccb65c6`，镜像清单摘要为 `sha256:b983699e50e3dfb70a9a69202a257f9729c13c45d1fadeb790b4f5da99796b17`。
