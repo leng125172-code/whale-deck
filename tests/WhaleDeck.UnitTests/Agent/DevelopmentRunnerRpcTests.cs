@@ -250,6 +250,14 @@ public sealed class DevelopmentRunnerRpcTests
             Assert.Equal(WorkspaceTestFormat.Trx, covered.TestReport!.Format);
             Assert.True(DevelopmentRunnerBinding.IsCoverage(receiver.LastRequest!));
             Assert.Equal(beforeCoverage + 1, receiver.Calls);
+
+            capabilities.Minor = 87;
+            capabilities.SourceEnabled = true;
+            capabilities.DiagnosticsEnabled = true;
+            var beforeFeatures = capabilities.Calls;
+            var features = await gateway.GetFeaturesAsync(new("dotnet", "test"), timeout.Token);
+            Assert.True(features.Coverage && features.Source && features.Diagnostics && features.SharedBudget);
+            Assert.Equal(beforeFeatures + 1, capabilities.Calls);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -323,6 +331,40 @@ public sealed class DevelopmentRunnerRpcTests
         Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(expected, null)));
     }
 
+    [Fact]
+    public void DiagnosticsRequireNegotiatedScopeAndBoundedStructuredEvidence()
+    {
+        var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), CaptureDiagnostics = true };
+        string[] categories = ["PermissionDenied"];
+        string Reply(string code = "CS0103", string resource = "memory.peak:bytes", ulong amount = 123456,
+            string status = "Failed", bool limited = true, int samples = 1) => JsonSerializer.Serialize(new
+        {
+            runId = request.RunId, requestSha256 = new string('a', 64),
+            inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+            status, runtimeExitCode = status == "Failed" ? 1 : (int?)null,
+            diagnostics = new
+            {
+                outputBytes = 2_000_000, scannedBytes = 1_048_576, scanLimitBytes = 1_048_576, scanLimited = limited,
+                untrustedErrorCodes = new[] { code }, errorCodesLimited = false,
+                untrustedCategories = categories, resourceSamples = samples,
+                resourceMaxima = new Dictionary<string, ulong> { [resource] = amount }
+            }
+        });
+        var diagnostics = DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()).Diagnostics;
+        Assert.Equal("CS0103", Assert.Single(diagnostics.UntrustedErrorCodes));
+        Assert.Equal(123456ul, diagnostics.ResourceMaxima["memory.peak:bytes"]);
+        Assert.True(diagnostics.ScanLimited);
+        foreach (var invalid in new[]
+        {
+            Reply(code: "private-token"), Reply(resource: "internal-path"), Reply(amount: 9_007_199_254_740_992),
+            Reply(status: "Cancelled"), Reply(limited: false), Reply(samples: 0)
+        })
+            Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, invalid));
+        request.CaptureDiagnostics = false;
+        Assert.DoesNotContain("captureDiagnostics", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
+    }
+
     private static Metadata Headers(string value) => new() { { "x-whaledeck-capability", value } };
 
     [Theory]
@@ -348,10 +390,14 @@ public sealed class DevelopmentRunnerRpcTests
         public bool SharedBudgetEnabled { get; set; }
         public bool TrxBundleEnabled { get; set; }
         public bool CoverageEnabled { get; set; }
+        public bool SourceEnabled { get; set; }
+        public bool DiagnosticsEnabled { get; set; }
+        public int Calls { get; private set; }
         public uint? Minor { get; set; }
 
         public override Task<CapabilitiesResponse> GetCapabilities(Google.Protobuf.WellKnownTypes.Empty request, ServerCallContext context)
         {
+            Calls++;
             var result = new CapabilitiesResponse
             {
                 ProtocolMajor = 1, ProtocolMinor = Minor ?? (TransferEnabled ? DevelopmentRunnerBinding.ArtifactTransferProtocolMinor :
@@ -365,6 +411,8 @@ public sealed class DevelopmentRunnerRpcTests
             if (SharedBudgetEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.SharedBudgetCapability);
             if (TrxBundleEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.TrxBundleCapability);
             if (CoverageEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.CoverageCapability);
+            if (SourceEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.SourceCapability);
+            if (DiagnosticsEnabled) result.Capabilities.Add(DevelopmentRunnerBinding.DiagnosticsCapability);
             return Task.FromResult(result);
         }
     }

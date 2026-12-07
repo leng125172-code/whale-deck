@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -293,6 +294,7 @@ public sealed partial class ContainerUploadHttpTests
 
         runner.CoverageEnabled = true;
         runner.SourceEnabled = true;
+        runner.DiagnosticsEnabled = true;
         using var ordinary = await original.Client("ordinary-subject", false, TimeSpan.FromHours(1));
         foreach (var (runtime, coverageFormat) in new[] { ("node", "Lcov"), ("dotnet", "Cobertura") })
         {
@@ -307,6 +309,16 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal("Complete", await Stage(coverageRun.RunId));
             var reportPath = $"{path}/{coverageRun.RunId:D}/report";
             var reportJson = await developer.GetFromJsonAsync<JsonElement>(reportPath + "/json");
+            var observed = reportJson.GetProperty("diagnostics").GetProperty("observations");
+            if (runtime == "node")
+            {
+                Assert.Equal(2_000_000, observed.GetProperty("outputBytes").GetInt64());
+                Assert.True(observed.GetProperty("scanLimited").GetBoolean());
+                Assert.Equal(123456, observed.GetProperty("resourceMaxima").GetProperty("memory.peak:bytes").GetInt64());
+                Assert.Equal("CS0103", observed.GetProperty("untrustedErrorCodes")[0].GetString());
+            }
+            else
+                Assert.Equal(JsonValueKind.Null, observed.ValueKind);
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
             Assert.True(source.GetProperty("changedDuringRun").GetBoolean());
@@ -329,6 +341,8 @@ public sealed partial class ContainerUploadHttpTests
             var markdown = await developer.GetStringAsync(reportPath + "/markdown");
             Assert.Contains("覆盖率工件", markdown);
             Assert.Contains("行覆盖", markdown);
+            Assert.Contains("运行诊断", markdown);
+            Assert.Contains(runtime == "node" ? "CS0103" : "诊断观测 未知", markdown);
             Assert.DoesNotContain("coverage-fixture-private", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
@@ -354,6 +368,7 @@ public sealed partial class ContainerUploadHttpTests
         Assert.All(corruptStep.GetProperty("tests").EnumerateArray(), item =>
             Assert.Equal("IntegrityFailure", item.GetProperty("collection").GetString()));
         Console.WriteLine("INBOX_PHASE=workspace-coverage-real-http-postgres-owner-download-and-retirement");
+        Console.WriteLine("INBOX_PHASE=workspace-diagnostics-real-http-postgres-bounded-and-unavailable");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -436,6 +451,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool TrxBundleEnabled { get; set; }
         public bool CoverageEnabled { get; set; }
         public bool SourceEnabled { get; set; }
+        public bool DiagnosticsEnabled { get; set; }
         public Func<CancellationToken, Task<bool>>? SharedBudgetProbe { get; set; }
         public int ArtifactReads { get; private set; }
         public int RetireCalls { get; private set; }
@@ -446,6 +462,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
             SharedBudgetProbe?.Invoke(token) ?? Task.FromResult(SharedBudgetEnabled);
+
+        public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
 
@@ -490,7 +508,11 @@ public sealed partial class ContainerUploadHttpTests
         public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token) =>
             ObserveFinished
                 ? Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('c', 64), "Failed", 1,
-                    Manifest(command), command.CaptureSource ? new(new string('d', 64), true) : null))
+                    Manifest(command), command.CaptureSource ? new(new string('d', 64), true) : null,
+                    command.CaptureDiagnostics && command.Runtime == "node"
+                        ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
+                            ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456))
+                        : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 
         private WorkspaceRunnerArtifact Manifest(WorkspaceRunCommand command)

@@ -135,6 +135,25 @@ const states: Record<string, string> = {
 const label = (value: string) => states[value] ?? value
 const observed = (value: boolean | null | undefined) =>
   value == null ? '未知' : value ? '是' : '否'
+const clueLabels: Record<string, string> = {
+  NoSpace: '磁盘空间不足',
+  QuotaExceeded: '磁盘超出配额',
+  OutOfMemory: '内存不足',
+  RuntimeStartupFailure: '运行时启动失败',
+  PermissionDenied: '权限不足',
+  ResourceUnavailable: '资源暂不可用',
+}
+const resourceLabels: Record<string, string> = {
+  'memory.peak:bytes': '内存峰值（字节）',
+  'memory.events:oom': '内存耗尽事件',
+  'memory.events:oom_kill': '内存耗尽终止',
+  'memory.events:max': '内存达上限事件',
+  'pids.events:max': '进程数达上限事件',
+  'cpu.stat:usage_usec': 'CPU 累计消耗（微秒）',
+  'cpu.stat:nr_throttled': 'CPU 限流次数',
+  'cpu.stat:throttled_usec': 'CPU 限流时间（微秒）',
+}
+const diagnostics = computed(() => report.value?.diagnostics?.observations)
 const coverageLabel = (metric: { covered: number; total: number } | null) =>
   metric?.total ? `${metric.covered}/${metric.total}` : '无可测量项'
 </script>
@@ -188,6 +207,42 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
           <el-button :disabled="downloading" @click="download('json')">下载 JSON</el-button>
           <el-button :disabled="downloading" @click="download('markdown')">下载 Markdown</el-button>
         </div>
+      </el-card>
+
+      <el-card v-if="report.diagnostics" shadow="never">
+        <template #header><strong>运行诊断</strong></template>
+        <template v-if="diagnostics">
+          <dl>
+            <dt>输出与扫描</dt>
+            <dd>
+              收到 {{ diagnostics.outputBytes }} 字节 · 已扫描 {{ diagnostics.scannedBytes }} 字节
+            </dd>
+            <template v-if="diagnostics.untrustedErrorCodes.length">
+              <dt>输出中的错误代码</dt>
+              <dd>{{ diagnostics.untrustedErrorCodes.join('、') }}</dd>
+            </template>
+            <template v-if="diagnostics.untrustedCategories.length">
+              <dt>输出线索</dt>
+              <dd>
+                {{
+                  diagnostics.untrustedCategories.map((item) => clueLabels[item] ?? item).join('、')
+                }}
+              </dd>
+            </template>
+            <dt>资源采样次数</dt>
+            <dd>{{ diagnostics.resourceSamples || '未知' }}</dd>
+            <template v-for="(value, name) in diagnostics.resourceMaxima" :key="name">
+              <dt>{{ resourceLabels[name] ?? name }}</dt>
+              <dd>{{ value }}</dd>
+            </template>
+          </dl>
+          <p v-if="diagnostics.scanLimited">
+            达到扫描上限（{{ diagnostics.scanLimitBytes }} 字节）。
+          </p>
+          <p v-if="diagnostics.errorCodesLimited">错误代码列表已截断。</p>
+          <p v-if="report.outcome === 'TimedOut'">以上为超时前已采集的观测。</p>
+        </template>
+        <p v-else>没有可用的诊断观测。</p>
       </el-card>
 
       <el-card v-for="step in report.steps" :key="step.stepId" shadow="never">

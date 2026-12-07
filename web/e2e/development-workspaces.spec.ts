@@ -813,6 +813,19 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
       dirty: false,
       changedDuringRun: true,
     },
+    diagnostics: {
+      observations: {
+        outputBytes: 2000000,
+        scannedBytes: 1048576,
+        scanLimitBytes: 1048576,
+        scanLimited: true,
+        untrustedErrorCodes: ['CS0103'],
+        errorCodesLimited: false,
+        untrustedCategories: ['PermissionDenied'],
+        resourceSamples: 1,
+        resourceMaxima: { 'memory.peak:bytes': 123456 },
+      },
+    },
     outcome: 'Failed',
     exitCode: 1,
     steps: [
@@ -842,7 +855,11 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
     page.getByText('运行期间工作树变化').locator('xpath=following-sibling::dd[1]'),
   ).toHaveText('是')
   await expect(page.getByText('行覆盖 2/3 · 分支覆盖 无可测量项')).toBeVisible()
+  await expect(page.getByText('CS0103', { exact: true })).toBeVisible()
+  await expect(page.getByText('达到扫描上限（1048576 字节）。')).toBeVisible()
+  await expect(page.getByText('123456', { exact: true })).toBeVisible()
   const present = JSON.parse(state.reportJson)
+  present.diagnostics.observations = null
   present.steps[0].key = 'dotnet-test'
   present.steps[0].tests = [
     {
@@ -855,6 +872,7 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
   ]
   state.reportJson = JSON.stringify(present)
   await page.reload()
+  await expect(page.getByText('没有可用的诊断观测。')).toBeVisible()
   const missing = page.locator('.report-test').filter({ hasText: 'Cobertura' })
   await expect(missing.getByText('缺失', { exact: true }).first()).toBeVisible()
   await expect(missing.getByText(/行覆盖/)).toHaveCount(0)

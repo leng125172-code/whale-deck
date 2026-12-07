@@ -131,6 +131,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
               AND (run.snapshot_json -> 'workspace' ->> 'version')::bigint = {report.Environment.Version}
               AND (run.snapshot_json -> 'command' ->> 'reportRetentionDays')::integer = {claim.Execution.Command.ReportRetentionDays}
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureSource')::boolean, false) = {claim.Execution.Command.CaptureSource}
+              AND COALESCE((run.snapshot_json -> 'command' ->> 'captureDiagnostics')::boolean, false) = {claim.Execution.Command.CaptureDiagnostics}
               AND run.snapshot_json -> 'command' -> 'sourceBaseline' IS NOT DISTINCT FROM CAST({baseline} AS jsonb)
               AND job.job_type = {WorkspaceRunJobBinding.JobType} AND job.resource_id = run.workspace_id
               AND job.actor_subject = {report.ActorSubject}
@@ -150,6 +151,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
             report.TraceId != execution.Actor.TraceId || report.ActorSubject != execution.Actor.Subject ||
             report.Outcome != WorkspaceRunReportPipeline.Outcome(execution.Run) || report.ExitCode != claim.Receipt?.RuntimeExitCode ||
             report.Source != WorkspaceRunReportPipeline.Source(claim) ||
+            JsonSerializer.Serialize(report.Diagnostics, Json) != JsonSerializer.Serialize(WorkspaceRunReportPipeline.Diagnostics(claim), Json) ||
             retentionDays != execution.Command.ReportRetentionDays)
             throw new ArgumentException("WORKSPACE_REPORT_STORAGE_EVIDENCE_INVALID");
     }

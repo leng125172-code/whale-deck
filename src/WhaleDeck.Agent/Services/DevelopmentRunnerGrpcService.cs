@@ -143,12 +143,13 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
     {
         try
         {
-            if (output.Length > 2048) throw new JsonException();
-            using var document = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 3 });
+            if (output.Length > DevelopmentRunDiagnosticsBinding.MaximumReceiptBytes) throw new JsonException();
+            using var document = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 4 });
             var root = document.RootElement;
             var hasReport = root.TryGetProperty("testReport", out var manifest);
             var hasSource = root.TryGetProperty("source", out var source);
-            if (root.EnumerateObject().Count() != 5 + (hasReport ? 1 : 0) + (hasSource ? 1 : 0))
+            var hasDiagnostics = root.TryGetProperty("diagnostics", out var diagnostics);
+            if (root.EnumerateObject().Count() != 5 + (hasReport ? 1 : 0) + (hasSource ? 1 : 0) + (hasDiagnostics ? 1 : 0))
                 throw new JsonException();
             var receipt = new WorkspaceRunReceipt
             {
@@ -179,10 +180,32 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
                 receipt.Source = new() { Fingerprint = source.GetProperty("fingerprint").GetString()! };
                 if (compared) receipt.Source.ChangedDuringRun = changed.GetBoolean();
             }
+            if (hasDiagnostics) receipt.Diagnostics = ParseDiagnostics(diagnostics);
             return DevelopmentRunnerBinding.Matches(request, receipt) ? receipt : throw new JsonException();
         }
         catch (Exception error) when (error is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException)
         { throw Error(StatusCode.DataLoss, "WORKSPACE_RUN_RECEIPT_INVALID"); }
+    }
+
+    private static WorkspaceRunDiagnostics ParseDiagnostics(JsonElement source)
+    {
+        if (source.EnumerateObject().Count() != 9) throw new JsonException();
+        var result = new WorkspaceRunDiagnostics
+        {
+            OutputBytes = source.GetProperty("outputBytes").GetUInt64(),
+            ScannedBytes = source.GetProperty("scannedBytes").GetUInt32(),
+            ScanLimitBytes = source.GetProperty("scanLimitBytes").GetUInt32(),
+            ScanLimited = source.GetProperty("scanLimited").GetBoolean(),
+            ErrorCodesLimited = source.GetProperty("errorCodesLimited").GetBoolean(),
+            ResourceSamples = source.GetProperty("resourceSamples").GetUInt32()
+        };
+        result.UntrustedErrorCodes.AddRange(source.GetProperty("untrustedErrorCodes").EnumerateArray()
+            .Select(item => item.GetString() ?? throw new JsonException()));
+        result.UntrustedCategories.AddRange(source.GetProperty("untrustedCategories").EnumerateArray()
+            .Select(item => item.GetString() ?? throw new JsonException()));
+        foreach (var item in source.GetProperty("resourceMaxima").EnumerateObject())
+            result.ResourceMaxima.Add(item.Name, item.Value.GetUInt64());
+        return result;
     }
 
     private static RpcException Rejected(string stderr)

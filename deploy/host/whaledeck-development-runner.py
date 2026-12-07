@@ -42,6 +42,24 @@ REPORT_SLOT_MAX_ENTRIES = 1024
 REPORT_SLOT = '/tmp/whaledeck-results'
 DIAGNOSTICS = 'diagnostics.json'
 DIAGNOSTIC_SCAN_LIMIT = 1024 * 1024
+RECEIPT_LIMIT = 4096
+MAX_EXACT_NUMBER = 9007199254740991
+DIAGNOSTIC_ERROR_CODE = re.compile(rb'(?:MSB|CS|NETSDK|NU|VSTEST)[0-9]{4,5}')
+DIAGNOSTIC_CATEGORIES = {
+    b'no space left on device': 'NoSpace',
+    b'disk quota exceeded': 'QuotaExceeded',
+    b'out of memory': 'OutOfMemory',
+    b'failed to create coreclr': 'RuntimeStartupFailure',
+    b'permission denied': 'PermissionDenied',
+    b'resource temporarily unavailable': 'ResourceUnavailable',
+}
+DIAGNOSTIC_RESOURCE_FIELDS = {
+    'memory.events': {'oom', 'oom_kill', 'max'},
+    'pids.events': {'max'},
+    'cpu.stat': {'usage_usec', 'nr_throttled', 'throttled_usec'},
+    'memory.peak': {'bytes'},
+}
+DIAGNOSTIC_RESOURCES = {f'{file}:{key}' for file, keys in DIAGNOSTIC_RESOURCE_FIELDS.items() for key in keys}
 REPORT_COMMANDS = {
     'node': (['/usr/local/bin/node', '--test', '--test-reporter=junit',
               '--test-reporter-destination=' + REPORT_SLOT + '/tests.xml'], 'JUnit', 'tests.xml'),
@@ -107,10 +125,11 @@ def enforce_staging_quota():
 
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
     expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
-    if 'captureSource' in request:
-        expected.add('captureSource')
-        if request['captureSource'] is not True:
-            refuse('REQUEST_INVALID')
+    for option in ('captureSource', 'captureDiagnostics'):
+        if option in request:
+            expected.add(option)
+            if request[option] is not True:
+                refuse('REQUEST_INVALID')
     if set(request) != expected:
         refuse('REQUEST_INVALID')
     run_id = request['runId']
@@ -142,7 +161,7 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     selected = request['runtime']
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
-    if request.get('captureSource') and report_spec(request) is None and (
+    if (request.get('captureSource') or request.get('captureDiagnostics')) and report_spec(request) is None and (
             selected != 'dotnet' or request['argv'] != ['/usr/share/dotnet/dotnet', 'build']):
         refuse('REQUEST_INVALID')
     if selected == 'code-server' and (ide is None or request['argv'] != ide.ARGV or
@@ -435,19 +454,14 @@ class ExecutionDiagnostics:
             return
         data = self.tail + block[:allowed]
         self.scanned_bytes += allowed
-        for match in re.findall(rb'\berror[ \t]+((?:MSB|CS|NETSDK|NU|VSTEST)[0-9]{4,5})\b', data):
+        for match in re.findall(rb'\berror[ \t]+(' + DIAGNOSTIC_ERROR_CODE.pattern + rb')\b', data):
             code = match.decode('ascii')
             if len(self.codes) < 32 or code in self.codes:
                 self.codes.add(code)
             else:
                 self.codes_limited = True
         lower = data.lower()
-        for needle, category in ((b'no space left on device', 'NoSpace'),
-                                 (b'disk quota exceeded', 'QuotaExceeded'),
-                                 (b'out of memory', 'OutOfMemory'),
-                                 (b'failed to create coreclr', 'RuntimeStartupFailure'),
-                                 (b'permission denied', 'PermissionDenied'),
-                                 (b'resource temporarily unavailable', 'ResourceUnavailable')):
+        for needle, category in DIAGNOSTIC_CATEGORIES.items():
             if needle in lower:
                 self.categories.add(category)
         # Bounded overlap also recognizes codes split across pipe reads.
@@ -456,10 +470,8 @@ class ExecutionDiagnostics:
     def sample(self, group):
         if group is None:
             return
-        fields = {'memory.events': {'oom', 'oom_kill', 'max'},
-                  'pids.events': {'max'}, 'cpu.stat': {'usage_usec', 'nr_throttled', 'throttled_usec'}}
         observed = False
-        for filename in (*fields, 'memory.peak'):
+        for filename, fields in DIAGNOSTIC_RESOURCE_FIELDS.items():
             try:
                 fd = os.open(group / filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
                 try:
@@ -475,10 +487,10 @@ class ExecutionDiagnostics:
                 if len(parts) != 2:
                     continue
                 key, value = parts
-                if (filename != 'memory.peak' and key.decode('ascii', errors='replace') not in fields[filename]
-                        or not value.isdigit() or len(value) > 20):
+                key = key.decode('ascii', errors='replace')
+                if key not in fields or not value.isdigit() or len(value) > 20 or int(value) > MAX_EXACT_NUMBER:
                     continue
-                name = filename + ':' + key.decode('ascii')
+                name = filename + ':' + key
                 self.resources[name] = max(self.resources.get(name, 0), int(value))
                 observed = True
         self.samples += int(observed)
@@ -489,6 +501,37 @@ class ExecutionDiagnostics:
                 'untrustedErrorCodes': sorted(self.codes), 'errorCodesLimited': self.codes_limited,
                 'untrustedCategories': sorted(self.categories),
                 'resourceSamples': self.samples, 'resourceMaxima': self.resources}
+
+
+def valid_diagnostics_summary(value):
+    if not isinstance(value, dict) or set(value) != {
+            'outputBytes', 'scannedBytes', 'scanLimitBytes', 'scanLimited', 'untrustedErrorCodes',
+            'errorCodesLimited', 'untrustedCategories', 'resourceSamples', 'resourceMaxima'}:
+        return False
+
+    def count(number, maximum):
+        return type(number) is int and 0 <= number <= maximum
+
+    output, scanned = value['outputBytes'], value['scannedBytes']
+    errors, categories = value['untrustedErrorCodes'], value['untrustedCategories']
+    maxima, samples = value['resourceMaxima'], value['resourceSamples']
+    return (
+        count(output, MAX_EXACT_NUMBER) and count(scanned, DIAGNOSTIC_SCAN_LIMIT)
+        and scanned == min(output, DIAGNOSTIC_SCAN_LIMIT)
+        and type(value['scanLimitBytes']) is int and value['scanLimitBytes'] == DIAGNOSTIC_SCAN_LIMIT
+        and value['scanLimited'] is (output > scanned)
+        and isinstance(errors, list) and len(errors) <= 32
+        and isinstance(categories, list) and len(categories) <= len(DIAGNOSTIC_CATEGORIES)
+        and (scanned > 0 or not (errors or categories))
+        and all(isinstance(code, str) and code.isascii() and DIAGNOSTIC_ERROR_CODE.fullmatch(code.encode('ascii')) for code in errors)
+        and errors == sorted(set(errors))
+        and all(isinstance(item, str) and item in DIAGNOSTIC_CATEGORIES.values() for item in categories)
+        and categories == sorted(set(categories))
+        and type(value['errorCodesLimited']) is bool and (not value['errorCodesLimited'] or len(errors) == 32)
+        and count(samples, 20000) and isinstance(maxima, dict)
+        and bool(samples) == bool(maxima)
+        and all(key in DIAGNOSTIC_RESOURCES and count(amount, MAX_EXACT_NUMBER) for key, amount in maxima.items())
+    )
 
 
 def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=None):
@@ -604,9 +647,9 @@ def require_request(driver, directory, binding):
         refuse('REQUEST_CONFLICT')
 
 
-def terminal_result(driver, directory, binding, spec, *, capture_source=False):
+def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False):
     try:
-        result = driver.read_json(directory, RESULT, 1024)
+        result = driver.read_json(directory, RESULT, RECEIPT_LIMIT)
     except FileNotFoundError:
         return None
     state, code = result.get('status'), result.get('runtimeExitCode')
@@ -619,6 +662,10 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False):
                     (type(source['changedDuringRun']) is not bool or state not in ('Succeeded', 'Failed', 'TimedOut')))):
             refuse('RECEIPT_INVALID')
         expected.add('source')
+    if 'diagnostics' in result and capture_diagnostics:
+        if state not in ('Succeeded', 'Failed', 'TimedOut') or not valid_diagnostics_summary(result['diagnostics']):
+            refuse('RECEIPT_INVALID')
+        expected.add('diagnostics')
     if (set(result) != expected
             or any(result.get(key) != value for key, value in binding.items())
             or state not in ('Succeeded', 'Failed', 'TimedOut', 'Cancelled', 'Interrupted')
@@ -630,21 +677,24 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False):
     return result
 
 
-def read_result(driver, directory, binding, spec, *, capture_source=False):
+def read_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False):
     with lock_run(directory):
         require_request(driver, directory, binding)
-        result = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
+        result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
+                                     capture_diagnostics=capture_diagnostics)
         if result is None:
             refuse('INTERRUPTED')
         return result
 
 
-def persist_result(driver, rootfs, directory, binding, status, code=None, *, report=None, source=None):
+def persist_result(driver, rootfs, directory, binding, status, code=None, *, report=None, source=None, diagnostics=None):
     result = dict(binding, status=status, runtimeExitCode=code)
     if report is not None:
         result['testReport'] = report
     if source is not None:
         result['source'] = source
+    if diagnostics is not None:
+        result['diagnostics'] = diagnostics
     staging = '.result-' + uuid.uuid4().hex
     try:
         rootfs.write_metadata(directory, staging, result)
@@ -704,7 +754,9 @@ def observe(driver, isolation, rootfs, request, *, ide=None):
         except BlockingIOError:
             refuse('BUSY')
         with open_run(driver, rootfs, payload, binding) as directory:
-            return read_result(driver, directory, binding, report_spec(request), capture_source=request.get("captureSource", False))
+            return read_result(driver, directory, binding, report_spec(request),
+                               capture_source=request.get('captureSource', False),
+                               capture_diagnostics=request.get('captureDiagnostics', False))
 
 
 def artifact(driver, isolation, rootfs, request, *, retire):
@@ -713,7 +765,8 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     run = request['run']
     _, binding = request_binding(driver, isolation, rootfs, run)
     spec = report_spec(run)
-    capture_source = run.get("captureSource", False)
+    capture_source = run.get('captureSource', False)
+    capture_diagnostics = run.get('captureDiagnostics', False)
     if (not spec or type(request['size']) is not int or not 0 < request['size'] <= REPORT_LIMIT
             or not isinstance(request['artifactSha256'], str) or not re.fullmatch(r'[a-f0-9]{64}', request['artifactSha256'])):
         refuse('REQUEST_INVALID')
@@ -723,7 +776,8 @@ def artifact(driver, isolation, rootfs, request, *, retire):
     with driver.attested_payload(run['storage']) as (payload, _):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
-            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
+            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
+                                     capture_diagnostics=capture_diagnostics)
             if result is None:
                 refuse('INTERRUPTED')
             if result['testReport'] != manifest:
@@ -787,8 +841,10 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
         with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory):
             require_request(driver, directory, binding)
             spec = report_spec(request)
-            capture_source = request.get("captureSource", False)
-            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
+            capture_source = request.get('captureSource', False)
+            capture_diagnostics = request.get('captureDiagnostics', False)
+            result = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
+                                     capture_diagnostics=capture_diagnostics)
             if result is not None:
                 return result
             status = control.settle(driver, directory, stop=stop, refuse=refuse,
@@ -818,6 +874,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     shared = cgroup_parent is not None and control.shared_budget(driver, cgroup_parent, request, slot=slot, refuse=refuse)
     spec = report_spec(request)
     capture_source = request.get('captureSource', False)
+    capture_diagnostics = request.get('captureDiagnostics', False)
     source_reader = load('whaledeck-development-source.py') if capture_source else None
     run_id = binding['runId']
     enforce_staging_quota()
@@ -838,7 +895,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         except FileExistsError:
             with driver.opened(runs, run_id, DIRECTORY) as directory:
                 rootfs.private_directory(directory)
-                return read_result(driver, directory, binding, spec, capture_source=capture_source)
+                return read_result(driver, directory, binding, spec, capture_source=capture_source,
+                                   capture_diagnostics=capture_diagnostics)
         os.fsync(runs)
         directory = stack.enter_context(driver.opened(runs, run_id, DIRECTORY))
         rootfs.private_directory(directory)
@@ -891,7 +949,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 before = source_snapshot(driver, projected, source_reader) if source_reader is not None else None
                 if before is not None:
                     with lock_run(directory, wait=True):
-                        existing = terminal_result(driver, directory, binding, spec, capture_source=True)
+                        existing = terminal_result(driver, directory, binding, spec, capture_source=True,
+                                                   capture_diagnostics=capture_diagnostics)
                         if existing is not None:
                             return existing
                         preserve_source_snapshot(driver, rootfs, directory, before)
@@ -900,14 +959,16 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                                        cgroup_parent=cgroup_parent, readiness=readiness, control=control, slot=slot)
                 after = source_snapshot(driver, projected, source_reader) if before is not None else None
         with lock_run(directory, wait=True):
-            existing = terminal_result(driver, directory, binding, spec, capture_source=capture_source)
+            existing = terminal_result(driver, directory, binding, spec, capture_source=capture_source,
+                                     capture_diagnostics=capture_diagnostics)
             if existing is not None:
                 return existing
             report = (seal_report(driver, output, directory, spec) if output is not None and code is not None
                       else report_unavailable(spec))
             discard_bundle(driver, rootfs, directory)
             result = persist_result(driver, rootfs, directory, binding, status, code, report=report,
-                                    source=source_result(before, after))
+                                    source=source_result(before, after),
+                                    diagnostics=diagnostics.summary() if capture_diagnostics else None)
             persist_diagnostics(rootfs, directory, binding, status, code, diagnostics)
             return result
 

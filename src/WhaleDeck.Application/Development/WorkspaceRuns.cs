@@ -19,7 +19,7 @@ public interface IWorkspaceRunStore
         CancellationToken token);
     Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key, WorkspaceRunInput input,
         CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
-        bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false);
+        bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false, bool captureDiagnostics = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false, bool activeOnly = false);
@@ -64,12 +64,11 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         if (workspace.State != WorkspaceStorageAllocation.Allocated ||
             !workspace.Environment.Runtimes.Any(pin => pin.Key == input.Runtime))
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
-        var shared = runner is not null && await runner.SupportsSharedBudgetAsync(token);
-        var coverage = input.Task == "test" && runner is not null && await runner.SupportsCoverageAsync(token);
-        var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && runner is not null &&
-            await runner.SupportsTrxBundleAsync(token);
-        var captureSource = input.Task != "ide" && runner is not null && await runner.SupportsSourceAsync(token);
-        return await queue.EnqueueAsync(workspace, actor, key, input, token, shared, desktop, bundle, coverage, captureSource);
+        var features = runner is null ? default : await runner.GetFeaturesAsync(input, token);
+        var coverage = input.Task == "test" && features.Coverage;
+        var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && features.TrxBundle;
+        return await queue.EnqueueAsync(workspace, actor, key, input, token, features.SharedBudget, desktop, bundle, coverage,
+            input.Task != "ide" && features.Source, input.Task != "ide" && features.Diagnostics);
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
@@ -120,13 +119,14 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
 
     public static WorkspaceRunCommand BindCommand(Guid runId, WorkspaceDefinition workspace, WorkspaceRunInput input, int retentionDays,
         bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false,
-        WorkspaceRunSourceBaseline? sourceBaseline = null) =>
+        WorkspaceRunSourceBaseline? sourceBaseline = null, bool captureDiagnostics = false) =>
         new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage), workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
             input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
             ReportRetentionDays: input.Task == "ide" ? null : retentionDays, UseSharedBudget: useSharedBudget,
             UseCoverage: input.Task == "test" && useCoverage,
             CaptureSource: input.Task != "ide" && captureSource,
-            SourceBaseline: input.Task != "ide" && captureSource ? sourceBaseline : null);
+            SourceBaseline: input.Task != "ide" && captureSource ? sourceBaseline : null,
+            CaptureDiagnostics: input.Task != "ide" && captureDiagnostics);
 
     private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false) =>
         (input.Runtime, input.Task) switch

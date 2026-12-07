@@ -83,6 +83,25 @@ public static class WorkspaceRunReportExport
             }
         }
 
+        if (report.Diagnostics is { } diagnostics)
+        {
+            output.Append("\n## 运行诊断\n\n");
+            if (diagnostics.Observations is { } observed)
+            {
+                Field(output, "输出字节", Number(observed.OutputBytes));
+                Field(output, "已扫描字节", Number(observed.ScannedBytes));
+                Field(output, "扫描上限字节", Number(observed.ScanLimitBytes));
+                Field(output, "达到扫描上限", Fact(observed.ScanLimited));
+                Field(output, "错误代码列表截断", Fact(observed.ErrorCodesLimited));
+                foreach (var code in observed.UntrustedErrorCodes) Field(output, "输出中的错误代码", code);
+                foreach (var category in observed.UntrustedCategories) Field(output, "输出线索", category);
+                Field(output, "资源采样次数", observed.ResourceSamples > 0 ? Number(observed.ResourceSamples) : null);
+                foreach (var metric in observed.ResourceMaxima) Field(output, "资源采样最大值 " + Code(metric.Key), Number(metric.Value));
+            }
+            else
+                Field(output, "诊断观测", null);
+        }
+
         return output.ToString();
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -12,8 +13,23 @@ namespace WhaleDeck.Infrastructure.Agent;
 
 public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTestArtifactGateway
 {
+    public async Task<WorkspaceRunnerFeatures> GetFeaturesAsync(WorkspaceRunInput input, CancellationToken token)
+    {
+        if (await GetRunnerCapabilitiesAsync(token) is not { } caps) return default;
+        var tests = input.Task == "test";
+        var reports = input.Task != "ide";
+        return new(DevelopmentRunnerBinding.SupportsSharedBudget(caps),
+            tests && input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsTrxBundle(caps),
+            tests && DevelopmentRunnerBinding.SupportsCoverage(caps),
+            reports && DevelopmentRunnerBinding.SupportsSource(caps),
+            reports && DevelopmentRunnerBinding.SupportsDiagnostics(caps));
+    }
+
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSharedBudget, token);
+
+    public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsDiagnostics, token);
 
     public Task<bool> SupportsSourceAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSource, token);
@@ -24,16 +40,18 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
     public Task<bool> SupportsTrxBundleAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsTrxBundle, token);
 
-    private async Task<bool> SupportsRunnerCapabilityAsync(Func<CapabilitiesResponse, bool> supported, CancellationToken token)
+    private async Task<bool> SupportsRunnerCapabilityAsync(Func<CapabilitiesResponse, bool> supported, CancellationToken token) =>
+        await GetRunnerCapabilitiesAsync(token) is { } caps && supported(caps);
+
+    private async Task<CapabilitiesResponse?> GetRunnerCapabilitiesAsync(CancellationToken token)
     {
         try
         {
-            var caps = await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
-            return supported(caps);
+            return await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
         }
         catch (RpcException) when (!token.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
     }
 
@@ -79,6 +97,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             DevelopmentRunnerBinding.IsTrxBundle(request) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(request) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
+            request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
             command.RequireControl && !DevelopmentRunnerBinding.IsSupported(caps, DevelopmentRunnerBinding.Reclaim) ||
             DevelopmentRunnerBinding.ReportFormat(request) is not null &&
@@ -111,7 +130,11 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         return new(command.RunId, receipt.RequestSha256, receipt.Status, receipt.HasRuntimeExitCode ? receipt.RuntimeExitCode : null,
             manifest is null ? null : new(System.Enum.Parse<WorkspaceTestFormat>(manifest.Format), manifest.State,
                 (int)manifest.Size, manifest.Sha256),
-            receipt.Source is { } source ? new(source.Fingerprint, source.HasChangedDuringRun ? source.ChangedDuringRun : null) : null);
+            receipt.Source is { } source ? new(source.Fingerprint, source.HasChangedDuringRun ? source.ChangedDuringRun : null) : null,
+            receipt.Diagnostics is { } diagnostics ? new((long)diagnostics.OutputBytes, (int)diagnostics.ScannedBytes,
+                (int)diagnostics.ScanLimitBytes, diagnostics.ScanLimited, [.. diagnostics.UntrustedErrorCodes],
+                diagnostics.ErrorCodesLimited, [.. diagnostics.UntrustedCategories], (int)diagnostics.ResourceSamples,
+                diagnostics.ResourceMaxima.ToImmutableSortedDictionary(item => item.Key, item => (long)item.Value, StringComparer.Ordinal)) : null);
     }
 
     private static WorkspaceRunRequest CreateWorkspaceRunRequest(TerminalActor actor, WorkspaceDefinition workspace,
@@ -135,7 +158,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             },
             RunId = command.RunId.ToString("N"), EnvironmentJson = DevelopmentWorkspaces.EncodeEnvironment(workspace.Environment),
             Runtime = command.Runtime, CpuMillis = (uint)command.CpuMillis, MemoryMib = (uint)command.MemoryMiB,
-            DeadlineSeconds = (uint)command.DeadlineSeconds, CaptureSource = command.CaptureSource
+            DeadlineSeconds = (uint)command.DeadlineSeconds, CaptureSource = command.CaptureSource,
+            CaptureDiagnostics = command.CaptureDiagnostics
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))

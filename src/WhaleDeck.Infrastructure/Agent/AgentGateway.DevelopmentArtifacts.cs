@@ -86,7 +86,8 @@ public sealed partial class AgentGateway
             !caps.Capabilities.Contains(DevelopmentRunnerBinding.ArtifactTransferCapability) ||
             DevelopmentRunnerBinding.IsTrxBundle(run) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(run) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
-            run.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps))
+            run.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
+            run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
     }
 

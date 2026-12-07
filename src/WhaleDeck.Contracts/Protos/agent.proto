@@ -525,6 +525,7 @@ message WorkspaceRunRequest {
   uint32 memory_mib = 7;
   uint32 deadline_seconds = 8;
   bool capture_source = 9;
+  bool capture_diagnostics = 10;
 }
 
 message WorkspaceRunReceipt {
@@ -535,11 +536,24 @@ message WorkspaceRunReceipt {
   optional int32 runtime_exit_code = 5;
   WorkspaceTestArtifactManifest test_report = 6;
   WorkspaceRunSourceSnapshot source = 7;
+  WorkspaceRunDiagnostics diagnostics = 8;
 }
 
 message WorkspaceRunSourceSnapshot {
   string fingerprint = 1;
   optional bool changed_during_run = 2;
+}
+
+message WorkspaceRunDiagnostics {
+  uint64 output_bytes = 1;
+  uint32 scanned_bytes = 2;
+  uint32 scan_limit_bytes = 3;
+  bool scan_limited = 4;
+  repeated string untrusted_error_codes = 5;
+  bool error_codes_limited = 6;
+  repeated string untrusted_categories = 7;
+  uint32 resource_samples = 8;
+  map<string, uint64> resource_maxima = 9;
 }
 
 message WorkspaceTestArtifactManifest {

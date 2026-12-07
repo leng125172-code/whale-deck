@@ -142,9 +142,10 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             started, completed, completed.AddDays(Retention(command)), outcome, receipt?.RuntimeExitCode,
             Source(claim), environment, [step]);
         var report = await new WorkspaceRunReports(new CollectedArtifacts(artifacts)).BuildAsync(input, [.. artifacts.Keys], token);
-        return collectionSha256 is null ? report : report with
+        return report with
         {
-            Steps = [report.Steps[0] with { CollectionSha256 = collectionSha256 }]
+            Diagnostics = Diagnostics(claim),
+            Steps = collectionSha256 is null ? report.Steps : [report.Steps[0] with { CollectionSha256 = collectionSha256 }]
         };
 
         void Register(Guid id, WorkspaceTestFormat itemFormat, ArraySegment<byte> content, string? sha256 = null)
@@ -153,6 +154,9 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             artifacts.Add(new(run.WorkspaceId, run.RunId, stepId, id, itemFormat, sha256), content);
         }
     }
+
+    public static WorkspaceReportDiagnostics? Diagnostics(WorkspaceRunReportClaim claim) =>
+        claim.Execution.Command.CaptureDiagnostics ? new(claim.Receipt?.Diagnostics) : null;
 
     public static WorkspaceReportSource Source(WorkspaceRunReportClaim claim)
     {

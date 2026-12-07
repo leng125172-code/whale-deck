@@ -47,11 +47,16 @@ public sealed record WorkspaceReportStep(
     public decimal? DurationMilliseconds => StartedAtUtc is { } start && FinishedAtUtc is { } end
         ? (decimal)(end - start).Ticks / TimeSpan.TicksPerMillisecond : null;
 }
+public sealed record WorkspaceReportDiagnostics(WorkspaceRunnerDiagnostics? Observations);
 public sealed record WorkspaceRunReport(
     int SchemaVersion, Guid WorkspaceId, Guid RunId, Guid JobId, string TraceId, string ActorSubject,
     DateTimeOffset StartedAtUtc, DateTimeOffset FinalizedAtUtc, DateTimeOffset RetainUntilUtc,
     WorkspaceRunOutcome Outcome, int? ExitCode, WorkspaceReportSource Source,
-    WorkspaceReportEnvironment Environment, ImmutableArray<WorkspaceReportStep> Steps);
+    WorkspaceReportEnvironment Environment, ImmutableArray<WorkspaceReportStep> Steps)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceReportDiagnostics? Diagnostics { get; init; }
+}
 
 /// <summary>Composes a report from the scheduler's finalized run snapshot and trusted artifact registration.</summary>
 public sealed class WorkspaceRunReports(IWorkspaceReportArtifactReader reader)

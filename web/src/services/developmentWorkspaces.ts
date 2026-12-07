@@ -122,6 +122,19 @@ export interface RunReport {
     changedDuringRun?: boolean | null
   }
   environment: { digest: string; version: number }
+  diagnostics?: {
+    observations: {
+      outputBytes: number
+      scannedBytes: number
+      scanLimitBytes: number
+      scanLimited: boolean
+      untrustedErrorCodes: string[]
+      errorCodesLimited: boolean
+      untrustedCategories: string[]
+      resourceSamples: number
+      resourceMaxima: Record<string, number>
+    } | null
+  }
   steps: {
     stepId: string
     key: string

@@ -33,6 +33,29 @@ control = load('whaledeck-development-runner-control.py')
 
 
 class RunnerTests(unittest.TestCase):
+    def test_diagnostic_receipt_accepts_counters_and_allowlisted_codes_without_raw_output(self):
+        diagnostic = runner.ExecutionDiagnostics()
+        diagnostic.consume(b'qa-private-content error CS0103: permission denied')
+        with tempfile.TemporaryDirectory() as parent:
+            group = Path(parent)
+            (group / 'memory.peak').write_text('123456\n')
+            (group / 'cpu.stat').write_text('usage_usec 43\nsecret 12\n')
+            diagnostic.sample(group)
+            summary = diagnostic.summary()
+            self.assertTrue(runner.valid_diagnostics_summary(summary))
+            self.assertEqual(['CS0103'], summary['untrustedErrorCodes'])
+            self.assertEqual({'cpu.stat:usage_usec': 43, 'memory.peak:bytes': 123456}, summary['resourceMaxima'])
+            for change in (
+                    {'untrustedErrorCodes': ['qa-private-content']},
+                    {'untrustedCategories': ['qa-private-content']},
+                    {'resourceSamples': 0},
+                    {'resourceMaxima': {'cpu.stat:secret': 1}},
+                    {'resourceMaxima': {'cpu.stat:usage_usec': 9007199254740992}},
+                    {'scanLimited': True},
+                    {'scannedBytes': 1}):
+                self.assertFalse(runner.valid_diagnostics_summary(summary | change))
+            self.assertNotIn('qa-private-content', json.dumps(summary))
+
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:
             work = Path(parent) / 'work'
