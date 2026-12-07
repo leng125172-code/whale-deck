@@ -1,0 +1,25 @@
+# 开发工作空间 IDE 入口
+
+产品提交 `fc96221d` 将会话准入接到 BFF 的 IDE 启动接口及独立站点的 HTTP/WebSocket 转发。`d7b6476` 接受 Kestrel 验证过的 HTTP/2 扩展 CONNECT，使 Chrome 的远程文件通道能够继续工作。入口默认关闭。启用时由受信任的服务配置登记工作空间 ID、运行实例 ID 和专属 HTTPS Origin。面板与工作空间使用不同主机名或 IP。每个工作空间使用一个主机名，复用同一主机的不同端口会被拒绝。[ASP.NET Core WebSocket 文档](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/websockets?view=aspnetcore-10.0#http2-websockets-support)
+
+## 交接与授权
+
+- 面板在原登录、当前开发资格和 CSRF 检查通过后签发 30 秒交接。表单提交至登记站点的 `/.well-known/whaledeck/workspace-session`，接收端验证面板 Origin 和专属站点。交接经 ASP.NET Data Protection 加密，兑换复核当前登录，PostgreSQL 决定单次使用。此凭据通过 POST 传递。
+- 兑换后只在专属站点签发 `__Host-whaledeck.ide` Cookie，包含 Secure、HttpOnly、SameSite=Strict 和 Path=/。运行实例通过私有 Unix Socket 接收请求，上游不会收到浏览器 Cookie、面板 Cookie 或上游回写的 Set-Cookie。
+- HTTP 和 WebSocket 建连时复核登录及工作空间租约，活动请求每 5 秒再次检查。当前授权丢失、工作空间停用或绝对期限到达会中止转发。跨来源写入、WebSocket Origin 不匹配、跨站点资源请求和 code-server 的内置端口代理路径会被拒绝。
+- 唯一上游为 `/run/whaledeck/workspace-ide/<workspace-id:N>/<instance-id:N>.sock`。根和工作空间目录由 root 持有，目录禁止组和其他用户写入。Linux 通过已打开的文件描述符绑定 Socket inode，并复核 Socket 所有者及实际对端 UID 10001。
+
+## 隔离验收
+
+- 真正的 PostgreSQL、产品 BFF/转发代码和固定摘要 code-server 4.146.0 联测。当前权限由测试身份目录提供。鉴权、CSRF、非所有者、错误 Origin、其他工作空间、重复兑换和内置代理路径均按预期拒绝。Socket 路径变成符号链接后，正常授权仍无法接入。真实 HTTP 返回健康响应和工作台。
+- WebSocket 建立后，分别由测试身份目录移除开发组、推进测试时钟越过期限、执行真实 PostgreSQL 空间停用事务，三次均断开长连接。首条连接显式使用 HTTP/2 扩展 CONNECT。
+- Chrome 通过两个独立测试域名完成面板表单、HTTPS 兑换、Cookie 隔离与真实工作台 WebSocket。在强制 HTTP/1.1 和默认 HTTPS 条件下，分别修改并保存夹具文件，容器独立读回准确内容。早先的文件提供器失败及修复日志已归档。测试浏览器仅信任当次证书公钥。
+- 6 项交接和注册回归通过。普通集成测试通过 843 项，7 项外部依赖专项按默认配置分开运行。入口提交 `fc96221d` 的本地原生 PostgreSQL 调度套件实际执行 1 项并通过，记录 121 个阶段且测试资源清理成功。上轮会话准入提交 `ef34c37a` 的 13 项 CI 已全部通过。[上轮 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47794156774) · [入口提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47797949438) · [HTTP/2 修正 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47799140131)
+
+本地私有证据保存在 `deploy/artifacts/development-workspace-ide-ingress-d7b647674bf7ff7f6ab7127fa549b98012dae545/`，24 个文件通过 SHA-256 复核，清单摘要为 `1cc21c0a66a846d5d3e42d5b59c927d233c3d2cf53a930935e3cf962acd3207c`。
+
+## 部署接入边界
+
+`DevelopmentWorkspaceIde__PanelOrigin` 指定面板的规范 HTTPS 地址。每个已核验的 IDE 实例使用 `DevelopmentWorkspaceIde__Targets__<序号>__WorkspaceId`、`InstanceId`、`Origin` 登记。对应实例使用现有只读宿主目录挂载提供 Socket，API 运行用户需要目录搜索权和 Socket 连接权限。部署入口须将准确的 HTTPS Host 与请求上下文传给 API，独立 IDE 域名的全部路径及 Upgrade 都走该入口。
+
+工作空间运行器动态注册与退出清理、主面板启动按钮、标准 Gateway 与认证部署、安装态工作站、本地 IDE、私有预览和多语言调试继续验收。隔离测试用的运行容器、Socket 注册和测试登录由夹具创建与清理。
