@@ -128,6 +128,10 @@ interface CoverageMetric {
   covered: number
   total: number
 }
+export interface WorkspaceResourceTimeline {
+  points: { elapsedMs: number; cpuUsageUsec: number; memoryCurrentBytes: number }[]
+  limited: boolean
+}
 export interface RunReport {
   workspaceId: string
   runId: string
@@ -166,6 +170,7 @@ export interface RunReport {
       untrustedCategories: string[]
       resourceSamples: number
       resourceMaxima: Record<string, number>
+      resourceTimeline?: WorkspaceResourceTimeline
       locations?: {
         items: { file: string; line: number; column: number; code: string }[]
         limited: boolean

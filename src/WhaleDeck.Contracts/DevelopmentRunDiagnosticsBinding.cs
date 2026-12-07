@@ -6,10 +6,12 @@ namespace WhaleDeck.Contracts;
 
 public static partial class DevelopmentRunDiagnosticsBinding
 {
-    public const int MaximumReceiptBytes = 16384;
+    public const int MaximumReceiptBytes = 32768;
     private const ulong MaximumExactNumber = 9_007_199_254_740_991;
     private const uint ScanLimitBytes = 1024 * 1024;
     private const uint MaximumResourceSamples = 20_000;
+    private const int MaximumTimelinePoints = 64;
+    private const uint MaximumTimelineElapsedMs = 3_610_000;
     private const int MaximumErrorCodes = 32;
     private const int MaximumLocations = 8;
     private const int MaximumPathBytes = 192;
@@ -25,7 +27,7 @@ public static partial class DevelopmentRunDiagnosticsBinding
             "cpu.stat:usage_usec", "cpu.stat:nr_throttled", "cpu.stat:throttled_usec", "memory.peak:bytes"];
 
     public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false, bool captureStackFrames = false,
-        bool nodeStackFrames = false, bool pythonStackFrames = false) =>
+        bool nodeStackFrames = false, bool pythonStackFrames = false, bool captureResourceTimeline = false) =>
         value.OutputBytes <= MaximumExactNumber && value.ScanLimitBytes == ScanLimitBytes &&
         value.ScannedBytes == Math.Min(value.OutputBytes, ScanLimitBytes) &&
         value.ScanLimited == (value.OutputBytes > value.ScannedBytes) &&
@@ -39,7 +41,26 @@ public static partial class DevelopmentRunDiagnosticsBinding
         value.ResourceMaxima.All(item => ResourceFields.Contains(item.Key) && item.Value <= MaximumExactNumber) &&
         (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null) &&
         (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes, nodeStackFrames, pythonStackFrames)
-            : value.StackFrames is null);
+            : value.StackFrames is null) &&
+        (captureResourceTimeline ? value.ResourceTimeline is { } timeline && ValidTimeline(value, timeline)
+            : value.ResourceTimeline is null);
+
+    private static bool ValidTimeline(WorkspaceRunDiagnostics diagnostics, WorkspaceRunResourceTimeline timeline)
+    {
+        if (timeline.Points.Count == 0) return !timeline.Limited;
+        if (timeline.Points.Count > MaximumTimelinePoints || timeline.Points.Count > diagnostics.ResourceSamples ||
+            !diagnostics.ResourceMaxima.TryGetValue("cpu.stat:usage_usec", out var maximumCpu))
+            return false;
+        WorkspaceRunResourcePoint? previous = null;
+        foreach (var point in timeline.Points)
+        {
+            if (point.ElapsedMs > MaximumTimelineElapsedMs || point.CpuUsageUsec > maximumCpu || point.MemoryCurrentBytes > MaximumExactNumber ||
+                previous is not null && (point.ElapsedMs <= previous.ElapsedMs || point.CpuUsageUsec < previous.CpuUsageUsec))
+                return false;
+            previous = point;
+        }
+        return true;
+    }
 
     private static bool ValidStackFrames(WorkspaceRunStackFrames frames, uint scannedBytes, bool nodeStackFrames, bool pythonStackFrames)
     {

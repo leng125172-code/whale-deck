@@ -529,6 +529,7 @@ message WorkspaceRunRequest {
   bool capture_diagnostic_locations = 11;
   bool capture_stack_frames = 12;
   bool capture_dependency_locks = 13;
+  bool capture_resource_timeline = 14;
 }
 
 message WorkspaceRunReceipt {
@@ -570,6 +571,18 @@ message WorkspaceRunDiagnostics {
   map<string, uint64> resource_maxima = 9;
   WorkspaceRunDiagnosticLocations locations = 10;
   WorkspaceRunStackFrames stack_frames = 11;
+  WorkspaceRunResourceTimeline resource_timeline = 12;
+}
+
+message WorkspaceRunResourceTimeline {
+  repeated WorkspaceRunResourcePoint points = 1;
+  bool limited = 2;
+}
+
+message WorkspaceRunResourcePoint {
+  uint32 elapsed_ms = 1;
+  uint64 cpu_usage_usec = 2;
+  uint64 memory_current_bytes = 3;
 }
 
 message WorkspaceRunDiagnosticLocations {

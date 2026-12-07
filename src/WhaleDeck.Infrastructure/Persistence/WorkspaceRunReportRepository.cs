@@ -144,6 +144,7 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureDiagnosticLocations')::boolean, false) = {claim.Execution.Command.CaptureDiagnosticLocations}
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureStackFrames')::boolean, false) = {claim.Execution.Command.CaptureStackFrames}
               AND COALESCE((run.snapshot_json -> 'command' ->> 'captureDependencyLocks')::boolean, false) = {claim.Execution.Command.CaptureDependencyLocks}
+              AND COALESCE((run.snapshot_json -> 'command' ->> 'captureResourceTimeline')::boolean, false) = {claim.Execution.Command.CaptureResourceTimeline}
               AND run.snapshot_json -> 'command' -> 'sourceBaseline' IS NOT DISTINCT FROM CAST({baseline} AS jsonb)
               AND job.job_type = {WorkspaceRunJobBinding.JobType} AND job.resource_id = run.workspace_id
               AND job.actor_subject = {report.ActorSubject}

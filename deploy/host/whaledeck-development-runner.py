@@ -49,7 +49,9 @@ REPORT_SLOT_MAX_ENTRIES = 1024
 REPORT_SLOT = '/tmp/whaledeck-results'
 DIAGNOSTICS = 'diagnostics.json'
 DIAGNOSTIC_SCAN_LIMIT = 1024 * 1024
-RECEIPT_LIMIT = 16384
+RECEIPT_LIMIT = 32768
+RESOURCE_TIMELINE_LIMIT = 64
+RESOURCE_TIMELINE_MAX_MS = 3610000
 MAX_EXACT_NUMBER = 9007199254740991
 DIAGNOSTIC_ERROR_CODE = re.compile(rb'(?:MSB|CS|NETSDK|NU|VSTEST)[0-9]{4,5}')
 DIAGNOSTIC_LOCATION_LIMIT = 8
@@ -157,7 +159,7 @@ def enforce_staging_quota():
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
     expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
     for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations', 'captureStackFrames',
-                   'captureDependencyLocks'):
+                   'captureDependencyLocks', 'captureResourceTimeline'):
         if option in request:
             expected.add(option)
             if request[option] is not True:
@@ -201,6 +203,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if request.get('captureDiagnosticLocations') and (not request.get('captureDiagnostics') or selected != 'dotnet'):
         refuse('REQUEST_INVALID')
     if request.get('captureDependencyLocks') and not request.get('captureSource'):
+        refuse('REQUEST_INVALID')
+    if request.get('captureResourceTimeline') and not request.get('captureDiagnostics'):
         refuse('REQUEST_INVALID')
     if selected == 'python' and report_spec(request) is None:
         refuse('REQUEST_INVALID')
@@ -541,7 +545,8 @@ def safe_report_path(path):
 class ExecutionDiagnostics:
     """Untrusted output is scanned in memory; no arbitrary text is retained."""
 
-    def __init__(self, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet'):
+    def __init__(self, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet',
+                 capture_resource_timeline=False):
         self.capture_locations = capture_locations
         self.capture_stack_frames = capture_stack_frames
         self.stack_runtime = stack_runtime
@@ -558,6 +563,10 @@ class ExecutionDiagnostics:
         self.categories = set()
         self.resources = {}
         self.samples = 0
+        self.timeline = [] if capture_resource_timeline else None
+        self.latest_point = None
+        self.timeline_interval_ms = 200
+        self.timeline_limited = False
 
     def consume(self, block):
         self.output_bytes += len(block)
@@ -668,43 +677,78 @@ class ExecutionDiagnostics:
         except (OSError, driver.files.Rejected):
             return
 
-    def sample(self, group):
+    @staticmethod
+    def read_resource(path):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+            try:
+                raw = os.read(fd, 4097)
+                return raw if len(raw) <= 4096 else b''
+            finally:
+                os.close(fd)
+        except OSError:
+            return b''
+
+    @staticmethod
+    def resource_value(raw):
+        return int(raw) if raw.isdigit() and len(raw) <= 20 and int(raw) <= MAX_EXACT_NUMBER else None
+
+    def sample(self, group, elapsed_ms=None):
         if group is None:
             return
-        observed = False
+        observed = {}
         for filename, fields in DIAGNOSTIC_RESOURCE_FIELDS.items():
-            try:
-                fd = os.open(group / filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-                try:
-                    raw = os.read(fd, 4097)
-                finally:
-                    os.close(fd)
-            except OSError:
-                continue
-            if len(raw) > 4096:
-                continue
+            raw = self.read_resource(group / filename)
             lines = [(b'bytes', raw.strip())] if filename == 'memory.peak' else [line.split() for line in raw.splitlines()]
             for parts in lines:
                 if len(parts) != 2:
                     continue
                 key, value = parts
                 key = key.decode('ascii', errors='replace')
-                if key not in fields or not value.isdigit() or len(value) > 20 or int(value) > MAX_EXACT_NUMBER:
+                number = self.resource_value(value)
+                if key not in fields or number is None:
                     continue
                 name = filename + ':' + key
-                self.resources[name] = max(self.resources.get(name, 0), int(value))
-                observed = True
-        self.samples += int(observed)
+                observed[name] = number
+                self.resources[name] = max(self.resources.get(name, 0), number)
+        self.samples += int(bool(observed))
+        if self.timeline is not None and elapsed_ms is not None and 0 <= elapsed_ms <= RESOURCE_TIMELINE_MAX_MS:
+            cpu = observed.get('cpu.stat:usage_usec')
+            memory = self.resource_value(self.read_resource(group / 'memory.current').strip())
+            if cpu is not None and memory is not None:
+                self.timeline_sample(elapsed_ms, cpu, memory)
+
+    def timeline_sample(self, elapsed_ms, cpu, memory):
+        if self.latest_point and (elapsed_ms <= self.latest_point['elapsedMs'] or cpu < self.latest_point['cpuUsageUsec']):
+            return
+        point = {'elapsedMs': elapsed_ms, 'cpuUsageUsec': cpu, 'memoryCurrentBytes': memory}
+        self.latest_point = point
+        if self.timeline and elapsed_ms - self.timeline[-1]['elapsedMs'] < self.timeline_interval_ms:
+            return
+        if len(self.timeline) == RESOURCE_TIMELINE_LIMIT:
+            self.timeline = self.timeline[::2]
+            self.timeline_interval_ms *= 2
+            self.timeline_limited = True
+        self.timeline.append(point)
 
     def summary(self):
-        return {'outputBytes': self.output_bytes, 'scannedBytes': self.scanned_bytes,
-                'scanLimitBytes': DIAGNOSTIC_SCAN_LIMIT, 'scanLimited': self.output_bytes > self.scanned_bytes,
-                'untrustedErrorCodes': sorted(self.codes), 'errorCodesLimited': self.codes_limited,
-                'untrustedCategories': sorted(self.categories),
-                'resourceSamples': self.samples, 'resourceMaxima': self.resources}
+        summary = {'outputBytes': self.output_bytes, 'scannedBytes': self.scanned_bytes,
+                   'scanLimitBytes': DIAGNOSTIC_SCAN_LIMIT, 'scanLimited': self.output_bytes > self.scanned_bytes,
+                   'untrustedErrorCodes': sorted(self.codes), 'errorCodesLimited': self.codes_limited,
+                   'untrustedCategories': sorted(self.categories),
+                   'resourceSamples': self.samples, 'resourceMaxima': self.resources}
+        if self.timeline is not None:
+            points = self.timeline
+            limited = self.timeline_limited
+            if points and points[-1] != self.latest_point:
+                limited = limited or len(points) == RESOURCE_TIMELINE_LIMIT
+                points = [*points[:RESOURCE_TIMELINE_LIMIT - 1], self.latest_point]
+            summary['resourceTimeline'] = {'points': points, 'limited': limited}
+        return summary
 
 
-def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet'):
+def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet',
+                              capture_resource_timeline=False):
     if not isinstance(value, dict):
         return False
     expected = {
@@ -714,6 +758,8 @@ def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_f
         expected.add('locations')
     if capture_stack_frames:
         expected.add('stackFrames')
+    if capture_resource_timeline:
+        expected.add('resourceTimeline')
     if set(value) != expected:
         return False
     if capture_locations and not valid_diagnostic_locations(value['locations']):
@@ -743,7 +789,28 @@ def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_f
         and count(samples, 20000) and isinstance(maxima, dict)
         and bool(samples) == bool(maxima)
         and all(key in DIAGNOSTIC_RESOURCES and count(amount, MAX_EXACT_NUMBER) for key, amount in maxima.items())
+        and (not capture_resource_timeline or valid_resource_timeline(value['resourceTimeline'], samples, maxima))
     )
+
+
+def valid_resource_timeline(value, samples, maxima):
+    if not isinstance(value, dict) or set(value) != {'points', 'limited'} or type(value['limited']) is not bool:
+        return False
+    points = value['points']
+    if (not isinstance(points, list) or len(points) > min(samples, RESOURCE_TIMELINE_LIMIT)
+            or not points and value['limited']):
+        return False
+    last_ms, last_cpu = -1, 0
+    maximum_cpu = maxima.get('cpu.stat:usage_usec', -1)
+    for point in points:
+        if (not isinstance(point, dict) or set(point) != {'elapsedMs', 'cpuUsageUsec', 'memoryCurrentBytes'}
+                or any(type(field) is not int for field in point.values())
+                or not last_ms < point['elapsedMs'] <= RESOURCE_TIMELINE_MAX_MS
+                or not last_cpu <= point['cpuUsageUsec'] <= maximum_cpu
+                or not 0 <= point['memoryCurrentBytes'] <= MAX_EXACT_NUMBER):
+            return False
+        last_ms, last_cpu = point['elapsedMs'], point['cpuUsageUsec']
+    return True
 
 
 def valid_diagnostic_locations(value):
@@ -793,12 +860,13 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
         os.set_blocking(process.stdout.fileno(), False)
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
-            end, next_sample = time.monotonic() + deadline, 0
+            started = time.monotonic()
+            end, next_sample = started + deadline, 0
             ready_until = min(end, time.monotonic() + 20)
             while selector.get_map() or process.poll() is None:
                 now = time.monotonic()
                 if now >= next_sample:
-                    diagnostics.sample(group)
+                    diagnostics.sample(group, int((now - started) * 1000))
                     next_sample = now + 0.2
                     if readiness is not None and process.poll() is None:
                         cgroup = str(group).removeprefix('/sys/fs/cgroup')
@@ -816,7 +884,10 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
                         diagnostics.consume(block)
                     else:
                         selector.unregister(key.fileobj)
-            return subprocess.CompletedProcess(argv, process.wait(timeout=max(0.01, end - time.monotonic())))
+            code = process.wait(timeout=max(0.01, end - time.monotonic()))
+            if diagnostics.timeline is not None:
+                diagnostics.sample(group, int((time.monotonic() - started) * 1000))
+            return subprocess.CompletedProcess(argv, code)
     finally:
         process.stdout.close()
         if process.poll() is None:
@@ -906,12 +977,13 @@ def observation_options(request):
             'capture_locations': request.get('captureDiagnosticLocations', False),
             'capture_stack_frames': request.get('captureStackFrames', False),
             'capture_dependency_locks': request.get('captureDependencyLocks', False),
+            'capture_resource_timeline': request.get('captureResourceTimeline', False),
             'stack_runtime': request['runtime']}
 
 
 def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
                     capture_locations=False, capture_stack_frames=False, capture_dependency_locks=False,
-                    stack_runtime='dotnet'):
+                    stack_runtime='dotnet', capture_resource_timeline=False):
     try:
         result = driver.read_json(directory, RESULT, RECEIPT_LIMIT)
     except FileNotFoundError:
@@ -931,7 +1003,7 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
     if 'diagnostics' in result and capture_diagnostics:
         if state not in ('Succeeded', 'Failed', 'TimedOut') or not valid_diagnostics_summary(
                 result['diagnostics'], capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,
-                stack_runtime=stack_runtime):
+                stack_runtime=stack_runtime, capture_resource_timeline=capture_resource_timeline):
             refuse('RECEIPT_INVALID')
         expected.add('diagnostics')
     if (set(result) != expected
@@ -1203,7 +1275,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             if cgroup_parent:
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
             diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,
-                                               stack_runtime=request['runtime'])
+                                               stack_runtime=request['runtime'],
+                                               capture_resource_timeline=options['capture_resource_timeline'])
             with contextlib.ExitStack() as execution:
                 readiness = None
                 if ide is not None:

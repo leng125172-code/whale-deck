@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElCard, ElMessage } from 'element-plus'
+import WorkspaceResourceTrend from '@/components/WorkspaceResourceTrend.vue'
 import { ApiError } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { copyText } from '@/services/clipboard'
@@ -327,6 +328,10 @@ const coverageLabel = (metric: { covered: number; total: number } | null) =>
           <p v-if="diagnostics.errorCodesLimited">错误代码列表已截断。</p>
           <p v-if="diagnostics.locations?.limited">诊断位置候选已截断。</p>
           <p v-if="diagnostics.stackFrames?.limited">异常栈位置候选已截断。</p>
+          <WorkspaceResourceTrend
+            v-if="diagnostics.resourceTimeline"
+            :timeline="diagnostics.resourceTimeline"
+          />
           <p v-if="report.outcome === 'TimedOut'">以上为超时前已采集的观测。</p>
         </template>
         <p v-else>没有可用的诊断观测。</p>

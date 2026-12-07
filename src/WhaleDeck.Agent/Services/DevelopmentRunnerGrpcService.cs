@@ -206,7 +206,8 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
     {
         var hasLocations = source.TryGetProperty("locations", out var locations);
         var hasStackFrames = source.TryGetProperty("stackFrames", out var stackFrames);
-        if (source.EnumerateObject().Count() != 9 + (hasLocations ? 1 : 0) + (hasStackFrames ? 1 : 0))
+        var hasTimeline = source.TryGetProperty("resourceTimeline", out var timeline);
+        if (source.EnumerateObject().Count() != 9 + (hasLocations ? 1 : 0) + (hasStackFrames ? 1 : 0) + (hasTimeline ? 1 : 0))
             throw new JsonException();
         var result = new WorkspaceRunDiagnostics
         {
@@ -223,6 +224,21 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             .Select(item => item.GetString() ?? throw new JsonException()));
         foreach (var item in source.GetProperty("resourceMaxima").EnumerateObject())
             result.ResourceMaxima.Add(item.Name, item.Value.GetUInt64());
+        if (hasTimeline)
+        {
+            if (timeline.EnumerateObject().Count() != 2) throw new JsonException();
+            result.ResourceTimeline = new() { Limited = timeline.GetProperty("limited").GetBoolean() };
+            foreach (var item in timeline.GetProperty("points").EnumerateArray())
+            {
+                if (item.EnumerateObject().Count() != 3) throw new JsonException();
+                result.ResourceTimeline.Points.Add(new WorkspaceRunResourcePoint
+                {
+                    ElapsedMs = item.GetProperty("elapsedMs").GetUInt32(),
+                    CpuUsageUsec = item.GetProperty("cpuUsageUsec").GetUInt64(),
+                    MemoryCurrentBytes = item.GetProperty("memoryCurrentBytes").GetUInt64()
+                });
+            }
+        }
         if (hasLocations)
         {
             if (locations.EnumerateObject().Count() != 2) throw new JsonException();

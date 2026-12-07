@@ -367,6 +367,50 @@ public sealed class DevelopmentRunnerRpcTests
     }
 
     [Fact]
+    public void ResourceTimelineIsBoundToTheRunAndRejectsInvalidCounters()
+    {
+        var request = new WorkspaceRunRequest
+        {
+            RunId = Guid.NewGuid().ToString("N"), Storage = new(), CaptureDiagnostics = true, CaptureResourceTimeline = true
+        };
+        string Reply(uint endMs = 450, ulong endCpu = 65000, int length = 2)
+        {
+            var points = Enumerable.Range(0, length).Select(index => new
+            {
+                elapsedMs = index == 0 ? 0u : endMs + (uint)index - 1,
+                cpuUsageUsec = index == 0 ? 12000ul : endCpu,
+                memoryCurrentBytes = 89000ul
+            }).ToArray();
+            return JsonSerializer.Serialize(new
+            {
+                runId = request.RunId, requestSha256 = new string('a', 64),
+                inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+                status = "TimedOut", runtimeExitCode = (int?)null,
+                diagnostics = new
+                {
+                    outputBytes = 0, scannedBytes = 0, scanLimitBytes = 1_048_576, scanLimited = false,
+                    untrustedErrorCodes = Array.Empty<string>(), errorCodesLimited = false,
+                    untrustedCategories = Array.Empty<string>(), resourceSamples = 80,
+                    resourceMaxima = new Dictionary<string, ulong> { ["cpu.stat:usage_usec"] = 65000 },
+                    resourceTimeline = new { points, limited = false }
+                }
+            });
+        }
+
+        Assert.Contains("captureResourceTimeline", DevelopmentRunnerBinding.HostInput(request));
+        var received = DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()).Diagnostics.ResourceTimeline;
+        Assert.Equal(450u, received.Points[1].ElapsedMs);
+        Assert.Equal(65000ul, received.Points[1].CpuUsageUsec);
+        Assert.Equal(89000ul, received.Points[1].MemoryCurrentBytes);
+        foreach (var invalid in new[] { Reply(endMs: 0), Reply(endCpu: 1), Reply(endCpu: 65001), Reply(length: 65) })
+            Assert.Equal(StatusCode.DataLoss,
+                Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, invalid)).StatusCode);
+        request.CaptureResourceTimeline = false;
+        Assert.DoesNotContain("captureResourceTimeline", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply()));
+    }
+
+    [Fact]
     public void DiagnosticLocationsAreBoundToTheRequestAndValidated()
     {
         var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",

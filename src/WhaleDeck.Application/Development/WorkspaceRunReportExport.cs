@@ -184,6 +184,18 @@ public static class WorkspaceRunReportExport
                 }
                 Field(output, "资源采样次数", observed.ResourceSamples > 0 ? Number(observed.ResourceSamples) : null);
                 foreach (var metric in observed.ResourceMaxima) Field(output, "资源采样最大值 " + Code(metric.Key), Number(metric.Value));
+                if (observed.ResourceTimeline is { } timeline)
+                {
+                    if (timeline.Points.IsEmpty)
+                        output.Append("\n没有可用的资源时序采样。\n");
+                    else
+                    {
+                        if (timeline.Limited) output.Append("\n资源时序已降低采样密度。\n");
+                        output.Append("\n| 经过时间（毫秒） | 累计 CPU 时间（微秒） | 当前内存（字节） |\n| --- | --- | --- |\n");
+                        foreach (var point in timeline.Points)
+                            output.Append(FormattableString.Invariant($"| {point.ElapsedMs} | {point.CpuUsageUsec} | {point.MemoryCurrentBytes} |\n"));
+                    }
+                }
             }
             else
                 Field(output, "诊断观测", null);

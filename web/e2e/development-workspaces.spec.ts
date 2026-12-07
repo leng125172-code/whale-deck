@@ -933,7 +933,9 @@ test('guards the workspace and verifies delegated report downloads on a narrow v
   await expect(page.getByText('运行结论')).toHaveCount(0)
 })
 
-test('shows coverage for a failed run and distinguishes an absent collector', async ({ page }) => {
+test('shows coverage and resource trends for a failed run and distinguishes an absent collector', async ({
+  page,
+}, info) => {
   const state = await fixture(page)
   state.reportJson = JSON.stringify({
     ...report,
@@ -988,7 +990,17 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
   await expect(page.getByText('CS0103', { exact: true })).toBeVisible()
   await expect(page.getByText('达到扫描上限（1048576 字节）。')).toBeVisible()
   await expect(page.getByText('123456', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '运行资源趋势' })).toHaveCount(0)
   const present = JSON.parse(state.reportJson)
+  present.diagnostics.observations.resourceSamples = 4
+  present.diagnostics.observations.resourceTimeline = {
+    points: [
+      { elapsedMs: 0, cpuUsageUsec: 10000, memoryCurrentBytes: 150000000 },
+      { elapsedMs: 225, cpuUsageUsec: 100000, memoryCurrentBytes: 275000000 },
+      { elapsedMs: 1100, cpuUsageUsec: 600000, memoryCurrentBytes: 210000000 },
+    ],
+    limited: true,
+  }
   present.diagnostics.observations.locations = {
     items: [{ file: 'src/源码.cs', line: 21, column: 4, code: 'CS0103' }],
     limited: true,
@@ -1019,6 +1031,13 @@ test('shows coverage for a failed run and distinguishes an absent collector', as
     'tests/Caller.mjs:2:9',
   ])
   await expect(page.getByText('异常栈位置候选已截断。')).toBeVisible()
+  const timeline = page.getByRole('region', { name: '运行资源趋势' })
+  await expect(timeline.getByRole('img', { name: /1\.1 秒.*毫核/ })).toBeVisible()
+  await expect(timeline.getByRole('img', { name: /1\.1 秒.*MiB/ })).toBeVisible()
+  await expect(timeline.getByText(/长任务保留了间隔较大的采样点/)).toBeVisible()
+  await timeline.getByText('采样明细（3 个）').click()
+  await expect(timeline.getByRole('cell', { name: '600000', exact: true })).toBeVisible()
+  await timeline.screenshot({ path: info.outputPath('workspace-resource-timeline.png') })
   present.diagnostics.observations = null
   state.reportJson = JSON.stringify(present)
   await page.reload()

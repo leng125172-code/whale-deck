@@ -9,17 +9,28 @@ const props = withDefaults(
     series: TelemetrySeries[]
     unit: string
     window?: TelemetryWindow
+    elapsedMs?: number[]
   }>(),
   { window: 'live' },
 )
-const axis = computed(
-  () =>
-    ({
-      live: ['6 分钟前', '3 分钟前', '现在'],
-      '1h': ['1 小时前', '30 分钟前', '现在'],
-      '24h': ['24 小时前', '12 小时前', '现在'],
-      '7d': ['7 天前', '3.5 天前', '现在'],
-    })[props.window],
+const duration = computed(() => {
+  const samples = props.elapsedMs
+  return samples?.[samples.length - 1] ?? 0
+})
+const axis = computed(() =>
+  props.elapsedMs
+    ? ['0 秒', formatElapsed(duration.value / 2), formatElapsed(duration.value)]
+    : {
+        live: ['6 分钟前', '3 分钟前', '现在'],
+        '1h': ['1 小时前', '30 分钟前', '现在'],
+        '24h': ['24 小时前', '12 小时前', '现在'],
+        '7d': ['7 天前', '3.5 天前', '现在'],
+      }[props.window],
+)
+const description = computed(() =>
+  props.elapsedMs
+    ? `运行后 ${axis.value[0]}至 ${axis.value[2]}的资源趋势，单位 ${props.unit}`
+    : `${axis.value[0]}至现在的监控趋势，每 6 秒刷新，缺失数据留空，单位 ${props.unit}`,
 )
 
 const chartId = useId().replace(/:/g, '')
@@ -62,7 +73,10 @@ const gridLines = computed(() =>
 )
 
 function point(value: number, index: number) {
-  const x = plot.value.left + (index / Math.max(1, props.labels.length - 1)) * plot.value.width
+  const position = props.elapsedMs
+    ? (props.elapsedMs[index] ?? 0) / Math.max(1, duration.value)
+    : index / Math.max(1, props.labels.length - 1)
+  const x = plot.value.left + position * plot.value.width
   const y = plot.value.top + plot.value.height - (value / maximum.value) * plot.value.height
   return { x, y }
 }
@@ -95,15 +109,14 @@ function formatTick(value: number) {
   if (value >= 10) return value.toFixed(0)
   return value.toFixed(1)
 }
+
+function formatElapsed(ms: number) {
+  return `${Number((ms / 1000).toFixed(2))} 秒`
+}
 </script>
 
 <template>
-  <div
-    ref="root"
-    class="telemetry-chart"
-    role="img"
-    :aria-label="`${axis[0]}至现在的监控趋势，每 6 秒刷新，缺失数据留空，单位 ${unit}`"
-  >
+  <div ref="root" class="telemetry-chart" role="img" :aria-label="description">
     <svg :viewBox="`0 0 ${width} 224`" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient

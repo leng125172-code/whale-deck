@@ -27,7 +27,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             (input.Runtime == "dotnet" || tests && input.Runtime is "node" or "python") &&
                 DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime),
             reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps),
-            input is { Runtime: "python", Task: "test" } && DevelopmentRunnerBinding.SupportsPythonTests(caps));
+            input is { Runtime: "python", Task: "test" } && DevelopmentRunnerBinding.SupportsPythonTests(caps),
+            reports && DevelopmentRunnerBinding.SupportsResourceTimeline(caps));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
@@ -44,6 +45,9 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
 
     public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsDiagnostics, token);
+
+    public Task<bool> SupportsResourceTimelineAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsResourceTimeline, token);
 
     public Task<bool> SupportsSourceAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSource, token);
@@ -114,6 +118,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             request.CaptureDependencyLocks && !DevelopmentRunnerBinding.SupportsDependencyLocks(caps) ||
             request.Runtime == "python" && !DevelopmentRunnerBinding.SupportsPythonTests(caps) ||
             request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
+            request.CaptureResourceTimeline && !DevelopmentRunnerBinding.SupportsResourceTimeline(caps) ||
             request.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, request.Runtime) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
@@ -161,7 +166,11 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
                 diagnostics.StackFrames is { } frames ? new(
                     [.. frames.Items.Select(item => new WorkspaceRunnerStackFrame(item.File, (int)item.Line,
                         item.HasColumn ? (int)item.Column : null))],
-                    frames.Limited) : null) : null);
+                    frames.Limited) : null,
+                diagnostics.ResourceTimeline is { } timeline ? new(
+                    [.. timeline.Points.Select(item => new WorkspaceResourcePoint((int)item.ElapsedMs,
+                        (long)item.CpuUsageUsec, (long)item.MemoryCurrentBytes))],
+                    timeline.Limited) : null) : null);
     }
 
     private static WorkspaceRunRequest CreateWorkspaceRunRequest(TerminalActor actor, WorkspaceDefinition workspace,
@@ -189,7 +198,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             CaptureDiagnostics = command.CaptureDiagnostics,
             CaptureDiagnosticLocations = command.CaptureDiagnosticLocations,
             CaptureStackFrames = command.CaptureStackFrames,
-            CaptureDependencyLocks = command.CaptureDependencyLocks
+            CaptureDependencyLocks = command.CaptureDependencyLocks,
+            CaptureResourceTimeline = command.CaptureResourceTimeline
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))

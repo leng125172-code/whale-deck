@@ -16,7 +16,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     public Task<WorkspaceRunView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid key,
         WorkspaceRunInput input, CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
         bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false, bool captureDiagnostics = false,
-        bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false) =>
+        bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
+        bool captureResourceTimeline = false) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
@@ -62,7 +63,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             SnapshotJson = JsonSerializer.Serialize(new Snapshot(workspace,
                 WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays,
                     useSharedBudget, useTrxBundle, useCoverage, captureSource, sourceBaseline,
-                    captureDiagnostics, captureDiagnosticLocations, captureStackFrames, captureDependencyLocks)), Json),
+                    captureDiagnostics, captureDiagnosticLocations, captureStackFrames, captureDependencyLocks, captureResourceTimeline)), Json),
             LoginBinding = actor.LoginBinding, AvailableAtUtc = now
         };
         db.OperationJobs.Add(job);

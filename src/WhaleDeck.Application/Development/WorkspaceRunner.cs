@@ -12,7 +12,8 @@ public sealed record WorkspaceRunCommand(Guid RunId, string Runtime, string[] Ar
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnostics = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnosticLocations = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureStackFrames = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDependencyLocks = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDependencyLocks = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureResourceTimeline = false);
 public sealed record WorkspaceRunSourceBaseline(string Fingerprint, string? GitCommit);
 public sealed record WorkspaceRunnerSourceSnapshot(string Fingerprint, bool? ChangedDuringRun,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceDependencyLocks? DependencyLocks = null);
@@ -22,7 +23,10 @@ public sealed record WorkspaceRunnerDiagnostics(long OutputBytes, int ScannedByt
     bool ScanLimited, ImmutableArray<string> UntrustedErrorCodes, bool ErrorCodesLimited,
     ImmutableArray<string> UntrustedCategories, int ResourceSamples, ImmutableSortedDictionary<string, long> ResourceMaxima,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRunnerDiagnosticLocations? Locations = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRunnerStackFrames? StackFrames = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRunnerStackFrames? StackFrames = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceResourceTimeline? ResourceTimeline = null);
+public sealed record WorkspaceResourceTimeline(ImmutableArray<WorkspaceResourcePoint> Points, bool Limited);
+public sealed record WorkspaceResourcePoint(int ElapsedMs, long CpuUsageUsec, long MemoryCurrentBytes);
 public sealed record WorkspaceRunnerDiagnosticLocations(ImmutableArray<WorkspaceRunnerDiagnosticLocation> Items, bool Limited);
 public sealed record WorkspaceRunnerDiagnosticLocation(string File, int Line, int Column, string Code);
 public sealed record WorkspaceRunnerStackFrames(ImmutableArray<WorkspaceRunnerStackFrame> Items, bool Limited);
@@ -40,7 +44,8 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 }
 
 public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
-    bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false, bool PythonTests = false);
+    bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false, bool PythonTests = false,
+    bool ResourceTimeline = false);
 
 public interface IWorkspaceRunnerGateway
 {
@@ -61,7 +66,8 @@ public interface IWorkspaceRunnerGateway
         };
         var dependencyLocks = source && await SupportsDependencyLocksAsync(token);
         var pythonTests = input is { Runtime: "python", Task: "test" } && await SupportsPythonTestsAsync(token);
-        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks, pythonTests);
+        var resourceTimeline = diagnostics && await SupportsResourceTimelineAsync(token);
+        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks, pythonTests, resourceTimeline);
     }
 
 
@@ -71,6 +77,7 @@ public interface IWorkspaceRunnerGateway
     Task<bool> SupportsPythonStackFramesAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsResourceTimelineAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsPythonTestsAsync(CancellationToken token) => Task.FromResult(false);

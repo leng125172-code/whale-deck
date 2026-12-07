@@ -181,6 +181,34 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(runner.valid_diagnostics_summary(summary, capture_stack_frames=True, stack_runtime='node'))
         self.assertNotIn('synthetic failure', json.dumps(summary))
 
+    def test_resource_timeline_retains_first_and_latest_measured_points(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            group = Path(temporary)
+            diagnostics = runner.ExecutionDiagnostics(capture_resource_timeline=True)
+            for index in range(512):
+                (group / 'cpu.stat').write_text(f'usage_usec {index * 20000}\n')
+                (group / 'memory.current').write_text(f'{10000 + index * 8}\n')
+                diagnostics.sample(group, index * 201)
+            final_ms = 511 * 201 + 1
+            (group / 'cpu.stat').write_text('usage_usec 10500000\n')
+            (group / 'memory.current').write_text('9932\n')
+            diagnostics.sample(group, final_ms)
+            (group / 'memory.current').unlink()
+            diagnostics.sample(group, final_ms + 200)
+            summary = diagnostics.summary()
+            series = summary['resourceTimeline']
+            self.assertTrue(series['limited'])
+            self.assertLessEqual(len(series['points']), runner.RESOURCE_TIMELINE_LIMIT)
+            self.assertEqual({'elapsedMs': 0, 'cpuUsageUsec': 0, 'memoryCurrentBytes': 10000}, series['points'][0])
+            self.assertEqual({'elapsedMs': final_ms, 'cpuUsageUsec': 10500000, 'memoryCurrentBytes': 9932}, series['points'][-1])
+            self.assertTrue(runner.valid_diagnostics_summary(summary, capture_resource_timeline=True))
+            self.assertFalse(runner.valid_diagnostics_summary(summary))
+            series['points'][-1]['cpuUsageUsec'] = 1
+            self.assertFalse(runner.valid_diagnostics_summary(summary, capture_resource_timeline=True))
+            legacy = runner.ExecutionDiagnostics()
+            legacy.sample(group, 0)
+            self.assertNotIn('resourceTimeline', legacy.summary())
+
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:
             work = Path(parent) / 'work'

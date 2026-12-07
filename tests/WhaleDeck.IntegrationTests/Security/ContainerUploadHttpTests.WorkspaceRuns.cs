@@ -338,6 +338,16 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal(2_000_000, observed.GetProperty("outputBytes").GetInt64());
             Assert.True(observed.GetProperty("scanLimited").GetBoolean());
             Assert.Equal(123456, observed.GetProperty("resourceMaxima").GetProperty("memory.peak:bytes").GetInt64());
+            var resources = observed.GetProperty("resourceTimeline");
+            Assert.False(resources.GetProperty("limited").GetBoolean());
+            Assert.Collection(resources.GetProperty("points").EnumerateArray(),
+                first => Assert.Equal(0, first.GetProperty("elapsedMs").GetInt32()),
+                last =>
+                {
+                    Assert.Equal(220, last.GetProperty("elapsedMs").GetInt32());
+                    Assert.Equal(50000, last.GetProperty("cpuUsageUsec").GetInt64());
+                    Assert.Equal(90000, last.GetProperty("memoryCurrentBytes").GetInt64());
+                });
             Assert.Equal("CS0103", observed.GetProperty("untrustedErrorCodes")[0].GetString());
             if (runtime == "dotnet")
             {
@@ -415,6 +425,7 @@ public sealed partial class ContainerUploadHttpTests
             else if (runtime == "node") Assert.Contains("src/测试.mjs:7:12", markdown);
             else Assert.Contains("tests/示例 case.py:17", markdown);
             Assert.DoesNotContain("coverage-fixture-private", markdown);
+            Assert.Contains("| 220 | 50000 | 90000 |", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
             using var wrongWorkspace = await admin.GetAsync(
@@ -450,6 +461,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-dependency-locks-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-python-pytest-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-python-stack-frames-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-resource-timeline-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -557,6 +569,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
+        public Task<bool> SupportsResourceTimelineAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
 
         public Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(DependencyLocksEnabled);
@@ -616,14 +630,16 @@ public sealed partial class ContainerUploadHttpTests
                         ? new([new("前端/pnpm-lock.yaml", new string('e', 64))], false) : null) : null,
                     command.CaptureDiagnostics && !OmitDiagnostics
                         ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
-                            ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456),
+                            ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456)
+                                .Add("cpu.stat:usage_usec", 50000),
                             command.CaptureDiagnosticLocations ? new([new("src/源码.cs", 21, 4, "CS0103")], false) : null,
                             command.CaptureStackFrames ? new(command.Runtime switch
                             {
                                 "dotnet" => [new("src/Case.cs", 10)],
                                 "python" => [new("tests/示例 case.py", 17)],
                                 _ => [new("src/测试.mjs", 7, 12)]
-                            }, false) : null)
+                            }, false) : null,
+                            command.CaptureResourceTimeline ? new([new(0, 0, 40000), new(220, 50000, 90000)], false) : null)
                         : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 

@@ -90,6 +90,7 @@ public sealed partial class AgentGateway
             run.CaptureDependencyLocks && !DevelopmentRunnerBinding.SupportsDependencyLocks(caps) ||
             run.Runtime == "python" && !DevelopmentRunnerBinding.SupportsPythonTests(caps) ||
             run.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
+            run.CaptureResourceTimeline && !DevelopmentRunnerBinding.SupportsResourceTimeline(caps) ||
             run.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             run.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, run.Runtime))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);

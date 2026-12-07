@@ -27,6 +27,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint DependencyLocksProtocolMinor = 91;
     public const uint PythonTestsProtocolMinor = 92;
     public const uint PythonStackFramesProtocolMinor = 93;
+    public const uint ResourceTimelineProtocolMinor = 94;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -44,6 +45,7 @@ public static partial class DevelopmentRunnerBinding
     public const string DependencyLocksCapability = "development.run.dependency-locks";
     public const string PythonTestsCapability = "development.run.python-tests";
     public const string PythonStackFramesCapability = "development.run.python-stack-frames";
+    public const string ResourceTimelineCapability = "development.run.resource-timeline";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -127,6 +129,9 @@ public static partial class DevelopmentRunnerBinding
     public static bool SupportsDiagnostics(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
         value.ProtocolMinor >= DiagnosticsProtocolMinor && value.Capabilities.Contains(DiagnosticsCapability);
 
+    public static bool SupportsResourceTimeline(CapabilitiesResponse value) => SupportsDiagnostics(value) &&
+        value.ProtocolMinor >= ResourceTimelineProtocolMinor && value.Capabilities.Contains(ResourceTimelineCapability);
+
     public static bool SupportsSource(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
         value.ProtocolMinor >= SourceProtocolMinor && value.Capabilities.Contains(SourceCapability);
 
@@ -178,6 +183,7 @@ public static partial class DevelopmentRunnerBinding
             request.Argv.Sum(arg => Encoding.UTF8.GetByteCount(arg) + 1) > 16384 ||
             request.CaptureStackFrames && !ValidStackFrameRequest(request) ||
             request.CaptureDependencyLocks && !request.CaptureSource ||
+            request.CaptureResourceTimeline && !request.CaptureDiagnostics ||
             request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
             request.Runtime == "python" && ReportFormat(request) is null ||
             (request.CaptureSource || request.CaptureDiagnostics) && ReportFormat(request) is null &&
@@ -211,7 +217,8 @@ public static partial class DevelopmentRunnerBinding
         captureDiagnostics = request.CaptureDiagnostics ? true : (bool?)null,
         captureDiagnosticLocations = request.CaptureDiagnosticLocations ? true : (bool?)null,
         captureStackFrames = request.CaptureStackFrames ? true : (bool?)null,
-        captureDependencyLocks = request.CaptureDependencyLocks ? true : (bool?)null
+        captureDependencyLocks = request.CaptureDependencyLocks ? true : (bool?)null,
+        captureResourceTimeline = request.CaptureResourceTimeline ? true : (bool?)null
     }, HostRequestJson);
 
     public static string HostInput(WorkspaceTestArtifactRequest request)
@@ -256,7 +263,7 @@ public static partial class DevelopmentRunnerBinding
         (receipt.Diagnostics is null || request.CaptureDiagnostics &&
             receipt.Status is "Succeeded" or "Failed" or "TimedOut" &&
             DevelopmentRunDiagnosticsBinding.IsValid(receipt.Diagnostics, request.CaptureDiagnosticLocations,
-                request.CaptureStackFrames, request.Runtime == "node", request.Runtime == "python")) &&
+                request.CaptureStackFrames, request.Runtime == "node", request.Runtime == "python", request.CaptureResourceTimeline)) &&
         (receipt.Status switch
         {
             "Succeeded" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode == 0,
