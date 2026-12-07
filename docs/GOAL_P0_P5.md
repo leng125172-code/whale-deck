@@ -35,7 +35,7 @@
 
 ## 3. 当前证据与暂停恢复点
 
-2026-12-08，`79f445b8` 同提交 CI 13 项通过，标准工作站更新与后验均通过。六个组件和 HTTP 同源，11 个核心健康，8 个数据库依赖实例和既有数据保持。620 个 HTTP 样本无连接错误及超过 3 秒的响应。安装态 .NET 报告另行验收。见[工作站实装诊断摘要](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#工作站实装诊断摘要)。
+2026-12-08，`79f445b8` 同提交 CI 13 项通过，标准工作站更新与后验均通过。六个组件和 HTTP 同源，11 个核心健康，8 个数据库依赖实例和既有数据保持。620 个 HTTP 样本无连接错误及超过 3 秒的响应。真实 Authentik 与工作站 .NET 两项目验证 TRX 正反例、每次两份 Cobertura、cgroup 采样、源码差异和报告下载，普通用户拒绝，停用和临时身份清理完成。见[工作站实装诊断摘要](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#工作站实装诊断摘要)。
 
 2026-12-08，`aa5da96b` 增加编译诊断的工作树相对文件、行列与截断信息。实际签名 KVM 在 `.NET` 编译失败的回执读回八处 `CS1029`，真实 PostgreSQL/HTTP、Chrome、宿主测试和标准宿主发布校验通过。候选已推送 dev，继续同提交 CI、工作站报告与异常栈验收。见[编译诊断文件与坐标](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#编译诊断文件与坐标)。
 
