@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhaleDeck.Api.Security;
@@ -29,7 +30,20 @@ public sealed class WorkspaceSourceDiffsController(WorkspaceSourceDiffs diffs, T
 
     public sealed record MergePreviewQuery(string PlanSha256, string[] KeepLocal);
 
-    private async Task<ActionResult<T>> ReadAsync<T>(Func<TerminalLogin, Func<Task<TerminalActor>>, Task<T>> read)
+    [HttpPost("{importId:guid}/publish-merge"), Consumes("application/json"), RequestSizeLimit(26 * 1024)]
+    public async Task<ActionResult<WorkspaceSourceView>> PublishMerge(Guid workspaceId, Guid importId,
+        [FromBody] MergePublication input, CancellationToken token)
+    {
+        var result = await ReadAsync((login, refresh) => diffs.ConfirmMergeAsync(login.Actor, workspaceId, importId,
+            input.PlanSha256, new(input.MergeSha256, input.KeepLocal), refresh, token), publication: true);
+        return result.Result is { } problem ? problem :
+            AcceptedAtAction(nameof(WorkspaceSourcesController.Get), "WorkspaceSources", new { workspaceId, importId }, result.Value);
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record MergePublication(string PlanSha256, string MergeSha256, string[] KeepLocal);
+
+    private async Task<ActionResult<T>> ReadAsync<T>(Func<TerminalLogin, Func<Task<TerminalActor>>, Task<T>> read, bool publication = false)
     {
         var login = await identity.ReadAsync(HttpContext);
         try
@@ -38,13 +52,14 @@ public sealed class WorkspaceSourceDiffsController(WorkspaceSourceDiffs diffs, T
         }
         catch (WorkspaceSourceException error)
         {
-            var (status, code) = error.Failure switch
+            var (status, reason) = error.Failure switch
             {
-                WorkspaceSourceFailure.Conflict or WorkspaceSourceFailure.Missing => (409, "WORKSPACE_SOURCE_DIFF_CHANGED"),
-                WorkspaceSourceFailure.Rejected => (400, "WORKSPACE_SOURCE_DIFF_QUERY_INVALID"),
-                WorkspaceSourceFailure.Integrity => (502, "WORKSPACE_SOURCE_DIFF_INCOMPLETE"),
-                _ => (503, "WORKSPACE_SOURCE_DIFF_UNAVAILABLE")
+                WorkspaceSourceFailure.Conflict or WorkspaceSourceFailure.Missing => (409, "CHANGED"),
+                WorkspaceSourceFailure.Rejected => (400, publication ? "SELECTION_INVALID" : "QUERY_INVALID"),
+                WorkspaceSourceFailure.Integrity => (502, "INCOMPLETE"),
+                _ => (503, "UNAVAILABLE")
             };
+            var code = "WORKSPACE_SOURCE_" + (publication ? "MERGE_" : "DIFF_") + reason;
             return Problem(statusCode: status, extensions: new Dictionary<string, object?> { ["code"] = code });
         }
     }

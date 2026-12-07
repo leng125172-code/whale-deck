@@ -86,6 +86,14 @@ public sealed class DevelopmentSourceRpcTests
         Assert.NotEqual(DevelopmentSourceDiffBinding.Hash(request), DevelopmentSourceDiffBinding.Hash(publication));
         using var publicationInput = JsonDocument.Parse(DevelopmentSourceDiffBinding.HostInput(publication));
         Assert.Equal(publication.MergeSha256, publicationInput.RootElement.GetProperty("mergeSha256").GetString());
+        var recovery = publication.Clone();
+        recovery.RecoverOnly = true;
+        Assert.True(DevelopmentSourceDiffBinding.IsValidMergePublication(recovery));
+        Assert.NotEqual(DevelopmentSourceDiffBinding.Hash(publication), DevelopmentSourceDiffBinding.Hash(recovery));
+        using var recoveryInput = JsonDocument.Parse(DevelopmentSourceDiffBinding.HostInput(recovery));
+        Assert.True(recoveryInput.RootElement.GetProperty("recoverOnly").GetBoolean());
+        recovery.MergeSha256 = "";
+        Assert.False(DevelopmentSourceDiffBinding.IsValid(recovery));
         var export = source.Clone();
         export.ConflictResolution = WorkspaceSourceConflictResolution.SelectiveMerge;
         Assert.True(DevelopmentSourceBinding.IsValid(export, DevelopmentSourceBinding.ExportPrevious));

@@ -13,7 +13,7 @@ namespace WhaleDeck.Infrastructure.Agent;
 public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSourceDownloadGateway, IWorkspaceSourceDiffGateway
 {
     public async Task<WorkspaceSourceMergePreviewView> PreviewMergeAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
-        TerminalActor actor, string[] keepLocal, CancellationToken token)
+        TerminalActor actor, string[] keepLocal, CancellationToken token, bool publication = false)
     {
         const string method = DevelopmentSourceBinding.PreviewMerge;
         if (import.PreviousImportId is not { } previous || import.Plan is not { Update: { } update } plan)
@@ -24,7 +24,7 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
             throw new WorkspaceSourceException(WorkspaceSourceFailure.Rejected);
         try
         {
-            var client = await SourceClientAsync(true, token, mergePreview: true);
+            var client = await SourceClientAsync(true, token, mergePreview: true, mergeReceipt: publication);
             var headers = SourceHeaders(method, DevelopmentSourceDiffBinding.Hash(request), DevelopmentSourceBinding.Payload);
             var reply = await client.PreviewMergeAsync(request, headers, DateTime.UtcNow.AddSeconds(112), token).ResponseAsync;
             if (!DevelopmentSourceDiffBinding.Matches(request, reply) || reply.WorkContentSha256 != update.WorkContentSha256 ||
@@ -172,7 +172,35 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
         ObserveSourceAsync(claim, null, claim.Import.PreviousImportId is null ? DevelopmentSourceBinding.Inspect : DevelopmentSourceBinding.InspectUpdate, token);
 
     public Task<WorkspaceSourceObservation> PublishSourceAsync(WorkspaceSourceClaim claim, WorkspaceSourcePlan plan, CancellationToken token) =>
-        ObserveSourceAsync(claim, plan, claim.Import.PreviousImportId is null ? DevelopmentSourceBinding.Publish : DevelopmentSourceBinding.PublishUpdate, token);
+        claim.Merge is { } selection ? PublishMergeAsync(claim, plan, selection, token) :
+            ObserveSourceAsync(claim, plan, claim.Import.PreviousImportId is null ? DevelopmentSourceBinding.Publish : DevelopmentSourceBinding.PublishUpdate, token);
+
+    private async Task<WorkspaceSourceObservation> PublishMergeAsync(WorkspaceSourceClaim claim, WorkspaceSourcePlan plan,
+        WorkspaceSourceMergeSelection selection, CancellationToken token)
+    {
+        const string method = DevelopmentSourceBinding.PublishMerge;
+        var request = new WorkspaceSourceMergeRequest
+        {
+            Source = SourceRequest(claim, method, plan),
+            MergeSha256 = selection.MergeSha256,
+            RecoverOnly = claim.RecoverMergeOnly
+        };
+        request.KeepLocal.AddRange(selection.KeepLocal);
+        if (claim.Import.ConflictResolution != WorkspaceSources.SelectiveMerge || claim.Import.MergeSha256 != request.MergeSha256 ||
+            !DevelopmentSourceDiffBinding.IsValidMergePublication(request))
+            throw new WorkspaceSourceException(WorkspaceSourceFailure.Integrity);
+        try
+        {
+            var client = await SourceClientAsync(true, token, mergeReceipt: true);
+            var headers = SourceHeaders(method, DevelopmentSourceDiffBinding.Hash(request), DevelopmentSourceBinding.Payload);
+            using var call = client.PublishMergeAsync(request, headers, DateTime.UtcNow.AddSeconds(112), token);
+            var result = SourceObservation(request.Source, await call.ResponseAsync, method);
+            if (result.Plan != plan || result.MergeSha256 != selection.MergeSha256)
+                throw new WorkspaceSourceException(WorkspaceSourceFailure.Integrity);
+            return result;
+        }
+        catch (RpcException error) { token.ThrowIfCancellationRequested(); throw SourceFailure(error); }
+    }
 
     public Task<WorkspaceSourceObservation> DiscardSourceAsync(WorkspaceSourceClaim claim, WorkspaceSourcePlan plan, CancellationToken token) =>
         ObserveSourceAsync(claim, plan, claim.Import.PreviousImportId is null ? DevelopmentSourceBinding.Discard : DevelopmentSourceBinding.DiscardUpdate, token);
@@ -199,7 +227,7 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
         var request = SourceRequest(claim, method, plan);
         try
         {
-            var client = await SourceClientAsync(DevelopmentSourceBinding.IsUpdate(method), token);
+            var client = await SourceClientAsync(DevelopmentSourceBinding.IsUpdate(method), token, mergeReceipt: claim.Merge is not null);
             var headers = SourceHeaders(method, request);
             var deadline = DateTime.UtcNow.AddSeconds(method == DevelopmentSourceBinding.PublishUpdate ? 112 : 22);
             using var call = method switch
@@ -219,7 +247,7 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
     }
 
     private async Task<DevelopmentSourceService.DevelopmentSourceServiceClient> SourceClientAsync(bool update, CancellationToken token,
-        bool previous = false, bool diff = false, bool textDiff = false, bool mergePreview = false)
+        bool previous = false, bool diff = false, bool textDiff = false, bool mergePreview = false, bool mergeReceipt = false)
     {
         var caps = await _agent.GetCapabilitiesAsync(new Google.Protobuf.WellKnownTypes.Empty(),
             deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
@@ -228,7 +256,8 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
             previous && !DevelopmentSourceBinding.SupportsPrevious(caps) ||
             diff && !DevelopmentSourceBinding.SupportsDiff(caps) ||
             textDiff && !DevelopmentSourceBinding.SupportsTextDiff(caps) ||
-            mergePreview && !DevelopmentSourceBinding.SupportsMergePreview(caps))
+            mergePreview && !DevelopmentSourceBinding.SupportsMergePreview(caps) ||
+            mergeReceipt && !DevelopmentSourceBinding.SupportsMergeReceipt(caps))
             throw new WorkspaceSourceException(WorkspaceSourceFailure.Unsupported);
         return new(_channel);
     }
@@ -254,6 +283,7 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
                 {
                     WorkspaceSources.CleanOnly => WorkspaceSourceConflictResolution.CleanOnly,
                     WorkspaceSources.RetainAndReplace => WorkspaceSourceConflictResolution.RetainAndReplace,
+                    WorkspaceSources.SelectiveMerge => WorkspaceSourceConflictResolution.SelectiveMerge,
                     _ => WorkspaceSourceConflictResolution.Unspecified
                 }
         };
@@ -291,7 +321,8 @@ public sealed partial class AgentGateway : IWorkspaceSourceGateway, IWorkspaceSo
         DevelopmentSourceBinding.Matches(request, receipt, method)
             ? new(receipt.State, new(receipt.PlanSha256, receipt.ContentSha256, (int)receipt.FileCount, (long)receipt.TotalBytes,
                 receipt.Update is { } update ? new(update.PreviousContentSha256, update.WorkContentSha256, update.Dirty,
-                    (int)update.AddedEntries, (int)update.RemovedEntries, (int)update.ChangedEntries) : null))
+                    (int)update.AddedEntries, (int)update.RemovedEntries, (int)update.ChangedEntries) : null),
+                receipt.MergeSha256.Length == 0 ? null : receipt.MergeSha256)
             : throw new WorkspaceSourceException(WorkspaceSourceFailure.Integrity);
 
     private static WorkspaceSourceException SourceFailure(RpcException error) => new(error.StatusCode switch

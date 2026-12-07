@@ -225,11 +225,16 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
         RequireSession(row, actor);
         if (input.PlanSha256 != row.PlanSha256) throw new InvalidOperationException("WORKSPACE_SOURCE_PLAN_CONFLICT");
         var choice = input.ConflictResolution;
-        if (row.PreviousImportId is null ? choice is not null : choice is not (CleanOnly or RetainAndReplace))
+        if ((row.PreviousImportId is null ? choice is not null : choice is not (CleanOnly or RetainAndReplace or SelectiveMerge)) ||
+            (choice == SelectiveMerge ? !ValidMerge(input.Merge) : input.Merge is not null))
             throw new ArgumentException("WORKSPACE_SOURCE_UPDATE_CHOICE_INVALID");
         if (row.State is Publishing or Published)
         {
-            if (choice != row.ConflictResolution) throw new InvalidOperationException("WORKSPACE_SOURCE_UPDATE_CHOICE_CONFLICT");
+            var saved = ReadMerge(row);
+            if (choice != row.ConflictResolution || input.Merge is { } merge &&
+                (saved is null || merge.MergeSha256 != saved.MergeSha256 ||
+                    !merge.KeepLocal.ToHashSet(StringComparer.Ordinal).SetEquals(saved.KeepLocal)))
+                throw new InvalidOperationException("WORKSPACE_SOURCE_UPDATE_CHOICE_CONFLICT");
             return View(row);
         }
         if (row.State != Staged || clock.GetUtcNow() >= row.ExpiresAtUtc)
@@ -237,6 +242,7 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
         if (choice == CleanOnly && ReadUpdate(row) is { Dirty: true })
             throw new InvalidOperationException("WORKSPACE_SOURCE_WORK_DIRTY");
         row.ConflictResolution = choice;
+        row.MergeJson = input.Merge is null ? null : JsonSerializer.Serialize(input.Merge, Json);
         row.State = Publishing;
         row.AvailableAtUtc = clock.GetUtcNow();
         Audit(row, actor.TraceId, "confirm");
@@ -286,7 +292,7 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
             : null;
         if (row.PreviousImportId is not null && !Digest(baseDigest)) throw new InvalidDataException("WORKSPACE_SOURCE_WORK_BASE_CONFLICT");
         return new(View(row), workspace, new(row.OwnerSubject, null, [], row.LoginBinding, row.Id.ToString("N"), null),
-            lease, row.GitCredentialRef, baseDigest);
+            lease, row.GitCredentialRef, baseDigest, ReadMerge(row));
     }, token);
 
     public Task<bool> IsCurrentAsync(WorkspaceSourceClaim claim, CancellationToken token)
@@ -413,7 +419,15 @@ public sealed class WorkspaceSourceRepository(PlatformDbContext db, TimeProvider
         row.PlanSha256 is null ? null : new(row.PlanSha256, row.ContentSha256!, row.FileCount!.Value, row.TotalBytes!.Value, ReadUpdate(row)),
         row.Code, row.ExpiresAtUtc,
         row.GitRepositoryId is null ? null : new(row.GitRepositoryId, row.GitRef!, GitProof(row)), row.FinishedAtUtc,
-        row.PreviousImportId, row.ConflictResolution);
+        row.PreviousImportId, row.ConflictResolution, ReadMerge(row)?.MergeSha256);
+
+    private static WorkspaceSourceMergeSelection? ReadMerge(WorkspaceSourceIntent row)
+    {
+        if (row.MergeJson is null && row.ConflictResolution != SelectiveMerge) return null;
+        var result = row.MergeJson is null ? null : JsonSerializer.Deserialize<WorkspaceSourceMergeSelection>(row.MergeJson, Json);
+        return row.ConflictResolution == SelectiveMerge && ValidMerge(result) ? result :
+            throw new InvalidDataException("WORKSPACE_SOURCE_MERGE_SELECTION_INVALID");
+    }
 
     private static WorkspaceSourceUpdatePlan? ReadUpdate(WorkspaceSourceIntent row) => row.UpdateJson is null ? null :
         JsonSerializer.Deserialize<WorkspaceSourceUpdatePlan>(row.UpdateJson, Json) ?? throw new InvalidDataException("WORKSPACE_SOURCE_PLAN_INVALID");

@@ -9866,6 +9866,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("login_binding");
 
+                    b.Property<string>("MergeJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("merge_json");
+
                     b.Property<string>("OwnerSubject")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -9933,11 +9937,13 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_workspace_source_git", "(git_repository_id IS NULL AND git_ref IS NULL AND git_credential_ref IS NULL AND git_resolved_object IS NULL\n    AND git_commit IS NULL AND git_file_count IS NULL AND git_total_bytes IS NULL AND state <> 'Acquiring')\nOR (git_repository_id IS NOT NULL AND git_repository_id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'\n    AND git_ref IS NOT NULL AND char_length(git_ref) BETWEEN 1 AND 255\n    AND (git_credential_ref IS NULL OR git_credential_ref ~ '^[a-z0-9]+(-[a-z0-9]+)*$')\n    AND state <> 'Uploading' AND format = 'tar' AND (\n        (archive_bytes = 0 AND git_resolved_object IS NULL AND git_commit IS NULL\n            AND git_file_count IS NULL AND git_total_bytes IS NULL)\n        OR (archive_bytes > 0 AND git_resolved_object IS NOT NULL AND git_commit IS NOT NULL\n            AND git_resolved_object ~ '^[a-f0-9]{40}([a-f0-9]{24})?$' AND git_resolved_object ~ '[1-9a-f]'\n            AND git_commit ~ '^[a-f0-9]{40}([a-f0-9]{24})?$' AND git_commit ~ '[1-9a-f]'\n            AND length(git_resolved_object) = length(git_commit)\n            AND git_file_count IS NOT NULL AND git_file_count BETWEEN 1 AND 9999\n            AND git_total_bytes IS NOT NULL AND git_total_bytes BETWEEN 0 AND archive_bytes)\n    ))");
 
+                            t.HasCheckConstraint("ck_workspace_source_merge", "(merge_json IS NULL AND conflict_resolution IS DISTINCT FROM 'selective-merge')\nOR (conflict_resolution IS NOT DISTINCT FROM 'selective-merge' AND (\n    jsonb_typeof(merge_json) = 'object' AND merge_json->>'mergeSha256' ~ '^[a-f0-9]{64}$'\n    AND CASE WHEN jsonb_typeof(merge_json->'keepLocal') = 'array'\n        THEN jsonb_array_length(merge_json->'keepLocal') BETWEEN 1 AND 32 ELSE false END\n) IS TRUE)");
+
                             t.HasCheckConstraint("ck_workspace_source_plan", "(plan_sha256 IS NULL AND content_sha256 IS NULL AND file_count IS NULL AND total_bytes IS NULL\n    AND state NOT IN ('Staged','Publishing','Published'))\nOR (plan_sha256 IS NOT NULL AND plan_sha256 ~ '^[a-f0-9]{64}$'\n    AND content_sha256 IS NOT NULL AND content_sha256 ~ '^[a-f0-9]{64}$'\n    AND file_count IS NOT NULL AND file_count BETWEEN 1 AND 9999\n    AND total_bytes IS NOT NULL AND total_bytes BETWEEN 0 AND 1073741824)");
 
                             t.HasCheckConstraint("ck_workspace_source_state", "state IN ('Uploading','Acquiring','Ready','Staged','Publishing','Canceling','Published','Canceled','Failed')\nAND (state IN ('Published','Canceled','Failed')) = (finished_at_utc IS NOT NULL)\nAND (lease IS NULL) = (lease_until_utc IS NULL)\nAND (finished_at_utc IS NULL OR lease IS NULL)\nAND (state NOT IN ('Ready','Staged','Publishing','Published') OR received_bytes = archive_bytes)");
 
-                            t.HasCheckConstraint("ck_workspace_source_update", "(previous_import_id IS NULL AND update_json IS NULL AND conflict_resolution IS NULL)\nOR (previous_import_id IS NOT NULL AND previous_import_id <> id AND git_repository_id IS NOT NULL\n    AND ((plan_sha256 IS NULL AND update_json IS NULL)\n        OR (plan_sha256 IS NOT NULL AND update_json IS NOT NULL AND jsonb_typeof(update_json) = 'object'))\n    AND ((conflict_resolution IS NULL AND state NOT IN ('Publishing','Published'))\n        OR (conflict_resolution IS NOT NULL AND conflict_resolution IN ('clean-only','retain-and-replace')\n            AND plan_sha256 IS NOT NULL AND state IN ('Publishing','Published','Canceling','Canceled','Failed'))))");
+                            t.HasCheckConstraint("ck_workspace_source_update", "(previous_import_id IS NULL AND update_json IS NULL AND conflict_resolution IS NULL)\nOR (previous_import_id IS NOT NULL AND previous_import_id <> id AND git_repository_id IS NOT NULL\n    AND ((plan_sha256 IS NULL AND update_json IS NULL)\n        OR (plan_sha256 IS NOT NULL AND update_json IS NOT NULL AND jsonb_typeof(update_json) = 'object'))\n    AND ((conflict_resolution IS NULL AND state NOT IN ('Publishing','Published'))\n        OR (conflict_resolution IS NOT NULL AND conflict_resolution IN ('clean-only','retain-and-replace','selective-merge')\n            AND plan_sha256 IS NOT NULL AND state IN ('Publishing','Published','Canceling','Canceled','Failed'))))");
                         });
                 });
 

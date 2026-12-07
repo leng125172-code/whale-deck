@@ -77,7 +77,7 @@ interface SourceUpdatePlan {
   changedEntries: number
 }
 
-export type SourceConflictResolution = 'clean-only' | 'retain-and-replace'
+export type SourceConflictResolution = 'clean-only' | 'retain-and-replace' | 'selective-merge'
 
 export interface SourceImport {
   workspaceId: string
@@ -92,6 +92,7 @@ export interface SourceImport {
   git?: GitSource
   previousImportId?: string
   conflictResolution?: SourceConflictResolution
+  mergeSha256?: string
 }
 
 export interface GitSourceInput {
@@ -285,8 +286,13 @@ function sourceReceipt(value: unknown, workspaceId: string, importId?: string): 
         value.previousImportId === value.importId)) ||
     (choice !== undefined &&
       (!updating ||
-        !['Publishing', 'Published', 'Failed'].includes(value.state) ||
-        (choice !== 'clean-only' && choice !== 'retain-and-replace'))) ||
+        !['Publishing', 'Published', 'Canceling', 'Canceled', 'Failed'].includes(value.state) ||
+        (choice !== 'clean-only' &&
+          choice !== 'retain-and-replace' &&
+          choice !== 'selective-merge'))) ||
+    (choice === 'selective-merge'
+      ? !isDigest(value.mergeSha256)
+      : value.mergeSha256 !== undefined) ||
     (updating && ['Publishing', 'Published'].includes(value.state) && choice === undefined) ||
     (value.finishedAtUtc !== undefined &&
       (!terminal.includes(value.state) ||
@@ -571,17 +577,24 @@ export const workspaceSources = {
     planSha256: string,
     signal: AbortSignal,
     conflictResolution?: SourceConflictResolution,
+    merge?: Pick<SourceMergePreview, 'mergeSha256' | 'keepLocal'>,
   ) {
+    if (conflictResolution === 'selective-merge' ? !merge : merge !== undefined) return malformed()
     const result = await request(
       id,
       current.importId,
-      { method: 'POST', body: JSON.stringify({ planSha256, conflictResolution }), signal },
-      '/publish',
+      {
+        method: 'POST',
+        body: JSON.stringify(merge ? { planSha256, ...merge } : { planSha256, conflictResolution }),
+        signal,
+      },
+      merge ? '/publish-merge' : '/publish',
     )
     if (
       !sameSourceOrigin(current, result) ||
       result.plan?.planSha256 !== planSha256 ||
       result.conflictResolution !== conflictResolution ||
+      result.mergeSha256 !== merge?.mergeSha256 ||
       !sameSourcePlan(current.plan, result.plan) ||
       !['Publishing', 'Published'].includes(result.state)
     )

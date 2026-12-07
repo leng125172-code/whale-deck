@@ -18,7 +18,7 @@ public sealed class WorkspaceSourceDownloads(WorkspaceSources sources, IWorkspac
         var workspace = await sources.RequireAsync(actor, workspaceId, importId, token);
         var import = await store.FindAsync(workspaceId, importId, actor.Subject, token);
         if (import is not { State: WorkspaceSources.Published, PreviousImportId: not null, Plan.Update: not null,
-            ConflictResolution: WorkspaceSources.CleanOnly or WorkspaceSources.RetainAndReplace })
+            ConflictResolution: WorkspaceSources.CleanOnly or WorkspaceSources.RetainAndReplace or WorkspaceSources.SelectiveMerge })
             throw new KeyNotFoundException("WORKSPACE_SOURCE_PREVIOUS_NOT_FOUND");
 
         await store.RecordPreviousDownloadAsync(workspaceId, importId, actor, token);

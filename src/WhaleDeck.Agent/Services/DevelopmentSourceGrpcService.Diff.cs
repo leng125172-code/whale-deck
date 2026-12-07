@@ -21,7 +21,8 @@ public sealed partial class DevelopmentSourceGrpcService
         if (!DevelopmentSourceDiffBinding.IsValidMergePublication(request))
             throw Error(StatusCode.InvalidArgument, "WORKSPACE_SOURCE_MERGE_SELECTION_INVALID");
         var output = await RunBoundHostAsync(DevelopmentSourceDiffBinding.HostInput(request), "publishmerge", context.CancellationToken);
-        return ParseReceipt(request.Source, output, DevelopmentSourceBinding.PublishMerge);
+        var receipt = ParseReceipt(request.Source, output, DevelopmentSourceBinding.PublishMerge);
+        return receipt.MergeSha256 == request.MergeSha256 ? receipt : throw Error(StatusCode.DataLoss, "WORKSPACE_SOURCE_RECEIPT_INVALID");
     }
 
     public override async Task<WorkspaceSourceDiffPage> ReadDiff(WorkspaceSourceDiffRequest request, ServerCallContext context)

@@ -812,7 +812,7 @@ class SourceImports:
             return False
         return stat.S_ISDIR(info.st_mode) and info.st_ino == plan['treeInode']
 
-    def publish_update(self, payload, slot, proof, plan, choice, merge=None):
+    def publish_update(self, payload, slot, proof, plan, choice, merge=None, recover_only=False):
         public = self.public_plan(plan)
         receipt = dict(public, state='Published')
         marker = merge or {'planSha256': public['planSha256'], 'conflictResolution': choice}
@@ -824,11 +824,13 @@ class SourceImports:
         if (previous := self.metadata(slot, RECEIPT)) is not None:
             if previous != receipt or recorded != marker:
                 refuse('RECEIPT_CHANGED')
-            return previous
+            return dict(previous, mergeSha256=merge['mergeSha256']) if merge else previous
         base = plan['updateBase']
         old_tree = {'treeInode': base['inode']}
         position = self.update_position(payload, plan, candidate)
         if position == 'staged':
+            if recover_only:
+                refuse('PUBLICATION_UNCONFIRMED')
             if self.exists(slot, PREVIOUS):
                 refuse('WORK_BASE_CONFLICT')
             if base['dirty'] and choice == 'clean-only':
@@ -877,7 +879,7 @@ class SourceImports:
         if merge:
             self.runner.discard_bundle(self.driver, self.rootfs, slot)
         self.store(slot, RECEIPT, receipt)
-        return receipt
+        return dict(receipt, mergeSha256=merge['mergeSha256']) if merge else receipt
 
     def publish_merge(self, request):
         if not isinstance(request, dict) or not {'keepLocal', 'mergeSha256'} <= request.keys():
@@ -885,8 +887,12 @@ class SourceImports:
         paths = merge_paths(self.driver.files, request['keepLocal'])
         if not isinstance(request['mergeSha256'], str) or not DIGEST.fullmatch(request['mergeSha256']):
             refuse('REQUEST_INVALID')
+        recover_only = request.get('recoverOnly', False)
+        if type(recover_only) is not bool:
+            refuse('REQUEST_INVALID')
         selection = hashlib.sha256(self.rootfs.canonical(paths)).hexdigest()
-        intent = self.request({key: value for key, value in request.items() if key not in ('keepLocal', 'mergeSha256')}, False)
+        intent = self.request({key: value for key, value in request.items()
+                               if key not in ('keepLocal', 'mergeSha256', 'recoverOnly')}, False)
         if 'previousImportId' not in intent:
             refuse('REQUEST_INVALID')
         with self.locked(request['storage'], mutating=True) as (payload, proof), contextlib.ExitStack() as directories:
@@ -899,6 +905,8 @@ class SourceImports:
                 if merge is None or merge['selectionSha256'] != selection or merge['mergeSha256'] != request['mergeSha256']:
                     refuse('UPDATE_CHOICE_CONFLICT')
             else:
+                if recover_only:
+                    refuse('PUBLICATION_UNCONFIRMED')
                 if any(self.metadata(slot, name) is not None for name in (ABORT, RECEIPT)):
                     refuse('DIFF_UNAVAILABLE')
                 with contextlib.ExitStack() as trees:
@@ -908,7 +916,7 @@ class SourceImports:
                     if projection['mergeSha256'] != request['mergeSha256']:
                         refuse('MERGE_CHANGED')
                     merge = self.build_merge(slot, proof, projection, selection, work, tree, rows, local_files)
-            return self.publish_update(payload, slot, proof, plan, MERGE_CHOICE, merge)
+            return self.publish_update(payload, slot, proof, plan, MERGE_CHOICE, merge, recover_only)
 
     def build_merge(self, slot, proof, projection, selection, work, tree, rows, local_files):
         self.runner.discard_bundle(self.driver, self.rootfs, slot, MERGE_BUNDLE)
@@ -954,28 +962,30 @@ class SourceImports:
                 if plan is None:
                     refuse('NOT_FOUND')
                 public = self.public_plan(plan)
+                marker = self.metadata(slot, UPDATE)
+                merge = self.merge_candidate(marker, plan)
                 for name, state in ((RECEIPT, 'Published'), (DISCARD, 'Discarded')):
                     if (recorded := self.metadata(slot, name)) is not None:
                         if recorded != dict(public, state=state):
                             refuse('RECEIPT_CHANGED')
                         if name == DISCARD and (self.exists(slot, 'bundle') or self.exists(slot, MERGE_BUNDLE)):
                             return dict(public, state='DiscardUnconfirmed')
-                        return recorded
-                marker = self.metadata(slot, UPDATE)
-                merge = self.merge_candidate(marker, plan)
+                        return dict(recorded, mergeSha256=merge['mergeSha256']) if name == RECEIPT and merge else recorded
                 if 'updateBase' in plan and self.work_is_candidate(payload, merge or plan):
                     if merge is None and (not isinstance(marker, dict) or set(marker) != {'planSha256', 'conflictResolution'}
                             or marker['planSha256'] != public['planSha256']
                             or marker['conflictResolution'] not in ('clean-only', 'retain-and-replace')):
                         refuse('RECEIPT_CHANGED')
                     self.verify_tree(payload, WORK, merge or plan, proof)
-                    return dict(public, state='PublishUnconfirmed')
+                    result = dict(public, state='PublishUnconfirmed')
+                    return dict(result, mergeSha256=merge['mergeSha256']) if merge else result
                 if self.exists(slot, 'bundle'):
                     with self.driver.opened(slot, 'bundle', DIR) as bundle:
                         self.rootfs.private_directory(bundle)
                         if self.exists(bundle, TREE):
                             self.verify_tree(bundle, TREE, plan, proof)
-                            return dict(public, state='Staged')
+                            result = dict(public, state='Staged')
+                            return dict(result, mergeSha256=merge['mergeSha256']) if merge else result
                 self.verify_tree(payload, WORK, plan, proof)
                 return dict(public, state='PublishUnconfirmed')
 

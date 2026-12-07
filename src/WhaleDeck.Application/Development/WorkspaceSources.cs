@@ -14,7 +14,10 @@ public sealed record WorkspaceGitProof(string ResolvedObject, string Commit, Wor
 public sealed record WorkspaceGitSource(string RepositoryId, string Ref, WorkspaceGitProof? Snapshot);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WorkspaceSourceConfirmation(string PlanSha256,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConflictResolution = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConflictResolution = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSourceMergeSelection? Merge = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WorkspaceSourceMergeSelection(string MergeSha256, string[] KeepLocal);
 public sealed record WorkspaceSourceUpdatePlan(string PreviousContentSha256, string WorkContentSha256, bool Dirty,
     int AddedEntries, int RemovedEntries, int ChangedEntries);
 public sealed record WorkspaceSourcePlan(string PlanSha256, string ContentSha256, int FileCount, long TotalBytes,
@@ -24,10 +27,12 @@ public sealed record WorkspaceSourceView(Guid WorkspaceId, Guid ImportId, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceGitSource? Git = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? FinishedAtUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PreviousImportId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConflictResolution = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConflictResolution = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MergeSha256 = null);
 public sealed record WorkspaceSourceClaim(WorkspaceSourceView Import, WorkspaceDefinition Workspace, TerminalActor Actor, Guid Lease,
-    string? GitCredentialRef = null, string? BaseContentSha256 = null);
-public sealed record WorkspaceSourceObservation(string State, WorkspaceSourcePlan Plan);
+    string? GitCredentialRef = null, string? BaseContentSha256 = null, WorkspaceSourceMergeSelection? Merge = null,
+    bool RecoverMergeOnly = false);
+public sealed record WorkspaceSourceObservation(string State, WorkspaceSourcePlan Plan, string? MergeSha256 = null);
 public sealed record WorkspaceSourceHistoryPage(WorkspaceSourceView[] Items, Guid? NextBefore);
 
 public enum WorkspaceSourceFailure { Missing, Rejected, Conflict, Retryable, Integrity, Unsupported }
@@ -89,6 +94,7 @@ public sealed partial class WorkspaceSources(WorkspaceRuns access, IWorkspaceSou
     public const string Failed = "Failed";
     public const string CleanOnly = "clean-only";
     public const string RetainAndReplace = "retain-and-replace";
+    public const string SelectiveMerge = "selective-merge";
 
     public async Task<WorkspaceSourceView> BeginAsync(TerminalActor actor, Guid workspaceId, Guid importId, WorkspaceSourceInput input,
         CancellationToken token)
@@ -165,13 +171,19 @@ public sealed partial class WorkspaceSources(WorkspaceRuns access, IWorkspaceSou
         finally { ChunkReaders.Release(); }
     }
 
-    public async Task<WorkspaceSourceView> ConfirmAsync(TerminalActor actor, Guid workspaceId, Guid importId, WorkspaceSourceConfirmation input, CancellationToken token)
+    public async Task<WorkspaceSourceView> ConfirmAsync(TerminalActor actor, Guid workspaceId, Guid importId,
+        WorkspaceSourceConfirmation input, CancellationToken token)
     {
         _ = await RequireAsync(actor, workspaceId, importId, token);
-        if (!Digest(input.PlanSha256) || input.ConflictResolution is not (null or CleanOnly or RetainAndReplace))
+        if (!Digest(input.PlanSha256) || input.ConflictResolution is not (null or CleanOnly or RetainAndReplace) || input.Merge is not null)
             throw new ArgumentException("WORKSPACE_SOURCE_PLAN_INVALID");
         return await store.ConfirmAsync(workspaceId, importId, actor, input, token);
     }
+
+    public static bool ValidMerge(WorkspaceSourceMergeSelection? selection) =>
+        selection is not null && Digest(selection.MergeSha256) && selection.KeepLocal is { Length: > 0 and <= 32 } &&
+        selection.KeepLocal.All(path => path is { Length: > 0 and <= 4096 }) &&
+        selection.KeepLocal.Distinct(StringComparer.Ordinal).Count() == selection.KeepLocal.Length;
 
     public async Task<WorkspaceSourceView> CancelAsync(TerminalActor actor, Guid workspaceId, Guid importId, CancellationToken token)
     {

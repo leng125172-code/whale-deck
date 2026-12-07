@@ -60,8 +60,16 @@ public sealed partial class PlatformDbContext
                         AND ((plan_sha256 IS NULL AND update_json IS NULL)
                             OR (plan_sha256 IS NOT NULL AND update_json IS NOT NULL AND jsonb_typeof(update_json) = 'object'))
                         AND ((conflict_resolution IS NULL AND state NOT IN ('Publishing','Published'))
-                            OR (conflict_resolution IS NOT NULL AND conflict_resolution IN ('clean-only','retain-and-replace')
+                            OR (conflict_resolution IS NOT NULL AND conflict_resolution IN ('clean-only','retain-and-replace','selective-merge')
                                 AND plan_sha256 IS NOT NULL AND state IN ('Publishing','Published','Canceling','Canceled','Failed'))))
+                    """);
+                table.HasCheckConstraint("ck_workspace_source_merge", """
+                    (merge_json IS NULL AND conflict_resolution IS DISTINCT FROM 'selective-merge')
+                    OR (conflict_resolution IS NOT DISTINCT FROM 'selective-merge' AND (
+                        jsonb_typeof(merge_json) = 'object' AND merge_json->>'mergeSha256' ~ '^[a-f0-9]{64}$'
+                        AND CASE WHEN jsonb_typeof(merge_json->'keepLocal') = 'array'
+                            THEN jsonb_array_length(merge_json->'keepLocal') BETWEEN 1 AND 32 ELSE false END
+                    ) IS TRUE)
                     """);
             });
             entity.HasKey(row => row.Id);
@@ -81,6 +89,7 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.ContentSha256).HasMaxLength(64);
             entity.Property(row => row.Code).HasMaxLength(64);
             entity.Property(row => row.UpdateJson).HasColumnType("jsonb");
+            entity.Property(row => row.MergeJson).HasColumnType("jsonb");
             entity.Property(row => row.ConflictResolution).HasMaxLength(24);
             entity.HasOne<DevelopmentWorkspaceRecord>().WithMany().HasForeignKey(row => row.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<WorkspaceSourceIntent>().WithMany().HasForeignKey(row => row.PreviousImportId).OnDelete(DeleteBehavior.Restrict);

@@ -592,6 +592,8 @@ message WorkspaceSourceMergeRequest {
   repeated string keep_local = 2;
   // Required only for PublishMerge.
   string merge_sha256 = 3;
+  // Permit finalizing a verified prior swap without authorizing another swap.
+  bool recover_only = 4;
 }
 
 message WorkspaceSourceMergePreview {
@@ -725,6 +727,7 @@ message WorkspaceSourceReceipt {
   string state = 11;
   string previous_import_id = 12;
   WorkspaceSourceUpdate update = 13;
+  string merge_sha256 = 14;
 }
 
 message WorkspaceSourceUpdate {

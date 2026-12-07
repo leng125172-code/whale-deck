@@ -64,7 +64,7 @@ const busy = ref<
 >('')
 const error = ref('')
 const confirmed = ref(false)
-const resolution = ref<SourceConflictResolution>()
+const resolution = ref<Exclude<SourceConflictResolution, 'selective-merge'>>()
 const synchronized = ref(false)
 const denied = ref(false)
 const hashInProgress = ref(false)
@@ -104,12 +104,13 @@ const canConfirm = computed(
   () =>
     synchronized.value &&
     current.value?.state === 'Staged' &&
-    keepLocal.value.length === 0 &&
-    (!current.value.previousImportId || !!resolution.value),
+    (!current.value.previousImportId ||
+      (keepLocal.value.length ? !!mergePreview.value : !!resolution.value)),
 )
 const conflictLabels: Record<SourceConflictResolution, string> = {
   'clean-only': '仅在工作树干净时发布',
   'retain-and-replace': '保留旧树并替换',
+  'selective-merge': '选择性合并',
 }
 const conflictErrors: Record<string, string> = {
   WORKSPACE_SOURCE_WORK_BASE_CONFLICT: '已发布的基线发生变化。请刷新后重新核对更新。',
@@ -118,6 +119,11 @@ const conflictErrors: Record<string, string> = {
   WORKSPACE_SOURCE_DIFF_CHANGED: '暂存计划或工作树已变化。请刷新导入状态并重新核对。',
   WORKSPACE_SOURCE_DIFF_INCOMPLETE: '差异回执未通过核验。',
   WORKSPACE_SOURCE_DIFF_UNAVAILABLE: '差异查询暂不可用。',
+  WORKSPACE_SOURCE_MERGE_CHANGED: '合并预案已变化。请刷新导入状态并重新核对。',
+  WORKSPACE_SOURCE_MERGE_SELECTION_INVALID: '所选路径无法合并。请重新选择。',
+  WORKSPACE_SOURCE_MERGE_INCOMPLETE: '合并回执未通过核验。',
+  WORKSPACE_SOURCE_MERGE_UNAVAILABLE: '合并确认暂不可用。',
+  WORKSPACE_SOURCE_CAPACITY: '空间配额不足。释放空间后会重试同一预案。',
 }
 const changeLabels = { added: '新增', removed: '删除', changed: '修改' }
 const textDiffLabels = {
@@ -172,7 +178,8 @@ function accept(
       throw new SourceInputError('导入来源或已固定的快照与服务器回执不一致。')
     if (
       (previous.plan && !sameSourcePlan(previous.plan, result.plan)) ||
-      (previous.conflictResolution && previous.conflictResolution !== result.conflictResolution)
+      (previous.conflictResolution && previous.conflictResolution !== result.conflictResolution) ||
+      (previous.mergeSha256 && previous.mergeSha256 !== result.mergeSha256)
     )
       throw new SourceInputError('导入计划或已确认策略与服务器回执不一致。')
   }
@@ -343,6 +350,7 @@ function loadMergePreview() {
   if (!synchronized.value || item?.state !== 'Staged' || !item.plan?.update || !paths.length) return
   void run('merge', async (signal) => {
     mergePreview.value = null
+    confirmed.value = false
     try {
       const result = await api.mergePreview(item, paths, signal)
       signal.throwIfAborted()
@@ -498,11 +506,20 @@ function publish() {
   const result = current.value
   const digest = result?.plan?.planSha256
   if (!confirmed.value || !canConfirm.value || !result || !digest) return
-  const choice = resolution.value
+  const preview = mergePreview.value
+  const choice = preview ? 'selective-merge' : resolution.value
+  const merge = preview
+    ? { mergeSha256: preview.mergeSha256, keepLocal: preview.keepLocal }
+    : undefined
   void run('publish', async (signal) => {
     confirmed.value = false
     synchronized.value = false
-    accept(await api.publish(props.workspaceId, result, digest, signal, choice), signal)
+    try {
+      accept(await api.publish(props.workspaceId, result, digest, signal, choice, merge), signal)
+    } catch (failure) {
+      invalidateChangedDiff(failure)
+      throw failure
+    }
     history.value = null
   })
 }
@@ -607,6 +624,12 @@ function cancel() {
           <template v-if="current.conflictResolution">
             <dt>已确认策略</dt>
             <dd>{{ conflictLabels[current.conflictResolution] }}</dd>
+          </template>
+          <template v-if="current.mergeSha256">
+            <dt>已确认合并摘要</dt>
+            <dd>
+              <code>{{ current.mergeSha256 }}</code>
+            </dd>
           </template>
         </dl>
         <p v-if="current.state === 'Acquiring' && !current.git?.snapshot" role="status">
@@ -808,7 +831,7 @@ function cancel() {
           <p id="workspace-update-strategy">
             {{
               keepLocal.length
-                ? '选择性合并目前可预览。清除选择后可使用整树更新策略。'
+                ? '核对合并预案后可发布。清除选择后可使用整树更新策略。'
                 : '请选择工作树更新策略'
             }}
           </p>
@@ -827,9 +850,13 @@ function cancel() {
           </el-radio-group>
           <p>保留后替换会留存当前工作树，新工作树使用已暂存的 Git 快照。</p>
         </template>
-        <el-checkbox v-model="confirmed" :disabled="!!busy || !canConfirm"
-          >我已核对暂存计划，确认发布到该空间</el-checkbox
-        >
+        <el-checkbox v-model="confirmed" :disabled="!!busy || !canConfirm">
+          {{
+            mergePreview
+              ? '我已核对合并预案，确认发布到该空间'
+              : '我已核对暂存计划，确认发布到该空间'
+          }}
+        </el-checkbox>
       </div>
       <div class="source-actions">
         <el-button

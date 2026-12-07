@@ -20,7 +20,7 @@ public interface IWorkspaceSourceDiffGateway
     Task<WorkspaceSourceTextDiffView> ReadTextDiffAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
         TerminalActor actor, string path, CancellationToken token);
     Task<WorkspaceSourceMergePreviewView> PreviewMergeAsync(WorkspaceDefinition workspace, WorkspaceSourceView import,
-        TerminalActor actor, string[] keepLocal, CancellationToken token);
+        TerminalActor actor, string[] keepLocal, CancellationToken token, bool publication = false);
 }
 
 public sealed class WorkspaceSourceDiffs(WorkspaceSources sources, IWorkspaceSourceStore store, IWorkspaceSourceDiffGateway gateway)
@@ -53,6 +53,32 @@ public sealed class WorkspaceSourceDiffs(WorkspaceSources sources, IWorkspaceSou
             (workspace, import) => gateway.PreviewMergeAsync(workspace, import, actor, keepLocal, token), token);
     }
 
+    public async Task<WorkspaceSourceView> ConfirmMergeAsync(TerminalActor actor, Guid workspaceId, Guid importId, string planSha256,
+        WorkspaceSourceMergeSelection selection, Func<Task<TerminalActor>> refreshLogin, CancellationToken token)
+    {
+        if (!WorkspaceSources.Digest(planSha256) || !WorkspaceSources.ValidMerge(selection))
+            throw new WorkspaceSourceException(WorkspaceSourceFailure.Rejected);
+        var workspace = await sources.RequireAsync(actor, workspaceId, importId, token);
+        var import = await store.FindAsync(workspaceId, importId, actor.Subject, token)
+            ?? throw new KeyNotFoundException("WORKSPACE_SOURCE_NOT_FOUND");
+        if (import is not { PreviousImportId: not null, Git: { } git, Plan.Update: not null } ||
+            import.Plan.PlanSha256 != planSha256)
+            throw new WorkspaceSourceException(WorkspaceSourceFailure.Conflict);
+        var paths = selection.KeepLocal.Order(StringComparer.Ordinal).ToArray();
+        if (import.State == WorkspaceSources.Staged)
+        {
+            _ = sources.RequireGitGrant(actor, git.RepositoryId);
+            var result = await gateway.PreviewMergeAsync(workspace, import, actor, paths, token, publication: true);
+            if (result.MergeSha256 != selection.MergeSha256)
+                throw new WorkspaceSourceException(WorkspaceSourceFailure.Conflict);
+            var live = await RequireLiveLoginAsync(actor, refreshLogin);
+            _ = sources.RequireGitGrant(live, git.RepositoryId);
+            _ = await sources.RequireAsync(live, workspaceId, importId, token);
+        }
+        return await store.ConfirmAsync(workspaceId, importId, actor,
+            new(planSha256, WorkspaceSources.SelectiveMerge, selection with { KeepLocal = paths }), token);
+    }
+
     private async Task<T> ReadScopedAsync<T>(TerminalActor actor, Guid workspaceId, Guid importId, string planSha256,
         Func<Task<TerminalActor>> refreshLogin, Func<WorkspaceDefinition, WorkspaceSourceView, Task<T>> read, CancellationToken token)
     {
@@ -60,9 +86,7 @@ public sealed class WorkspaceSourceDiffs(WorkspaceSources sources, IWorkspaceSou
         var import = RequirePlan(await store.FindAsync(workspaceId, importId, actor.Subject, token)
             ?? throw new KeyNotFoundException("WORKSPACE_SOURCE_NOT_FOUND"));
         var result = await read(workspace, import);
-        var live = await refreshLogin();
-        if (live.Subject != actor.Subject || live.LoginBinding != actor.LoginBinding)
-            throw new UnauthorizedAccessException("WORKSPACE_SOURCE_LOGIN_CHANGED");
+        var live = await RequireLiveLoginAsync(actor, refreshLogin);
         RequirePlan(await sources.GetAsync(live, workspaceId, importId, token));
         return result;
 
@@ -73,5 +97,12 @@ public sealed class WorkspaceSourceDiffs(WorkspaceSources sources, IWorkspaceSou
                 throw new WorkspaceSourceException(WorkspaceSourceFailure.Conflict);
             return item;
         }
+    }
+
+    private static async Task<TerminalActor> RequireLiveLoginAsync(TerminalActor actor, Func<Task<TerminalActor>> refreshLogin)
+    {
+        var live = await refreshLogin();
+        return live.Subject == actor.Subject && live.LoginBinding == actor.LoginBinding ? live :
+            throw new UnauthorizedAccessException("WORKSPACE_SOURCE_LOGIN_CHANGED");
     }
 }

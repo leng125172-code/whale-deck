@@ -15,6 +15,7 @@ public static class DevelopmentSourceBinding
     public const uint TextDiffProtocolMinor = 74;
     public const uint MergePreviewProtocolMinor = 79;
     public const uint MergePublishProtocolMinor = 80;
+    public const uint MergeReceiptProtocolMinor = 81;
     public const string Capability = "development.source.archive";
     public const string UpdateCapability = "development.source.update";
     public const string PreviousCapability = "development.source.previous";
@@ -73,6 +74,9 @@ public static class DevelopmentSourceBinding
     public static bool SupportsMergePublish(CapabilitiesResponse response) => SupportsMergePreview(response) &&
         response.ProtocolMinor >= MergePublishProtocolMinor && response.Capabilities.Contains(MergePublishCapability);
 
+    public static bool SupportsMergeReceipt(CapabilitiesResponse response) =>
+        response.ProtocolMinor >= MergeReceiptProtocolMinor && SupportsMergePublish(response);
+
     public static bool IsUpdate(string method) => method is StageUpdate or InspectUpdate or PublishUpdate or DiscardUpdate or
         AbortUpdate or ExportPrevious or ReadDiff or ReadTextDiff or PreviewMerge or PublishMerge;
 
@@ -129,6 +133,9 @@ public static class DevelopmentSourceBinding
         IsDigest(receipt.ContentSha256) && receipt.FileCount is > 0 and < 10000 &&
         receipt.TotalBytes <= Math.Min(MaximumExpandedBytes, Math.Min(request.ArchiveBytes * 256UL, request.Storage.DiskMib * 1024UL * 1024)) &&
         receipt.PreviousImportId == request.PreviousImportId &&
+        (method == PublishMerge ? IsDigest(receipt.MergeSha256) :
+            receipt.MergeSha256.Length == 0 || method == InspectUpdate &&
+            receipt.State is "Staged" or "PublishUnconfirmed" or "Published" && IsDigest(receipt.MergeSha256)) &&
         (IsUpdate(method) ? receipt.Update is { } update && IsDigest(update.PreviousContentSha256) &&
             IsDigest(update.WorkContentSha256) && (update.Dirty || update.WorkContentSha256 == update.PreviousContentSha256) &&
             update.AddedEntries < 10000 && update.RemovedEntries < 10000 && update.ChangedEntries < 10000 &&

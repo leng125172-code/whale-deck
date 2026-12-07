@@ -31,7 +31,8 @@ public static class DevelopmentSourceDiffBinding
         Convert.ToHexString(SHA256.HashData(request.ToByteArray()));
 
     public static bool IsValid(WorkspaceSourceMergeRequest request) =>
-        request.MergeSha256.Length == 0 && ValidMerge(request, DevelopmentSourceBinding.PreviewMerge, MaximumMergeRequestBytes);
+        request.MergeSha256.Length == 0 && !request.RecoverOnly &&
+        ValidMerge(request, DevelopmentSourceBinding.PreviewMerge, MaximumMergeRequestBytes);
 
     public static bool IsValidMergePublication(WorkspaceSourceMergeRequest request) =>
         DevelopmentSourceBinding.IsDigest(request.MergeSha256) &&
@@ -55,6 +56,7 @@ public static class DevelopmentSourceDiffBinding
         var fields = DevelopmentSourceBinding.HostFields(request.Source);
         fields.Add("keepLocal", request.KeepLocal);
         if (request.MergeSha256.Length > 0) fields.Add("mergeSha256", request.MergeSha256);
+        if (request.RecoverOnly) fields.Add("recoverOnly", true);
         return JsonSerializer.SerializeToUtf8Bytes(fields, HostTextJson);
     }
 

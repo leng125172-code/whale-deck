@@ -45,11 +45,17 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
             };
             await store.AdvanceAsync(claim, WorkspaceSources.Failed, null, code, token);
         }
+        catch (WorkspaceSourceException error) when (claim.Import.State == WorkspaceSources.Publishing &&
+            claim.Merge is not null && error.HostCode == "WORKSPACE_SOURCE_CAPACITY")
+        {
+            await store.DeferAsync(claim, error.HostCode, token);
+        }
         catch (WorkspaceSourceException error) when (claim.Import.State != WorkspaceSources.Canceling &&
             error.Failure is WorkspaceSourceFailure.Rejected or WorkspaceSourceFailure.Conflict)
         {
             var code = error.Failure != WorkspaceSourceFailure.Conflict ? "WORKSPACE_SOURCE_ARCHIVE_REJECTED" :
-                error.HostCode is "WORKSPACE_SOURCE_WORK_BASE_CONFLICT" or "WORKSPACE_SOURCE_WORK_CHANGED" or "WORKSPACE_SOURCE_WORK_DIRTY"
+                error.HostCode is "WORKSPACE_SOURCE_WORK_BASE_CONFLICT" or "WORKSPACE_SOURCE_WORK_CHANGED" or
+                    "WORKSPACE_SOURCE_WORK_DIRTY" or "WORKSPACE_SOURCE_MERGE_CHANGED"
                     ? error.HostCode : "WORKSPACE_SOURCE_HOST_CONFLICT";
             await store.AdvanceAsync(claim, WorkspaceSources.Canceling, null, code, token);
         }
@@ -146,7 +152,10 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
     {
         var expected = claim.Import.Plan ?? throw Integrity();
         var observed = await InspectAsync(claim, token) ?? throw Integrity();
-        if (observed.Plan != expected) throw Integrity();
+        var mergeSha = claim.Merge?.MergeSha256;
+        if (observed.Plan != expected || claim.Import.MergeSha256 != mergeSha ||
+            (observed.State == WorkspaceSources.Staged && observed.MergeSha256 is null ? false : observed.MergeSha256 != mergeSha))
+            throw Integrity();
         if (observed.State == WorkspaceSources.Published)
         {
             await store.AdvanceAsync(claim, WorkspaceSources.Published, expected, null, token);
@@ -155,13 +164,19 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
         if (observed.State is not (WorkspaceSources.Staged or "PublishUnconfirmed")) throw Integrity();
         if (!await AuthorizedAsync(claim, token))
         {
-            if (observed.State == "PublishUnconfirmed") throw Integrity();
-            await store.AdvanceAsync(claim, WorkspaceSources.Canceling, expected, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
-            return;
+            if (observed.State == WorkspaceSources.Staged)
+            {
+                await store.AdvanceAsync(claim, WorkspaceSources.Canceling, expected, "WORKSPACE_SOURCE_AUTHORIZATION_ENDED", token);
+                return;
+            }
+            if (claim.Merge is null) throw Integrity();
+            // Only complete bookkeeping for the already-applied swap. The host
+            // independently fences this recovery against doing any new exchange.
+            claim = claim with { RecoverMergeOnly = true };
         }
         if (!await store.IsCurrentAsync(claim, token)) { await store.DeferAsync(claim, null, token); return; }
         var result = await gateway.PublishSourceAsync(claim, expected, token);
-        if (result.State != WorkspaceSources.Published || result.Plan != expected) throw Integrity();
+        if (result.State != WorkspaceSources.Published || result.Plan != expected || result.MergeSha256 != mergeSha) throw Integrity();
         await store.AdvanceAsync(claim, WorkspaceSources.Published, expected, null, token);
     }
 
@@ -182,7 +197,8 @@ public sealed class WorkspaceSourceDispatcher(IWorkspaceSourceStore store, Works
             if (observed.State != "Discarded") throw Integrity();
         }
         var failed = claim.Import.Code is "WORKSPACE_SOURCE_HOST_CONFLICT" or "WORKSPACE_SOURCE_ARCHIVE_REJECTED" or
-            "WORKSPACE_SOURCE_WORK_BASE_CONFLICT" or "WORKSPACE_SOURCE_WORK_CHANGED" or "WORKSPACE_SOURCE_WORK_DIRTY";
+            "WORKSPACE_SOURCE_WORK_BASE_CONFLICT" or "WORKSPACE_SOURCE_WORK_CHANGED" or "WORKSPACE_SOURCE_WORK_DIRTY" or
+            "WORKSPACE_SOURCE_MERGE_CHANGED";
         await store.AdvanceAsync(claim, failed ? WorkspaceSources.Failed : WorkspaceSources.Canceled, expected, claim.Import.Code, token);
     }
 

@@ -226,7 +226,8 @@ public sealed partial class DevelopmentSourceGrpcService(BoundedProcessRunner pr
             var root = document.RootElement;
             var stage = DevelopmentSourceBinding.IsStage(method);
             var update = DevelopmentSourceBinding.IsUpdate(method);
-            if (root.EnumerateObject().Count() != (stage ? 10 : 11) + (update ? 2 : 0))
+            var hasMerge = root.TryGetProperty("mergeSha256", out var merge);
+            if (root.EnumerateObject().Count() != (stage ? 10 : 11) + (update ? 2 : 0) + (hasMerge ? 1 : 0))
                 throw new JsonException();
             var receipt = new WorkspaceSourceReceipt
             {
@@ -240,7 +241,8 @@ public sealed partial class DevelopmentSourceGrpcService(BoundedProcessRunner pr
                 ContentSha256 = root.GetProperty("contentSha256").GetString()!,
                 FileCount = root.GetProperty("fileCount").GetUInt32(),
                 TotalBytes = root.GetProperty("totalBytes").GetUInt64(),
-                State = stage ? "Staged" : root.GetProperty("state").GetString()!
+                State = stage ? "Staged" : root.GetProperty("state").GetString()!,
+                MergeSha256 = hasMerge ? merge.GetString()! : ""
             };
             if (update)
             {

@@ -158,4 +158,33 @@ describe('workspace Git import receipts', () => {
       workspaceSources.publish(workspace, staged!, update.plan.planSha256, signal, 'clean-only'),
     ).rejects.toThrow('导入回执未通过核验')
   })
+
+  it('submits the approved merge selection and verifies the digest in the admission receipt', async () => {
+    const merge = { keepLocal: ['src/源码.cjs'], mergeSha256: 'f'.repeat(64) }
+    const admitted = {
+      ...update,
+      state: 'Publishing',
+      conflictResolution: 'selective-merge',
+      mergeSha256: merge.mergeSha256,
+    }
+    request.mockResolvedValueOnce(update).mockResolvedValueOnce(admitted)
+    const staged = (await workspaceSources.current(workspace, signal))!
+    const publish = () =>
+      workspaceSources.publish(
+        workspace,
+        staged,
+        update.plan.planSha256,
+        signal,
+        'selective-merge',
+        merge,
+      )
+    expect(await publish()).toEqual(admitted)
+    expect(request.mock.calls[1]?.[0]).toMatch(/\/publish-merge$/)
+    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({
+      planSha256: update.plan.planSha256,
+      ...merge,
+    })
+    request.mockResolvedValueOnce({ ...admitted, mergeSha256: 'e'.repeat(64) })
+    await expect(publish()).rejects.toThrow('导入回执未通过核验')
+  })
 })
