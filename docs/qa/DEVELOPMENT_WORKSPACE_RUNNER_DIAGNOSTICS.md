@@ -126,3 +126,17 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 真实 PostgreSQL/HTTP 验证 143 个阶段标记，覆盖栈位置的网页报告数据、JSON/Markdown 权限和撤权路径。Chrome 三项报告用例、6,285 项 .NET 单测和 27 项宿主测试通过。Agent 与 MaintenanceHost 的标准发布包同源，707 份文件校验通过。继续此版本的同源 CI 和工作站安装态验收，以及其他运行时与诊断包。
 
 13 份私有证据位于 `deploy/artifacts/development-workspace-stack-frames-ded5d1cd.OxuPmsH7`，清单 SHA256 为 `bc00d395f826818626f4ab97977cd6c3136d0e884ef95d0b625d8e77ec47033f`。
+
+`ded5d1cd` 的后端、原生 PostgreSQL、Valkey、安装和维护 Socket 检查通过。`DevelopmentWorkspaceReportView.vue` 的 Prettier 检查失败，浏览器分片未运行，该提交未安装。`19541b08` 修正模板格式，标准宿主包同源且 707 个文件通过摘要校验，同提交前端预检已成功。 [首次 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47917149028) [修正提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47919081751)
+
+`aa5da96b` 的合成编译验收空间经 HDD 归档捕获和独立校验后退役。退役前后 JSON 与 Markdown 下载字节一致，PostgreSQL 确认退役账本，登记用量回到 7,000 毫核。13 份退役证据位于 `deploy/artifacts/workspace-retirement-compiler-fixture.L39kGlFf`，清单 SHA256 为 `3daefe8a0d97634d87e9fa7aba720da360eee5585be986118c067d72b8d54ed7`。
+
+## Node.js 异常栈中的源码位置
+
+`269d5881` 的 Agent 1.90 在授权的 Node.js 固定测试命令加入 `spec` 报告器，由宿主沿用有界扫描与工作树校验。CommonJS 位置和 ESM 文件 URL 统一写为相对文件、行、列。路径解码拒绝编码的分隔符，旧版 Agent 继续使用原测试参数。
+
+固定 Node.js 24.15.0 的签名 KVM 实跑后，正例 JUnit 为 2 通过，异常栈为空。预置失败 JUnit 为 2 失败，宿主验证了 `Caller.test.cjs:4:39`、`Caller.test.cjs:10:3`、`示例 case.test.mjs:4:39`、`示例 case.test.mjs:10:3`，并校验了含 1 行的 LCOV。两种运行均验证回执复读、工件摘要和退役。来宾关机后从磁盘独立读回回执。首轮夹具把零次短任务资源采样误判为失败，第二轮只含测试文件，Node.js 实际生成零覆盖记录。补入业务模块并按真实采样语义复验后，两种运行通过。前两轮的原回执和日志保留。
+
+真实 PostgreSQL/HTTP 验证 144 个阶段标记，覆盖报告的 JSON/Markdown 位置、授权与撤权。Chrome 三项报告用例、6,287 项 .NET 单测和 28 项宿主测试通过。两个标准发布包均绑定 `269d5881`，707 份文件摘要核对通过。继续同提交 CI、工作站实装报告、其他运行时及受控诊断包。
+
+17 份私有证据位于 `deploy/artifacts/development-workspace-node-stack-269d5881.4N1bNK3G`，清单 SHA256 为 `33416b3e36c7a5d8f08ce591c4bfac3798cf688b17f1adb03084ee4a02828bbe`。

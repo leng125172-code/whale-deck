@@ -35,7 +35,9 @@
 
 ## 3. 当前证据与暂停恢复点
 
-2026-12-08，`ded5d1cd` 把经工作树校验的 .NET 异常栈文件和行号接入报告。真实签名 KVM 复验 TRX 正反例、回执复读和工件退役，独立读回预置失败的位置 `TestTwo/Case.cs:10`。PostgreSQL/HTTP、Chrome、宿主和标准发布包验证通过。继续编译行列版工作站验收与异常栈版发布。见[.NET 异常栈中的源码位置](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#net-异常栈中的源码位置)。
+2026-12-08，`269d5881` 增加 Node.js 异常栈的相对文件、行和列。固定 Node.js 签名 KVM 验证 CommonJS 与 ESM 四处位置、JUnit 正反例及实际 LCOV，复读与工件退役成功。真实 PostgreSQL/HTTP、Chrome、宿主测试和标准打包通过，继续同提交 CI 与工作站安装态。见[Node.js 异常栈中的源码位置](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#nodejs-异常栈中的源码位置)。
+
+2026-12-08，`ded5d1cd` 把经工作树校验的 .NET 异常栈文件和行号接入报告。真实签名 KVM 复验 TRX 正反例、回执复读和工件退役，独立读回预置失败的位置 `TestTwo/Case.cs:10`。PostgreSQL/HTTP、Chrome、宿主和标准发布包验证通过。远程前端格式门禁失败后在 `19541b08` 修正，新提交前端预检通过，继续其他同提交 CI 与工作站验证。编译版合成验收空间已归档退役并保留报告。见[.NET 异常栈中的源码位置](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#net-异常栈中的源码位置)。
 
 2026-12-08，`79f445b8` 同提交 CI 13 项通过，标准工作站更新与后验均通过。六个组件和 HTTP 同源，11 个核心健康，8 个数据库依赖实例和既有数据保持。620 个 HTTP 样本无连接错误及超过 3 秒的响应。真实 Authentik 与工作站 .NET 两项目验证 TRX 正反例、每次两份 Cobertura、cgroup 采样、源码差异和报告下载，普通用户拒绝，停用和临时身份清理完成。见[工作站实装诊断摘要](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#工作站实装诊断摘要)。
 
