@@ -116,7 +116,14 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
         };
         var arguments = new List<string>
             { "-n", "/usr/local/libexec/whaledeck-privileged", "development-run-" + action, Guid.NewGuid().ToString("N") };
-        if (action == "start") arguments.Add((seconds - 10).ToString(CultureInfo.InvariantCulture));
+        if (action == "start")
+        {
+            arguments.Add((seconds - 10).ToString(CultureInfo.InvariantCulture));
+            arguments.Add(request.Storage.WorkspaceId.Replace("-", "", StringComparison.Ordinal));
+            arguments.Add(request.CpuMillis.ToString(CultureInfo.InvariantCulture));
+            arguments.Add(request.MemoryMib.ToString(CultureInfo.InvariantCulture));
+            arguments.Add(request.Runtime == "code-server" ? "ide" : "task");
+        }
         ProcessResult result;
         try
         {
@@ -180,6 +187,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
                 "WORKSPACE_RUN_BUSY" or "WORKSPACE_STORAGE_BUSY" => StatusCode.Unavailable,
                 "WORKSPACE_RUN_CAPACITY" => StatusCode.ResourceExhausted,
                 "WORKSPACE_RUN_ENVIRONMENT_CHANGED" or "WORKSPACE_RUN_RUNTIME_NOT_REGISTERED" or
+                    "WORKSPACE_RUN_BUDGET_MISMATCH" or
                     "WORKSPACE_RUN_WORK_IDENTITY_CHANGED" or "WORKSPACE_STORAGE_NOT_PUBLISHED" or
                     "WORKSPACE_ROOTFS_IMAGE_NOT_FOUND" or "WORKSPACE_UNPACK_FAILED" => StatusCode.FailedPrecondition,
                 "WORKSPACE_RUN_INTERRUPTED" or "WORKSPACE_RUN_CLEANUP_UNCONFIRMED" or

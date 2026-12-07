@@ -117,6 +117,39 @@ class RunnerTests(unittest.TestCase):
                                1, cgroup_parent='/../../etc')
             process.assert_not_called()
 
+    def test_shared_budget_binds_exact_workspace_slot_and_kernel_limits(self):
+        workspace = self.request['storage']['workspaceId']
+        identifier = workspace.replace('-', '')
+        slice_path = f'/whaledeck.slice/whaledeck-workspace.slice/whaledeck-workspace-{identifier}.slice'
+        task = slice_path + f'/whaledeck-development-run-start-{identifier}-task.service'
+        legacy = '/system.slice/whaledeck-development-run-start-' + '1' * 32 + '.service'
+        self.assertTrue(control.valid_scope(task, workspace, 'task'))
+        self.assertFalse(control.valid_scope(task, workspace, 'ide'))
+        self.assertFalse(control.valid_scope(task, '9' * 32, 'task'))
+        self.assertFalse(control.valid_scope(slice_path, workspace, 'task'))
+        self.assertFalse(control.valid_scope(task + '/workload', workspace, 'task'))
+        self.assertFalse(control.valid_scope(task.replace(f'start-{identifier}', 'start-' + '9' * 32), workspace, 'task'))
+        self.assertFalse(control.shared_budget(self.driver, legacy, self.request, slot='task', refuse=runner.refuse))
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(control, 'CGROUP_ROOT', Path(folder)):
+            limits = Path(folder) / slice_path[1:]
+            limits.mkdir(parents=True)
+            expected = {
+                'cpu.max': f"{self.request['cpuMillis'] * 100} 100000",
+                'memory.max': str(self.request['memoryMiB'] * 1024 * 1024),
+                'memory.swap.max': '0',
+                'pids.max': '192',
+            }
+            for key, value in expected.items():
+                (limits / key).write_text(value + '\n', encoding='ascii')
+            self.assertTrue(control.shared_budget(self.driver, task, self.request, slot='task', refuse=runner.refuse))
+            for key, value in expected.items():
+                with self.subTest(control=key):
+                    (limits / key).write_text('max\n', encoding='ascii')
+                    with self.assertRaisesRegex(runner.RunError, 'WORKSPACE_RUN_BUDGET_MISMATCH'):
+                        control.shared_budget(self.driver, task, self.request, slot='task', refuse=runner.refuse)
+                    (limits / key).write_text(value + '\n', encoding='ascii')
+
     def test_dotnet_report_recognizes_restore_and_legacy_receipts(self):
         current = ['/usr/share/dotnet/dotnet', 'test', '--results-directory', runner.REPORT_SLOT,
                    '--logger', 'trx;LogFileName=tests.trx']

@@ -41,7 +41,7 @@ REPORT_COMMANDS = {
 KEY = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 VERSION = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,47}\Z')
 RUN_ID = re.compile(r'[a-f0-9]{32}\Z')
-SERVICE_CGROUP = re.compile(r'0::(/system\.slice/whaledeck-development-run-start-[a-f0-9]{32}\.service)/launcher\n?\Z')
+SERVICE_CGROUP = re.compile(r'0::(/[.a-z0-9/-]{1,250})/launcher\n?\Z')
 REQUEST_LIMIT = 32768
 READ = os.O_RDONLY | os.O_NONBLOCK
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY
@@ -348,7 +348,10 @@ def persist_diagnostics(rootfs, directory, binding, status, code, diagnostics):
     return True
 
 
-def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_parent=None, readiness=None):
+def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_parent=None, readiness=None,
+            control=None, slot=None):
+    if cgroup_parent is not None and (control is None or not control.valid_scope(cgroup_parent, workspace_id, slot)):
+        refuse('DELEGATION_UNAVAILABLE')
     state = bundle / '.runner-state'
     state.mkdir(mode=0o700)
     name = 'whaledeck-dev-' + workspace_id.replace('-', '') + '-' + run_id
@@ -356,8 +359,6 @@ def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_
     options = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL,
                'env': {'PATH': '/usr/bin:/bin', 'LANG': 'C'}}
     diagnostics = diagnostics if diagnostics is not None else ExecutionDiagnostics()
-    if cgroup_parent is not None and not SERVICE_CGROUP.fullmatch('0::' + cgroup_parent + '/launcher'):
-        refuse('DELEGATION_UNAVAILABLE')
     group = Path('/sys/fs/cgroup' + cgroup_parent) / 'workload' if cgroup_parent is not None else None
     if readiness is not None and group is None:
         refuse('DELEGATION_UNAVAILABLE')
@@ -584,7 +585,8 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
             result = terminal_result(driver, directory, binding, spec)
             if result is not None:
                 return result
-            status = control.settle(driver, directory, stop=stop, refuse=refuse)
+            status = control.settle(driver, directory, stop=stop, refuse=refuse,
+                                    workspace=request['storage']['workspaceId'], slot=run_slot(request))
             if ide is not None:
                 ide.withdraw(request['storage']['workspaceId'], binding['runId'])
             discard_bundle(driver, rootfs, directory)
@@ -596,11 +598,17 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
             return persist_result(driver, rootfs, directory, binding, status, report=report_unavailable(spec))
 
 
+def run_slot(request):
+    return 'ide' if request['runtime'] == 'code-server' else 'task'
+
+
 def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, control=None, ide=None):
     image, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
     ide_digest = rootfs.reference_digest(image) if ide is not None else None
-    if ide is not None and (cgroup_parent is None or control is None):
+    if (ide is not None and cgroup_parent is None) or (cgroup_parent is not None and control is None):
         refuse('DELEGATION_UNAVAILABLE')
+    slot = run_slot(request)
+    shared = cgroup_parent is not None and control.shared_budget(driver, cgroup_parent, request, slot=slot, refuse=refuse)
     spec = report_spec(request)
     run_id = binding['runId']
     enforce_staging_quota()
@@ -609,7 +617,9 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     with driver.attested_payload(request['storage']) as (payload, proof), contextlib.ExitStack() as stack:
         driver.require_active(request['storage'], proof)
         try:
-            fcntl.flock(payload, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # The delegated units reserve one IDE and one task for this workspace.
+            # An exclusive payload lock still fences publishers and legacy runners.
+            fcntl.flock(payload, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
         except BlockingIOError:
             refuse('BUSY')
         runs = workspace_directory(driver, rootfs, payload, RUNS, proof)
@@ -625,7 +635,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         rootfs.private_directory(directory)
         with lock_run(directory):
             if cgroup_parent:
-                control.record(driver, rootfs, directory, cgroup_parent)
+                control.record(driver, rootfs, directory, cgroup_parent,
+                               workspace=proof['workspaceId'], slot=slot)
             rootfs.write_metadata(directory, REQUEST, binding)
         verify_work(driver, payload, proof)
         digest = rootfs.reference_digest(image)[7:]
@@ -670,7 +681,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 rootfs.write_metadata(bundle, 'config.json', config)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,
-                                       cgroup_parent=cgroup_parent, readiness=readiness)
+                                       cgroup_parent=cgroup_parent, readiness=readiness, control=control, slot=slot)
         with lock_run(directory, wait=True):
             existing = terminal_result(driver, directory, binding, spec)
             if existing is not None:
@@ -695,10 +706,10 @@ def load(filename):
     return module
 
 
-def delegated_parent():
+def delegated_parent(control, request):
     with open('/proc/self/cgroup', encoding='ascii') as stream:
         match = SERVICE_CGROUP.fullmatch(stream.read(4097))
-    if not match:
+    if not match or not control.valid_scope(match[1], request['storage']['workspaceId'], run_slot(request)):
         refuse('DELEGATION_UNAVAILABLE')
     parent = match[1]
     available = (Path('/sys/fs/cgroup' + parent) / 'cgroup.controllers').read_text(encoding='ascii').split()
@@ -742,7 +753,9 @@ def main():
         elif mode in ('service-cancel', 'service-reclaim'):
             result = reconcile(driver, isolation, rootfs, control, request, stop=mode == 'service-cancel', ide=ide)
         else:
-            parent = delegated_parent() if mode == 'service-start' else None
+            if mode == 'service-start':
+                driver.validate_request(request.get('storage'))
+            parent = delegated_parent(control, request) if mode == 'service-start' else None
             result = start(driver, isolation, rootfs, unpacker, request, cgroup_parent=parent, control=control, ide=ide)
         print(json.dumps(dict(result, inputSha256=hashlib.sha256(raw).hexdigest()), separators=(',', ':')))
         return 0

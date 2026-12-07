@@ -11,11 +11,45 @@ import time
 CGROUP_ROOT = Path('/sys/fs/cgroup')
 BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 UNIT_PATH = re.compile(r'/system\.slice/whaledeck-development-run-start-[a-f0-9]{32}\.service\Z')
+WORKSPACE_UNIT_PATH = re.compile(
+    r'(/whaledeck\.slice/whaledeck-workspace\.slice/whaledeck-workspace-(?P<workspace>[a-f0-9]{32})\.slice)'
+    r'/whaledeck-development-run-start-(?P=workspace)-(?P<slot>ide|task)\.service\Z')
 UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z')
 EXECUTION = 'execution.json'
 CANCEL = 'cancel'
 DIR = os.O_RDONLY | os.O_DIRECTORY
 STOP_SECONDS = 12
+WORKSPACE_TASKS_MAX = 192
+
+
+def valid_scope(path, workspace=None, slot=None):
+    if not isinstance(path, str):
+        return False
+    if UNIT_PATH.fullmatch(path):
+        return True
+    match = WORKSPACE_UNIT_PATH.fullmatch(path)
+    return (match is not None and workspace is not None and match['workspace'] == workspace.replace('-', '')
+            and match['slot'] == slot)
+
+
+def shared_budget(driver, path, request, *, slot, refuse):
+    if not valid_scope(path, request['storage']['workspaceId'], slot):
+        refuse('DELEGATION_UNAVAILABLE')
+    if UNIT_PATH.fullmatch(path):
+        return False
+    parent = WORKSPACE_UNIT_PATH.fullmatch(path)[1]
+    expected = {
+        'cpu.max': f"{request['cpuMillis'] * 100} 100000",
+        'memory.max': str(request['memoryMiB'] * 1024 * 1024),
+        'memory.swap.max': '0',
+        'pids.max': str(WORKSPACE_TASKS_MAX),
+    }
+    with driver.absolute(CGROUP_ROOT) as root, driver.opened(root, parent[1:], DIR) as group:
+        for name, value in expected.items():
+            with driver.opened(group, name, os.O_RDONLY) as fd:
+                if os.read(fd, 129).decode('ascii').strip() != value:
+                    refuse('BUDGET_MISMATCH')
+    return True
 
 
 def boot_identity():
@@ -26,16 +60,16 @@ def boot_identity():
 
 
 @contextlib.contextmanager
-def open_scope(driver, path):
-    if not isinstance(path, str) or not UNIT_PATH.fullmatch(path):
+def open_scope(driver, path, *, workspace=None, slot=None):
+    if not valid_scope(path, workspace, slot):
         raise PermissionError('Invalid Runner cgroup path')
     with driver.absolute(CGROUP_ROOT) as root:
         with driver.opened(root, path[1:], DIR) as group:
             yield group
 
 
-def record(driver, rootfs, directory, path):
-    with open_scope(driver, path) as group:
+def record(driver, rootfs, directory, path, *, workspace=None, slot=None):
+    with open_scope(driver, path, workspace=workspace, slot=slot) as group:
         info = os.fstat(group)
     rootfs.write_metadata(directory, EXECUTION,
                           {'bootId': boot_identity(), 'path': path, 'device': info.st_dev, 'inode': info.st_ino})
@@ -99,14 +133,14 @@ def scope_empty(driver, root, group, relative, identity, refuse):
         return scope_gone(driver, root, relative, identity, refuse)
 
 
-def settle(driver, directory, *, stop, refuse):
+def settle(driver, directory, *, stop, refuse, workspace=None, slot=None):
     try:
         record = driver.read_json(directory, EXECUTION, 512)
     except FileNotFoundError:
         refuse('EXECUTION_PROOF_MISSING')
     if (set(record) != {'bootId', 'path', 'device', 'inode'}
             or not isinstance(record['bootId'], str) or not UUID.fullmatch(record['bootId'])
-            or not isinstance(record['path'], str) or not UNIT_PATH.fullmatch(record['path'])
+            or not valid_scope(record['path'], workspace, slot)
             or any(type(record[key]) is not int or record[key] <= 0 for key in ('device', 'inode'))):
         refuse('EXECUTION_PROOF_INVALID')
     cancelled = cancel_state(directory)
