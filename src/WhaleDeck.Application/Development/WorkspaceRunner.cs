@@ -56,6 +56,7 @@ public interface IWorkspaceRunnerGateway
         {
             { Runtime: "dotnet" } when diagnosticLocations => await SupportsStackFramesAsync(token),
             { Runtime: "node", Task: "test" } when diagnostics => await SupportsNodeStackFramesAsync(token),
+            { Runtime: "python", Task: "test" } when diagnostics => await SupportsPythonStackFramesAsync(token),
             _ => false
         };
         var dependencyLocks = source && await SupportsDependencyLocksAsync(token);
@@ -67,6 +68,7 @@ public interface IWorkspaceRunnerGateway
     Task<bool> SupportsSharedBudgetAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsStackFramesAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsNodeStackFramesAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsPythonStackFramesAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);

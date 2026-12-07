@@ -15,6 +15,7 @@ public static partial class DevelopmentRunDiagnosticsBinding
     private const int MaximumPathBytes = 192;
     private static readonly string[] SourceSuffixes = [".cs", ".fs", ".vb", ".razor", ".cshtml", ".csproj", ".fsproj", ".vbproj"];
     private static readonly string[] NodeSourceSuffixes = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"];
+    private static readonly string[] PythonSourceSuffixes = [".py", ".pyw"];
 
     private static readonly HashSet<string> Categories =
         ["NoSpace", "QuotaExceeded", "OutOfMemory", "RuntimeStartupFailure", "PermissionDenied", "ResourceUnavailable"];
@@ -24,7 +25,7 @@ public static partial class DevelopmentRunDiagnosticsBinding
             "cpu.stat:usage_usec", "cpu.stat:nr_throttled", "cpu.stat:throttled_usec", "memory.peak:bytes"];
 
     public static bool IsValid(WorkspaceRunDiagnostics value, bool captureLocations = false, bool captureStackFrames = false,
-        bool nodeStackFrames = false) =>
+        bool nodeStackFrames = false, bool pythonStackFrames = false) =>
         value.OutputBytes <= MaximumExactNumber && value.ScanLimitBytes == ScanLimitBytes &&
         value.ScannedBytes == Math.Min(value.OutputBytes, ScanLimitBytes) &&
         value.ScanLimited == (value.OutputBytes > value.ScannedBytes) &&
@@ -37,15 +38,15 @@ public static partial class DevelopmentRunDiagnosticsBinding
         (value.ResourceSamples == 0) == (value.ResourceMaxima.Count == 0) &&
         value.ResourceMaxima.All(item => ResourceFields.Contains(item.Key) && item.Value <= MaximumExactNumber) &&
         (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null) &&
-        (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes, nodeStackFrames)
+        (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes, nodeStackFrames, pythonStackFrames)
             : value.StackFrames is null);
 
-    private static bool ValidStackFrames(WorkspaceRunStackFrames frames, uint scannedBytes, bool nodeStackFrames)
+    private static bool ValidStackFrames(WorkspaceRunStackFrames frames, uint scannedBytes, bool nodeStackFrames, bool pythonStackFrames)
     {
         if (frames.Items.Count > MaximumLocations || scannedBytes == 0 && (frames.Items.Count != 0 || frames.Limited))
             return false;
         var seen = new HashSet<(string File, uint Line, uint Column)>();
-        var suffixes = nodeStackFrames ? NodeSourceSuffixes : SourceSuffixes;
+        var suffixes = pythonStackFrames ? PythonSourceSuffixes : nodeStackFrames ? NodeSourceSuffixes : SourceSuffixes;
         return frames.Items.All(frame => frame.Line is >= 1 and <= 1_000_000 &&
             (nodeStackFrames ? frame.HasColumn && frame.Column is >= 1 and <= 1_000_000 : !frame.HasColumn) &&
             ValidPath(frame.File, suffixes) && seen.Add((frame.File, frame.Line, frame.Column)));

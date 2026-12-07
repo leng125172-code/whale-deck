@@ -63,9 +63,12 @@ DIAGNOSTIC_STACK_FRAME = re.compile(
 NODE_STACK_FRAME = re.compile(
     rb'^[ \t]{0,12}at (?:[^\r\n]{1,240}? \()?(file://)?/work/([^:\r\n]{1,576})'
     rb':([1-9][0-9]{0,6}):([1-9][0-9]{0,6})\)?(?=\r?\n)', re.MULTILINE)
+PYTHON_STACK_FRAME = re.compile(
+    rb'^[ \t]{1,8}File "/work/([^"\r\n]{1,192})", line ([1-9][0-9]{0,6})(?=, in |\r?\n)', re.MULTILINE)
 UNSUPPORTED_FILE_URL_ESCAPE = re.compile(rb'%(?![0-9a-f]{2})|%(?:2f|5c|00)', re.IGNORECASE)
 DIAGNOSTIC_SOURCE_SUFFIXES = ('.cs', '.fs', '.vb', '.razor', '.cshtml', '.csproj', '.fsproj', '.vbproj')
 NODE_SOURCE_SUFFIXES = ('.js', '.cjs', '.mjs', '.ts', '.cts', '.mts')
+STACK_SUFFIXES = {'dotnet': DIAGNOSTIC_SOURCE_SUFFIXES, 'node': NODE_SOURCE_SUFFIXES, 'python': ('.py', '.pyw')}
 DIAGNOSTIC_CATEGORIES = {
     b'no space left on device': 'NoSpace',
     b'disk quota exceeded': 'QuotaExceeded',
@@ -102,6 +105,7 @@ COVERAGE_COMMANDS = {
                '--cov-report=xml:' + REPORT_SLOT + '/coverage.cobertura.xml'],
 }
 NODE_STACK_REPORTER = ['--test-reporter=spec', '--test-reporter-destination=stderr']
+PYTHON_STACK_REPORTER = ['--tb=native']
 KEY = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 VERSION = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,47}\Z')
 RUN_ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -190,7 +194,7 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if not isinstance(selected, str) or selected not in pins:
         refuse('RUNTIME_NOT_REGISTERED')
     if request.get('captureStackFrames'):
-        if not request.get('captureDiagnostics') or selected not in ('node', 'dotnet'):
+        if not request.get('captureDiagnostics') or selected not in STACK_SUFFIXES:
             refuse('REQUEST_INVALID')
         if selected == 'dotnet' and not request.get('captureDiagnosticLocations'):
             refuse('REQUEST_INVALID')
@@ -329,16 +333,19 @@ def valid_dependency_locks(value):
 
 
 def report_spec(request):
-    spec = REPORT_COMMANDS.get(request['runtime'])
-    if request['runtime'] == 'node' and request.get('captureStackFrames'):
-        if request['argv'] == [*COVERAGE_COMMANDS['node'], *NODE_STACK_REPORTER]:
-            return 'JUnit', 'coverage'
-        return spec[1:] if request['argv'] == [*spec[0], *NODE_STACK_REPORTER] else None
-    if spec is not None and request['argv'] == COVERAGE_COMMANDS[request['runtime']]:
-        return spec[1], 'python-coverage' if request['runtime'] == 'python' else 'coverage'
-    if request['runtime'] == 'dotnet' and request['argv'] == TRX_BUNDLE_COMMAND:
+    runtime = request['runtime']
+    spec = REPORT_COMMANDS.get(runtime)
+    coverage_slot = 'python-coverage' if runtime == 'python' else 'coverage'
+    if runtime in ('node', 'python') and request.get('captureStackFrames'):
+        stack_args = NODE_STACK_REPORTER if runtime == 'node' else PYTHON_STACK_REPORTER
+        if request['argv'] == [*COVERAGE_COMMANDS[runtime], *stack_args]:
+            return 'JUnit', coverage_slot
+        return spec[1:] if request['argv'] == [*spec[0], *stack_args] else None
+    if spec is not None and request['argv'] == COVERAGE_COMMANDS[runtime]:
+        return spec[1], coverage_slot
+    if runtime == 'dotnet' and request['argv'] == TRX_BUNDLE_COMMAND:
         return 'Trx', None
-    if request['runtime'] == 'dotnet' and request['argv'] == [
+    if runtime == 'dotnet' and request['argv'] == [
             '/usr/share/dotnet/dotnet', 'test', '--no-restore', '--results-directory', REPORT_SLOT,
             '--logger', 'trx;LogFileName=tests.trx']:
         return 'Trx', 'tests.trx'
@@ -534,10 +541,10 @@ def safe_report_path(path):
 class ExecutionDiagnostics:
     """Untrusted output is scanned in memory; no arbitrary text is retained."""
 
-    def __init__(self, *, capture_locations=False, capture_stack_frames=False, node_stack_frames=False):
+    def __init__(self, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet'):
         self.capture_locations = capture_locations
         self.capture_stack_frames = capture_stack_frames
-        self.node_stack_frames = node_stack_frames
+        self.stack_runtime = stack_runtime
         self.location_tail = b''
         self.locations = set()
         self.locations_limited = False
@@ -587,28 +594,31 @@ class ExecutionDiagnostics:
                 else:
                     self.locations_limited = True
         if self.capture_stack_frames:
-            frames = self.node_stack_matches(data) if self.node_stack_frames else (
-                (file, line) for file, line, _ in self.source_matches(DIAGNOSTIC_STACK_FRAME, data))
+            if self.stack_runtime == 'node':
+                frames = self.node_stack_matches(data)
+            else:
+                pattern = PYTHON_STACK_FRAME if self.stack_runtime == 'python' else DIAGNOSTIC_STACK_FRAME
+                frames = ((file, line) for file, line, _ in self.source_matches(pattern, data, STACK_SUFFIXES[self.stack_runtime]))
             for position in frames:
                 if len(self.stack_frames) < DIAGNOSTIC_LOCATION_LIMIT or position in self.stack_frames:
                     self.stack_frames[position] = None
                 else:
                     self.stack_frames_limited = True
-        offset = max(0, len(data) - (1024 if self.node_stack_frames else 512))
+        offset = max(0, len(data) - (1024 if self.stack_runtime == 'node' else 512))
         # Preserve enough of a split compiler prefix to resume scanning. If the
         # bounded tail begins mid-line, keep that fragment from gaining an
         # artificial start-of-line at the beginning of the next pipe read.
         self.location_tail = (b'\0' if offset and data[offset - 1] != 10 else b'') + data[offset:]
 
     @staticmethod
-    def source_matches(pattern, data):
+    def source_matches(pattern, data, suffixes=DIAGNOSTIC_SOURCE_SUFFIXES):
         for match in pattern.finditer(data):
             try:
                 file = match[1].decode('utf-8', errors='strict')
             except UnicodeError:
                 continue
             line = int(match[2])
-            if diagnostic_path(file) and line <= 1_000_000:
+            if diagnostic_path(file, suffixes) and line <= 1_000_000:
                 yield file, line, match
 
     @staticmethod
@@ -694,7 +704,7 @@ class ExecutionDiagnostics:
                 'resourceSamples': self.samples, 'resourceMaxima': self.resources}
 
 
-def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_frames=False):
+def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet'):
     if not isinstance(value, dict):
         return False
     expected = {
@@ -713,7 +723,7 @@ def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_f
         return type(number) is int and 0 <= number <= maximum
 
     output, scanned = value['outputBytes'], value['scannedBytes']
-    if capture_stack_frames and not valid_diagnostic_stack_frames(value['stackFrames'], scanned):
+    if capture_stack_frames and not valid_diagnostic_stack_frames(value['stackFrames'], scanned, stack_runtime):
         return False
     errors, categories = value['untrustedErrorCodes'], value['untrustedCategories']
     maxima, samples = value['resourceMaxima'], value['resourceSamples']
@@ -755,17 +765,18 @@ def valid_diagnostic_locations(value):
     return True
 
 
-def valid_diagnostic_stack_frames(value, scanned):
-    if (not isinstance(value, dict) or set(value) != {'items', 'limited'} or
+def valid_diagnostic_stack_frames(value, scanned, stack_runtime):
+    suffixes = STACK_SUFFIXES.get(stack_runtime)
+    if (suffixes is None or not isinstance(value, dict) or set(value) != {'items', 'limited'} or
             type(value['limited']) is not bool or not isinstance(value['items'], list) or
             len(value['items']) > DIAGNOSTIC_LOCATION_LIMIT or
             (scanned == 0 and (value['items'] or value['limited']))):
         return False
     seen = set()
+    keys = {'file', 'line', 'column'} if stack_runtime == 'node' else {'file', 'line'}
     for item in value['items']:
-        if not isinstance(item, dict) or set(item) not in ({'file', 'line'}, {'file', 'line', 'column'}):
+        if not isinstance(item, dict) or set(item) != keys:
             return False
-        suffixes = NODE_SOURCE_SUFFIXES if 'column' in item else DIAGNOSTIC_SOURCE_SUFFIXES
         coordinates = [item['line'], item['column']] if 'column' in item else [item['line']]
         if not diagnostic_path(item['file'], suffixes) or any(type(n) is not int or not 1 <= n <= 1_000_000 for n in coordinates):
             return False
@@ -894,11 +905,13 @@ def observation_options(request):
             'capture_diagnostics': request.get('captureDiagnostics', False),
             'capture_locations': request.get('captureDiagnosticLocations', False),
             'capture_stack_frames': request.get('captureStackFrames', False),
-            'capture_dependency_locks': request.get('captureDependencyLocks', False)}
+            'capture_dependency_locks': request.get('captureDependencyLocks', False),
+            'stack_runtime': request['runtime']}
 
 
 def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
-                    capture_locations=False, capture_stack_frames=False, capture_dependency_locks=False):
+                    capture_locations=False, capture_stack_frames=False, capture_dependency_locks=False,
+                    stack_runtime='dotnet'):
     try:
         result = driver.read_json(directory, RESULT, RECEIPT_LIMIT)
     except FileNotFoundError:
@@ -917,7 +930,8 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
         expected.add('source')
     if 'diagnostics' in result and capture_diagnostics:
         if state not in ('Succeeded', 'Failed', 'TimedOut') or not valid_diagnostics_summary(
-                result['diagnostics'], capture_locations=capture_locations, capture_stack_frames=capture_stack_frames):
+                result['diagnostics'], capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,
+                stack_runtime=stack_runtime):
             refuse('RECEIPT_INVALID')
         expected.add('diagnostics')
     if (set(result) != expected
@@ -1189,7 +1203,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             if cgroup_parent:
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
             diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,
-                                               node_stack_frames=capture_stack_frames and request['runtime'] == 'node')
+                                               stack_runtime=request['runtime'])
             with contextlib.ExitStack() as execution:
                 readiness = None
                 if ide is not None:

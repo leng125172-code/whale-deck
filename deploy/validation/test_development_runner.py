@@ -142,7 +142,7 @@ class RunnerTests(unittest.TestCase):
                 sample = work / name
                 sample.touch()
                 os.chown(sample, runner.RUN_UID, runner.RUN_UID)
-            diagnostic = runner.ExecutionDiagnostics(capture_stack_frames=True, node_stack_frames=True)
+            diagnostic = runner.ExecutionDiagnostics(capture_stack_frames=True, stack_runtime='node')
             diagnostic.consume(b'      at privateFunction (file:///work/%E7%A4')
             diagnostic.consume(b'%BA%E4%BE%8B%20case.test.mjs:3:9)\n'
                                b'      at TestContext.<anonymous> (/work/Caller.test.cjs:5:38)\n'
@@ -159,10 +159,27 @@ class RunnerTests(unittest.TestCase):
                     {'file': 'Caller.test.cjs', 'line': 5, 'column': 77},
                 ], 'limited': False}, frames)
                 summary = diagnostic.summary() | {'stackFrames': frames}
-                self.assertTrue(runner.valid_diagnostics_summary(summary, capture_stack_frames=True))
+                self.assertTrue(runner.valid_diagnostics_summary(summary, capture_stack_frames=True, stack_runtime='node'))
                 self.assertNotIn('privateFunction', json.dumps(summary))
             finally:
                 os.close(fd)
+
+    def test_python_stack_frames_drop_private_text_and_outside_paths(self):
+        diagnostics = runner.ExecutionDiagnostics(capture_stack_frames=True, stack_runtime='python')
+        diagnostics.consume('  File "/work/tests/示例'.encode('utf-8'))
+        diagnostics.consume((' case.py", line 17, in private_test\n'
+                             '  File "/work/tests/helper.py", line 2\n'
+                             '  File "/opt/py/fixture.py", line 8, in private_tool\n'
+                             '  File "/work/../unsafe.py", line 3, in private_tool\n'
+                             '  File "/work/tests/wrong.js", line 1, in private_tool\n'
+                             'AssertionError: synthetic failure text\n').encode('utf-8'))
+        frames = list(diagnostics.stack_frames)
+        self.assertEqual([('tests/示例 case.py', 17), ('tests/helper.py', 2)], frames)
+        summary = diagnostics.summary() | {'stackFrames': {
+            'items': [{'file': file, 'line': line} for file, line in frames], 'limited': False}}
+        self.assertTrue(runner.valid_diagnostics_summary(summary, capture_stack_frames=True, stack_runtime='python'))
+        self.assertFalse(runner.valid_diagnostics_summary(summary, capture_stack_frames=True, stack_runtime='node'))
+        self.assertNotIn('synthetic failure', json.dumps(summary))
 
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:

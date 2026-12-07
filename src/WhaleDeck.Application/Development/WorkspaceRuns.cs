@@ -140,8 +140,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         WorkspaceRunSourceBaseline? sourceBaseline = null, bool captureDiagnostics = false,
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false)
     {
-        var nodeStackFrames = input is { Runtime: "node", Task: "test" } && captureDiagnostics && captureStackFrames;
-        return new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage, nodeStackFrames),
+        var testStackFrames = input is { Runtime: "node" or "python", Task: "test" } && captureDiagnostics && captureStackFrames;
+        return new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage, testStackFrames),
             workspace.Budget.CpuMillis, workspace.Budget.MemoryMiB,
             input.Task == "ide" ? 1800 : DeadlineSeconds, RequireControl: true,
             ReportRetentionDays: input.Task == "ide" ? null : retentionDays, UseSharedBudget: useSharedBudget,
@@ -150,18 +150,18 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             SourceBaseline: input.Task != "ide" && captureSource ? sourceBaseline : null,
             CaptureDiagnostics: input.Task != "ide" && captureDiagnostics,
             CaptureDiagnosticLocations: input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations,
-            CaptureStackFrames: nodeStackFrames ||
+            CaptureStackFrames: testStackFrames ||
                 input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames,
             CaptureDependencyLocks: input.Task != "ide" && captureSource && captureDependencyLocks);
     }
 
     private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false,
-        bool nodeStackFrames = false) =>
+        bool testStackFrames = false) =>
         (input.Runtime, input.Task) switch
     {
-        ("python", "test") => useCoverage ? [.. PythonCoverageArguments] : [.. PythonTestArguments],
+        ("python", "test") => PythonArguments(useCoverage, testStackFrames),
         ("dotnet", "test") when useCoverage => [.. DotnetBundleArguments, "--collect", "XPlat Code Coverage"],
-        ("node", "test") => NodeTestArguments(useCoverage, nodeStackFrames),
+        ("node", "test") => NodeTestArguments(useCoverage, testStackFrames),
         ("dotnet", "build") => ["/usr/share/dotnet/dotnet", "build"],
         ("dotnet", "test") when useTrxBundle => [.. DotnetBundleArguments],
         ("dotnet", "test") => [.. DotnetTestArguments],
@@ -171,6 +171,12 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             "--extensions-dir", "/tmp/whaledeck-code-server/extensions", "/work"],
         _ => throw new ArgumentException("WORKSPACE_RUN_TASK_INVALID")
     };
+
+    private static string[] PythonArguments(bool coverage, bool stackFrames)
+    {
+        var arguments = coverage ? PythonCoverageArguments : PythonTestArguments;
+        return stackFrames ? [.. arguments, "--tb=native"] : [.. arguments];
+    }
 
     private static string[] NodeTestArguments(bool coverage, bool stackFrames)
     {
@@ -192,9 +198,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         var input = new WorkspaceRunInput(run.Runtime, run.Task);
         var approved = input switch
         {
-            { Runtime: "node", Task: "test" } => command.Arguments.SequenceEqual(
-                Arguments(input, useCoverage: command.UseCoverage, nodeStackFrames: command.CaptureStackFrames)),
-            { Runtime: "python", Task: "test" } => command.Arguments.SequenceEqual(Arguments(input, useCoverage: command.UseCoverage)),
+            { Runtime: "node" or "python", Task: "test" } => command.Arguments.SequenceEqual(
+                Arguments(input, useCoverage: command.UseCoverage, testStackFrames: command.CaptureStackFrames)),
             { Runtime: "dotnet", Task: "build" } => !command.UseCoverage && command.Arguments.SequenceEqual(Arguments(input)),
             { Runtime: "dotnet", Task: "test" } when command.UseCoverage =>
                 command.Arguments.SequenceEqual(Arguments(input, useCoverage: true)),

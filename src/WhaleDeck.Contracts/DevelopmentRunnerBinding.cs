@@ -26,6 +26,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint NodeStackFramesProtocolMinor = 90;
     public const uint DependencyLocksProtocolMinor = 91;
     public const uint PythonTestsProtocolMinor = 92;
+    public const uint PythonStackFramesProtocolMinor = 93;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -42,6 +43,7 @@ public static partial class DevelopmentRunnerBinding
     public const string NodeStackFramesCapability = "development.run.node-stack-frames";
     public const string DependencyLocksCapability = "development.run.dependency-locks";
     public const string PythonTestsCapability = "development.run.python-tests";
+    public const string PythonStackFramesCapability = "development.run.python-stack-frames";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -85,6 +87,8 @@ public static partial class DevelopmentRunnerBinding
     private static readonly string[] PythonCoverage =
         [.. PythonReport, "--cov=.", "--cov-branch", "--cov-config=/dev/null",
             "--cov-report=xml:/tmp/whaledeck-results/coverage.cobertura.xml"];
+    private static readonly string[] PythonReportWithStackFrames = [.. PythonReport, "--tb=native"];
+    private static readonly string[] PythonCoverageWithStackFrames = [.. PythonCoverage, "--tb=native"];
 
     public static bool RequiresRestoreSupport(WorkspaceRunRequest request) => request.Runtime == "dotnet" &&
         (request.Argv.SequenceEqual(DotnetBuild) || request.Argv.SequenceEqual(DotnetReport) || IsTrxBundle(request) || IsCoverage(request));
@@ -96,7 +100,7 @@ public static partial class DevelopmentRunnerBinding
     {
         "node" => request.Argv.SequenceEqual(request.CaptureStackFrames ? NodeCoverageWithStackFrames : NodeCoverage),
         "dotnet" => request.Argv.SequenceEqual(DotnetCoverage),
-        "python" => request.Argv.SequenceEqual(PythonCoverage),
+        "python" => request.Argv.SequenceEqual(request.CaptureStackFrames ? PythonCoverageWithStackFrames : PythonCoverage),
         _ => false
     };
 
@@ -109,10 +113,14 @@ public static partial class DevelopmentRunnerBinding
     public static bool SupportsNodeStackFrames(CapabilitiesResponse value) => SupportsDiagnostics(value) &&
         value.ProtocolMinor >= NodeStackFramesProtocolMinor && value.Capabilities.Contains(NodeStackFramesCapability);
 
+    public static bool SupportsPythonStackFrames(CapabilitiesResponse value) => SupportsDiagnostics(value) && SupportsPythonTests(value) &&
+        value.ProtocolMinor >= PythonStackFramesProtocolMinor && value.Capabilities.Contains(PythonStackFramesCapability);
+
     public static bool SupportsStackFrames(CapabilitiesResponse value, string runtime) => runtime switch
     {
         "dotnet" => SupportsStackFrames(value),
         "node" => SupportsNodeStackFrames(value),
+        "python" => SupportsPythonStackFrames(value),
         _ => false
     };
 
@@ -185,7 +193,7 @@ public static partial class DevelopmentRunnerBinding
         (request.Runtime switch
         {
             "dotnet" => request.CaptureDiagnosticLocations,
-            "node" => ReportFormat(request) is not null,
+            "node" or "python" => ReportFormat(request) is not null,
             _ => false
         });
 
@@ -229,7 +237,8 @@ public static partial class DevelopmentRunnerBinding
     public static string? ReportFormat(WorkspaceRunRequest request)
     {
         if (IsCoverage(request)) return request.Runtime == "dotnet" ? "Trx" : "JUnit";
-        if (request.Runtime == "python" && request.Argv.SequenceEqual(PythonReport)) return "JUnit";
+        if (request.Runtime == "python" && request.Argv.SequenceEqual(request.CaptureStackFrames ? PythonReportWithStackFrames : PythonReport))
+            return "JUnit";
         if (request.Runtime == "node" && request.Argv.SequenceEqual(
                 request.CaptureStackFrames ? NodeReportWithStackFrames : NodeReport)) return "JUnit";
         if (IsTrxBundle(request) || request.Runtime == "dotnet" &&
@@ -247,7 +256,7 @@ public static partial class DevelopmentRunnerBinding
         (receipt.Diagnostics is null || request.CaptureDiagnostics &&
             receipt.Status is "Succeeded" or "Failed" or "TimedOut" &&
             DevelopmentRunDiagnosticsBinding.IsValid(receipt.Diagnostics, request.CaptureDiagnosticLocations,
-                request.CaptureStackFrames, request.Runtime == "node")) &&
+                request.CaptureStackFrames, request.Runtime == "node", request.Runtime == "python")) &&
         (receipt.Status switch
         {
             "Succeeded" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode == 0,

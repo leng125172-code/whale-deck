@@ -361,7 +361,11 @@ public sealed partial class ContainerUploadHttpTests
             else
             {
                 Assert.False(observed.TryGetProperty("locations", out _));
-                Assert.False(observed.TryGetProperty("stackFrames", out _));
+                var frame = observed.GetProperty("stackFrames").GetProperty("items")[0];
+                Assert.Equal("tests/示例 case.py", frame.GetProperty("file").GetString());
+                Assert.Equal(17, frame.GetProperty("line").GetInt32());
+                Assert.False(frame.TryGetProperty("column", out _));
+                Assert.Contains("--tb=native", script);
             }
             var source = reportJson.GetProperty("source");
             Assert.Equal(new string('d', 64), source.GetProperty("fingerprint").GetString());
@@ -409,6 +413,7 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Contains("src/Case.cs:10", markdown);
             }
             else if (runtime == "node") Assert.Contains("src/测试.mjs:7:12", markdown);
+            else Assert.Contains("tests/示例 case.py:17", markdown);
             Assert.DoesNotContain("coverage-fixture-private", markdown);
             using var wrongReader = await ordinary.GetAsync(reportPath + "/json");
             Assert.Equal(HttpStatusCode.Forbidden, wrongReader.StatusCode);
@@ -444,6 +449,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-runtime-pins-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-dependency-locks-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-python-pytest-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-python-stack-frames-real-http-postgres-report");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -547,6 +553,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<bool> SupportsNodeStackFramesAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
+        public Task<bool> SupportsPythonStackFramesAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
@@ -582,6 +590,7 @@ public sealed partial class ContainerUploadHttpTests
                 Assert.Equal(["/usr/local/bin/python3", "-I", "-B", "-m", "pytest"], command.Arguments[..5]);
                 Assert.Contains("--junitxml=/tmp/whaledeck-results/tests.xml", command.Arguments);
                 Assert.Equal(command.UseCoverage, command.Arguments.Contains("--cov-report=xml:/tmp/whaledeck-results/coverage.cobertura.xml"));
+                Assert.Equal(command.CaptureStackFrames, command.Arguments.Contains("--tb=native"));
             }
             else if (command.UseCoverage)
             {
@@ -609,8 +618,12 @@ public sealed partial class ContainerUploadHttpTests
                         ? new(2_000_000, 1_048_576, 1_048_576, true, ["CS0103"], false, ["PermissionDenied"], 2,
                             ImmutableSortedDictionary<string, long>.Empty.Add("memory.peak:bytes", 123456),
                             command.CaptureDiagnosticLocations ? new([new("src/源码.cs", 21, 4, "CS0103")], false) : null,
-                            command.CaptureStackFrames ? new(command.Runtime == "dotnet" ? [new("src/Case.cs", 10)] :
-                                [new("src/测试.mjs", 7, 12)], false) : null)
+                            command.CaptureStackFrames ? new(command.Runtime switch
+                            {
+                                "dotnet" => [new("src/Case.cs", 10)],
+                                "python" => [new("tests/示例 case.py", 17)],
+                                _ => [new("src/测试.mjs", 7, 12)]
+                            }, false) : null)
                         : null))
                 : throw new WorkspaceRunnerException(InterruptOnObserve ? WorkspaceRunnerFailure.Interrupted : WorkspaceRunnerFailure.NotFound);
 

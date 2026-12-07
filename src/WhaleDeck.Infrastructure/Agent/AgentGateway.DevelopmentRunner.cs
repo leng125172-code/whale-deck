@@ -24,7 +24,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             reports && DevelopmentRunnerBinding.SupportsSource(caps),
             reports && DevelopmentRunnerBinding.SupportsDiagnostics(caps),
             input.Runtime == "dotnet" && DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps),
-            (input.Runtime == "dotnet" || tests && input.Runtime == "node") &&
+            (input.Runtime == "dotnet" || tests && input.Runtime is "node" or "python") &&
                 DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime),
             reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps),
             input is { Runtime: "python", Task: "test" } && DevelopmentRunnerBinding.SupportsPythonTests(caps));
