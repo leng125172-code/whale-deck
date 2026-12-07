@@ -57,3 +57,16 @@
 在无网络隔离容器内实际执行一项通过、一项失败的 Node.js 测试并生成 JUnit。另执行 22 项现有 .NET 测试并生成 TRX。验收夹具把真实工件交给产品报告处理链入库，配对使用合成身份。读取验证成功和失败计数、失败用例序号、工件完整性及输出摘要，报告保留结构化结果。桌面发起及取消测试仍需保留原 IDE 会话的并行 Runner，当前数据库与宿主锁实行每空间单活动运行。
 
 848 项 .NET 集成测试通过，7 项专用依赖测试跳过。两次构建的 `workspace-desktop-0.5.0.vsix` 字节一致并在隔离 VS Code 中安装成功，SHA-256 为 `d5c026fef9185af4c98899f16673efda3816d99019dda02d307442dd0fa8de0d`。16 份私有证据位于 `deploy/artifacts/development-workspace-desktop-test-reports-21e9eb169265cfcf986c0c1e95fe8334bcd05f4c/`，清单 SHA-256 为 `ebfb8f45b6e85bc3444d3d4601542a45a0904eb81f5df9d323d587c87beb593e`。[安装与使用](../../deploy/local-ide/vscode/README.md)
+
+## IDE 与测试共享宿主预算
+
+2026-12-08，`17250307` 的 Runner 在无网络 KVM 运行真实签名 Unix Socket Agent、systemd 259、runc、固定摘要 code-server 与 Node.js 镜像。一个工作空间同时占用一个 IDE 运行槽和一个构建或测试运行槽。两个宿主单元共享同一工作空间 cgroup，子单元各自保留回收边界。启动前核对签名工作空间、运行类型和内核预算。源码发布仍要求工作树独占，旧启动路径继续使用原单运行锁。
+
+- **并行和预算。** 同一 ext4 项目配额工作树中，IDE 的健康端点持续返回 200，Node.js 测试以 UID 10001 写入可核对的准备标记。实际 cgroup 值为 2 核 CPU、2 GiB 内存、零 swap 与 192 个任务的工作空间合计上限。IDE 和测试的两个额外同类启动均被拒绝，未创建运行目录。
+- **取消与回执。** 签名取消首个 Node.js 测试，原运行回执可重放，原测试 cgroup 和 bundle 消失，IDE 及其 Socket 继续可用。第二个 Node.js 测试复用同一运行槽，内核 cgroup inode 与首个测试不同。重放旧取消回执时，新测试继续执行并生成通过的 JUnit 报告。最后签名取消 IDE，登记、独立 cgroup 和工作空间 slice 清理，原文件内容保持。
+- **失败与复验。** 直接创建无活动依赖的 slice 会被 systemd 立即回收。正式启动用同一事务创建短时保留服务和有上限的 slice。首轮完整来宾的验收脚本遗漏存储根内的 `guest-qa` 子目录，错过了实际 Node.js 运行标记并等待至测试超时。保留首轮日志和离线标记，修正路径后重新完整运行，验收通过。 [systemd 单元回收机制](https://www.freedesktop.org/software/systemd/man/259/systemd.unit.html#StopWhenUnneeded=)
+- **自动化。** Agent Release 构建零警告、零错误。后端定向 23 项通过。Python Runner 相关 24 项中 19 项通过，5 项本机权限相关跳过。安装器 CLI 5 项通过，真实并行与回收由隔离来宾验证。
+
+私有证据位于 `deploy/artifacts/development-workspace-parallel-runner-17250307958934e8d3c42e076f0b393ea5ea6503/`，10 个文件逐项复核通过。清单 SHA-256 为 `1fc5263a1810c797445dab945224a72d5bba9b45d8010113656f34ddee571fdc`。
+
+下一步是 PostgreSQL 持久队列的双槽准入、Agent 能力协商，以及桌面 VS Code 发起和取消远程测试。物理工作站与真实 Authentik 的安装态继续验收。
