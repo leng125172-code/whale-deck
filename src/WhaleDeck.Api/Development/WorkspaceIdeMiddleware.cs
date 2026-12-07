@@ -41,7 +41,14 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
 
         try
         {
-            if (request.Path == WorkspaceIdeRoutes.RedeemPath)
+            if (request.Path.StartsWithSegments(WorkspaceLocalIdeIngress.Prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                if (target.Kind != "ide" || routes.ForLocalIde(target.WorkspaceId) is not { } desktop || desktop.Origin != target.Origin)
+                    Reject(context, StatusCodes.Status404NotFound);
+                else
+                    await context.RequestServices.GetRequiredService<WorkspaceLocalIdeIngress>().InvokeAsync(context, desktop);
+            }
+            else if (request.Path == WorkspaceIdeRoutes.RedeemPath)
                 await RedeemAsync(context, target);
             else
                 await RelayAsync(context, target);

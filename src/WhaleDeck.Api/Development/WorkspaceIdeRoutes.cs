@@ -21,6 +21,7 @@ public sealed class WorkspaceIdeRoutes
 {
     public const string RedeemPath = "/.well-known/whaledeck/workspace-session";
     public const string CookieName = "__Host-whaledeck.ide";
+    internal const string LocalIdeName = "desktop-ide";
     private const string PreviewCookieName = "__Host-whaledeck.preview";
     private readonly Dictionary<Guid, WorkspaceSessionTarget> _workspaces = [];
     private readonly Dictionary<string, Route> _hosts = new(StringComparer.OrdinalIgnoreCase);
@@ -86,8 +87,21 @@ public sealed class WorkspaceIdeRoutes
         .Select(route => new WorkspacePreviewStatus(route.Target.Name, route.Target.Origin, route.PreviewSlot,
             active && Resolve(route) is not null)).ToArray();
     public bool IsWorkspaceHost(string host) => _hosts.ContainsKey(host);
-    public bool IsCurrent(WorkspaceSessionTarget target) => (target.Kind == "preview"
-        ? ForPreview(target.WorkspaceId, target.Name) : ForWorkspace(target.WorkspaceId)) == target;
+    public WorkspaceSessionTarget? ForLocalIde(Guid id)
+    {
+        var ide = _workspaces.GetValueOrDefault(id);
+        if (ide is null || ide.InstanceId != Guid.Empty || WorkspaceIdeSocket.ActiveInstance(id) is not { } run ||
+            WorkspaceIdeSocket.ActivePreview(id, run, 0) is not { } bridge)
+            return null;
+        return ide with { Name = LocalIdeName, InstanceId = bridge, RunId = run };
+    }
+
+    public bool IsCurrent(WorkspaceSessionTarget target) => (target.Kind switch
+    {
+        "preview" => ForPreview(target.WorkspaceId, target.Name),
+        "ide" when target.Name == LocalIdeName => ForLocalIde(target.WorkspaceId),
+        _ => ForWorkspace(target.WorkspaceId)
+    }) == target;
     public static string CookieFor(WorkspaceSessionTarget target) => target.Kind == "preview" ? PreviewCookieName : CookieName;
 
     private static WorkspaceSessionTarget? Resolve(Route route)

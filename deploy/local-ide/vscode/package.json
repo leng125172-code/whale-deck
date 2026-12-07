@@ -1,0 +1,20 @@
+{
+  "name": "workspace-desktop",
+  "displayName": "Whale Deck Workspace",
+  "publisher": "whaledeck",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.92.0" },
+  "categories": ["Other"],
+  "main": "./extension.cjs",
+  "extensionKind": ["ui"],
+  "activationEvents": ["onFileSystem:whaledeck-workspace"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": true },
+  "contributes": {
+    "commands": [
+      { "command": "whaledeck.workspace.connect", "title": "Connect to workspace", "category": "Whale Deck" },
+      { "command": "whaledeck.workspace.disconnect", "title": "Disconnect workspace", "category": "Whale Deck" },
+      { "command": "whaledeck.workspace.refresh", "title": "Refresh workspace files", "category": "Whale Deck" }
+    ],
+    "views": { "explorer": [{ "id": "whaledeckWorkspaceFiles", "name": "Whale Deck Workspace" }] }
+  }
+}

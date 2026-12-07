@@ -17,7 +17,7 @@ PYTHON_IMAGE = 'sha256:a11b7a72ac9ab85c844d04bab1aa9dff8467d1ad2236cb78216e90c0c
 DOTNET_IMAGE = 'sha256:3aea9039bf65db1139e30795840422850bc461e50767f1bee927a2f162cb28da'
 APPROVED_IMAGES = frozenset((IMAGE, PYTHON_IMAGE, DOTNET_IMAGE))
 MOUNT = '/tmp/whaledeck-ide'
-PREVIEW_COMMAND = '/usr/local/libexec/whaledeck-development-preview.cjs'
+OPTIONAL_COMMANDS = ('whaledeck-preview', 'whaledeck-local-ide')
 DEBUGPY_ENDPOINTS = '/usr/lib/code-server/lib/vscode/extensions/ms-python.debugpy/.noConfigDebugAdapterEndpoints'
 ARGV = ['/usr/bin/code-server', '--socket', MOUNT + '/ide.sock', '--socket-mode', '0600',
         '--auth', 'none', '--disable-telemetry', '--disable-update-check', '--disable-proxy',
@@ -29,7 +29,7 @@ DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 HANDLE = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 MAX_REGISTRY_BYTES = 8 * 1024**2
 MAX_REGISTRY_INODES = 4096
-PREVIEW_SLOTS = range(1, 9)
+PREVIEW_SLOTS = range(9)  # Slot zero is reserved for the desktop IDE transport.
 PREVIEW_INTERVAL = 3
 
 
@@ -155,16 +155,16 @@ class Instance:
             raise PermissionError('Workspace IDE staging changed')
         config['mounts'].append({'destination': MOUNT, 'type': 'bind', 'source': source,
                                  'options': ['bind', 'rw', 'nosuid', 'nodev', 'noexec', 'rprivate']})
-        try:
-            command = os.stat(PREVIEW_COMMAND, follow_symlinks=False)
-        except FileNotFoundError:
-            # An existing IDE can still start before the optional preview
-            # command is installed as part of a host package update.
-            return
-        if not stat.S_ISREG(command.st_mode) or command.st_uid != 0 or command.st_mode & 0o022:
-            raise PermissionError('Workspace preview command is not root-owned')
-        config['mounts'].append({'destination': '/usr/local/bin/whaledeck-preview', 'type': 'bind',
-                                 'source': PREVIEW_COMMAND, 'options': ['bind', 'ro', 'nosuid', 'nodev', 'rprivate']})
+        for command in OPTIONAL_COMMANDS:
+            path = '/usr/local/libexec/' + command.replace('whaledeck-', 'whaledeck-development-') + '.cjs'
+            try:
+                info = os.stat(path, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                raise PermissionError('Workspace IDE command is not root-owned')
+            config['mounts'].append({'destination': '/usr/local/bin/' + command, 'type': 'bind', 'source': path,
+                                     'options': ['bind', 'ro', 'nosuid', 'nodev', 'rprivate']})
 
     def publish_if_ready(self, cgroup):
         try:

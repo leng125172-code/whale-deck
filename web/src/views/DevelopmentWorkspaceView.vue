@@ -38,6 +38,9 @@ const plan = ref<StoragePlan | null>(null)
 const checked = ref(false)
 const runs = ref<WorkspaceRun[]>([])
 const previews = ref<WorkspacePreview[]>([])
+const localIdeDialog = ref(false)
+const localIdeChallenge = ref('')
+const localIdePairing = ref('')
 const next = ref<string | null>(null)
 const selected = ref<WorkspaceRun | null>(null)
 const action = ref('')
@@ -126,6 +129,8 @@ watch(
     checked.value = false
     runs.value = []
     previews.value = []
+    localIdeDialog.value = false
+    clearLocalIdePairing()
     selected.value = null
     next.value = null
     action.value = ''
@@ -300,6 +305,22 @@ function openIde() {
     redeemWorkspaceSession(launch, origin)
   })
 }
+function clearLocalIdePairing() {
+  localIdeChallenge.value = ''
+  localIdePairing.value = ''
+}
+function pairLocalIde() {
+  const target = workspace.value
+  const challenge = localIdeChallenge.value.trim()
+  if (!target?.localIdeReady || !/^[a-f0-9]{64}$/.test(challenge)) return
+  void perform('pair-local-ide', async (signal) => {
+    const value = await api.pairLocalIde(target.id, challenge, signal)
+    if (signal.aborted || workspace.value !== target || !localIdeDialog.value) return
+    if (value.origin !== target.ideOrigin || !(Date.parse(value.expiresAtUtc) > Date.now()))
+      throw new Error('本地 IDE 配对地址无效或配对信息已过期。')
+    localIdePairing.value = JSON.stringify(value)
+  })
+}
 function openPreview(preview: WorkspacePreview) {
   const current = workspace.value
   if (!current || !preview.ready || !allocated.value || !enabled.value) return
@@ -356,6 +377,48 @@ function cancel(run: WorkspaceRun) {
           打开 Web IDE
         </el-button>
       </nav>
+
+      <el-card v-if="showRuns && owned && enabled && workspace.ideOrigin">
+        <template #header>本地 IDE</template>
+        <el-button
+          v-if="workspace.localIdeReady"
+          :disabled="!!action || loading"
+          @click="localIdeDialog = true"
+        >
+          配对 VS Code
+        </el-button>
+        <p v-else>先在 Web IDE 的终端中运行 <code>whaledeck-local-ide</code>。</p>
+        <el-dialog v-model="localIdeDialog" title="配对 VS Code" @closed="clearLocalIdePairing">
+          <p>
+            在桌面 VS Code 执行
+            <strong>Whale Deck: Connect to workspace</strong>，然后粘贴扩展复制的配对挑战。
+          </p>
+          <el-input
+            v-model="localIdeChallenge"
+            aria-label="配对挑战"
+            maxlength="64"
+            :disabled="!!localIdePairing"
+          />
+          <template v-if="localIdePairing">
+            <p>将下面的一次性配对信息粘贴回 VS Code，30 秒内有效。</p>
+            <el-input
+              :model-value="localIdePairing"
+              aria-label="一次性配对信息"
+              type="textarea"
+              readonly
+            />
+          </template>
+          <template #footer>
+            <el-button
+              :disabled="!!localIdePairing || !/^[a-f0-9]{64}$/.test(localIdeChallenge.trim())"
+              :loading="action === 'pair-local-ide'"
+              @click="pairLocalIde"
+            >
+              生成配对信息
+            </el-button>
+          </template>
+        </el-dialog>
+      </el-card>
 
       <el-card v-if="showRuns && owned && enabled && previews.length">
         <template #header>私有预览</template>

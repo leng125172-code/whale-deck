@@ -29,6 +29,12 @@ export interface Workspace {
   environment: { version: number; runtimes: RuntimePin[] }
   environmentSha256: string
   ideOrigin?: string | null
+  localIdeReady?: boolean
+}
+export interface WorkspaceLocalIdePairing {
+  origin: string
+  pairingCode: string
+  expiresAtUtc: string
 }
 interface WorkspaceIdeLaunch {
   action: string
@@ -144,9 +150,15 @@ export const developmentWorkspaces = {
     apiRequest<Workspace>(scope(id), { signal }, async (response) => ({
       ...((await response.json()) as Workspace),
       ideOrigin: response.headers.get('X-Workspace-Ide-Origin'),
+      localIdeReady: response.headers.get('X-Workspace-Local-Ide') === 'ready',
     })),
   launchIde: (id: string, signal: AbortSignal) =>
     apiRequest<WorkspaceIdeLaunch>(`${scope(id)}/ide/launch`, post(signal)),
+  pairLocalIde: (id: string, challenge: string, signal: AbortSignal) =>
+    apiRequest<WorkspaceLocalIdePairing>(
+      `${scope(id)}/local-ide/pair`,
+      post(signal, { challenge }),
+    ),
   previews: (id: string, signal: AbortSignal) =>
     apiRequest<WorkspacePreview[]>(`${scope(id)}/previews`, { signal }),
   launchPreview: (id: string, service: string, signal: AbortSignal) =>

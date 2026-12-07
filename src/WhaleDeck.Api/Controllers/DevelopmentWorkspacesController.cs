@@ -25,8 +25,11 @@ public sealed class DevelopmentWorkspacesController(DevelopmentWorkspaces worksp
         var workspace = await workspaces.GetAsync(actor, id, token);
         if (workspace.OwnerSubject == actor.Subject && workspace.State == WorkspaceStorageAllocation.Allocated &&
             workspace.LifecycleState == WorkspaceLifecycle.Active && ide?.PanelOrigin is { } panel &&
-            WorkspaceIdeRoutes.IsOrigin(Request, panel) && ide.ForWorkspace(id) is { } target)
-            Response.Headers["X-Workspace-Ide-Origin"] = target.Origin;
+            WorkspaceIdeRoutes.IsOrigin(Request, panel))
+        {
+            if (ide.ForWorkspace(id) is { } target) Response.Headers["X-Workspace-Ide-Origin"] = target.Origin;
+            if (ide.ForLocalIde(id) is not null) Response.Headers["X-Workspace-Local-Ide"] = "ready";
+        }
         return workspace;
     }
 

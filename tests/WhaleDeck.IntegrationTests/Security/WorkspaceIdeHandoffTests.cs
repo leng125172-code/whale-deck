@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using WhaleDeck.Api.Development;
 using WhaleDeck.Application.Development;
 
@@ -127,6 +130,44 @@ public sealed class WorkspaceIdeHandoffTests
         {
             Assert.Null(protector.ReadHandoff(launch.Handoff, changed));
             Assert.Null(protector.ReadCookie(cookie, changed));
+        }
+    }
+
+    [Fact]
+    public async Task DesktopPairingDeniesBrowserRequestsWrongProofAndOtherRunsBeforeLoadingLogin()
+    {
+        var clock = new AdjustableClock();
+        var protector = new WorkspaceLocalIdeCredentials(new EphemeralDataProtectionProvider(), clock);
+        var now = clock.GetUtcNow();
+        var target = new WorkspaceSessionTarget(Guid.NewGuid(), "ide", "desktop-ide", Guid.NewGuid(),
+            Guid.NewGuid(), "https://ide.example.test");
+        var grant = new WorkspaceSessionGrant(Guid.NewGuid(), new string('a', 64), now.AddSeconds(30), now.AddMinutes(10));
+        var verifier = new string('b', 64);
+        var challenge = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var pairing = protector.Issue(target, grant, new string('c', 64), challenge);
+        var handler = new WorkspaceLocalIdeIngress(protector, null!, null!, new WorkspaceIdeProxy(), clock);
+        Assert.DoesNotContain(grant.Ticket, pairing.PairingCode, StringComparison.Ordinal);
+
+        await Reject(target, verifier, "Origin", target.Origin);
+        await Reject(target, verifier, "Cookie", "whaledeck.session=fixture");
+        await Reject(target, new string('d', 64));
+        await Reject(target with { RunId = Guid.NewGuid() }, verifier);
+        clock.Advance(TimeSpan.FromSeconds(31));
+        await Reject(target, verifier);
+
+        async Task Reject(WorkspaceSessionTarget route, string supplied, string? header = null, string? value = null)
+        {
+            var request = new DefaultHttpContext();
+            var data = JsonSerializer.SerializeToUtf8Bytes(new { pairingCode = pairing.PairingCode, verifier = supplied });
+            request.Request.Method = "POST";
+            request.Request.Path = WorkspaceLocalIdeIngress.Prefix + "/redeem";
+            request.Request.ContentType = "application/json";
+            request.Request.ContentLength = data.Length;
+            using var content = new MemoryStream(data);
+            request.Request.Body = content;
+            if (header is not null) request.Request.Headers[header] = value;
+            await handler.InvokeAsync(request, route);
+            Assert.Equal(StatusCodes.Status403Forbidden, request.Response.StatusCode);
         }
     }
 

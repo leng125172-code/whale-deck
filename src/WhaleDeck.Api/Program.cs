@@ -74,6 +74,8 @@ try
     builder.Services.AddSingleton(ideRoutes);
     builder.Services.AddSingleton<WorkspaceIdeHandoff>();
     builder.Services.AddSingleton<WorkspaceIdeProxy>();
+    builder.Services.AddSingleton<WorkspaceLocalIdeCredentials>();
+    builder.Services.AddScoped<WorkspaceLocalIdeIngress>();
     // The global MVC antiforgery filter depends on ViewFeatures services even
     // though Whale Deck itself exposes controller APIs rather than Razor views.
     builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));

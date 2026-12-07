@@ -24,9 +24,10 @@ internal static class WorkspaceIdeSocket
     {
         if (!OperatingSystem.IsLinux()) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
         using var workspace = OpenWorkspace(target.WorkspaceId);
-        using var preview = target.Kind == "preview" && target.RunId is { } run
+        var serviceSocket = target.Kind == "preview" || target.Name == WorkspaceIdeRoutes.LocalIdeName;
+        using var preview = serviceSocket && target.RunId is { } run
             ? OpenDirectory(workspace, PreviewDirectory(run)) : null;
-        if (target.Kind == "preview" && preview is null) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
+        if (serviceSocket && preview is null) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
         using var endpoint = OpenEndpoint(preview ?? workspace, target.InstanceId);
 
         var socket = new Socket(AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, ProtocolType.Unspecified);

@@ -39,6 +39,8 @@ For runner-managed IDE instances, configure a `ManagedTargets` entry under `Deve
 
 The [Python debugging image](../runtime-images/code-server-python/README.md) and the [.NET debugging image](../runtime-images/code-server-dotnet/README.md) are alternate `code-server` runtimes for Linux x86-64. Their recipes document build, offline import and runtime version selection.
 
+The [desktop VS Code extension](../local-ide/vscode/README.md) uses the same managed IDE run and HTTPS origin. The host installer supplies `whaledeck-local-ide` to the IDE workload. Start it in that workload before authorizing the extension from the run page.
+
 ```bash
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/whaledeck-workspace-ide.conf
 sudo systemctl enable --now 'run-whaledeck-workspace\x2dide.mount'
