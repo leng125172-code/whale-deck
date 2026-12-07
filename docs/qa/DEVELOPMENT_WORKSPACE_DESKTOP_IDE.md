@@ -84,4 +84,12 @@
 
 私有证据位于 `deploy/artifacts/development-workspace-shared-budget-cb4f3e363b09643fd206fd6934b9232ac6e3ff26/`。14 个文件逐项复核通过，清单 SHA-256 为 `a3966c5f2a5b38594e1953d04ffc3f3290ecef80212765c01d348a97cded1b12`。
 
-目前桌面测试历史和报告可以读取。通过桌面 VS Code 发起和取消，C# 与 Vue 组合及实机 Authentik 安装态仍需验收。
+## 桌面发起及取消测试
+
+2026-12-08，`547fcc7c` 和桌面扩展 `0.6.0` 增加 **Whale Deck: Run workspace tests** 和 **Whale Deck: Cancel a workspace test**。扩展从当前空间读取已配置的 Node.js 与 .NET 运行时。产品 API 绑定固定测试命令、活跃的 IDE 运行、当前配对和登录，并在提交入队或取消的数据库事务中再次核验。启动与 IDE 共用工作空间资源预算。桌面取消入口只接收本空间的测试运行。
+
+- **桌面验收。** 在独立配置中安装 VSIX，使用桌面 VS Code 1.149.0、Chrome 面板、实际 HTTPS Gateway、Kestrel、产品 Worker、PostgreSQL 和 code-server。选择 Node.js 测试后中断已提交任务的首个回执，再从命令面板重试。请求使用同一个幂等键，队列中只有一条任务。通过取消命令等待 Worker 接收宿主回执，任务进入 `CanceledAtHost`，原 IDE 连接继续可用。随后从面板撤销 IDE，测试列表、报告、发起、取消和运行时列表均返回 403。
+- **权限和并发。** 实测旧 Agent 返回 409，夹带命令参数返回 400，浏览器跨域请求头返回 403，取消 IDE、构建或其他工作空间的测试均返回 404。真实 PostgreSQL 在请求查询 Agent 能力期间另开事务关闭配对，恢复请求后拒绝入队且任务数保持不变。已撤销的配对也无法请求取消。
+- **回归与范围。** 普通 .NET 集成测试 848 项通过、7 项独立依赖入口跳过。完整原生 PostgreSQL 回归 1 项通过，含 137 个验收标记。桌面读取通过和失败的真实 Node.js JUnit 及 .NET TRX、摘要校验和三条下载审计继续通过。本次桌面联测使用隔离身份与 Agent 传输夹具，实际签名 Agent 1.83 并行执行、取消和 JUnit 证据见上节。C# 与 Vue 同工作空间全流程及物理工作站与真实 Authentik 验收继续。
+
+两次使用仓库打包命令生成的 VSIX 字节相同，且安装文件与包内代码一致。VSIX SHA-256 为 `06532afd300fba6995c4f6b81cc44ea1842c2c73a773a0631fb18afd46e54c55`。12 份私有验收文件逐项通过 SHA-256 核对，清单摘要为 `8400b4b8b850422037c29a4a92ec2ae996b98c2791c7767a602ed58c3d4b75a6`，路径为 `deploy/artifacts/development-workspace-desktop-test-control-547fcc7c34ac0e6d482f84b6909913a58ada3621/`。[桌面命令](../../deploy/local-ide/vscode/README.md) · [提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47872513981)
