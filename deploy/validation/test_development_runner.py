@@ -208,6 +208,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(dotnet, bind(dotnet, ide.ARGV.copy())[0])
         node = 'whaledeck/code-server-node@' + ide.NODE_IMAGE
         self.assertEqual(node, bind(node, ide.ARGV.copy())[0])
+        dotnet_node = 'whaledeck/code-server-dotnet-node@' + ide.DOTNET_NODE_IMAGE
+        self.assertEqual(dotnet_node, bind(dotnet_node, ide.ARGV.copy())[0])
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
             bind(self.image, ide.ARGV.copy())
         with self.assertRaisesRegex(runner.RunError, 'IDE_PIN_INVALID'):
@@ -224,15 +226,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
         config['process']['env'].clear()
 
-        ide.configure_debugger(config, ide.DOTNET_IMAGE)
-        self.assertEqual([{
+        dotnet_mount = {
             'destination': '/dev/shm', 'type': 'tmpfs', 'source': 'tmpfs',
             'options': ['nosuid', 'nodev', 'noexec', 'mode=0700', 'size=4m', 'nr_inodes=128',
                         'uid=10001', 'gid=10001'],
-        }], config['mounts'])
-        self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
-        config['mounts'].clear()
-        config['process']['env'].clear()
+        }
+        for digest in (ide.DOTNET_IMAGE, ide.DOTNET_NODE_IMAGE):
+            ide.configure_debugger(config, digest)
+            self.assertEqual([dotnet_mount], config['mounts'])
+            self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])
+            config['mounts'].clear()
+            config['process']['env'].clear()
 
         ide.configure_debugger(config, ide.PYTHON_IMAGE)
         self.assertEqual(['UV_THREADPOOL_SIZE=2', 'NODE_OPTIONS=--v8-pool-size=1'], config['process']['env'])

@@ -39,7 +39,7 @@ sudo /usr/local/libexec/whaledeck-development-images.py \
   --archive "$stage/output/whaledeck-code-server-dotnet-node.oci.tar"
 ```
 
-Set the following values in the API and Worker development workspace policy and assign the version to the workspace.
+Install the host Runner from this revision so it recognizes the combined image digest. Set the following values in the API and Worker development workspace policy and assign the version to the workspace.
 
 ```dotenv
 DevelopmentWorkspaces__Runtimes__code-server__Version=4.146.0-dotnet10.0.402-node24.22.1

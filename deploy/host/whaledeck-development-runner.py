@@ -658,7 +658,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             verify_work(driver, projected, proof)
             config = isolation.oci_config(files, bundle, projected, request['argv'], RUN_UID, request['cpuMillis'],
                                           request['memoryMiB'], rootfs_policy=rootfs, runtime_image=image,
-                                          dotnet_toolchain=ide is not None and ide_digest == ide.DOTNET_IMAGE)
+                                          dotnet_toolchain=ide is not None and ide_digest in ide.DOTNET_IMAGES)
             if spec:
                 output = workspace_directory(driver, rootfs, bundle, 'test-output', proof)
                 stack.callback(os.close, output)
