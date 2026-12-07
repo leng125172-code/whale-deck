@@ -77,3 +77,13 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 隔离 PostgreSQL 与实际 HTTP 流程通过 141 个阶段标记，核对诊断摘要的 JSON/Markdown、缺失观测、授权与撤权。Chrome 三个报告用例、6,283 项 .NET 单测、25 项宿主测试通过。主机标准打包的两个组件均指向 `79f445b8`，707 份文件摘要核对通过。验收脚本已兼容附带覆盖率的报告工件列表。
 
 16 份私有证据位于 `deploy/artifacts/development-workspace-diagnostics-79f445b8.ILhepmcj`，清单 SHA256 为 `de5bcfab144b2802affb6e69da40bb1b00460db854ad659b38d4559aab146d45`。继续准确提交的 CI、工作站更新、安装态报告和 HTTPS IDE、文件行号及调用栈等诊断证据。
+
+## 编译诊断文件与坐标
+
+2026-12-08，`aa5da96b` 的 Agent 1.88 将编译错误的位置加入签名 .NET 执行回执。来自工作负载输出的位置是诊断线索。报告最多携带八个通过检查的位置，每个位置仅含工作树相对文件名、行、列和错误码。宿主排除受保护路径、凭据格式、符号链接、跨挂载路径和未经验证的文件。普通文本与宿主绝对路径不写入报告。
+
+实际签名 KVM 使用 Agent、systemd、runc 和固定 .NET SDK 编译 14,000 行 `#error`。输出共 3,562,044 字节，扫描上限 1,048,576 字节，最终回执包含 `Invalid.cs` 第 1 至 8 行、第 8 列的 `CS1029`，并标明候选截断。成功 .NET 构建、零输出 Node 运行与在途取消一并复验。来宾关机后从 ext4 独立读回四个终态回执。
+
+真实 PostgreSQL 与产品 HTTP 验证 142 个阶段标记，包含位置的授权报告下载与撤权。Chrome 三项报告用例、6,284 项 .NET 单测和 26 项宿主测试通过。标准宿主发布包的 Agent 与 MaintenanceHost 内置来源均为 `aa5da96bba4a01be0000ec545617927d29a1be84`，707 份文件校验通过。继续该提交的同源 CI、工作站安装态位置与异常栈验收。
+
+13 份私有证据位于 `deploy/artifacts/development-workspace-diagnostic-locations-aa5da96b.g1GB7KX0`，清单 SHA256 为 `6814925ff671c5891d8a69a82965c87764428c650cdd9087d7c4e18927cd3e80`。
