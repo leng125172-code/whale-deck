@@ -102,6 +102,9 @@ class RootfsTests(unittest.TestCase):
         self.assertEqual(manifest_digest, seal['manifestDigest'])
         self.assertNotEqual(manifest_digest, seal['stagedManifestDigest'])
         self.assertEqual(1, self.calls)
+        self.assertFalse((self.bundle / rootfs.INPUT).exists())
+        self.assertEqual(self.layer['digest'][7:], hashlib.sha256(
+            (self.blobs / self.layer['digest'][7:]).read_bytes()).hexdigest())
         self.assertEqual(seal, rootfs.require_materialized(files, self.bundle_fd, self.reference))
         with self.assertRaisesRegex(rootfs.RootfsError, 'SEAL_INVALID'):
             rootfs.require_materialized(files, self.bundle_fd, 'registry.example/runner/sdk@sha256:' + 'f' * 64)
@@ -161,6 +164,7 @@ class RootfsTests(unittest.TestCase):
         _, status = os.waitpid(pid, 0)
         self.assertEqual(-signal.SIGKILL, os.waitstatus_to_exitcode(status))
         self.assertTrue((self.bundle / rootfs.SEAL).exists())
+        self.assertTrue((self.bundle / rootfs.INPUT).is_dir())
         with self.assertRaises(FileNotFoundError):
             rootfs.require_materialized(files, self.bundle_fd, self.reference)
         with self.assertRaisesRegex(rootfs.RootfsError, 'BUNDLE_NOT_EMPTY'):

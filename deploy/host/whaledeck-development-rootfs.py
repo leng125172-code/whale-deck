@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import stat
 import zlib
 
@@ -312,7 +313,12 @@ def materialize(files, source, bundle, reference, unpack):
             os.close(rootfs)
     finally:
         os.close(output)
-    return require_materialized(files, bundle, reference)
+    seal = require_materialized(files, bundle, reference)
+    # The sealed rootfs and its digest receipt carry provenance. The verified
+    # input copy would otherwise occupy the workspace quota for the entire run.
+    shutil.rmtree(INPUT, dir_fd=bundle)
+    os.fsync(bundle)
+    return seal
 
 
 def require_materialized(files, bundle, reference):
