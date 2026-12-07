@@ -659,6 +659,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 if ide is not None:
                     readiness = execution.enter_context(ide.stage(proof['workspaceId'], run_id, RUN_UID))
                     readiness.configure(config)
+                    isolation.configure_ide_terminal(config)
                 rootfs.write_metadata(bundle, 'config.json', config)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,

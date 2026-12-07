@@ -51,6 +51,32 @@ class RunnerIsolationTests(unittest.TestCase):
             self.assertEqual([{'index': index, 'value': 0o170000, 'valueTwo': 0o010000, 'op': 'SCMP_CMP_MASKED_EQ'}],
                              next(rule['args'] for rule in rules if name in rule['names']))
 
+    def test_ide_adds_only_private_pty_access_to_the_job_policy(self):
+        baseline = isolation.seccomp_profile()
+        deny = {'allow': False, 'access': 'rwm'}
+        config = {'mounts': [], 'linux': {'resources': {'devices': [deny]}, 'seccomp': baseline}}
+        isolation.configure_ide_terminal(config)
+
+        self.assertEqual([{
+            'destination': '/dev/pts', 'type': 'devpts', 'source': 'devpts',
+            'options': ['nosuid', 'noexec', 'newinstance', 'ptmxmode=0666', 'mode=0600', 'max=32'],
+        }], config['mounts'])
+        devices = config['linux']['resources']['devices']
+        self.assertEqual(deny, devices[0])
+        self.assertEqual([(5, 2)] + [(136, minor) for minor in range(32)],
+                         [(rule['major'], rule['minor']) for rule in devices[1:]])
+        self.assertTrue(all(rule['type'] == 'c' and rule['allow'] and rule['access'] == 'rw' for rule in devices[1:]))
+
+        added = [rule for rule in config['linux']['seccomp']['syscalls'] if rule not in baseline['syscalls']]
+        self.assertEqual([{
+            'names': ['ioctl'], 'action': 'SCMP_ACT_ALLOW',
+            'args': [{'index': 1, 'value': code, 'op': 'SCMP_CMP_EQ'}],
+        } for code in (0x540e, 0x5414, 0x80045430, 0x40045431, 0x5441)], added)
+        self.assertEqual(baseline, {
+            **config['linux']['seccomp'],
+            'syscalls': [rule for rule in config['linux']['seccomp']['syscalls'] if rule not in added],
+        })
+
     @unittest.skipUnless(os.geteuid() == 0, 'Requires root or an isolated one-UID user namespace')
     def test_real_private_projection_holds_inode_and_excludes_nested_mount(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -136,7 +136,17 @@ utimensat utimes vfork vmsplice wait4 waitid write writev
 """.split()
 
 
-def seccomp_profile():
+IDE_TERMINAL_IOCTLS = (
+    0x540e,      # TIOCSCTTY
+    0x5414,      # TIOCSWINSZ
+    0x80045430,  # TIOCGPTN
+    0x40045431,  # TIOCSPTLCK
+    0x5441,      # TIOCGPTPEER
+)
+IDE_TERMINAL_LIMIT = 32
+
+
+def seccomp_profile(*, ide_terminal=False):
     allow = 'SCMP_ACT_ALLOW'
     rules = [{'names': APPLICATION_SYSCALLS, 'action': allow}]
     # arch_prctl is native x86-64 only.
@@ -156,10 +166,26 @@ def seccomp_profile():
             {'index': 0, 'value': family, 'op': 'SCMP_CMP_EQ'}]})
     # Terminal and ordinary pipe/socket queries only. Both Linux filesystem
     # attribute-setting ioctl families remain forbidden, including compat forms.
-    for command in (0x5401, 0x5402, 0x5403, 0x5404, 0x540f, 0x5410, 0x5413, 0x541b, 0x5421, 0x5450, 0x5451):
+    terminal_ioctls = (0x5401, 0x5402, 0x5403, 0x5404, 0x540f, 0x5410, 0x5413, 0x541b, 0x5421, 0x5450, 0x5451)
+    if ide_terminal:
+        terminal_ioctls += IDE_TERMINAL_IOCTLS
+    for command in terminal_ioctls:
         rules.append({'names': ['ioctl'], 'action': allow, 'args': [
             {'index': 1, 'value': command, 'op': 'SCMP_CMP_EQ'}]})
     return {'defaultAction': 'SCMP_ACT_ERRNO', 'defaultErrnoRet': errno.EPERM, 'syscalls': rules}
+
+
+def configure_ide_terminal(config):
+    # runc connects /dev/ptmx to the multiplexer in this private devpts mount.
+    config['mounts'].append({
+        'destination': '/dev/pts', 'type': 'devpts', 'source': 'devpts',
+        'options': ['nosuid', 'noexec', 'newinstance', 'ptmxmode=0666', 'mode=0600', f'max={IDE_TERMINAL_LIMIT}'],
+    })
+    devices = config['linux']['resources']['devices']
+    devices.append({'allow': True, 'type': 'c', 'major': 5, 'minor': 2, 'access': 'rw'})
+    devices.extend({'allow': True, 'type': 'c', 'major': 136, 'minor': minor, 'access': 'rw'}
+                   for minor in range(IDE_TERMINAL_LIMIT))
+    config['linux']['seccomp'] = seccomp_profile(ide_terminal=True)
 
 
 def validate_process(argv, uid, cpu_millis, memory_mib):
