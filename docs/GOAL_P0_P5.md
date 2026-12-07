@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，`225643eb` 让运行报告导出并复制基于冻结任务的空间内复现脚本。真实 PostgreSQL/HTTP 持久化的导出脚本以固定 Node.js 和 .NET SDK 在离线容器复跑正反例，均复现实际测试结果及覆盖率。Chrome、单测与标准打包通过，继续同提交 CI 和工作站验收。见[报告内的空间复现命令](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告内的空间复现命令)。
+
 2026-12-08，`6a6c4fa4` 增加带逐文件摘要及保留期限的诊断 ZIP。真实 PostgreSQL/HTTP 与 Chrome 验证报告字节、下载摘要、授权、撤权及到期，正式宿主打包校验通过。继续同提交 CI 与工作站实装。见[受控诊断 ZIP 下载](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#受控诊断-zip-下载)。
 
 2026-12-08，`269d5881` 增加 Node.js 异常栈的相对文件、行和列。固定 Node.js 签名 KVM 验证 CommonJS 与 ESM 四处位置、JUnit 正反例及实际 LCOV，复读与工件退役成功。真实 PostgreSQL/HTTP、Chrome、宿主测试和标准打包通过，继续同提交 CI 与工作站安装态。见[Node.js 异常栈中的源码位置](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#nodejs-异常栈中的源码位置)。

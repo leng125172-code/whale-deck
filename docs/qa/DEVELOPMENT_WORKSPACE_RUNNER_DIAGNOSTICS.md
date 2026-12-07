@@ -148,3 +148,11 @@ JSON/Markdown 报告下载及响应摘要匹配，320px 暗色页面已实际查
 真实 PostgreSQL/HTTP 验收包含 145 个阶段标记。管理员与受委托开发者读回同一 ZIP，独立核对两份报告与单独下载字节一致、清单中文件摘要及整体响应摘要。普通访问、错空间、移组、撤销授权和到期均经过验证。Chrome 三个报告场景覆盖二进制保存、超过单份报告上限的有效 ZIP 和撤权后的下载拒绝。6,287 项 .NET 单测通过，标准宿主包两组件同源且 707 个文件摘要一致。首轮集成构建被两处测试常量数组的 `CA1861` 拒绝，断言改为集合校验后复验通过。
 
 8 份私有证据位于 `deploy/artifacts/development-workspace-diagnostics-bundle-6a6c4fa4.fxBrTTEu`，清单 SHA256 为 `cbc88f116d29c05b53f6246dd5e7215fe6ee84ca24625572f6ae96bed3f6ae33`。继续同提交 CI 与工作站的真实 Authentik ZIP 下载验收。
+
+## 报告内的空间复现命令
+
+`225643eb` 从入队时的固定运行时、任务和参数生成复现脚本，和原任务 CPU、内存、超时一起写入 JSON、Markdown 和报告页。报告落库时将复现配置与同一运行快照核对。工作空间根目录执行，测试结果进入新建的临时目录。Node.js 脚本保留固定报告器，.NET 脚本保留覆盖率和并行限制参数，并使用原 CPU 预算换算出的处理器数量提示。
+
+在真实 PostgreSQL/HTTP 的 146 个阶段验证中，从已持久化报告读回 Node.js 和 .NET 脚本。将导出字节核对后直接用 `sh` 在固定 Node.js 24.15.0 和 .NET SDK 的离线容器执行。每种语言正例均 2 通过，预置失败均 1 通过、1 失败。Node.js 保留 JUnit 和含 5 行源码的 LCOV，.NET 每次产生两个 TRX 和两个主 Cobertura 工件。首次只读核对错误保留。脚本均已成功执行，复核阶段修正了临时路径的引用、Node.js 夹具行数和 .NET 附件重复副本的计数。
+
+Chrome 三项报告测试验证网页复制与剪贴板字节一致、旧报告显示、授权和下载。首轮浏览器夹具的旧 JSON 期望已更新并复验通过。6,290 项 .NET 单测通过，两个标准宿主包同源，707 份文件校验通过。31 份私有证据位于 `deploy/artifacts/development-workspace-reproduction-225643eb.3WbJhwKq`，清单 SHA256 为 `cc2dd1f0955dd6cddfc0ebf78ab296914640254bbcfc572276999d092ae27ce1`。继续同提交 CI、工作站报告和未完成的报告采集项。
