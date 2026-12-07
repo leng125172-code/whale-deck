@@ -9743,6 +9743,127 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceSessionRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("actor_subject");
+
+                    b.Property<DateTimeOffset?>("ClaimedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at_utc");
+
+                    b.Property<string>("CloseCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("close_code");
+
+                    b.Property<DateTimeOffset?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at_utc");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("EnvironmentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("environment_sha256");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<DateTimeOffset>("GrantExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("grant_expires_at_utc");
+
+                    b.Property<string>("GrantSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("grant_sha256");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<long>("LifecycleVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lifecycle_version");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("origin");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("TargetName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("target_name");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.Property<long>("WorkspaceVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("workspace_version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId");
+
+                    b.HasIndex("ActorSubject", "State")
+                        .HasFilter("closed_at_utc IS NULL");
+
+                    b.HasIndex("WorkspaceId", "State")
+                        .HasFilter("closed_at_utc IS NULL");
+
+                    b.ToTable("development_workspace_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_workspace_session_binding", "kind IN ('ide','terminal','debug','preview') AND (kind <> 'debug' OR run_id IS NOT NULL)\nAND instance_id <> '00000000-0000-0000-0000-000000000000'\nAND target_name ~ '^[a-z0-9-]{1,64}$' AND origin ~ '^https?://[^/?#@[:space:]]+$'\nAND login_binding ~ '^[A-Fa-f0-9]{64}$' AND grant_sha256 ~ '^[a-f0-9]{64}$'\nAND environment_sha256 ~ '^[a-f0-9]{64}$' AND workspace_version > 0 AND lifecycle_version > 0");
+
+                            t.HasCheckConstraint("ck_workspace_session_state", "grant_expires_at_utc > created_at_utc AND grant_expires_at_utc <= expires_at_utc\nAND (claimed_at_utc IS NULL OR claimed_at_utc >= created_at_utc AND claimed_at_utc < grant_expires_at_utc)\nAND (closed_at_utc IS NULL OR closed_at_utc >= COALESCE(claimed_at_utc, created_at_utc))\nAND (\n    (state = 'Issued' AND claimed_at_utc IS NULL AND lease_until_utc IS NULL AND closed_at_utc IS NULL AND close_code IS NULL)\n    OR (state = 'Active' AND claimed_at_utc IS NOT NULL AND lease_until_utc IS NOT NULL\n        AND lease_until_utc > claimed_at_utc AND lease_until_utc <= expires_at_utc\n        AND closed_at_utc IS NULL AND close_code IS NULL)\n    OR (state = 'Closed' AND lease_until_utc IS NULL AND closed_at_utc IS NOT NULL\n        AND close_code IS NOT NULL AND close_code IN\n            ('WORKSPACE_SESSION_CLOSED','WORKSPACE_SESSION_DISCONNECTED','WORKSPACE_SESSION_REVOKED'))\n)");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceSourceChunk", b =>
                 {
                     b.Property<Guid>("ImportId")
@@ -10666,6 +10787,20 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Domain.Entities.OperationJob", null)
                         .WithMany()
                         .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceSessionRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WorkspaceRunIntent", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("WhaleDeck.Domain.Entities.DevelopmentWorkspaceRecord", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

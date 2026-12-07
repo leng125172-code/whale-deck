@@ -78,5 +78,6 @@ public sealed partial class NativeNotificationDispatchTests
         Assert.Equal("workspace_retirement_history_present", retirementDowngrade.MessageText);
         await ContainerUploadHttpTests.ExecuteWorkspaceRetirementInPostgres(options);
         await ContainerUploadHttpTests.RetireWorkspaceOverHttpInPostgres(options);
+        await ContainerUploadHttpTests.AdmitWorkspaceSessionsInPostgres(options);
     }
 }

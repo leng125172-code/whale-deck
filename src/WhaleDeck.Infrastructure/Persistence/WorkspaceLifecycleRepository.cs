@@ -78,6 +78,8 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
         };
         current.LifecycleState = command.Action == "stop" ? WorkspaceLifecycle.Stopping : WorkspaceLifecycle.Resuming;
         current.LifecycleVersion++;
+        if (command.Action == "stop")
+            await WorkspaceSessionRepository.RevokeWorkspaceAsync(db, workspace.Id, now, token);
         db.OperationJobs.Add(job);
         db.WorkspaceLifecycleIntents.Add(row);
         Event(job, "WORKSPACE_LIFECYCLE_QUEUED", now);

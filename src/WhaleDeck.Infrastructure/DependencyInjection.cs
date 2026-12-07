@@ -263,6 +263,8 @@ public static class DependencyInjection
         services.AddScoped<WorkspaceArchiveDispatcher>();
         services.AddScoped<IWorkspaceArchiveStore, WorkspaceArchiveRepository>();
         services.AddScoped<WorkspaceRuns>();
+        services.AddScoped<WorkspaceSessions>();
+        services.AddScoped<IWorkspaceSessionStore, WorkspaceSessionRepository>();
         services.AddScoped<WorkspaceRunDispatcher>();
         services.AddScoped<WorkspaceSources>();
         services.AddScoped<WorkspaceSourceDownloads>();
