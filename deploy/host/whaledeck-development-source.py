@@ -40,6 +40,8 @@ DIFF_PAGE_BYTES = 48 * 1024
 TEXT_DIFF_FILE_BYTES = 32 * 1024
 TEXT_DIFF_LINE_LIMIT = 1024
 TEXT_DIFF_REQUEST_BYTES = 10 * 1024
+MERGE_REQUEST_BYTES = 24 * 1024
+MERGE_PATH_LIMIT = 32
 DIGEST = re.compile(r'[a-f0-9]{64}\Z')
 TOKEN = re.compile(
     rb'-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|'
@@ -155,20 +157,94 @@ def text_diff(before, after):
     return result
 
 
-def read_diff_file(driver, root, path, row, changed):
+def bound_file_blocks(driver, root, path, row, changed):
     if row is None:
-        return b''
+        return
     with driver.opened(root, path, os.O_PATH) as node:
         info = os.fstat(node)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != row[1]:
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != row[1]
+                or bool(info.st_mode & 0o111) != row[3]):
             refuse(changed)
         descriptor = os.open(f'/proc/self/fd/{node}', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
         with os.fdopen(descriptor, 'rb') as stream:
-            data = stream.read(row[1] + 1)
-            if (len(data) != row[1] or hashlib.sha256(data).hexdigest() != row[2]
+            remaining = row[1]
+            digest = hashlib.sha256()
+            while remaining:
+                length = min(remaining, BLOCK)
+                data = stream.read(length)
+                if len(data) != length:
+                    refuse(changed)
+                remaining -= length
+                digest.update(data)
+                yield data
+            if (stream.read(1) or digest.hexdigest() != row[2]
                     or driver.files.version(os.fstat(descriptor)) != driver.files.version(info)):
                 refuse(changed)
-            return data
+
+
+def read_diff_file(driver, root, path, row, changed):
+    return b''.join(bound_file_blocks(driver, root, path, row, changed))
+
+
+def merge_paths(files, value):
+    if (not isinstance(value, list) or not 1 <= len(value) <= MERGE_PATH_LIMIT
+            or any(not isinstance(path, str) for path in value)):
+        refuse('MERGE_SELECTION_INVALID')
+    selected = set(value)
+    if len(selected) != len(value):
+        refuse('MERGE_SELECTION_INVALID')
+    for path in selected:
+        if source_path(files, path, False) != path or TOKEN.search(path.encode('utf-8')):
+            refuse('PROTECTED_PATH')
+        parent = path.rpartition('/')[0]
+        while parent:
+            if parent in selected:
+                refuse('MERGE_SELECTION_INVALID')
+            parent = parent.rpartition('/')[0]
+    return sorted(selected)
+
+
+def merge_rows(files, before, after, paths):
+    result, local_files = dict(after), set()
+    for path in paths:
+        prefix = path + '/'
+        local = {key: row for key, row in before.items() if key == path or key.startswith(prefix)}
+        candidate = {key: row for key, row in after.items() if key == path or key.startswith(prefix)}
+        if local == candidate:
+            refuse('MERGE_SELECTION_UNCHANGED')
+        for key in local:
+            if source_path(files, key, False) != key or TOKEN.search(key.encode('utf-8')):
+                refuse('PROTECTED_PATH')
+        for key in candidate:
+            result.pop(key, None)
+        if local:
+            parent = path.rpartition('/')[0]
+            while parent:
+                directory = ('Directory',)
+                if before.get(parent) != directory or result.get(parent, directory) != directory:
+                    refuse('MERGE_PARENT_CONFLICT')
+                result[parent] = directory
+                parent = parent.rpartition('/')[0]
+            result.update(local)
+            local_files.update(key for key, row in local.items() if row[0] == 'File')
+    return result, local_files
+
+
+def merge_manifest(rows, maximum):
+    files = [row for row in rows.values() if row[0] == 'File']
+    total = sum(row[1] for row in files)
+    if not files or len(rows) > MAX_ENTRIES or total > maximum:
+        refuse('MERGE_LIMIT')
+    return dict(contentSha256=rows_digest(rows), fileCount=len(files), entryCount=len(rows) - 1, totalBytes=total)
+
+
+def verify_merge_file(driver, work, path, row):
+    carry = b''
+    for data in bound_file_blocks(driver, work, path, row, 'WORK_CHANGED'):
+        probe = carry + data
+        if TOKEN.search(probe):
+            refuse('CREDENTIAL_CONTENT')
+        carry = probe[-256:]
 
 
 class SourceTree:
@@ -898,7 +974,7 @@ class SourceImports:
         offset, limit = request['offset'], request['limit']
         if type(offset) is not int or not 0 <= offset < 2 * MAX_ENTRIES or type(limit) is not int or not 1 <= limit <= DIFF_PAGE_LIMIT:
             refuse('DIFF_CURSOR_INVALID')
-        with self.diff_trees(request, ('offset', 'limit')) as (scope, base, _, _, before, after):
+        with self.diff_trees(request, ('offset', 'limit')) as (scope, base, _, _, _, before, after):
             page, counts = diff_page(self.driver.files, before, after, offset, limit)
             if any(base[key] != value for key, value in counts.items()):
                 refuse('PLAN_CHANGED')
@@ -912,7 +988,7 @@ class SourceImports:
                 refuse('PROTECTED_PATH')
         except SourceError:
             refuse('NOT_FOUND')
-        with self.diff_trees(request, ('path',)) as (scope, _, work, tree, before, after):
+        with self.diff_trees(request, ('path',)) as (scope, _, _, work, tree, before, after):
             old, new = before.get(path), after.get(path)
             if old == new:
                 refuse('NOT_FOUND')
@@ -925,6 +1001,20 @@ class SourceImports:
                 result = text_diff(read_diff_file(self.driver, work, path, old, 'WORK_CHANGED'),
                                    read_diff_file(self.driver, tree, path, new, 'STAGE_CHANGED'))
             return dict(result, path=path, **scope)
+
+    def preview_merge(self, request):
+        if not isinstance(request, dict):
+            refuse('REQUEST_INVALID')
+        paths = merge_paths(self.driver.files, request.get('keepLocal'))
+        with self.diff_trees(request, ('keepLocal',)) as (scope, base, proof, work, _, before, after):
+            rows, local_files = merge_rows(self.driver.files, before, after, paths)
+            manifest = merge_manifest(rows, min(MAX_EXPANDED, proof['diskMiB'] * 1024**2))
+            for path in sorted(local_files):
+                verify_merge_file(self.driver, work, path, rows[path])
+            result = dict(scope, **manifest, keepLocal=paths, workContentSha256=base['workContentSha256'],
+                          candidateContentSha256=rows_digest(after),
+                          retainedEntries=sum(rows.get(key) != after.get(key) for key in rows.keys() | after.keys()))
+            return dict(result, mergeSha256=hashlib.sha256(self.rootfs.canonical(result)).hexdigest())
 
     @contextlib.contextmanager
     def diff_trees(self, request, extras):
@@ -958,7 +1048,7 @@ class SourceImports:
                     refuse('STAGE_CHANGED')
                 scope = dict(workspaceId=intent['workspaceId'], importId=intent['importId'],
                              previousImportId=intent['previousImportId'], planSha256=request['planSha256'])
-                yield scope, base, work, tree, before, after
+                yield scope, base, proof, work, tree, before, after
             except FileNotFoundError:
                 refuse('NOT_FOUND')
 
@@ -982,7 +1072,7 @@ def main():
     mode = sys.argv[1]
     sandboxed = mode.startswith('service-')
     action = mode.removeprefix('service-')
-    if action not in ('stage', 'inspect', 'publish', 'discard', 'abort', 'export', 'diff', 'textdiff'):
+    if action not in ('stage', 'inspect', 'publish', 'discard', 'abort', 'export', 'diff', 'textdiff', 'mergepreview'):
         return 2
     from importlib.util import module_from_spec, spec_from_file_location
     try:
@@ -1001,7 +1091,7 @@ def main():
         if sandboxed:
             guard = runner.load('whaledeck-development-quota-guard.py')
             guard.install(quota, read_only=True)
-            if action in ('export', 'diff', 'textdiff'):
+            if action in ('export', 'diff', 'textdiff', 'mergepreview'):
                 guard.restrict_path_writes()
     except (OSError, ImportError, SourceError):
         print('WORKSPACE_SOURCE_HELPER_UNAVAILABLE', file=sys.stderr)
@@ -1009,7 +1099,7 @@ def main():
     try:
         signal.signal(signal.SIGALRM, lambda *_: refuse('DEADLINE'))
         signal.setitimer(signal.ITIMER_REAL, 100)
-        maximum_header = TEXT_DIFF_REQUEST_BYTES if action == 'textdiff' else 4096
+        maximum_header = {'textdiff': TEXT_DIFF_REQUEST_BYTES, 'mergepreview': MERGE_REQUEST_BYTES}.get(action, 4096)
         header = sys.stdin.buffer.readline(maximum_header + 1)
         if not header.endswith(b'\n') or len(header) > maximum_header:
             refuse('REQUEST_INVALID')
@@ -1028,13 +1118,15 @@ def main():
                 result = service.read_update_diff(request)
             elif action == 'textdiff':
                 result = service.read_update_text_diff(request)
+            elif action == 'mergepreview':
+                result = service.preview_merge(request)
             elif action == 'inspect':
                 result = service.inspect(request)
             elif action == 'abort':
                 result = service.abort(request)
             else:
                 result = service.settle(request, discard=action == 'discard')
-        if action in ('diff', 'textdiff'):
+        if action in ('diff', 'textdiff', 'mergepreview'):
             sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode('utf-8') + b'\n')
         else:
             print(json.dumps(result, separators=(',', ':')))

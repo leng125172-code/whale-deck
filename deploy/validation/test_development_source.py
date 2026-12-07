@@ -49,6 +49,39 @@ def tar_bytes(entries):
 
 
 class DevelopmentSourceTests(unittest.TestCase):
+    def test_merge_keeps_local_subtree_and_deletion_and_uses_other_candidate_paths(self):
+        directory = ('Directory',)
+        local = ('File', 5, 'a' * 64, True)
+        upstream = ('File', 8, 'b' * 64, False)
+        before = {'': directory, 'src': directory, 'src/run': local, 'docs': directory,
+                  'docs/old': local, 'remove': directory}
+        after = {'': directory, 'src': directory, 'src/run': upstream, 'src/new': upstream,
+                 'remove': directory, 'remove/upstream': upstream}
+        paths = source.merge_paths(files, ['remove/upstream', 'docs/old', 'src'])
+        merged, copies = source.merge_rows(files, before, after, paths)
+        self.assertEqual({'': directory, 'docs': directory, 'docs/old': local,
+                          'src': directory, 'src/run': local, 'remove': directory}, merged)
+        self.assertEqual({'src/run', 'docs/old'}, copies)
+        self.assertEqual({'contentSha256': source.rows_digest(merged), 'fileCount': 2,
+                          'entryCount': 5, 'totalBytes': 10}, source.merge_manifest(merged, 10))
+        with self.assertRaisesRegex(source.SourceError, 'MERGE_LIMIT'):
+            source.merge_manifest(merged, 9)
+
+    def test_merge_rejects_ambiguous_selection_incompatible_parent_and_protected_descendant(self):
+        directory = ('Directory',)
+        regular = ('File', 3, 'a' * 64, False)
+        for paths in (['src', 'src'], ['src', 'src/file']):
+            with self.subTest(paths=paths), self.assertRaisesRegex(source.SourceError, 'MERGE_SELECTION_INVALID'):
+                source.merge_paths(files, paths)
+        with self.assertRaisesRegex(source.SourceError, 'MERGE_PARENT_CONFLICT'):
+            source.merge_rows(files, {'': directory, 'src': directory, 'src/file': regular},
+                              {'': directory, 'src': regular}, ['src/file'])
+        with self.assertRaisesRegex(source.SourceError, 'PROTECTED_PATH'):
+            source.merge_rows(files, {'': directory, 'src': directory, 'src/.env': regular},
+                              {'': directory}, ['src'])
+        with self.assertRaisesRegex(source.SourceError, 'MERGE_SELECTION_UNCHANGED'):
+            source.merge_rows(files, {'': directory}, {'': directory}, ['missing'])
+
     def test_text_diff_preserves_unicode_crlf_and_missing_final_newline(self):
         result = source.text_diff('原值\r\n共同'.encode(), '新值\r\n共同\r\n'.encode())
         self.assertEqual('text', result['status'])
