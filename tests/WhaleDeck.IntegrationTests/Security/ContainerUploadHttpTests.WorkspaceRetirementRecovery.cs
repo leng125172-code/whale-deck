@@ -79,6 +79,7 @@ public sealed partial class ContainerUploadHttpTests
         await SqlFence($"UPDATE development_workspace_retirement_steps SET attempt=99 WHERE id='{destructive.Task.TaskId:D}'", "ck_workspace_retire_recovery");
         var down = await Assert.ThrowsAsync<PostgresException>(() => inspect.GetService<IMigrator>().MigrateAsync("20261110202208_WorkspaceRetirementExecution"));
         Assert.Equal("workspace_retirement_recovery_history_present", down.MessageText);
+        await inspect.Database.MigrateAsync();
         Assert.Equal(1, await inspect.AuditEvents.CountAsync(a => a.JobId == interrupted.RetirementId && a.Action == "development.workspace.retirement.budget-released"));
         Console.WriteLine("INBOX_PHASE=workspace-retirement-recovery-postgres-new-task-immutable-proof-cancel-fence-replay-lease-budget");
 
