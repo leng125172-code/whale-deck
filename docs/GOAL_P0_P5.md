@@ -35,6 +35,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，`4e980ce3` 将冻结环境中的运行时版本和镜像摘要写入运行报告，落库前与同一入队快照复核。真实 PostgreSQL、HTTP 与 Chrome 核对 JSON、Markdown、网页和旧报告；6,290 项单测及标准宿主打包通过。继续按 dev 发布顺序执行同提交 CI 和工作站验收。见[报告中的锁定运行时镜像](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告中的锁定运行时镜像)。
+
 2026-12-08，`225643eb` 让运行报告导出并复制基于冻结任务的空间内复现脚本。真实 PostgreSQL/HTTP 持久化的导出脚本以固定 Node.js 和 .NET SDK 在离线容器复跑正反例，均复现实际测试结果及覆盖率。Chrome、单测与标准打包通过，继续同提交 CI 和工作站验收。见[报告内的空间复现命令](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#报告内的空间复现命令)。
 
 2026-12-08，`6a6c4fa4` 增加带逐文件摘要及保留期限的诊断 ZIP。真实 PostgreSQL/HTTP 与 Chrome 验证报告字节、下载摘要、授权、撤权及到期，正式宿主打包校验通过。继续同提交 CI 与工作站实装。见[受控诊断 ZIP 下载](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#受控诊断-zip-下载)。
