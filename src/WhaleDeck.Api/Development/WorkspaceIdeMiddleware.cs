@@ -11,13 +11,15 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
-        var target = routes.ForHost(request.Host.Host.TrimEnd('.'));
+        var host = request.Host.Host.TrimEnd('.');
+        var target = routes.ForHost(host);
         if (target is null)
         {
             // The dedicated Gateway virtual host must never reach panel API
             // routes when registration is missing. The marker only denies access.
-            if (request.Headers.ContainsKey("X-WhaleDeck-Workspace-Ingress"))
+            if (routes.IsWorkspaceHost(host) || request.Headers.ContainsKey("X-WhaleDeck-Workspace-Ingress"))
             {
+                context.Response.Headers.CacheControl = "no-store";
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
             }
@@ -176,6 +178,7 @@ public sealed class WorkspaceIdeMiddleware(RequestDelegate next, WorkspaceIdeRou
     private async Task<WorkspaceSessionLease?> RenewAsync(HttpContext context, WorkspaceSessionTarget target,
         WorkspaceIdeHandoff.Browser browser, CancellationToken token)
     {
+        if (!routes.IsCurrent(target)) return null;
         await using var scope = scopes.CreateAsyncScope();
         var login = await scope.ServiceProvider.GetRequiredService<TerminalCookieIdentity>().ReadAsync(context, browser.LoginKey).WaitAsync(token);
         var sessions = scope.ServiceProvider.GetRequiredService<WorkspaceSessions>();

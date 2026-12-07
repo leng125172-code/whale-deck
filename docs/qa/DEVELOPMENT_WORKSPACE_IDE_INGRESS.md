@@ -22,4 +22,8 @@
 
 `DevelopmentWorkspaceIde__PanelOrigin` 指定面板的规范 HTTPS 地址。每个已核验的 IDE 实例使用 `DevelopmentWorkspaceIde__Targets__<序号>__WorkspaceId`、`InstanceId`、`Origin` 登记。对应实例使用现有只读宿主目录挂载提供 Socket，API 运行用户需要目录搜索权和 Socket 连接权限。部署入口须将准确的 HTTPS Host 与请求上下文传给 API，独立 IDE 域名的全部路径及 Upgrade 都走该入口。
 
+需要在同一域名下替换实例时，使用 `DevelopmentWorkspaceIde__ManagedTargets__<序号>__WorkspaceId` 和 `Origin` 配置固定的空间与域名。空间 ID 和域名在两种登记方式之间也须唯一。受信任宿主进程在该空间的 Socket 目录中原子替换 root 所有的 `active` 链接。API 读取链接内容作为 32 位小写十六进制实例 ID，并只打开同目录下该实例的 `.sock`。目录不可由组或其他用户写入。无有效登记时，已配置的 IDE 域名拒绝所有请求。
+
+签发、兑换和续租仍绑定具体实例。宿主替换或撤下登记时，旧会话 Cookie 无法用于新实例，已有连接在下一次租约复核时断开。可信宿主运行器仍需接入启动就绪后发布、退出后清理以及工作空间停止时的进程收尾。
+
 工作空间运行器动态注册与退出清理、主面板启动按钮、标准 Gateway 与认证部署、安装态工作站、本地 IDE、私有预览和多语言调试继续验收。隔离测试用的运行容器、Socket 注册和测试登录由夹具创建与清理。

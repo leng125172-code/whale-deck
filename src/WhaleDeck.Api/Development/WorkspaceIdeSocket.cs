@@ -15,6 +15,7 @@ internal static class WorkspaceIdeSocket
     private const int EmptyPath = 0x1000;
     private const int MetadataMask = 0x0b; // type, mode and uid
     private const int DirectoryType = 0x4000;
+    private const int SymlinkType = 0xa000;
     private const int SocketType = 0xc000;
     private const int TypeMask = 0xf000;
     private const uint WorkspaceUid = 10001;
@@ -22,15 +23,8 @@ internal static class WorkspaceIdeSocket
     internal static async ValueTask<Stream> ConnectAsync(WorkspaceSessionTarget target, CancellationToken token)
     {
         if (!OperatingSystem.IsLinux()) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
-        using var run = OpenDirectory("/run");
-        // The Agent owns the shared /run/whaledeck directory. The separate
-        // workspace-ide root and each instance registration below it are root-owned.
-        using var whaledeck = OpenAt(run, Name("whaledeck"), PathOnly | NoFollow | Directory | CloseOnExec);
-        if (whaledeck.IsInvalid) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
-        using var root = OpenDirectory(whaledeck, "workspace-ide");
-        using var workspace = OpenDirectory(root, target.WorkspaceId.ToString("N"));
-        using var endpoint = Require(OpenAt(workspace, Name(target.InstanceId.ToString("N") + ".sock"),
-            PathOnly | NoFollow | CloseOnExec), SocketType, WorkspaceUid);
+        using var workspace = OpenWorkspace(target.WorkspaceId);
+        using var endpoint = OpenEndpoint(workspace, target.InstanceId);
 
         var socket = new Socket(AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, ProtocolType.Unspecified);
         try
@@ -49,6 +43,44 @@ internal static class WorkspaceIdeSocket
         }
     }
 
+    internal static Guid? ActiveInstance(Guid workspaceId)
+    {
+        if (!OperatingSystem.IsLinux()) return null;
+        try
+        {
+            using var workspace = OpenWorkspace(workspaceId);
+            using var active = Require(OpenAt(workspace, Name("active"), PathOnly | NoFollow | CloseOnExec), SymlinkType, 0);
+            // Read the link itself through its open descriptor. Its contents are
+            // an instance UUID, never a filesystem path to follow.
+            var value = new byte[33];
+            if (ReadLinkAt(active, [0], value, (nuint)value.Length) != 32) return null;
+            var name = Encoding.ASCII.GetString(value, 0, 32);
+            if (!Guid.TryParseExact(name, "N", out var instance) || instance == Guid.Empty || instance.ToString("N") != name)
+                return null;
+            using var endpoint = OpenEndpoint(workspace, instance);
+            return instance;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static SafeFileHandle OpenWorkspace(Guid workspaceId)
+    {
+        using var run = OpenDirectory("/run");
+        // The Agent owns the shared directory. The registry and per-workspace
+        // directory below it must be owned by root and protected from writes.
+        using var whaledeck = OpenAt(run, Name("whaledeck"), PathOnly | NoFollow | Directory | CloseOnExec);
+        if (whaledeck.IsInvalid) throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
+        using var root = OpenDirectory(whaledeck, "workspace-ide");
+        return OpenDirectory(root, workspaceId.ToString("N"));
+    }
+
+    private static SafeFileHandle OpenEndpoint(SafeFileHandle workspace, Guid instance) =>
+        Require(OpenAt(workspace, Name(instance.ToString("N") + ".sock"), PathOnly | NoFollow | CloseOnExec),
+            SocketType, WorkspaceUid);
+
     private static SafeFileHandle OpenDirectory(string path) =>
         Require(Open(Name(path), PathOnly | NoFollow | Directory | CloseOnExec), DirectoryType, 0);
 
@@ -59,7 +91,8 @@ internal static class WorkspaceIdeSocket
     {
         if (!handle.IsInvalid && Statx(handle, [0], EmptyPath, MetadataMask, out var info) == 0 &&
             (info.Mask & MetadataMask) == MetadataMask && (info.Mode & TypeMask) == type && info.Uid == owner &&
-            (type == DirectoryType ? (info.Mode & 0x12) == 0 : (info.Mode & 0x187) == 0x180))
+            (type != DirectoryType || (info.Mode & 0x12) == 0) &&
+            (type != SocketType || (info.Mode & 0x187) == 0x180))
             return handle;
         handle.Dispose();
         throw new IOException("WORKSPACE_IDE_SOCKET_UNAVAILABLE");
@@ -100,6 +133,9 @@ internal static class WorkspaceIdeSocket
     [DllImport("libc", EntryPoint = "statx", ExactSpelling = true)]
     private static extern int Statx(SafeFileHandle handle, byte[] name, int flags,
         uint mask, out SocketMetadata result);
+
+    [DllImport("libc", EntryPoint = "readlinkat", ExactSpelling = true)]
+    private static extern nint ReadLinkAt(SafeFileHandle handle, byte[] name, [Out] byte[] output, nuint length);
 
     [DllImport("libc", EntryPoint = "getsockopt", ExactSpelling = true)]
     private static extern int GetSocketOption(SafeSocketHandle socket, int level, int option, out PeerCredentials credentials, ref int length);

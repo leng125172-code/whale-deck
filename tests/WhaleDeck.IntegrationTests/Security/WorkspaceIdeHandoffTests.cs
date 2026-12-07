@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using WhaleDeck.Api.Development;
 using WhaleDeck.Application.Development;
 
@@ -32,6 +34,50 @@ public sealed class WorkspaceIdeHandoffTests
                 new(Guid.NewGuid(), Guid.NewGuid(), "https://work.example.test:8443")
             ]
         }));
+    }
+
+    [Fact]
+    public async Task ManagedHostRemainsReservedWhileNoInstanceIsRegistered()
+    {
+        var id = Guid.NewGuid();
+        var routes = new WorkspaceIdeRoutes(new()
+        {
+            PanelOrigin = "https://panel.example.test",
+            ManagedTargets = [new(id, "https://work.example.test")]
+        });
+
+        Assert.Contains("work.example.test", routes.Hosts);
+        Assert.True(routes.IsWorkspaceHost("WORK.example.test"));
+        Assert.Null(routes.ForHost("work.example.test"));
+        Assert.Null(routes.ForWorkspace(id));
+
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var middleware = new WorkspaceIdeMiddleware(_ => throw new InvalidOperationException("Panel route"), routes,
+            new WorkspaceIdeHandoff(new EphemeralDataProtectionProvider(), TimeProvider.System),
+            new WorkspaceIdeProxy(), services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var request = new DefaultHttpContext();
+        request.Request.Host = new HostString("work.example.test");
+
+        await middleware.InvokeAsync(request);
+
+        Assert.Equal(StatusCodes.Status404NotFound, request.Response.StatusCode);
+        Assert.Equal("no-store", request.Response.Headers.CacheControl.ToString());
+    }
+
+    [Fact]
+    public void ManagedRouteCannotShareAWorkspaceOrHostWithAPinnedInstance()
+    {
+        var id = Guid.NewGuid();
+        var settings = new WorkspaceIdeSettings
+        {
+            PanelOrigin = "https://panel.example.test",
+            Targets = [new(id, Guid.NewGuid(), "https://pinned.example.test")]
+        };
+
+        settings.ManagedTargets = [new(id, "https://managed.example.test")];
+        Assert.Throws<InvalidOperationException>(() => new WorkspaceIdeRoutes(settings));
+        settings.ManagedTargets = [new(Guid.NewGuid(), "https://pinned.example.test:8443")];
+        Assert.Throws<InvalidOperationException>(() => new WorkspaceIdeRoutes(settings));
     }
 
     [Fact]
