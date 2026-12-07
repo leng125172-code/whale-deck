@@ -8,18 +8,18 @@ Build and install a local extension package from this directory with the followi
 
 ```bash
 python3 ../build-vsix.py
-code --install-extension workspace-desktop-0.6.0.vsix
+code --install-extension workspace-desktop-0.7.0.vsix
 ```
 
 The extension opens regular files up to 512 KiB. It checks the revision read from the remote tree before saving and reports conflicts. Choose **Whale Deck: Refresh workspace files** to refresh Explorer after changes in the Web IDE. Use the Web IDE for directory renaming and deletion.
 
 ## Run and view workspace tests
 
-After pairing, choose **Whale Deck: Run workspace tests** and select Node.js or .NET from the runtimes configured for that workspace. The Worker runs the fixed test task alongside the managed IDE on an Agent that supports shared workspace budgets (protocol 1.83 or later). A workspace has one task slot for tests and builds. If VS Code loses the start reply, running the command again checks the same request.
+After pairing, choose **Whale Deck: Run workspace tests** and select Node.js, .NET or Python from the available runtimes. Python requires the configured [Python task image](../../runtime-images/python-test/README.md) and Agent 1.92. The Worker runs a fixed test task alongside the managed IDE under a shared budget. A workspace has one task slot for tests and builds. If VS Code loses the start reply, running the command again checks the same request.
 
 Choose **Whale Deck: Cancel a workspace test** to cancel a queued or running test. The managed IDE remains open. The test history shows when the cancellation has settled.
 
-After pairing, run **Whale Deck: View workspace test runs**. Choose a Node.js or .NET test run to open its stored JSON report in a read-only editor. Select **Older test runs** to page through the run history. Each report open checks the live pairing and verifies the report's SHA-256 before displaying it.
+After pairing, run **Whale Deck: View workspace test runs**. Choose a test run to open its stored JSON report in a read-only editor. Select **Older test runs** to page through the run history. Each report open checks the live pairing and verifies the report's SHA-256 before displaying it.
 
 ## Debug .NET from the desktop
 
