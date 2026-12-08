@@ -281,6 +281,42 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual([], list(directory.iterdir()))
 
 
+class ReleaseDownload(unittest.TestCase):
+    def test_online_download_bounds_unannounced_bodies_and_reports_transfer_failures(self):
+        command = r'''
+source "$1"
+release_work=$2
+body_bytes=$3
+curl_exit=$4
+df() {
+  printf 'Filesystem 1B-blocks Used Available Capacity Mounted\nqa 128 64 64 50%% /qa\n'
+}
+curl() {
+  [[ $* == *'--max-filesize 32 '* ]] || return 99
+  if ((body_bytes > 0)); then printf '%*s' "$body_bytes" ''; fi
+  return "$curl_exit"
+}
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+download_install_release https://example.test/release.tar "$release_work/download.tar"
+'''
+        cases = (
+            (32, 0, 0, 32, ''),
+            (4096, 0, 1, 33, 'exceeds the 32-byte download budget'),
+            (0, 63, 1, 0, 'exceeds the 32-byte download budget'),
+            (17, 18, 1, 17, 'The HTTPS release download failed.'),
+        )
+        for body, curl_exit, exit_code, written, message in cases:
+            with self.subTest(body=body, curl_exit=curl_exit), tempfile.TemporaryDirectory() as directory:
+                result = subprocess.run(
+                    ['bash', '-Eeuo', 'pipefail', '-c', command, 'test-download',
+                     str(ROOT / 'deploy/install/release-install.sh'), directory, str(body), str(curl_exit)],
+                    check=False, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(exit_code, result.returncode, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(written, (Path(directory) / 'download.tar').stat().st_size)
+
+
 class ReleaseUpgrade(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

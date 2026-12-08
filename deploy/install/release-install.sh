@@ -59,6 +59,29 @@ cleanup_release_install() {
   exit "$result"
 }
 
+download_install_release() {
+  command -v curl >/dev/null || fail 'curl is required to download the online release.'
+  local url=$1 archive=$2 available limit received
+  local hard_limit=51539607552 transfer_status=(0 0)
+  available=$(df -P -B1 -- "$release_work" | awk 'NR==2 {print $4}')
+  [[ $available =~ ^[0-9]+$ ]] || fail 'Could not determine the release staging filesystem capacity.'
+  # The uncompressed download and its extracted files coexist during staging.
+  limit=$((available / 2))
+  if ((limit > hard_limit)); then limit=$hard_limit; fi
+  ((limit > 0)) || fail 'The release staging filesystem has no download capacity.'
+
+  # Older curl versions cannot apply --max-filesize to an unannounced length.
+  # Keep one extra byte to distinguish an oversized transfer from an exact fit.
+  curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --max-redirs 5 --connect-timeout 15 --max-filesize "$limit" -- "$url" | \
+    head -c "$((limit + 1))" > "$archive" || transfer_status=("${PIPESTATUS[@]}")
+  received=$(stat -c '%s' -- "$archive")
+  if ((transfer_status[0] == 63 || received > limit)); then
+    fail "The HTTPS release exceeds the $limit-byte download budget on the staging filesystem."
+  fi
+  ((transfer_status[0] == 0 && transfer_status[1] == 0)) || fail 'The HTTPS release download failed.'
+}
+
 stage_install_release() {
   command -v python3 >/dev/null || fail 'Python 3 is required to verify the release before installation.'
   release_maintenance_controller=
@@ -69,11 +92,9 @@ stage_install_release() {
   local archive=$offline_release receipt
   local target=()
   if [[ -n $online_release ]]; then
-    command -v curl >/dev/null || fail 'curl is required to download the online release.'
     archive="$release_work/download.tar"
     printf '%s\n' '[Whale Deck] Downloading the release archive over HTTPS.'
-    curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-      --max-redirs 5 --connect-timeout 15 --max-filesize 51539607552 --output "$archive" -- "$online_release"
+    download_install_release "$online_release" "$archive"
   fi
   printf '%s\n' '[Whale Deck] Checking the archive SHA-256 and staging files for this platform.'
   release_architecture=$(dpkg --print-architecture)
