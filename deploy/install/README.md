@@ -59,6 +59,8 @@ To include development Runner images, place the native OCI archives under `runti
 
 Both installation modes import these archives into the private Runner image cache after installing the host service files. The cache validates the pinned manifest and its blobs for the host architecture and checks that its NVMe storage has enough free space. If an import fails, rerun the same release after correcting the cause. Previously imported images are reverified. Assign the images to workspace templates through the existing runtime policy.
 
+The installer takes the workstation installation lock and checks both storage paths before downloading or unpacking the release. Each path must be below 85% utilization, and the mounted backup storage and runtime storage must use separate filesystems.
+
 The `39ae1289` prebuilt application and database package passed clean installation and same-package reruns in Ubuntu Server 26.04 amd64 guests, both over HTTPS and with the virtual network adapter removed. The installed services and sample data passed post-reboot checks, including a recovery boot for the disconnected guest. Workstation and cross-version release acceptance are still pending. See the [headless VM evidence](../../docs/qa/INSTALLATION_HEADLESS_VM.md).
 
 ### Upgrade an installed release

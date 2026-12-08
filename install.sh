@@ -121,6 +121,7 @@ if [[ $upgrade_release == true || $recover_release == true ]]; then
 fi
 if [[ $dry_run == true ]]; then
   if [[ $release_mode == true ]]; then
+    printf '%s\n' 'Acquire the installer lock and check the workstation storage.'
     if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
     printf '%s\n' 'Verify and stage the release archive for this platform.'
     if [[ $recover_release == true ]]; then
@@ -159,19 +160,14 @@ trap 'on_error "$LINENO"' ERR
 source /etc/os-release
 case "$ID" in ubuntu|debian) ;; *) fail "Unsupported distribution: $ID" ;; esac
 command -v systemctl >/dev/null 2>&1 || fail 'systemd is required.'
-if [[ $release_mode == true ]]; then
-  installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-  # shellcheck source=deploy/install/release-install.sh
-  source "$installer_root/deploy/install/release-install.sh"
-  stage_install_release
-fi
+installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=deploy/install/release-install.sh
+source "$installer_root/deploy/install/release-install.sh"
+acquire_install_lock /run/lock
 install -d -m 0755 "$(dirname "$log_file")"
 touch "$log_file"
 chmod 0600 "$log_file"
 if (( $(stat -c %s "$log_file") > 1048576 )); then mv -f "$log_file" "$log_file.1"; touch "$log_file"; chmod 0600 "$log_file"; fi
-install -d -m 0755 /run/lock
-exec 8>/run/lock/whaledeck-install.lock
-flock -n 8 || fail 'Another Whale Deck installation is running.'
 log "Installer V$installer_version on $PRETTY_NAME"
 
 ask_yes_no() {
@@ -400,6 +396,7 @@ done
 
 if [[ $release_mode == true ]]; then
   validate_release_storage /data /dataNvme
+  stage_install_release
   if [[ $recover_release == true ]]; then
     recover_previous_release
     exit 0

@@ -1,4 +1,5 @@
 import copy
+import fcntl
 import hashlib
 import io
 import json
@@ -366,6 +367,58 @@ validate_release_storage /data /dataNvme
         self.assertIn('must use separate filesystems', shared.stderr)
 
 
+class InstallationLock(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.directory = self.root / 'lock'
+        self.directory.mkdir()
+        self.directory.chmod(0o1777)
+        self.path = self.directory / 'whaledeck-install.lock'
+
+    def acquire(self):
+        return subprocess.run(
+            ['bash', '-ec', '''
+umask 077
+source "$1"
+fail() { echo "$1" >&2; exit 1; }
+acquire_install_lock "$2"
+''', 'installation-lock', str(ROOT / 'deploy/install/release-install.sh'), str(self.directory)],
+            check=False, text=True, capture_output=True, timeout=5,
+        )
+
+    def test_new_and_existing_locks_use_the_same_file_without_truncation(self):
+        created = self.acquire()
+        self.assertEqual(0, created.returncode, created.stderr)
+        self.assertEqual(0o600, self.path.stat().st_mode & 0o777)
+        self.path.write_bytes(b'installer lock\n')
+        inode = self.path.stat().st_ino
+        with self.path.open('r+b') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            busy = self.acquire()
+            self.assertEqual(1, busy.returncode)
+            self.assertIn('Another Whale Deck installation is running', busy.stderr)
+        self.assertEqual(0, self.acquire().returncode)
+        self.assertEqual(inode, self.path.stat().st_ino)
+        self.assertEqual(b'installer lock\n', self.path.read_bytes())
+
+    def test_wrong_file_type_and_unprotected_directory_are_refused(self):
+        sentinel = self.root / 'sentinel'
+        sentinel.write_bytes(b'untouched\n')
+        sentinel.chmod(0o600)
+        self.path.symlink_to(sentinel)
+        invalid = self.acquire()
+        self.assertEqual(1, invalid.returncode)
+        self.assertIn('unsafe installer lock', invalid.stderr)
+        self.assertTrue(self.path.is_symlink())
+        self.assertEqual(b'untouched\n', sentinel.read_bytes())
+        self.directory.chmod(0o777)
+        invalid = self.acquire()
+        self.assertEqual(1, invalid.returncode)
+        self.assertIn('writable without sticky protection', invalid.stderr)
+
+
 class ReleaseRecovery(unittest.TestCase):
     current = 'a' * 40
     previous = 'b' * 40
@@ -437,6 +490,8 @@ check_release_recovery_target "$2"
         package = ['--offline', 'previous.tar', '--release-sha256', '1' * 64]
         planned = subprocess.run(launcher + package, check=False, text=True, capture_output=True, timeout=10)
         self.assertEqual(0, planned.returncode, planned.stderr)
+        self.assertLess(planned.stdout.index('check the workstation storage'),
+                        planned.stdout.index('Verify and stage the release archive'))
         self.assertIn('complete the rollback ledger', planned.stdout)
         self.assertNotIn('prerequisite packages', planned.stdout)
         for arguments in ([], package + ['--upgrade'], package + ['--prepare-only'],

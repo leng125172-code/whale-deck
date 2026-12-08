@@ -1,5 +1,30 @@
 #!/usr/bin/env bash
-# Sourced by install.sh for both prebuilt release modes.
+# Sourced by install.sh for the installer lock and the prebuilt release modes.
+
+acquire_install_lock() {
+  local directory=$1 lock=$1/whaledeck-install.lock kind owner permissions candidate identity
+  if [[ ! -e $directory && ! -L $directory ]]; then
+    install -d -m 0755 -- "$directory"
+  fi
+  IFS=: read -r kind owner permissions <<< "$(LC_ALL=C stat -c '%F:%u:%a' -- "$directory")"
+  [[ $kind == directory && $owner == "$EUID" && $permissions =~ ^[0-7]{3,4}$ ]] ||
+    fail 'The installer lock directory must be a regular, root-owned directory.'
+  # A sticky directory also protects an existing root-owned lock from being
+  # replaced by another local user between stat and the descriptor open.
+  (( (8#$permissions & 0022) == 0 || (8#$permissions & 01000) != 0 )) ||
+    fail 'The installer lock directory is writable without sticky protection.'
+  if [[ ! -e $lock && ! -L $lock ]]; then
+    candidate=$(mktemp "$directory/.whaledeck-install.XXXXXXXX")
+    ln -T -- "$candidate" "$lock" 2>/dev/null || true
+    unlink -- "$candidate"
+  fi
+  identity=$(LC_ALL=C stat -c '%F:%u:%a:%h' -- "$lock" 2>/dev/null) ||
+    fail 'Could not create the installer lock.'
+  [[ $identity == regular*:"$EUID":600:1 ]] ||
+    fail 'An unsafe installer lock exists. Inspect it before retrying.'
+  exec 8<>"$lock"
+  flock -n 8 || fail 'Another Whale Deck installation is running.'
+}
 
 validate_release_storage() {
   local backup_path=$1 runtime_path=$2 backup_device runtime_device
