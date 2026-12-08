@@ -56,6 +56,8 @@ Grype 提示部分 Go 二进制缺少函数符号，因而采用模块级匹配�
 
 管理员详情页及下载审计包含例外规则摘要。使用真实来宾报告的 Kestrel 与 PostgreSQL 18.6 集成测试通过，并回读下载审计核对规则摘要。生产前端的窄屏 Chromium 检查、Python 测试和 .NET 测试通过。真实来宾报告、串口、源文件摘要和验证脚本索引位于 `deploy/artifacts/release-scan-exception.BOsjZGpM`。
 
-## 待验收
+## 安装态浏览器任务
 
-继续实现隔离的扫描任务和状态监控，并在安装态以真实 Authentik 会话复验管理员读取、下载与审计。
+在实际部署的 Ubuntu Server 来宾上，通过 Authentik 登录管理员会话，从镜像审计页面提交任务。第一个任务已进入 `ScanningRelease`，在网页提交取消后，Worker 依次报告 `CancellationRequested` 和 `Canceled`。第二个任务对相同归档运行后返回 `RELEASE_SCAN_EXECUTION_FAILED`。复制已关机的来宾磁盘后，读取原 systemd 任务日志，确认扫描任务因 Syft 无法完成 `database-mssql` 的清单而退出 1。该任务的报告下载和审计尚未取得通过证据。
+
+同一 MSSQL OCI 摘要曾在前面的原生组合扫描通过。继续在相同隔离条件下单独复测该镜像，并采集有界脱敏的子进程诊断。浏览器、安装组件来源与登录验收见[无桌面来宾记录](INSTALLATION_HEADLESS_VM.md#authentik-登录模板权限)。失败任务的 systemd 日志摘录位于 `deploy/artifacts/install-authentik-permission.SvxAoHuk/scan-mssql-failure.txt`。

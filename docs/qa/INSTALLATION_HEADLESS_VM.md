@@ -98,6 +98,12 @@
 
 同一系统的诊断副本再次复现回调 POST 在 5.62 秒收到维护页，API 日志显示此时取消的是 Authentik UserInfo 请求。MaintenanceHost 为内外两个回调 POST 配置 30 秒等待，存活检查保持 2 秒，其他网关路径保持原有 5 秒。67 项维护宿主单测通过。复现计时和脱敏服务端日志见 `browser-proof-timed-before.log` 和 `app-callback-diagnostic-before.txt`。
 
+从 `ae606b89` 发布自包含的 MaintenanceHost 并加载到隔离来宾副本，核对宿主组件来源后，以真实浏览器从内外两个入口登录，均收到 OIDC 回调 302 和应用侧管理员会话。外部入口冷启动时授权 GET 曾收到一次维护页，浏览器重试后完成授权。应用、数据库构件在本轮分别为 `420d9f75`、`5b7ffaf3`。浏览器提交一个实际镜像扫描任务，在原生扫描执行后取消并读回 `Canceled`。第二个真实任务返回 `RELEASE_SCAN_EXECUTION_FAILED`，报告下载与审计行仍待验收。全量 .NET 单测 6,307 项通过。证据位于 `callback-candidate-install.txt`、`callback-external-browser.txt` 和 `callback-internal-browser-scan-result.txt`。
+
+断网容器内使用同一上游程序复现了 6.5 秒的响应等待。旧 MaintenanceHost 的实际回调在 5.045 秒返回 503，新版本的内外两个回调在 6.510 和 6.505 秒返回 200。普通 GET 命中常规网关，身份入口仍由身份路由处理，存活检查在 2.032 秒返回维护页。初轮夹具让维护页的附加存活探测也等待，后续一次普通 GET 在来宾并行运行期间超过客户端观测窗口。最终复验让常规 GET 与维护页的附加探测立即响应，仅对两个回调 POST 和指定存活请求施加延迟。旧样本、最终计时及路由记录位于 `callback-proxy-transport`。
+
+`ae606b89` 与 `5b7ffaf3` 的同源发布包及独立安装器已生成，归档 732 项内容验证通过。`ae606b89` 的 GitHub CI 13 项全部通过。新建无网卡来宾已启动首装，再按同一包复验重跑、重启及 HTTPS 在线安装。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48063044248)
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
