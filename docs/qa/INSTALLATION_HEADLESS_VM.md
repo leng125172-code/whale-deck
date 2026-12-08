@@ -114,6 +114,8 @@
 
 另一台全新的 Ubuntu Server 26.04 来宾以相同归档、PCIe NVMe Runner 缓存盘和独立备份盘断网首装。SQL Server 2025 CU9 在两轮均通过健康检查。11 个容器、双入口、OIDC、持久化样本和 Runner 镜像收据在启动第 1697 秒和第 1862 秒通过首装及同包重跑验收。第一次重启自第 387 秒通过同一组检查及精确组件版本核验，随后正常关机。证据见 `same-package-clean-offline-first-and-rerun.txt` 和 `same-package-clean-offline-reboot.txt`。
 
+`23e50884` 在在线和离线共用的暂存阶段加入可用块检查。以同一 10 文件测试归档运行隔离 Linux 暂存测试。实际可用 32 KiB 的文件系统在解包前返回容量不足并保留空目录，实际可用 128 KiB 的文件系统成功暂存全部文件。33 项安装测试通过，使用该提交生成了新的独立安装器。此检查作用于解包阶段，线上下载仍先发生。证据见 `release-staging-capacity-native.txt`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
