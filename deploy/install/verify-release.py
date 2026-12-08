@@ -27,6 +27,7 @@ SAFE_COMPONENT = r'[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}'
 HOST_FILE = re.compile(r'host/(?:agent|maintenance)/(?:' + SAFE_COMPONENT + r'/){0,4}' + SAFE_COMPONENT + r'\Z')
 PACKAGE_FILE = re.compile(r'packages/' + SAFE_COMPONENT + r'\.deb\Z')
 RUNTIME_FILE = re.compile(r'runtimes/[a-z0-9]+(?:-[a-z0-9]+)*\.oci\.tar\Z')
+RELEASE_IMAGE_LOCK = 'images/dependencies.lock'
 REQUIRED = frozenset((
     'repositories/whaledeck.bundle',
     'repositories/database-platform.bundle',
@@ -57,7 +58,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or HOST_FILE.fullmatch(name) is not None or
+            (name in REQUIRED or name == RELEASE_IMAGE_LOCK or HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
 
@@ -121,7 +122,7 @@ def bundle_header(data, revision, branch):
     return actual
 
 
-def check_payload(stream, staging=None):
+def check_payload(stream, staging=None, platform=None):
     with tarfile.open(fileobj=stream, mode='r|') as archive:
         entry = archive.next()
         if entry is None or entry.name != MANIFEST or not 0 < entry.size <= MAX_MANIFEST_BYTES:
@@ -129,6 +130,8 @@ def check_payload(stream, staging=None):
         with content(archive, entry) as data:
             metadata = data.read()
             manifest = parse_manifest(metadata)
+        if platform is not None and manifest['platform'] != platform:
+            raise InvalidRelease('Release platform does not match this host')
         if staging is not None:
             with (staging / MANIFEST).open('xb') as output:
                 output.write(metadata)
@@ -177,7 +180,7 @@ def file_version(stream):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def verify(path, expected, staging=None):
+def verify(path, expected, staging=None, platform=None):
     if not SHA256.fullmatch(expected):
         raise InvalidRelease('Expected a lowercase SHA-256 checksum for the release archive')
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -186,16 +189,16 @@ def verify(path, expected, staging=None):
         if digest(stream) != expected or file_version(stream) != version:
             raise InvalidRelease('Release archive checksum mismatch')
         stream.seek(0)
-        manifest = check_payload(stream, staging)
+        manifest = check_payload(stream, staging, platform)
         if file_version(stream) != version:
             raise InvalidRelease('Release archive changed during verification')
     return manifest
 
 
-def stage_release(archive, expected, directory):
+def stage_release(archive, expected, directory, platform=None):
     staging = Path(tempfile.mkdtemp(prefix='whaledeck-release-', dir=directory))
     try:
-        manifest = verify(archive, expected, staging)
+        manifest = verify(archive, expected, staging, platform)
         return staging, manifest
     except BaseException:
         shutil.rmtree(staging)
@@ -288,6 +291,7 @@ def main():
     stage.add_argument('archive')
     stage.add_argument('--sha256', required=True)
     stage.add_argument('--directory', required=True, type=Path)
+    stage.add_argument('--platform', nargs=3, metavar=('DISTRIBUTION', 'VERSION', 'ARCHITECTURE'))
     create = commands.add_parser('create', help='Package a prepared release and calculate its complete checksum')
     create.add_argument('staging', type=Path)
     create.add_argument('archive', type=Path)
@@ -304,7 +308,8 @@ def main():
             print(create_release(args.staging, args.archive, platform, args.source, args.database))
             return 0
         if args.action == 'stage':
-            path, manifest = stage_release(args.archive, args.sha256, args.directory)
+            platform = dict(zip(('distribution', 'version', 'architecture'), args.platform)) if args.platform else None
+            path, manifest = stage_release(args.archive, args.sha256, args.directory, platform)
             print(json.dumps({'directory': str(path.resolve()), 'release': manifest}, separators=(',', ':')))
             return 0
         manifest = verify(args.archive, args.sha256)

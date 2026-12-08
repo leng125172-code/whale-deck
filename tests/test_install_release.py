@@ -155,7 +155,16 @@ class ReleaseVerification(unittest.TestCase):
         changed['images/containers.tar'] = b'x' * len(changed['images/containers.tar'])
         self.assertEqual(2, stage(self.write_archive(payload=changed.items())).returncode)
         self.assertEqual([], list(directory.iterdir()))
-        result = stage(self.write_archive())
+        checksum = self.write_archive()
+        mismatch = subprocess.run(
+            ['python3', '-I', str(ROOT / 'deploy/install/verify-release.py'), 'stage', str(self.archive),
+             '--sha256', checksum, '--directory', str(directory), '--platform', 'ubuntu', '24.04', 'arm64'],
+            check=False, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(2, mismatch.returncode, mismatch.stderr)
+        self.assertIn('platform does not match', mismatch.stderr)
+        self.assertEqual([], list(directory.iterdir()))
+        result = stage(checksum)
         self.assertEqual(0, result.returncode, result.stderr)
         prepared = Path(json.loads(result.stdout)['directory'])
         self.assertEqual(directory, prepared.parent)

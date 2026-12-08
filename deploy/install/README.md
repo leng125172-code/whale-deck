@@ -29,6 +29,23 @@ bash install.sh --verify-release /path/to/whaledeck-release.tar --release-sha256
 
 The verifier checks the target platform metadata, the pinned `master` and `main` Git bundle references, declared members, and every file checksum. Packaging and private extraction share that verifier. The archive format uses an uncompressed tar file with `release.json` as its first member.
 
+For a complete release, both modes use the same archive and checksum. Run the installer from the matching release's installer files.
+
+```bash
+sudo bash install.sh --online "$release_url" --release-sha256 "$release_checksum"
+sudo bash install.sh --offline /path/to/whaledeck-release.tar --release-sha256 "$release_checksum"
+```
+
+`--online` retrieves the archive over HTTPS. Both modes check the archive and host platform before installing bundled packages, restoring Git snapshots, loading pinned images, and applying the database migration. Install from a clean machine with Python 3 and mounted `/data` and `/dataNvme` filesystems. The online mode also needs curl and trusted CA certificates. For an interrupted install, rerun the same release with the original checkout and local configuration. Existing checkouts must be clean and match the release's exact commits. Release installation skips the database-platform operating-system update timer.
+
+Before creating an archive, build the four Whale Deck images with the release source revision. Give them the local names `whaledeck-release/gateway:<revision>`, `whaledeck-release/api:<revision>`, `whaledeck-release/worker:<revision>` and `whaledeck-release/migrator:<revision>`. Use the native Docker image store from Docker Engine 29, with all pinned database dependencies already available locally.
+
+```bash
+bash deploy/install/prepare-release-images.sh "$payload/images" "$database_checkout/.images.env.example" "$source_revision" amd64
+```
+
+The generated lock records the registry digest and native image manifest for each dependency. The installer checks both against the archive and the pinned database configuration, then starts services with pulls and builds disabled. Only the registry digest references and manifest identities belong in the archive. Package files come from the target distribution's verified package sources. Keep credentials, application data and workstation configuration outside the archive.
+
 An isolated format check packaged and verified 712 real files across two Git snapshots, the host service publish, and an example PostgreSQL Docker archive. Both Git snapshots were restored without a network fetch, and the 708 host publish files passed their internal checksums. The format fixture contains a single example dependency image. The complete application and dependency payload, online install, and disconnected install remain release acceptance gates.
 
 For dependency-only installation:

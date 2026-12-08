@@ -23,5 +23,19 @@ verification=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --ver
 if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --verify-release unneeded.tar >/dev/null 2>&1; then
   echo 'FAIL: release verification accepted without a checksum' >&2; exit 1
 fi
+offline=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest")
+online=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --online https://example.test/release.tar --release-sha256 "$digest")
+[[ $offline == *'start the bundled images.' && $offline != *'Download'* ]]
+[[ $online == $'Download the HTTPS release archive.\n'"$offline" ]]
+release_prepare=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest" --prepare-only)
+[[ $release_prepare == *'Install prerequisite packages'* && $release_prepare != *'Restore'* ]]
+for url in http://example.test/release.tar https://user@example.test/release.tar; do
+  if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --online "$url" --release-sha256 "$digest" >/dev/null 2>&1; then
+    echo 'FAIL: invalid online release URL accepted' >&2; exit 1
+  fi
+done
+if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --online https://example.test/release.tar --offline unneeded.tar --release-sha256 "$digest" >/dev/null 2>&1; then
+  echo 'FAIL: simultaneous online and offline modes accepted' >&2; exit 1
+fi
 python3 -B "$root/tests/test_install_release.py"
 echo 'Installer CLI checks passed; no system operations executed.'

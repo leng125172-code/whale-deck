@@ -15,6 +15,8 @@ prepare_only=false
 dependencies_only=false
 dry_run=false
 verify_release=""
+online_release=""
+offline_release=""
 release_sha256=""
 install_owner="${SUDO_USER:-root}"
 log_file="/var/log/whaledeck-install.log"
@@ -29,7 +31,9 @@ Usage: sudo ./install.sh [options]
   --dependencies-only      Stop after database-platform is healthy.
   --dry-run                Print stages without network, root access or changes.
   --verify-release FILE    Verify a prebuilt release without installing it.
-  --release-sha256 SHA256  Expected complete archive checksum for --verify-release.
+  --online URL            Download the prebuilt release over HTTPS and install it.
+  --offline FILE          Install a local prebuilt release without downloading.
+  --release-sha256 SHA256  Expected complete archive checksum in release modes.
   --install-root PATH      Repository parent directory (default /data/GitRepos).
   --database-branch NAME   database-platform branch (default main).
   --source-branch NAME     Whale Deck branch (default master).
@@ -46,6 +50,8 @@ while (($#)); do
     --dependencies-only) dependencies_only=true ;;
     --dry-run) dry_run=true ;;
     --verify-release) verify_release=${2:?missing value}; shift ;;
+    --online) online_release=${2:?missing value}; shift ;;
+    --offline) offline_release=${2:?missing value}; shift ;;
     --release-sha256) release_sha256=${2:?missing value}; shift ;;
     --install-root) install_root=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
@@ -60,9 +66,21 @@ done
 
 [[ $install_root == /* && $install_root != / && $install_root != /root && $install_root != /home ]] || { echo 'Use an absolute, dedicated repository parent directory.' >&2; exit 2; }
 [[ -z $configure_mirror || $configure_mirror =~ ^[yYnN]$ ]] || { echo 'Mirror choice must be y or n.' >&2; exit 2; }
+release_modes=0
+for release_option in "$verify_release" "$online_release" "$offline_release"; do
+  [[ -z $release_option ]] || release_modes=$((release_modes + 1))
+done
+if (( release_modes > 1 )); then
+  echo 'Choose exactly one of --online, --offline and --verify-release.' >&2
+  exit 2
+fi
+if (( release_modes == 1 )) && [[ ! $release_sha256 =~ ^[a-f0-9]{64}$ ]]; then
+  echo 'Release modes require --release-sha256 with 64 lowercase hexadecimal characters.' >&2
+  exit 2
+fi
 if [[ -n $verify_release ]]; then
-  [[ $release_sha256 =~ ^[a-f0-9]{64}$ && $prepare_only == false && $dependencies_only == false ]] || {
-    echo 'Release verification requires --release-sha256 and does not take installation stage options.' >&2; exit 2;
+  [[ $prepare_only == false && $dependencies_only == false ]] || {
+    echo 'Release verification does not take installation stage options.' >&2; exit 2;
   }
   if [[ $dry_run == true ]]; then
     printf '%s\n' 'Verify the local release archive checksum, platform, repository revisions and contents.'
@@ -71,8 +89,28 @@ if [[ -n $verify_release ]]; then
   installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   exec python3 -I "$installer_root/deploy/install/verify-release.py" verify --sha256 "$release_sha256" -- "$verify_release"
 fi
-[[ -z $release_sha256 ]] || { echo '--release-sha256 requires --verify-release.' >&2; exit 2; }
+release_mode=false
+if [[ -n $online_release || -n $offline_release ]]; then
+  release_mode=true
+  [[ -z $online_release || $online_release =~ ^https://[^/?#[:space:]@]+/[^[:space:]]+$ ]] || {
+    echo 'Use an HTTPS release URL without embedded credentials.' >&2; exit 2;
+  }
+  [[ $source_branch == master && $database_branch == main && ! $configure_mirror =~ ^[yY]$ && -z $registry_mirror ]] || {
+    echo 'Release installation uses the pinned master/main revisions and does not configure registries.' >&2; exit 2;
+  }
+else
+  [[ -z $release_sha256 ]] || { echo '--release-sha256 requires a release mode.' >&2; exit 2; }
+fi
 if [[ $dry_run == true ]]; then
+  if [[ $release_mode == true ]]; then
+    if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
+    printf '%s\n' 'Verify and stage the release archive for this platform.' 'Install prerequisite packages from the release archive.'
+    [[ $prepare_only == true ]] && exit 0
+    printf '%s\n' 'Restore the pinned database-platform checkout and start its bundled images.'
+    [[ $dependencies_only == true ]] && exit 0
+    printf '%s\n' 'Restore the pinned Whale Deck checkout, install host services, migrate and start the bundled images.'
+    exit 0
+  fi
   printf '%s\n' '1. Inspect Linux, systemd, storage and existing tools.' '2. Check package sources; measure HTTP response time.' '3. Install missing CLI tools and Docker plugins.' '4. Optionally merge registry mirrors with validation and rollback.'
   [[ $prepare_only == true ]] && exit 0
   printf '5. Clone/update database-platform (%s) under %s.\n' "$database_branch" "$install_root"
@@ -93,13 +131,19 @@ trap 'on_error "$LINENO"' ERR
 source /etc/os-release
 case "$ID" in ubuntu|debian) ;; *) fail "Unsupported distribution: $ID" ;; esac
 command -v systemctl >/dev/null 2>&1 || fail 'systemd is required.'
+if [[ $release_mode == true ]]; then
+  installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  # shellcheck source=deploy/install/release-install.sh
+  source "$installer_root/deploy/install/release-install.sh"
+  stage_install_release
+fi
 install -d -m 0755 "$(dirname "$log_file")"
 touch "$log_file"
 chmod 0600 "$log_file"
 if (( $(stat -c %s "$log_file") > 1048576 )); then mv -f "$log_file" "$log_file.1"; touch "$log_file"; chmod 0600 "$log_file"; fi
 install -d -m 0755 /run/lock
-exec 9>/run/lock/whaledeck-install.lock
-flock -n 9 || fail 'Another Whale Deck installation is running.'
+exec 8>/run/lock/whaledeck-install.lock
+flock -n 8 || fail 'Another Whale Deck installation is running.'
 log "Installer V$installer_version on $PRETTY_NAME"
 
 ask_yes_no() {
@@ -246,8 +290,12 @@ clone_or_update() {
 
 deploy_dependencies() {
   local repository=$1
-  "$repository/bootstrap/install-dependencies.sh"
-  "$repository/bootstrap/install-workstation-update-systemd.sh"
+  if [[ $release_mode == true ]]; then
+    env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh"
+  else
+    "$repository/bootstrap/install-dependencies.sh"
+    "$repository/bootstrap/install-workstation-update-systemd.sh"
+  fi
 }
 
 read_env_value() {
@@ -313,22 +361,28 @@ write_runtime_environment() {
 log 'Stage 1/7: system preflight.'
 for mount in /data /dataNvme; do
   [[ -d $mount ]] || fail "Required storage path is missing: $mount"
+  if [[ $release_mode == true ]]; then
+    mountpoint -q "$mount" || fail "Required storage path is not mounted: $mount"
+  fi
   used=$(df -P "$mount" | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
   ((used < 85)) || fail "$mount usage is ${used}%; installation requires less than 85%."
 done
 
-log 'Stage 2/7: package-source checks and latency probes.'
-install_base_tools
-probe_url GitHub https://github.com/
-probe_url Docker https://download.docker.com/
-probe_url Microsoft https://packages.microsoft.com/
-[[ -n $registry_mirror ]] && probe_url RegistryMirror "$registry_mirror"
-
-log 'Stage 3/7: required CLI and runtime installation.'
-ensure_toolchain
-
-log 'Stage 4/7: optional Docker accelerator configuration.'
-configure_registry_mirror
+if [[ $release_mode == true ]]; then
+  log 'Stages 2–4/7: bundled prerequisites and Docker.'
+  install_release_packages
+else
+  log 'Stage 2/7: package-source checks and latency probes.'
+  install_base_tools
+  probe_url GitHub https://github.com/
+  probe_url Docker https://download.docker.com/
+  probe_url Microsoft https://packages.microsoft.com/
+  [[ -n $registry_mirror ]] && probe_url RegistryMirror "$registry_mirror"
+  log 'Stage 3/7: required CLI and runtime installation.'
+  ensure_toolchain
+  log 'Stage 4/7: optional Docker accelerator configuration.'
+  configure_registry_mirror
+fi
 [[ $prepare_only == true ]] && { log 'Preparation completed.'; exit 0; }
 
 install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
@@ -336,14 +390,28 @@ database_dir="$install_root/database-platform"
 source_dir="$install_root/whale-deck"
 
 log 'Stage 5/7: database-platform repository checkout.'
-clone_or_update "$database_repository" "$database_branch" "$database_dir"
+if [[ $release_mode == true ]]; then
+  restore_release_checkout "$database_repository" main "$database_dir" database-platform.bundle "$release_database_revision"
+  if [[ $dependencies_only == false ]]; then
+    restore_release_checkout "$source_repository" master "$source_dir" whaledeck.bundle "$release_source_revision"
+  fi
+  load_release_images
+else
+  clone_or_update "$database_repository" "$database_branch" "$database_dir"
+fi
 
 log 'Stage 6/7: database-platform dependency deployment.'
 deploy_dependencies "$database_dir"
 [[ $dependencies_only == true ]] && { log 'All database-platform-* dependencies are healthy.'; exit 0; }
 
-log 'Stage 7/7: Whale Deck source build and deployment.'
-clone_or_update "$source_repository" "$source_branch" "$source_dir"
+log 'Stage 7/7: Whale Deck host and service deployment.'
+if [[ $release_mode == true ]]; then
+  if [[ ! -e $source_dir/.images.env && ! -L $source_dir/.images.env ]]; then
+    install -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0600 "$source_dir/.images.env.example" "$source_dir/.images.env"
+  fi
+else
+  clone_or_update "$source_repository" "$source_branch" "$source_dir"
+fi
 # Tags in the example are for development. A release must supply immutable images.
 [[ -r $source_dir/.images.env ]] || fail 'Create Whale Deck .images.env from .images.env.example and pin all base-image digests before deployment.'
 for key in DOTNET_SDK_IMAGE ASPNET_IMAGE DOTNET_RUNTIME_IMAGE NODE_IMAGE NGINX_IMAGE; do
@@ -368,8 +436,13 @@ if [[ ! -r $source_dir/.env ]]; then
     [[ -n ${!key:-} ]] || fail "$key is required for the final stage. Use --dependencies-only to stop before Whale Deck deployment."
   done
 fi
-export WHALEDECK_BUILD_REVISION=$(git -c "safe.directory=$source_dir" -C "$source_dir" rev-parse HEAD)
-"$source_dir/deploy/host/publish-and-install.sh"
+WHALEDECK_BUILD_REVISION=$(git -c "safe.directory=$source_dir" -C "$source_dir" rev-parse HEAD)
+export WHALEDECK_BUILD_REVISION
+if [[ $release_mode == true ]]; then
+  "$source_dir/deploy/host/install.sh" "$release_directory/host"
+else
+  "$source_dir/deploy/host/publish-and-install.sh"
+fi
 write_runtime_environment "$source_dir" "$database_dir"
 rm -f -- "${provisioned_environment:-}"
 compose=(docker compose --project-directory "$source_dir" --env-file "$source_dir/.env" --env-file "$source_dir/.images.env" -f "$source_dir/compose.yml")
@@ -383,7 +456,12 @@ if [[ -e $https_gateway_env || -L $https_gateway_env ]]; then
   compose+=(--env-file "$https_gateway_env" -f "$source_dir/compose.workspace-ide.yml")
 fi
 "${compose[@]}" --profile tools config --quiet
-bash "$source_dir/deploy/build-images.sh"
-"${compose[@]}" --profile tools run --rm --no-deps migrator
-"${compose[@]}" up -d --wait --wait-timeout 180
+if [[ $release_mode == true ]]; then
+  "${compose[@]}" --profile tools run --rm --no-deps --pull never migrator
+  "${compose[@]}" up -d --pull never --no-build --wait --wait-timeout 180
+else
+  bash "$source_dir/deploy/build-images.sh"
+  "${compose[@]}" --profile tools run --rm --no-deps migrator
+  "${compose[@]}" up -d --wait --wait-timeout 180
+fi
 log 'Whale Deck deployment completed. Host access remains HTTP/IP-only through the MaintenanceHost entry points.'
