@@ -112,7 +112,7 @@
 
 断网续装从原失败虚拟盘的独立覆盖层启动，添加同规格 PCIe NVMe 缓存盘。原归档实际导入 Runner 镜像并返回 `ready: true, replayed: false`，同包重跑返回 `ready: true, replayed: true`，PostgreSQL 镜像摘要与锁文件一致。两轮均验证 11 个容器、两处入口及 Authentik 登录页、精确组件版本、持久化样本和无物理网卡条件，分别在启动第 845 秒及第 1090 秒通过。此来宾重启后通过双入口 OIDC，随后串口未出现整轮通过标记。等待超过 8 分钟后通过 ACPI 正常关机，保留数据盘和重启日志供诊断。证据见 `same-package-offline-resume-and-rerun.txt`。
 
-另一台全新的 Ubuntu Server 26.04 来宾以相同归档、PCIe NVMe Runner 缓存盘和独立备份盘断网首装。SQL Server 2025 CU9 在两轮均通过健康检查。11 个容器、双入口、OIDC、持久化样本和 Runner 镜像收据在启动第 1697 秒和第 1862 秒通过首装及同包重跑验收。该来宾的首次重启正在核验。证据见 `same-package-clean-offline-first-and-rerun.txt`。
+另一台全新的 Ubuntu Server 26.04 来宾以相同归档、PCIe NVMe Runner 缓存盘和独立备份盘断网首装。SQL Server 2025 CU9 在两轮均通过健康检查。11 个容器、双入口、OIDC、持久化样本和 Runner 镜像收据在启动第 1697 秒和第 1862 秒通过首装及同包重跑验收。第一次重启自第 387 秒通过同一组检查及精确组件版本核验，随后正常关机。证据见 `same-package-clean-offline-first-and-rerun.txt` 和 `same-package-clean-offline-reboot.txt`。
 
 ## 尚待核验
 
