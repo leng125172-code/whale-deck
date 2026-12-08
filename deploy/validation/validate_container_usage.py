@@ -83,6 +83,24 @@ def main() -> int:
         persisted = [item for item in history.json() if item["deviceId"] == container_id]
         if len(persisted) != 2 or any(not any(point["quality"] == "Good" and point["value"] is not None for point in item["points"]) for item in persisted):
             raise RuntimeError("Worker did not persist real container CPU/memory samples")
+        history_route = f"metrics/containers/{container_id}"
+        trends = request(api, "GET", history_route).json()
+        expected_kinds = {"container.cpu.utilization", "container.memory.utilization"}
+        if len(trends) != 2 or {series["kind"] for series in trends} != expected_kinds:
+            raise RuntimeError("Container detail did not receive both native utilization series")
+        for series in trends:
+            if series["deviceId"] != container_id or series["unit"] != "percent" or len(series["points"]) > 61:
+                raise RuntimeError("Container trends included another identity, wrong units or too many samples")
+            if not any(point["quality"] == "Good" and point["value"] is not None for point in series["points"]):
+                raise RuntimeError("Container trend had no measured samples")
+            if any(point["quality"] != "Good" and point["value"] is not None for point in series["points"]):
+                raise RuntimeError("An unavailable trend point was returned as a measurement")
+        nonexistent = uuid.uuid4().hex + uuid.uuid4().hex
+        if request(api, "GET", f"metrics/containers/{nonexistent}").json():
+            raise RuntimeError("An unrelated container ID received sampling data")
+        malformed = session.get(f"{base}/api/v1/metrics/containers/incomplete-id", timeout=20, allow_redirects=False)
+        if malformed.status_code != 400:
+            raise RuntimeError("Container history accepted an incomplete Docker ID")
         api.run("stop", container_id, {}, area="containers", confirmed=True)
         time.sleep(7)
         stopped = next(item for item in request(api, "GET", "containers/usage").json()["items"] if item["containerId"] == container_id)
@@ -93,7 +111,7 @@ def main() -> int:
         restarted = next(item for item in request(api, "GET", "containers/usage").json()["items"] if item["containerId"] == container_id)
         if restarted["quality"] not in {"Warmup", "Good"}:
             raise RuntimeError("Native sampling did not recover after restart")
-        print(f"Container usage native acceptance passed: {len(samples[0]['items'])} real cached rows, six-second sampling, isolated 0.25-core CPU/native comparison, memory accounting, stopped state and restart recovery")
+        print(f"Container usage native acceptance passed: {len(samples[0]['items'])} real cached rows, six-second sampling, isolated 0.25-core CPU/native comparison, memory accounting, scoped CPU/memory trends, stopped state and restart recovery")
     finally:
         cleanup = next((item for item in request(api, "GET", "containers?includeStopped=true").json() if item["name"] == name), None)
         if cleanup is not None:
@@ -105,14 +123,17 @@ def main() -> int:
 
     anonymous = requests.Session()
     anonymous.trust_env = False
-    endpoint = f"{base}/api/v1/containers/usage"
-    if anonymous.get(endpoint, timeout=20, allow_redirects=False).status_code != 401:
-        raise RuntimeError("Anonymous usage access was not denied")
+    endpoints = [f"{base}/api/v1/containers/usage", f"{base}/api/v1/{history_route}"]
+    for endpoint in endpoints:
+        if anonymous.get(endpoint, timeout=20, allow_redirects=False).status_code != 401:
+            raise RuntimeError("Anonymous usage access was not denied")
     ticket = api.stage_secret(required_environment("VALIDATION_MANAGED_PASSWORD"))
     api.run("create-user", "", {"username": required_environment("VALIDATION_MANAGED_USERNAME"),
         "name": "Temporary ordinary usage-validation user", "email": "", "inputTicket": ticket, "inputKind": "password"}, area="identity")
     ordinary, profile = authenticate(base, required_environment("VALIDATION_MANAGED_USERNAME"), required_environment("VALIDATION_MANAGED_PASSWORD"), require_administrator=False)
-    if profile.get("isAdministrator") is not False or ordinary.get(endpoint, timeout=20, allow_redirects=False).status_code != 403:
+    if profile.get("isAdministrator") is not False:
+        raise RuntimeError("Expected an ordinary user for the container statistics access check")
+    if any(ordinary.get(endpoint, timeout=20, allow_redirects=False).status_code != 403 for endpoint in endpoints):
         raise RuntimeError("Ordinary users can access native container statistics")
     print("Container usage permissions passed: anonymous 401, ordinary user 403; temporary users are cleaned by the wrapper")
     return 0

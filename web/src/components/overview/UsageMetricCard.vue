@@ -4,11 +4,15 @@ import { formatQuantity } from '@/services/displayUnits'
 import { telemetrySegments } from '@/services/rollingTelemetry'
 import type { UsageMetric } from '@/services/workstationOverview'
 
-const props = defineProps<{ metric: UsageMetric; refreshFailed?: boolean }>()
+const props = defineProps<{
+  metric: UsageMetric
+  refreshFailed?: boolean
+  relativeToCore?: boolean
+}>()
 const available = computed(() => !props.refreshFailed && props.metric.percentage !== null)
 const number = computed(() => props.metric.value.replace(/%$/, ''))
 const color = computed(() => {
-  if (!available.value) return 'neutral'
+  if (!available.value || props.relativeToCore) return 'neutral'
   const value = props.metric.percentage!
   return value >= 85 ? 'danger' : value >= 70 ? 'warning' : 'neutral'
 })
@@ -21,13 +25,19 @@ const status = computed(() => {
     stale: '采样已过期',
     offline: 'Agent 离线',
     missing: '暂无采样',
+    stopped: '未运行',
+    warmup: '采样预热',
+    unavailable: '采样不可用',
   }[props.metric.status]
 })
+const scaleMax = computed(() =>
+  props.relativeToCore ? Math.max(100, props.metric.peak ?? 0, props.metric.percentage ?? 0) : 100,
+)
 const paths = computed(() =>
   telemetrySegments(props.metric.trend).map((segment) => {
     const points = segment.map(({ index, value }) => ({
       x: 3 + (index / Math.max(1, props.metric.trend.length - 1)) * 114,
-      y: 41 - (value / 100) * 38,
+      y: 41 - (value / scaleMax.value) * 38,
     }))
     return {
       key: segment[0]!.index,

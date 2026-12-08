@@ -43,7 +43,7 @@ export interface UsageMetric {
   percentage: number | null
   value: string
   detail: string
-  status: 'live' | 'stale' | 'offline' | 'missing'
+  status: 'live' | 'stale' | 'offline' | 'missing' | 'stopped' | 'warmup' | 'unavailable'
   trend: Array<number | null>
   average: number | null
   peak: number | null

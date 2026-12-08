@@ -6,6 +6,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError, apiRequest, apiUrl } from '@/services/apiClient'
 import { enqueueOperation, planOperation, stageSecret } from '@/services/operations'
 import ContainerUsageCell from '@/components/containers/ContainerUsageCell.vue'
+import ContainerUsageTrends from '@/components/containers/ContainerUsageTrends.vue'
 import ContainerRelationships from '@/components/containers/ContainerRelationships.vue'
 import ContainerFilePanel from '@/components/containers/ContainerFilePanel.vue'
 import { authSession } from '@/services/authSession'
@@ -17,6 +18,7 @@ import type {
   ContainerUsageBatch,
   ContainerUpdateRun,
   DockerEvent,
+  MetricSeriesSnapshot,
 } from '@/services/contracts'
 
 interface Container {
@@ -148,10 +150,12 @@ let loadRequest: AbortController | undefined
 let loadInFlight = false
 let loadGeneration = 0
 let detailGeneration = 0
+let detailUsageRequest: AbortController | undefined
 onUnmounted(() => {
   loadGeneration++
   detailGeneration++
   loadRequest?.abort()
+  detailUsageRequest?.abort()
   window.clearInterval(refreshTimer)
   window.clearInterval(staleTimer)
   document.removeEventListener('visibilitychange', visibilityChanged)
@@ -184,8 +188,18 @@ const detailVisible = ref(false)
 const filesVisible = ref(false)
 const detailLoading = ref(false)
 const selected = ref<Container | null>(null)
+const selectedState = computed(
+  () => items.value.find((item) => item.id === selected.value?.id)?.state ?? 'removed',
+)
+const detailUsage = ref<MetricSeriesSnapshot[]>([])
+const detailUsageFailed = ref(false)
 watch([detailVisible, () => selected.value?.id], () => {
   filesVisible.value = false
+  detailUsageRequest?.abort()
+  detailUsageRequest = undefined
+  detailUsage.value = []
+  detailUsageFailed.value = false
+  void loadDetailUsage()
 })
 const logs = ref<ContainerLogs>({ lines: [], truncated: false })
 const stats = ref<Record<string, string>>({})
@@ -228,6 +242,10 @@ function clearPrivateData() {
   loadInFlight = false
   loading.value = false
   detailGeneration++
+  detailUsageRequest?.abort()
+  detailUsageRequest = undefined
+  detailUsage.value = []
+  detailUsageFailed.value = false
   items.value = []
   usage.value = null
   selectedIds.value = []
@@ -243,6 +261,7 @@ function clearPrivateData() {
 }
 
 async function load(manual = true) {
+  void loadDetailUsage()
   if (loadInFlight) return
   loadInFlight = true
   const generation = ++loadGeneration
@@ -285,6 +304,32 @@ async function load(manual = true) {
       loading.value = false
       loadInFlight = false
     }
+  }
+}
+
+async function loadDetailUsage() {
+  const id = selected.value?.id
+  if (detailUsageRequest || !detailVisible.value || !id || !/^[0-9a-f]{64}$/.test(id)) return
+  const request = new AbortController()
+  detailUsageRequest = request
+  const visible = () => !request.signal.aborted && detailVisible.value && selected.value?.id === id
+  try {
+    const result = await apiRequest<MetricSeriesSnapshot[]>(`metrics/containers/${id}`, {
+      signal: request.signal,
+    })
+    if (!visible()) return
+    detailUsage.value = result
+    detailUsageFailed.value = false
+  } catch (error) {
+    if (!visible()) return
+    if (error instanceof ApiError && [401, 403].includes(error.status)) {
+      refreshInterval.value = 0
+      clearPrivateData()
+    } else {
+      detailUsageFailed.value = true
+    }
+  } finally {
+    if (detailUsageRequest === request) detailUsageRequest = undefined
   }
 }
 
@@ -996,6 +1041,18 @@ onMounted(() => {
         <el-descriptions v-if="selected" :column="1" border>
           <el-descriptions-item label="镜像">{{ selected.image }}</el-descriptions-item>
         </el-descriptions>
+        <ContainerUsageTrends
+          v-if="detailVisible && selected"
+          :key="selected.id"
+          :container-id="selected.id"
+          :state="selectedState"
+          :sample="usageById.get(selected.id)"
+          :stale="usageStale || sampleStale(selected.id)"
+          :now="now"
+          :history="detailUsage"
+          :history-failed="detailUsageFailed"
+          :refresh-failed="Boolean(usageError)"
+        />
         <el-descriptions
           v-if="selected"
           class="container-detail__summary"
@@ -1007,10 +1064,6 @@ onMounted(() => {
           <el-descriptions-item label="保护级别">{{
             selected.protectionLevel
           }}</el-descriptions-item>
-          <el-descriptions-item label="CPU">{{ stats.cpu || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="内存"
-            >{{ stats.memory || '—' }} · {{ stats.memoryPercent || '—' }}</el-descriptions-item
-          >
           <el-descriptions-item label="网络 I/O">{{ stats.network || '—' }}</el-descriptions-item>
           <el-descriptions-item label="磁盘 I/O">{{ stats.block || '—' }}</el-descriptions-item>
           <el-descriptions-item label="进程数">{{ stats.pids || '—' }}</el-descriptions-item>

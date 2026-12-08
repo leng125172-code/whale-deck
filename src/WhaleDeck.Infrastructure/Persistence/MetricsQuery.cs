@@ -11,13 +11,14 @@ public sealed class MetricsQuery(PlatformDbContext db) : IMetricsQuery
     public async Task<IReadOnlyCollection<MetricSeriesSnapshotDto>> GetHistoryAsync(
         IReadOnlyCollection<string> kinds,
         int take,
-        CancellationToken cancellationToken, string window = "live")
+        CancellationToken cancellationToken, string window = "live", string? deviceId = null)
     {
         var plan = MetricHistoryPolicy.Create(kinds, window, take, DateTimeOffset.UtcNow);
         // Filter legacy virtual/partition views before applying the bounded series budget.
         var query = db.MetricSeries.FromSqlInterpolated($"""
             SELECT * FROM metric_series
             WHERE metric_kind = ANY({plan.Kinds}) AND last_seen_at_utc >= {plan.StartUtc}
+            AND ({deviceId}::text IS NULL OR dimensions_json->>'DeviceId' = {deviceId})
             AND (metric_kind NOT LIKE 'network.%' OR COALESCE(dimensions_json->>'DeviceId', '') !~ '^(lo$|veth|docker|br-|virbr|cni|flannel|tun|tap)')
             AND (metric_kind NOT LIKE 'disk.%' OR metric_kind = 'disk.utilization' OR COALESCE(dimensions_json->>'DeviceId', '') !~ '^(loop|ram|dm-|md[0-9]+$|sd[a-z]+[0-9]+$|.*p[0-9]+$)')
             """).AsNoTracking().OrderByDescending(item => item.LastSeenAtUtc).ThenBy(item => item.MetricKind)

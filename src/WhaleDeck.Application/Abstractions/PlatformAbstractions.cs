@@ -107,7 +107,8 @@ public interface IManagementQuery
 
 public interface IMetricsQuery
 {
-    Task<IReadOnlyCollection<MetricSeriesSnapshotDto>> GetHistoryAsync(IReadOnlyCollection<string> kinds, int take, CancellationToken cancellationToken, string window = "live");
+    Task<IReadOnlyCollection<MetricSeriesSnapshotDto>> GetHistoryAsync(IReadOnlyCollection<string> kinds, int take,
+        CancellationToken cancellationToken, string window = "live", string? deviceId = null);
 }
 
 public interface IApplicationRepository

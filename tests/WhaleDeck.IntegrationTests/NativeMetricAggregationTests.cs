@@ -193,6 +193,32 @@ public sealed class NativeMetricAggregationTests
             Console.WriteLine($"METRIC_ROLLUP_BENCH_MS={timer.ElapsedMilliseconds}");
         }
         await VerifyCanonicalReplayAsync(options, connection.ConnectionString);
+
+        var containerId = new string('a', 64);
+        var otherId = new string('b', 64);
+        string[] containerKinds = ["container.cpu.utilization", "container.memory.utilization"];
+        var cpu = Series(containerKinds[0], containerId);
+        var memory = Series(containerKinds[1], containerId);
+        var otherCpu = Series(containerKinds[0], otherId);
+        var at = DateTimeOffset.UtcNow.AddSeconds(-2);
+        cpu.LastSeenAtUtc = memory.LastSeenAtUtc = otherCpu.LastSeenAtUtc = at;
+        db.MetricSeries.AddRange(cpu, memory, otherCpu);
+        Sample(cpu, at.AddSeconds(-6), 0, "Warmup");
+        Sample(cpu, at, 175);
+        Sample(memory, at, 0);
+        Sample(otherCpu, at, 950);
+        await db.SaveChangesAsync();
+
+        var containerHistory = await history.GetHistoryAsync(containerKinds, 61, default, deviceId: containerId);
+        Assert.Equal(2, containerHistory.Count);
+        Assert.All(containerHistory, series => Assert.Equal(containerId, series.DeviceId));
+        var cpuPoints = containerHistory.Single(series => series.Kind == containerKinds[0]).Points;
+        Assert.Null(cpuPoints.First().Value);
+        Assert.Equal("Warmup", cpuPoints.First().Quality);
+        Assert.Equal(175, cpuPoints.Last().Value);
+        Assert.Equal(0, Assert.Single(containerHistory.Single(series => series.Kind == containerKinds[1]).Points).Value);
+        Assert.Empty(await history.GetHistoryAsync(containerKinds, 61, default, deviceId: new string('c', 64)));
+        Assert.Equal(3, (await history.GetHistoryAsync(containerKinds, 61, default)).Count);
     }
 
     private static async Task VerifyCanonicalReplayAsync(DbContextOptions<PlatformDbContext> options, string connection)
