@@ -88,7 +88,8 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
         var limit = type switch
         {
             "application/json" => TavernCharacterCard.MaximumBytes,
-            null or "application/octet-stream" or "text/plain" or "image/png" or "image/apng" => TavernPngCard.MaximumBytes,
+            "image/png" or "image/apng" => TavernPngCard.MaximumBytes,
+            null or "application/octet-stream" or "text/plain" or "application/zip" or "application/x-zip-compressed" => TavernCharxCard.MaximumBytes,
             _ => throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID")
         };
         if (content.Headers.ContentEncoding.Count != 0 || content.Headers.ContentLength > limit)
@@ -102,9 +103,13 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
         {
             if (buffer.Length + read > limit) throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
             buffer.Write(block, 0, read);
-            if (buffer.Length > TavernCharacterCard.MaximumBytes &&
-                !TavernPngCard.HasSignature(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))
-                throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+            if (buffer.Length > TavernCharacterCard.MaximumBytes)
+            {
+                var signature = buffer.GetBuffer().AsSpan(0, 8);
+                if (!TavernCharxCard.HasSignature(signature) &&
+                    (!TavernPngCard.HasSignature(signature) || buffer.Length > TavernPngCard.MaximumBytes))
+                    throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+            }
         }
         return buffer.ToArray();
     }

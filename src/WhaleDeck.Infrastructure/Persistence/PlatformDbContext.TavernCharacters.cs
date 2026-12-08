@@ -33,6 +33,16 @@ public sealed partial class PlatformDbContext
                 .HasForeignKey<TavernCharacterImageRecord>(item => new { item.OwnerSubject, item.CharacterId })
                 .OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<TavernCharacterAssetRecord>(entity =>
+        {
+            entity.ToTable("tavern_character_assets", table =>
+                table.HasCheckConstraint("ck_tavern_character_assets_size", "octet_length(archive) BETWEEN 1 AND 25165824"));
+            entity.HasKey(item => new { item.OwnerSubject, item.CharacterId });
+            entity.Property(item => item.OwnerSubject).HasMaxLength(256);
+            entity.HasOne<TavernCharacterRecord>().WithOne(row => row.CardAssets)
+                .HasForeignKey<TavernCharacterAssetRecord>(item => new { item.OwnerSubject, item.CharacterId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
 
@@ -53,6 +63,7 @@ internal sealed class TavernCharacterRecord
     public string ExampleDialogue { get; set; } = "";
     public string? SourceCardJson { get; set; }
     public TavernCharacterImageRecord? CardImage { get; set; }
+    public TavernCharacterAssetRecord? CardAssets { get; set; }
 
     internal void SetDraft(TavernCharacterDraft draft, DateTimeOffset now)
     {
@@ -75,4 +86,11 @@ internal sealed class TavernCharacterImageRecord
     public required string OwnerSubject { get; init; }
     public Guid CharacterId { get; init; }
     public required byte[] Bytes { get; set; }
+}
+
+internal sealed class TavernCharacterAssetRecord
+{
+    public required string OwnerSubject { get; init; }
+    public Guid CharacterId { get; init; }
+    public required byte[] Archive { get; set; }
 }

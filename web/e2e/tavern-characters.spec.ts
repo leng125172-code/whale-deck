@@ -10,6 +10,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   const rows = new Map<string, TavernCharacter>()
   const portable = new Map<string, unknown>()
   const images = new Map<string, Buffer>()
+  const archives = new Map<string, Buffer>()
   const writes: { method: string; body: unknown; id: string }[] = []
   let listReads = 0
   await page.route('**/api/v1/**', async (route) => {
@@ -71,6 +72,28 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
           exampleDialogue: '',
         })
       }
+      if (path.endsWith('/card.charx')) {
+        if (!canTransfer) return respond({ status: 403 }, 403)
+        if (method === 'GET')
+          return route.fulfill({ contentType: 'application/zip', body: archives.get(id) })
+        const version = Number(url.searchParams.get('expectedVersion'))
+        writes.push({
+          method,
+          id,
+          body: { version, contentType: request.headers()['content-type'] },
+        })
+        if (version !== (row?.version ?? 0)) return respond({ status: 409 }, 409)
+        archives.set(id, request.postDataBuffer()!)
+        return save(id, version + 1, {
+          name: '附件角色',
+          description: '',
+          personality: '',
+          scenario: '',
+          greeting: '',
+          alternateGreetings: [],
+          exampleDialogue: '',
+        })
+      }
       if (path.endsWith('/card.png')) {
         if (!canTransfer) return respond({ status: 403 }, 403)
         if (method === 'GET')
@@ -95,7 +118,10 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
       }
       if (path.endsWith('/card')) {
         if (!canTransfer) return respond({ status: 403 }, 403)
-        if (method === 'GET') return respond(portable.get(id))
+        if (method === 'GET')
+          return archives.has(id)
+            ? respond({ code: 'TAVERN_CARD_EXPORT_REQUIRES_CHARX' }, 422)
+            : respond(portable.get(id))
         const version = Number(url.searchParams.get('expectedVersion'))
         const body = request.postDataJSON()
         writes.push({ method, id, body: version })
@@ -258,6 +284,24 @@ test('PNG role-card upload and download use the private binary endpoints', async
   const saved = await download
   expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.png`)
   expect(await readFile(await saved.path())).toEqual(payload)
+})
+
+test('CHARX upload and download use the archive endpoint', async ({ page }) => {
+  const control = await fixture(page, true, true)
+  const file = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+  await page.goto(routePath)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入角色卡', exact: true }).click()
+  await (await chooser).setFiles({ name: 'role.charx', mimeType: 'application/zip', buffer: file })
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('附件角色')
+  expect(control.writes[0]?.body).toEqual({ version: 0, contentType: 'application/zip' })
+  await page.getByRole('button', { name: '下载 JSON', exact: true }).click()
+  await expect(page.getByText('请下载 CHARX，以保留角色卡中的全部附加文件。')).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载 CHARX', exact: true }).click()
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe('tavern-character-' + control.writes[0]!.id + '.charx')
+  expect(await readFile(await saved.path())).toEqual(file)
 })
 
 test('link import and explicit replacement keep the saved role after a download failure', async ({

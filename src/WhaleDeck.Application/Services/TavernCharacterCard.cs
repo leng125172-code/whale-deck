@@ -18,7 +18,9 @@ public static class TavernCharacterCard
         ["name", "description", "personality", "scenario", "first_mes", "mes_example", "alternate_greetings"];
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card)
+    public static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card) => Read(card, null);
+
+    internal static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card, TavernCardAssets? assets)
     {
         if (card.ValueKind != JsonValueKind.Object)
             throw Invalid();
@@ -56,6 +58,7 @@ public static class TavernCharacterCard
             String(data, "scenario"), String(data, "first_mes"), Strings(data, "alternate_greetings"), String(data, "mes_example"));
         var source = JsonNode.Parse(raw)!.AsObject();
         var metadata = versioned ? source["data"]!.AsObject() : source;
+        if (version3 && assets is not null) assets.NormalizeManifest(metadata);
         foreach (var key in EditableKeys) metadata.Remove(key);
         var retained = source.ToJsonString(Json);
         if (Encoding.UTF8.GetByteCount(retained) > MaximumMetadataBytes)
@@ -69,11 +72,16 @@ public static class TavernCharacterCard
 
     public static byte[] Write(TavernCharacterDraft draft, string? source) => Write(draft, source, out _);
 
-    internal static byte[] Write(TavernCharacterDraft draft, string? source, out bool version3)
+    internal static byte[] Write(TavernCharacterDraft draft, string? source, out bool version3, bool forceV3 = false)
     {
         var sourceObject = source is null ? new JsonObject() : JsonNode.Parse(source)!.AsObject();
         var card = sourceObject.ContainsKey("spec") ? sourceObject :
             new JsonObject { ["spec"] = Spec, ["spec_version"] = Version, ["data"] = sourceObject };
+        if (forceV3)
+        {
+            card["spec"] = Spec3;
+            card["spec_version"] = "3.0";
+        }
         version3 = card["spec"]!.GetValue<string>() == Spec3;
         var data = card["data"]!.AsObject();
         data["name"] = draft.Name;

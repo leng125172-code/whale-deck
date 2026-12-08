@@ -29,6 +29,7 @@ public sealed class TavernCardProxyConfigurationTests
         Assert.Equal(TavernCharacterCard.MaximumBytes, routes[0].MaxRequestBodySize);
         Assert.Equal(TavernPngCard.MaximumBytes, routes[1].MaxRequestBodySize);
         Assert.Equal(8192, routes[2].MaxRequestBodySize);
+        Assert.Equal(TavernCharxCard.MaximumBytes, routes[3].MaxRequestBodySize);
         var cluster = TavernCardProxyConfiguration.CreateCluster() with
         {
             Destinations = new Dictionary<string, DestinationConfig> { ["owned"] = new() { Address = Assert.Single(upstream.Urls) } }
@@ -64,6 +65,9 @@ public sealed class TavernCardProxyConfigurationTests
         using var oversizedLinkBody = new ByteArrayContent(new byte[8193]);
         using var oversizedLink = await client.PutAsync(path + "-link", oversizedLinkBody);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversizedLink.StatusCode);
+        using var archive = new ByteArrayContent(new byte[TavernPngCard.MaximumBytes + 1]);
+        using var charx = await client.PutAsync(path + ".charx", archive);
+        Assert.Equal(HttpStatusCode.OK, charx.StatusCode);
     }
 
     private static WebApplicationBuilder Builder()

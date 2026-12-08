@@ -25,11 +25,17 @@ public static class TavernPngCard
             new(0, 2, 2, 4), new(1, 0, 2, 2), new(0, 1, 1, 2)];
     private static readonly Pass[] Linear = [new(0, 0, 1, 1)];
 
-    internal static (byte[] Metadata, byte[] Image, bool Version3) Read(ReadOnlySpan<byte> bytes, CancellationToken token)
+    internal static (byte[] Metadata, byte[] Image, bool Version3, TavernCardAssets Assets) Read(ReadOnlySpan<byte> bytes, CancellationToken token) =>
+        Read(bytes, readCard: true, token);
+
+    internal static byte[] ReadImage(ReadOnlySpan<byte> bytes, CancellationToken token) => Read(bytes, readCard: false, token).Image;
+
+    private static (byte[] Metadata, byte[] Image, bool Version3, TavernCardAssets Assets) Read(
+        ReadOnlySpan<byte> bytes, bool readCard, CancellationToken token)
     {
         if (bytes.Length > MaximumBytes || !HasSignature(bytes))
             throw Invalid();
-        using var reader = new Reader();
+        using var reader = new Reader(readCard);
         var offset = Signature.Length;
         for (var count = 0; count < MaximumChunks && offset < bytes.Length; count++)
         {
@@ -60,7 +66,7 @@ public static class TavernPngCard
         throw Invalid();
     }
 
-    internal static byte[] Write(byte[]? image, byte[] json, bool version3)
+    internal static byte[] Write(byte[]? image, byte[] json, bool version3, TavernCardAssets? assets = null)
     {
         image ??= DefaultImage();
         // Stored images are normalized by Read; the only edit here is adding card data before IEND.
@@ -68,7 +74,19 @@ public static class TavernPngCard
         output.Write(image.AsSpan(0, image.Length - 12));
         var keyword = version3 ? "ccv3\0" : "chara\0";
         Chunk(output, "tEXt"u8, Encoding.ASCII.GetBytes(keyword + Convert.ToBase64String(json)));
+        if (assets is not null)
+        {
+            foreach (var asset in assets.Files.OrderBy(item => item.Key, StringComparer.Ordinal))
+            {
+                var key = TavernCardAssets.PngKeyword + asset.Key;
+                if (key.Length > 79 || key.Contains("  ", StringComparison.Ordinal) ||
+                    output.Length + key.Length + 25 + ((asset.Value.Length + 2) / 3) * 4 > MaximumBytes)
+                    throw TavernCardAssets.ExportRequiresCharx();
+                Chunk(output, "tEXt"u8, Encoding.ASCII.GetBytes(key + "\0" + Convert.ToBase64String(asset.Value)));
+            }
+        }
         Chunk(output, "IEND"u8, []);
+        if (output.Length > MaximumBytes) throw TavernCardAssets.ExportRequiresCharx();
         return output.ToArray();
     }
 
@@ -91,10 +109,11 @@ public static class TavernPngCard
         return output.ToArray();
     }
 
-    private sealed class Reader : IDisposable
+    private sealed class Reader(bool readCard) : IDisposable
     {
         private readonly MemoryStream _defaultData = new();
         private readonly List<Frame> _frames = [];
+        private readonly TavernCardAssets _assets = new();
         private byte[]? _header, _palette, _transparency, _animation, _v2, _v3, _gamma, _srgb, _chromaticity;
         private bool _defaultStarted, _defaultClosed;
         private uint _nextSequence;
@@ -162,7 +181,7 @@ public static class TavernPngCard
                     _deferred.Payload.Write(data[4..]);
                     break;
                 case "tEXt":
-                    ReadCardText(data);
+                    if (readCard) ReadCardText(data);
                     break;
                 default:
                     if (char.IsAsciiLetterUpper(name[0])) throw Invalid();
@@ -193,10 +212,18 @@ public static class TavernPngCard
         private void ReadCardText(ReadOnlySpan<byte> data)
         {
             var separator = data.IndexOf((byte)0);
-            if (separator <= 0 || separator > 79) return;
+            if (separator <= 0 || separator > 79)
+            {
+                if (data.StartsWith("chara-ext-asset_:"u8)) throw Invalid();
+                return;
+            }
             var keyword = Encoding.Latin1.GetString(data[..separator]);
-            if (keyword.StartsWith("chara-ext-asset_:", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("TAVERN_PNG_EMBEDDED_ASSETS_UNSUPPORTED");
+            if (keyword.StartsWith(TavernCardAssets.PngKeyword, StringComparison.OrdinalIgnoreCase))
+            {
+                _assets.Add(keyword[TavernCardAssets.PngKeyword.Length..],
+                    TavernCardAssets.Decode(Encoding.ASCII.GetString(data[(separator + 1)..])));
+                return;
+            }
             var version3 = keyword.Equals("ccv3", StringComparison.OrdinalIgnoreCase);
             if (!version3 && !keyword.Equals("chara", StringComparison.OrdinalIgnoreCase)) return;
             if (version3 ? _v3 is not null : _v2 is not null) throw Invalid();
@@ -205,7 +232,13 @@ public static class TavernPngCard
             else _v2 = encoded;
         }
 
-        public (byte[] Metadata, byte[] Image, bool Version3) Finish(CancellationToken token)
+        public (byte[] Metadata, byte[] Image, bool Version3, TavernCardAssets Assets) Finish(CancellationToken token)
+        {
+            var json = readCard ? ReadMetadata() : [];
+            return (json, FinishImage(token), _v3 is not null, _assets);
+        }
+
+        private byte[] ReadMetadata()
         {
             var selected = _v3 ?? _v2 ?? throw new ArgumentException("TAVERN_PNG_CARD_MISSING");
             if (selected.Length > ((TavernCharacterCard.MaximumBytes + 2) / 3) * 4)
@@ -214,6 +247,11 @@ public static class TavernPngCard
             try { json = Convert.FromBase64String(Encoding.ASCII.GetString(selected)); }
             catch (FormatException) { throw Invalid(); }
             if (json.Length is 0 or > TavernCharacterCard.MaximumBytes) throw Invalid();
+            return json;
+        }
+
+        private byte[] FinishImage(CancellationToken token)
+        {
             if (!_defaultStarted || _defaultData.Length == 0 ||
                 (_animation is not null && (uint)_frames.Count != Number(_animation)))
                 throw Invalid();
@@ -251,7 +289,7 @@ public static class TavernPngCard
             }
             Chunk(output, "IEND"u8, []);
             if (output.Length > MaximumImageBytes) throw Invalid();
-            return (json, output.ToArray(), _v3 is not null);
+            return output.ToArray();
         }
 
         public void Dispose()
@@ -361,7 +399,7 @@ public static class TavernPngCard
     };
 
     private static uint Number(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadUInt32BigEndian(data);
-    private static uint Crc(ReadOnlySpan<byte> data, uint initial = uint.MaxValue)
+    internal static uint Crc(ReadOnlySpan<byte> data, uint initial = uint.MaxValue)
     {
         foreach (var value in data) initial = CrcTable[(initial ^ value) & 255] ^ (initial >> 8);
         return ~initial;

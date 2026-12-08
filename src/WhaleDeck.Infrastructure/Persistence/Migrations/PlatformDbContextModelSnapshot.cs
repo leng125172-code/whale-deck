@@ -10214,6 +10214,30 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterAssetRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<byte[]>("Archive")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("archive");
+
+                    b.HasKey("OwnerSubject", "CharacterId");
+
+                    b.ToTable("tavern_character_assets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_character_assets_size", "octet_length(archive) BETWEEN 1 AND 25165824");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11104,6 +11128,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterAssetRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
+                        .WithOne("CardAssets")
+                        .HasForeignKey("WhaleDeck.Infrastructure.Persistence.TavernCharacterAssetRecord", "OwnerSubject", "CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", b =>
                 {
                     b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
@@ -11115,6 +11148,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", b =>
                 {
+                    b.Navigation("CardAssets");
+
                     b.Navigation("CardImage");
                 });
 #pragma warning restore 612, 618

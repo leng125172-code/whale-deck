@@ -6,7 +6,8 @@ namespace WhaleDeck.MaintenanceHost;
 public static class TavernCardProxyConfiguration
 {
     public static RouteConfig[] CreateRoutes() =>
-        [Route("card", 2 * 1024 * 1024), Route("card.png", 12 * 1024 * 1024), Route("card-link", 8192, link: true)];
+        [Route("card", 2 * 1024 * 1024), Route("card.png", 12 * 1024 * 1024), Route("card-link", 8192, link: true),
+            Route("card.charx", 24 * 1024 * 1024)];
 
     private static RouteConfig Route(string suffix, long maximumBytes, bool link = false) => new()
     {

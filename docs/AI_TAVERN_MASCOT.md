@@ -106,9 +106,11 @@ Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不�
 
 JSON 角色卡支持 V1、V2 和 V3.0 导入。V1 和自建角色导出为 V2，V3.0 保留版本。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。JSON 文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) · [角色卡 V3 规范](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md)
 
-PNG/APNG 卡片使用 `tEXt` 中的 `chara` 或 `ccv3`，两者同时存在时优先读取 `ccv3`。服务验证图块校验和、尺寸、帧控制、解压结果与索引色，并以重新编码的像素和动画帧保存图像。文件上限为 12 MiB，保存图像上限为 8 MiB，解码扫描线总量上限为 64 MiB，动画上限为 120 帧。角色图像、元数据和版本在同一数据库事务内更新，复制保留图像，删除清除图像。用 JSON 替换角色字段时保留现有图像；纯文字角色使用透明底图导出 PNG。V3 内嵌附加资产和 CHARX 仍待接入。[上游 PNG 卡片读取实现](https://github.com/SillyTavern/SillyTavern/blob/release/src/character-card-parser.js) · [PNG/APNG 规范](https://www.w3.org/TR/png-3/)
+PNG/APNG 卡片使用 `tEXt` 中的 `chara` 或 `ccv3`，两者同时存在时优先读取 `ccv3`。服务验证图块校验和、尺寸、帧控制、解压结果与索引色，并以重新编码的像素和动画帧保存图像。文件上限为 12 MiB，保存图像上限为 8 MiB，解码扫描线总量上限为 64 MiB，动画上限为 120 帧。纯文字角色使用透明底图导出 PNG。旧版 V3 内嵌文件和 JSON 的 Base64 附件可以随角色卡导入。[上游 PNG 卡片读取实现](https://github.com/SillyTavern/SillyTavern/blob/release/src/character-card-parser.js) · [PNG/APNG 规范](https://www.w3.org/TR/png-3/)
 
-角色管理页提供从链接导入和显式替换。首批来源为 `raw.githubusercontent.com`、`files.catbox.moe` 和 `cdn.discordapp.com` 上的 HTTPS JSON/PNG/APNG 卡片直链。服务器下载前检查当前授权和目标版本，逐跳校验域名及实际连接地址，等下载完成后再次核对当前授权。下载复用同一套格式验证和数据库保存流程，超时或文件无效时保留已保存角色。部署通过 API 专用出口连接批准的卡片来源，容器仍由 Gateway 访问。角色社区页面的来源适配另行验收。[上游直链来源配置](https://github.com/SillyTavern/SillyTavern/blob/release/default/config.yaml)
+CHARX 使用根目录的 `card.json` 和相对路径的附加文件。归档上限为 24 MiB，附件解包后最多 96 个文件、合计 16 MiB，单个文件上限 8 MiB。服务验证便携的 ASCII 路径、重名与目录冲突、可解压大小和 CRC，并把验证后的文件存进角色私有数据。附加文件随鉴权下载归档交付，主要 PNG/APNG 图标通过图像验证流程。角色字段、图像、附件和版本在同一数据库事务提交。复制保留附件，删除清除附件，普通字段编辑保留当前图像和文件。JSON 卡片替换保留原图像，提供可用的内嵌主图标时更新图像。超出 JSON 或 PNG 可表示范围的角色卡可用 CHARX 完整下载。[Character Card V3 格式](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md)
+
+角色管理页提供从链接导入和显式替换。首批来源为 `raw.githubusercontent.com`、`files.catbox.moe` 和 `cdn.discordapp.com` 上的 HTTPS JSON、PNG、APNG 和 CHARX 卡片直链。服务器下载前检查当前授权和目标版本，逐跳校验域名及实际连接地址，等下载完成后再次核对当前授权。下载复用同一套格式验证和数据库保存流程，超时或文件无效时保留已保存角色。部署通过 API 专用出口连接批准的卡片来源，容器仍由 Gateway 访问。角色社区页面的来源适配另行验收。[上游直链来源配置](https://github.com/SillyTavern/SillyTavern/blob/release/default/config.yaml)
 
 工作站依赖出站代理时，在部署环境中设置 `WHALEDECK_TAVERN_CARD_EGRESS_PROXY` 为 API 容器可达的受信 HTTP CONNECT 代理地址。服务向代理提交已经校验的公网 IP，并以原卡片域名校验 TLS。该配置接受无凭据的代理地址。
 

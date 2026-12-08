@@ -124,6 +124,7 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyCardRoundTrip(owner, path);
         await VerifyPngRoundTrip(owner, other, transferPeer);
         await VerifyCardLink(owner, other, transferPeer, directory, links);
+        await VerifyCharxRoundTrip(owner, other, transferPeer, links);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

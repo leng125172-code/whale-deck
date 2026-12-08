@@ -3,8 +3,9 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
-import { tavernCharacters } from '@/services/tavernCharacters'
+import { tavernCardFileFormat, tavernCharacters } from '@/services/tavernCharacters'
 import type {
+  TavernCardFormat,
   TavernCharacter,
   TavernCharacterDraft,
   TavernCharacterPage,
@@ -83,6 +84,11 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         reason.problem.code === 'TAVERN_CARD_LINK_UNAVAILABLE'
       ) {
         error.value = '暂时无法下载角色卡，请确认原链接仍可访问。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CARD_EXPORT_REQUIRES_CHARX'
+      ) {
+        error.value = '请下载 CHARX，以保留角色卡中的全部附加文件。'
       } else {
         error.value =
           reason instanceof ApiError && reason.status === 409
@@ -223,11 +229,11 @@ function uploadCard(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file || !canTransfer.value) return
-  const png = /\.a?png$/i.test(file.name) || ['image/png', 'image/apng'].includes(file.type)
+  const format = tavernCardFileFormat(file)
   const original = replaceCard ? selected.value : null
   if (replaceCard && !original) return
   return run(async (signal) => {
-    const maximumMiB = png ? 12 : 2
+    const maximumMiB = tavernCharacters.limitMiB(format)
     if (file.size > maximumMiB * 1024 * 1024) {
       error.value = `角色卡大小须在 ${maximumMiB} MiB 以内。`
       return
@@ -250,7 +256,7 @@ function uploadCard(event: Event) {
       original?.id ?? pendingId.value,
       original?.version ?? 0,
       file,
-      png,
+      format,
       signal,
     )
     if (signal.aborted) return
@@ -260,7 +266,7 @@ function uploadCard(event: Event) {
   }, true)
 }
 
-function downloadCard(format: 'json' | 'png') {
+function downloadCard(format: TavernCardFormat) {
   if (!canTransfer.value || !selected.value) return
   const id = selected.value.id
   return run(async (signal) => {
@@ -332,7 +338,7 @@ function importFromLink(replace: boolean) {
       ref="cardInput"
       aria-label="选择角色卡文件"
       type="file"
-      accept=".json,.png,.apng,application/json,image/png,image/apng"
+      accept=".json,.png,.apng,.charx,application/json,image/png,image/apng"
       hidden
       @change="uploadCard"
     />
@@ -440,6 +446,9 @@ function importFromLink(replace: boolean) {
             >
             <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard('png')"
               >下载 PNG</el-button
+            >
+            <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard('charx')"
+              >下载 CHARX</el-button
             >
             <el-button v-if="mode === 'edit'" type="danger" plain @click="remove"
               >删除角色</el-button

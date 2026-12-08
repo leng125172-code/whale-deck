@@ -58,6 +58,19 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
         File(await characters.ExportPngAsync((await identity.ReadAsync(HttpContext)).Actor, id, token),
             "image/png", $"tavern-character-{id:D}.png");
 
+    [HttpPut("{id:guid}/card.charx"), Consumes("application/zip", "application/x-zip-compressed", "application/octet-stream"),
+     RequestSizeLimit(TavernCharxCard.MaximumBytes)]
+    public async Task<ActionResult<TavernCharacter>> ImportCharx(Guid id, [FromQuery] long expectedVersion, CancellationToken token)
+    {
+        var saved = await characters.ImportCharxAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, Request.Body, token);
+        return expectedVersion == 0 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+    }
+
+    [HttpGet("{id:guid}/card.charx")]
+    public async Task<FileContentResult> ExportCharx(Guid id, CancellationToken token) =>
+        File(await characters.ExportCharxAsync((await identity.ReadAsync(HttpContext)).Actor, id, token),
+            "application/zip", $"tavern-character-{id:D}.charx");
+
     [HttpPut("{id:guid}"), Consumes("application/json")]
     public async Task<ActionResult<TavernCharacter>> Save(Guid id, SaveTavernCharacter command, CancellationToken token)
     {

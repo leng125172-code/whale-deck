@@ -31,6 +31,19 @@ export interface TavernCharacterPage {
 
 const endpoint = 'tavern/characters'
 export const tavernCharacterPath = '/ai/characters'
+export type TavernCardFormat = 'json' | 'png' | 'charx'
+
+const formats = {
+  json: { path: '/card', contentType: 'application/json', limitMiB: 2 },
+  png: { path: '/card.png', contentType: 'image/png', limitMiB: 12 },
+  charx: { path: '/card.charx', contentType: 'application/zip', limitMiB: 24 },
+} as const
+
+export function tavernCardFileFormat(file: File): TavernCardFormat {
+  if (/\.charx$/i.test(file.name)) return 'charx'
+  if (/\.a?png$/i.test(file.name) || ['image/png', 'image/apng'].includes(file.type)) return 'png'
+  return 'json'
+}
 
 export const tavernCharacters = {
   access: (signal: AbortSignal) =>
@@ -59,14 +72,22 @@ export const tavernCharacters = {
       method: 'DELETE',
       signal,
     }),
-  import: (id: string, expectedVersion: number, file: File, png: boolean, signal: AbortSignal) =>
+  limitMiB: (format: TavernCardFormat) => formats[format].limitMiB,
+  import: (
+    id: string,
+    expectedVersion: number,
+    file: File,
+    format: TavernCardFormat,
+    signal: AbortSignal,
+  ) =>
     apiRequest<TavernCharacter>(
-      endpoint + '/' + id + (png ? '/card.png' : '/card') + '?expectedVersion=' + expectedVersion,
+      endpoint + '/' + id + formats[format].path + '?expectedVersion=' + expectedVersion,
       {
         method: 'PUT',
-        headers: { 'Content-Type': png ? 'image/png' : 'application/json' },
+        headers: { 'Content-Type': formats[format].contentType },
         body: file,
         signal,
+        timeoutMs: format === 'charx' ? 45_000 : undefined,
       },
     ),
   importLink: (id: string, expectedVersion: number, url: string, signal: AbortSignal) =>
@@ -79,10 +100,10 @@ export const tavernCharacters = {
         timeoutMs: 55_000,
       },
     ),
-  export: (id: string, format: 'json' | 'png', signal: AbortSignal) =>
+  export: (id: string, format: TavernCardFormat, signal: AbortSignal) =>
     apiRequest<Blob>(
-      endpoint + '/' + id + (format === 'png' ? '/card.png' : '/card'),
-      { signal },
+      endpoint + '/' + id + formats[format].path,
+      { signal, timeoutMs: format === 'charx' ? 45_000 : undefined },
       (response) => response.blob(),
     ),
 }
