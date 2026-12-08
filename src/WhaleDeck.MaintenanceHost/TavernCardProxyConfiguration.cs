@@ -1,0 +1,29 @@
+using Yarp.ReverseProxy.Configuration;
+using Yarp.ReverseProxy.Forwarder;
+
+namespace WhaleDeck.MaintenanceHost;
+
+public static class TavernCardProxyConfiguration
+{
+    public static RouteConfig[] CreateRoutes() =>
+        [Route("card", 2 * 1024 * 1024), Route("card.png", 12 * 1024 * 1024)];
+
+    private static RouteConfig Route(string suffix, long maximumBytes) => new()
+    {
+        RouteId = "tavern-" + suffix, ClusterId = "tavern-card-transfer", Order = -50,
+        Match = new RouteMatch
+        {
+            Path = "/api/v1/tavern/characters/{id:length(36):guid}/" + suffix,
+            Methods = ["GET", "PUT"]
+        },
+        MaxRequestBodySize = maximumBytes,
+        Transforms = [new Dictionary<string, string> { ["RequestHeaderOriginalHost"] = "true" }]
+    };
+
+    public static ClusterConfig CreateCluster() => new()
+    {
+        ClusterId = "tavern-card-transfer",
+        HttpRequest = new ForwarderRequestConfig { ActivityTimeout = TimeSpan.FromSeconds(35) },
+        Destinations = new Dictionary<string, DestinationConfig> { ["gateway"] = new() { Address = "http://127.0.0.1:18080/" } }
+    };
+}

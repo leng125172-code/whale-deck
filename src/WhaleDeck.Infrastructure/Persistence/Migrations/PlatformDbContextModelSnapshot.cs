@@ -10214,6 +10214,27 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<byte[]>("Bytes")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("bytes");
+
+                    b.HasKey("OwnerSubject", "CharacterId");
+
+                    b.ToTable("tavern_character_images", (string)null);
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11081,6 +11102,20 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
+                        .WithOne("CardImage")
+                        .HasForeignKey("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", "OwnerSubject", "CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", b =>
+                {
+                    b.Navigation("CardImage");
                 });
 #pragma warning restore 612, 618
         }

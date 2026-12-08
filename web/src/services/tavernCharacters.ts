@@ -59,13 +59,20 @@ export const tavernCharacters = {
       method: 'DELETE',
       signal,
     }),
-  import: (id: string, expectedVersion: number, file: File, signal: AbortSignal) =>
-    apiRequest<TavernCharacter>(endpoint + '/' + id + '/card?expectedVersion=' + expectedVersion, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: file,
-      signal,
-    }),
-  export: (id: string, signal: AbortSignal) =>
-    apiRequest<Blob>(endpoint + '/' + id + '/card', { signal }, (response) => response.blob()),
+  import: (id: string, expectedVersion: number, file: File, png: boolean, signal: AbortSignal) =>
+    apiRequest<TavernCharacter>(
+      endpoint + '/' + id + (png ? '/card.png' : '/card') + '?expectedVersion=' + expectedVersion,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': png ? 'image/png' : 'application/json' },
+        body: file,
+        signal,
+      },
+    ),
+  export: (id: string, format: 'json' | 'png', signal: AbortSignal) =>
+    apiRequest<Blob>(
+      endpoint + '/' + id + (format === 'png' ? '/card.png' : '/card'),
+      { signal },
+      (response) => response.blob(),
+    ),
 }

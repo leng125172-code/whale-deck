@@ -101,7 +101,8 @@ public sealed partial class NativeTavernCharacterTests
         public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken cancellationToken)
         {
             string[] groups = subject == "tavern-c" || subject == RevokedSubject ? [] :
-                subject == "tavern-http-owner" ? [UseGroup.ToString("D"), TransferGroup.ToString("D")] : [UseGroup.ToString("D")];
+                subject is "tavern-http-owner" or "tavern-http-transfer-peer"
+                    ? [UseGroup.ToString("D"), TransferGroup.ToString("D")] : [UseGroup.ToString("D")];
             return Task.FromResult(new CurrentUserDto(subject, name, groups, subject == "tavern-c", DateTimeOffset.UtcNow.AddMinutes(2)));
         }
     }

@@ -9,6 +9,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
   const rows = new Map<string, TavernCharacter>()
   const portable = new Map<string, unknown>()
+  const images = new Map<string, Buffer>()
   const writes: { method: string; body: unknown; id: string }[] = []
   let listReads = 0
   await page.route('**/api/v1/**', async (route) => {
@@ -51,6 +52,28 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         const value = { id: savedId, version, draft, updatedAtUtc: new Date().toISOString() }
         rows.set(savedId, value)
         return respond(value, version === 1 ? 201 : 200)
+      }
+      if (path.endsWith('/card.png')) {
+        if (!canTransfer) return respond({ status: 403 }, 403)
+        if (method === 'GET')
+          return route.fulfill({ contentType: 'image/png', body: images.get(id) })
+        const version = Number(url.searchParams.get('expectedVersion'))
+        writes.push({
+          method,
+          id,
+          body: { version, contentType: request.headers()['content-type'] },
+        })
+        if (version !== (row?.version ?? 0)) return respond({ status: 409 }, 409)
+        images.set(id, request.postDataBuffer()!)
+        return save(id, version + 1, {
+          name: '图像角色',
+          description: '',
+          personality: '',
+          scenario: '',
+          greeting: '',
+          alternateGreetings: [],
+          exampleDialogue: '',
+        })
       }
       if (path.endsWith('/card')) {
         if (!canTransfer) return respond({ status: 403 }, 403)
@@ -167,7 +190,7 @@ test('JSON import, explicit replacement and export through the canonical charact
   })
   await page.goto('/tavern/characters')
   await expect(page).toHaveURL(/\/ai\/characters$/)
-  await expect(page.getByRole('button', { name: '导入 JSON', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '导入角色卡', exact: true })).toBeVisible()
   const upload = async (label: string, name: string) => {
     const chooser = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: label, exact: true }).click()
@@ -179,13 +202,13 @@ test('JSON import, explicit replacement and export through the canonical charact
       buffer: Buffer.from(JSON.stringify(card(name))),
     })
   }
-  await upload('导入 JSON', '导入角色')
+  await upload('导入角色卡', '导入角色')
   await expect(page.getByLabel('名称', { exact: true })).toHaveValue('导入角色')
-  await upload('替换 JSON 角色卡', '替换角色')
+  await upload('替换角色卡', '替换角色')
   const confirmation = page.getByRole('dialog', { name: '替换角色卡', exact: true })
   await confirmation.getByRole('button', { name: '取消', exact: true }).click()
   expect(control.writes).toHaveLength(1)
-  await upload('替换 JSON 角色卡', '替换角色')
+  await upload('替换角色卡', '替换角色')
   await confirmation.getByRole('button', { name: '确认替换', exact: true }).click()
   await expect(page.getByLabel('名称', { exact: true })).toHaveValue('替换角色')
   expect(control.writes).toEqual([
@@ -193,8 +216,28 @@ test('JSON import, explicit replacement and export through the canonical charact
     { method: 'PUT', id: control.writes[0]!.id, body: 1 },
   ])
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '下载已保存角色卡', exact: true }).click()
+  await page.getByRole('button', { name: '下载 JSON', exact: true }).click()
   const saved = await download
   expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.json`)
   expect(JSON.parse(await readFile(await saved.path(), 'utf8'))).toEqual(card('替换角色'))
+})
+
+test('PNG role-card upload and download use the private binary endpoints', async ({ page }) => {
+  const control = await fixture(page, true, true)
+  await page.goto(routePath)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入角色卡', exact: true }).click()
+  const payload = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABoijrhAAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await (await chooser).setFiles({ name: 'role.apng', mimeType: 'image/apng', buffer: payload })
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('图像角色')
+  expect(control.writes).toHaveLength(1)
+  expect(control.writes[0]?.body).toEqual({ version: 0, contentType: 'image/png' })
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载 PNG', exact: true }).click()
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.png`)
+  expect(await readFile(await saved.path())).toEqual(payload)
 })

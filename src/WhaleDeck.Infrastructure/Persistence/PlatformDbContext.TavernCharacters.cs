@@ -24,6 +24,15 @@ public sealed partial class PlatformDbContext
             entity.Property(item => item.Greeting).HasMaxLength(8000);
             entity.Property(item => item.ExampleDialogue).HasMaxLength(16000);
         });
+        modelBuilder.Entity<TavernCharacterImageRecord>(entity =>
+        {
+            entity.ToTable("tavern_character_images");
+            entity.HasKey(item => new { item.OwnerSubject, item.CharacterId });
+            entity.Property(item => item.OwnerSubject).HasMaxLength(256);
+            entity.HasOne<TavernCharacterRecord>().WithOne(row => row.CardImage)
+                .HasForeignKey<TavernCharacterImageRecord>(item => new { item.OwnerSubject, item.CharacterId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
 
@@ -43,6 +52,7 @@ internal sealed class TavernCharacterRecord
     public string[] AlternateGreetings { get; set; } = [];
     public string ExampleDialogue { get; set; } = "";
     public string? SourceCardJson { get; set; }
+    public TavernCharacterImageRecord? CardImage { get; set; }
 
     internal void SetDraft(TavernCharacterDraft draft, DateTimeOffset now)
     {
@@ -58,4 +68,11 @@ internal sealed class TavernCharacterRecord
 
     internal TavernCharacter View() => new(Id, Version,
         new(Name, Description, Personality, Scenario, Greeting, AlternateGreetings.ToArray(), ExampleDialogue), UpdatedAtUtc);
+}
+
+internal sealed class TavernCharacterImageRecord
+{
+    public required string OwnerSubject { get; init; }
+    public Guid CharacterId { get; init; }
+    public required byte[] Bytes { get; set; }
 }

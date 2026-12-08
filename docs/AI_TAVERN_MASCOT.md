@@ -104,7 +104,9 @@ Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不�
 
 角色列表和编辑器位于 `/ai/characters`，早期入口 `/tavern/characters` 跳转至该页面。配置项 `WHALEDECK_TAVERN_USE_GROUP_IDS` 接受以逗号分隔的 Authentik 组 UUID，空值时酒馆不开放。请求经现有 BFF 会话、实时身份和组授权检查，按照本人身份查找角色。创建和复制使用客户端固定 UUID，修改、复制及删除核对版本。删除清除正文，保留编号墓碑以拒绝迟到的创建。操作审计仅记录资源标识等操作事实。
 
-JSON 角色卡支持 V1、V2 导入，导出使用 V2。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。导入文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md)
+JSON 角色卡支持 V1、V2 和 V3.0 导入。V1 和自建角色导出为 V2，V3.0 保留版本。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。JSON 文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) · [角色卡 V3 规范](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md)
+
+PNG/APNG 卡片使用 `tEXt` 中的 `chara` 或 `ccv3`，两者同时存在时优先读取 `ccv3`。服务验证图块校验和、尺寸、帧控制、解压结果与索引色，并以重新编码的像素和动画帧保存图像。文件上限为 12 MiB，保存图像上限为 8 MiB，解码扫描线总量上限为 64 MiB，动画上限为 120 帧。角色图像、元数据和版本在同一数据库事务内更新，复制保留图像，删除清除图像。用 JSON 替换角色字段时保留现有图像；纯文字角色使用透明底图导出 PNG。V3 内嵌附加资产、CHARX 和支持来源的链接导入仍待接入。[上游 PNG 卡片读取实现](https://github.com/SillyTavern/SillyTavern/blob/release/src/character-card-parser.js) · [PNG/APNG 规范](https://www.w3.org/TR/png-3/)
 
 两项原生验收在无网络 PostgreSQL 容器内应用了迁移。持久化用例涵盖跨用户拒绝、版本冲突、会话撤销、改名、复制、删除和审计脱敏。HTTP 用例接通真实 ASP.NET Core 控制器、BFF 服务端 Cookie、Origin、CSRF 与 PostgreSQL，身份目录由测试夹具提供。生产构建浏览器用例使用本地 API 夹具覆盖窄屏和桌面的编辑流程及拒绝态。
 

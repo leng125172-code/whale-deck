@@ -77,6 +77,7 @@ public sealed partial class NativeTavernCharacterTests
         using var owner = await TavernClient(origin, "tavern-http-owner", tickets, format);
         using var other = await TavernClient(origin, "tavern-http-other", tickets, format);
         using var denied = await TavernClient(origin, "tavern-c", tickets, format);
+        using var transferPeer = await TavernClient(origin, "tavern-http-transfer-peer", tickets, format);
         var id = Guid.NewGuid();
         var path = "/api/v1/tavern/characters/" + id.ToString("D");
         var command = new SaveTavernCharacter(0, new("角色", "私有", null, null, null, [], null));
@@ -119,6 +120,7 @@ public sealed partial class NativeTavernCharacterTests
         using (var response = await other.GetAsync(path + "/card"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await VerifyCardRoundTrip(owner, path);
+        await VerifyPngRoundTrip(owner, other, transferPeer);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

@@ -11,13 +11,14 @@ public static class TavernCharacterCard
     private const int MaximumMetadataBytes = 512 * 1024;
     private const string Spec = "chara_card_v2";
     private const string Version = "2.0";
+    private const string Spec3 = "chara_card_v3";
     private static readonly string[] AdditionalText =
         ["creator_notes", "system_prompt", "post_history_instructions", "creator", "character_version"];
     private static readonly string[] EditableKeys =
         ["name", "description", "personality", "scenario", "first_mes", "mes_example", "alternate_greetings"];
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static (TavernCharacterDraft Draft, string SourceJson) Read(JsonElement card)
+    public static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card)
     {
         if (card.ValueKind != JsonValueKind.Object)
             throw Invalid();
@@ -29,9 +30,12 @@ public static class TavernCharacterCard
         var remaining = 20000;
         ValidateTree(card, envelopeDepth, ref remaining);
         var data = card;
+        var version3 = false;
         if (versioned)
         {
-            if (String(card, "spec") != Spec || String(card, "spec_version") != Version ||
+            var type = (String(card, "spec"), String(card, "spec_version"));
+            version3 = type == (Spec3, "3.0");
+            if ((!version3 && type != (Spec, Version)) ||
                 !card.TryGetProperty("data", out data) || data.ValueKind != JsonValueKind.Object)
                 throw Invalid();
         }
@@ -47,6 +51,7 @@ public static class TavernCharacterCard
         if (data.TryGetProperty("character_book", out var book) && book.ValueKind != JsonValueKind.Object)
             throw Invalid();
         _ = Strings(data, "tags");
+        if (version3) _ = Strings(data, "group_only_greetings");
         var draft = new TavernCharacterDraft(String(data, "name"), String(data, "description"), String(data, "personality"),
             String(data, "scenario"), String(data, "first_mes"), Strings(data, "alternate_greetings"), String(data, "mes_example"));
         var source = JsonNode.Parse(raw)!.AsObject();
@@ -59,14 +64,17 @@ public static class TavernCharacterCard
         remaining = 19900;
         using var retainedDocument = JsonDocument.Parse(retained);
         ValidateTree(retainedDocument.RootElement, envelopeDepth, ref remaining);
-        return (draft, retained);
+        return (draft, retained, version3);
     }
 
-    public static byte[] Write(TavernCharacterDraft draft, string? source)
+    public static byte[] Write(TavernCharacterDraft draft, string? source) => Write(draft, source, out _);
+
+    internal static byte[] Write(TavernCharacterDraft draft, string? source, out bool version3)
     {
         var sourceObject = source is null ? new JsonObject() : JsonNode.Parse(source)!.AsObject();
         var card = sourceObject.ContainsKey("spec") ? sourceObject :
             new JsonObject { ["spec"] = Spec, ["spec_version"] = Version, ["data"] = sourceObject };
+        version3 = card["spec"]!.GetValue<string>() == Spec3;
         var data = card["data"]!.AsObject();
         data["name"] = draft.Name;
         data["description"] = draft.Description;
@@ -80,6 +88,7 @@ public static class TavernCharacterCard
             if (!data.ContainsKey(key)) data[key] = "";
         if (!data.ContainsKey("tags")) data["tags"] = new JsonArray();
         if (!data.ContainsKey("extensions")) data["extensions"] = new JsonObject();
+        if (version3 && !data.ContainsKey("group_only_greetings")) data["group_only_greetings"] = new JsonArray();
         var export = JsonSerializer.SerializeToUtf8Bytes(card, Json);
         if (export.Length > MaximumBytes)
             throw new ArgumentException("TAVERN_CHARACTER_CARD_EXPORT_TOO_LARGE");

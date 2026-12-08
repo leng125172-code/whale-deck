@@ -12,7 +12,7 @@ public sealed record TavernCharacter(
 public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc);
 public sealed record TavernCharacterPage(TavernCharacterSummary[] Items, int? NextOffset);
 public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
-public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson);
+public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image);
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
 
@@ -20,11 +20,11 @@ public interface ITavernCharacterRepository
 {
     Task<TavernCharacterPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token);
     Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token);
-    Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, CancellationToken token);
+    Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
-        DateTimeOffset now, string action, CancellationToken token, string? sourceJson = null);
+        DateTimeOffset now, string action, CancellationToken token, string? sourceJson = null, byte[]? image = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
-        DateTimeOffset now, CancellationToken token, string? sourceJson = null);
+        DateTimeOffset now, CancellationToken token, string? sourceJson = null, byte[]? image = null);
     Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token);
 }
 
@@ -99,32 +99,71 @@ public sealed class TavernCharacters(
         await RequireAccessAsync(actor, token);
         if (command.Id == Guid.Empty || command.Id == source || command.SourceVersion < 1)
             throw new ArgumentException("TAVERN_CHARACTER_COPY_INVALID");
-        var original = await FindCardAsync(actor.Subject, source, token);
+        var original = await FindCardAsync(actor.Subject, source, includeImage: true, token);
         if (original.Character.Version != command.SourceVersion)
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
         return await repository.CreateAsync(actor, command.Id, original.Character.Draft with { Name = Name(command.Name) },
-            clock.GetUtcNow(), "tavern.character.copy", token, original.SourceJson);
+            clock.GetUtcNow(), "tavern.character.copy", token, original.SourceJson, original.Image);
     }
 
     public async Task<TavernCharacter> ImportAsync(
         TerminalActor actor, Guid id, long expectedVersion, JsonElement card, CancellationToken token)
     {
         await RequireTransferAsync(actor, token);
-        if (id == Guid.Empty || expectedVersion < 0)
-            throw new ArgumentException("TAVERN_CHARACTER_IMPORT_INVALID");
-        var (input, source) = TavernCharacterCard.Read(card);
-        var draft = Normalize(input);
-        var now = clock.GetUtcNow();
-        return expectedVersion == 0
-            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, source)
-            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, source);
+        var parsed = TavernCharacterCard.Read(card);
+        return await SaveImportAsync(actor, id, expectedVersion, parsed.Draft, parsed.SourceJson, null, token);
+    }
+
+    public async Task<TavernCharacter> ImportPngAsync(TerminalActor actor, Guid id, long expectedVersion,
+        Stream input, CancellationToken token)
+    {
+        await RequireTransferAsync(actor, token);
+        using var buffer = new MemoryStream();
+        var block = new byte[64 * 1024];
+        int read;
+        while ((read = await input.ReadAsync(block, token)) != 0)
+        {
+            if (buffer.Length + read > TavernPngCard.MaximumBytes)
+                throw new ArgumentException("TAVERN_CHARACTER_PNG_TOO_LARGE");
+            buffer.Write(block, 0, read);
+        }
+        var file = TavernPngCard.Read(buffer.GetBuffer().AsSpan(0, (int)buffer.Length), token);
+        try
+        {
+            using var json = JsonDocument.Parse(file.Metadata);
+            var parsed = TavernCharacterCard.Read(json.RootElement);
+            if (parsed.Version3 != file.Version3)
+                throw new ArgumentException("TAVERN_PNG_CARD_VERSION_MISMATCH");
+            return await SaveImportAsync(actor, id, expectedVersion, parsed.Draft, parsed.SourceJson, file.Image, token);
+        }
+        catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
 
     public async Task<byte[]> ExportAsync(TerminalActor actor, Guid id, CancellationToken token)
     {
         await RequireTransferAsync(actor, token);
-        var stored = await FindCardAsync(actor.Subject, id, token);
+        var stored = await FindCardAsync(actor.Subject, id, includeImage: false, token);
         return TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson);
+    }
+
+    public async Task<byte[]> ExportPngAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        await RequireTransferAsync(actor, token);
+        var stored = await FindCardAsync(actor.Subject, id, includeImage: true, token);
+        var json = TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson, out var version3);
+        return TavernPngCard.Write(stored.Image, json, version3);
+    }
+
+    private async Task<TavernCharacter> SaveImportAsync(TerminalActor actor, Guid id, long expectedVersion,
+        TavernCharacterDraft input, string source, byte[]? image, CancellationToken token)
+    {
+        if (id == Guid.Empty || expectedVersion < 0)
+            throw new ArgumentException("TAVERN_CHARACTER_IMPORT_INVALID");
+        var draft = Normalize(input);
+        var now = clock.GetUtcNow();
+        return expectedVersion == 0
+            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, source, image)
+            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, source, image);
     }
 
     public async Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, CancellationToken token)
@@ -144,8 +183,8 @@ public sealed class TavernCharacters(
     private async Task<TavernCharacter> FindAsync(string owner, Guid id, CancellationToken token) =>
         await repository.FindAsync(owner, id, token) ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
 
-    private async Task<TavernStoredCard> FindCardAsync(string owner, Guid id, CancellationToken token) =>
-        await repository.FindCardAsync(owner, id, token) ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
+    private async Task<TavernStoredCard> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token) =>
+        await repository.FindCardAsync(owner, id, includeImage, token) ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
 
     private async Task RequireTransferAsync(TerminalActor actor, CancellationToken token)
     {

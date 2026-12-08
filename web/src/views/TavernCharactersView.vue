@@ -214,11 +214,13 @@ function uploadCard(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file || !canTransfer.value) return
+  const png = /\.a?png$/i.test(file.name) || ['image/png', 'image/apng'].includes(file.type)
   const original = replaceCard ? selected.value : null
   if (replaceCard && !original) return
   return run(async (signal) => {
-    if (file.size > 2 * 1024 * 1024) {
-      error.value = 'JSON 角色卡大小须在 2 MiB 以内。'
+    const maximumMiB = png ? 12 : 2
+    if (file.size > maximumMiB * 1024 * 1024) {
+      error.value = `角色卡大小须在 ${maximumMiB} MiB 以内。`
       return
     }
     if (original) {
@@ -239,6 +241,7 @@ function uploadCard(event: Event) {
       original?.id ?? pendingId.value,
       original?.version ?? 0,
       file,
+      png,
       signal,
     )
     if (signal.aborted) return
@@ -248,16 +251,16 @@ function uploadCard(event: Event) {
   }, true)
 }
 
-function downloadCard() {
+function downloadCard(format: 'json' | 'png') {
   if (!canTransfer.value || !selected.value) return
   const id = selected.value.id
   return run(async (signal) => {
-    const file = await tavernCharacters.export(id, signal)
+    const file = await tavernCharacters.export(id, format, signal)
     if (signal.aborted) return
     const url = URL.createObjectURL(file)
     const link = document.createElement('a')
     link.href = url
-    link.download = `tavern-character-${id}.json`
+    link.download = `tavern-character-${id}.${format}`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 500)
   }, true)
@@ -270,7 +273,7 @@ function downloadCard() {
       <h1>酒馆角色</h1>
       <div v-if="access === 'allowed'" class="tavern-characters__actions">
         <el-button v-if="canTransfer" :disabled="busy" @click="chooseCard(false)"
-          >导入 JSON</el-button
+          >导入角色卡</el-button
         >
         <el-button type="primary" :disabled="busy" @click="startNew">新建角色</el-button>
       </div>
@@ -278,9 +281,9 @@ function downloadCard() {
     <input
       v-if="canTransfer"
       ref="cardInput"
-      aria-label="选择 JSON 角色卡"
+      aria-label="选择角色卡文件"
       type="file"
-      accept=".json,application/json"
+      accept=".json,.png,.apng,application/json,image/png,image/apng"
       hidden
       @change="uploadCard"
     />
@@ -378,10 +381,13 @@ function downloadCard() {
             >
             <el-button v-if="mode === 'edit'" @click="startCopy">复制角色</el-button>
             <el-button v-if="mode === 'edit' && canTransfer" @click="chooseCard(true)"
-              >替换 JSON 角色卡</el-button
+              >替换角色卡</el-button
             >
-            <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard"
-              >下载已保存角色卡</el-button
+            <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard('json')"
+              >下载 JSON</el-button
+            >
+            <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard('png')"
+              >下载 PNG</el-button
             >
             <el-button v-if="mode === 'edit'" type="danger" plain @click="remove"
               >删除角色</el-button
