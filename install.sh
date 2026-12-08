@@ -439,6 +439,8 @@ fi
 WHALEDECK_BUILD_REVISION=$(git -c "safe.directory=$source_dir" -C "$source_dir" rev-parse HEAD)
 export WHALEDECK_BUILD_REVISION
 if [[ $release_mode == true ]]; then
+  # Staged files are root-private. Installed libraries must be readable by the service users.
+  chmod -R u=rwX,go=rX -- "$release_directory/host/agent" "$release_directory/host/maintenance"
   "$source_dir/deploy/host/install.sh" "$release_directory/host"
 else
   "$source_dir/deploy/host/publish-and-install.sh"

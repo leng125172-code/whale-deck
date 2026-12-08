@@ -93,6 +93,9 @@ class ReleaseVerification(unittest.TestCase):
         metadata = manifest()
         metadata['platform']['distribution'] = 'example'
         self.assertIn('Invalid release platform', self.cli(self.write_archive(metadata)).stderr)
+        metadata = manifest()
+        metadata['files']['images/dependencies.lock'] = {'bytes': 4097, 'sha256': 'a' * 64}
+        self.assertIn('image lock exceeds the size limit', self.cli(self.write_archive(metadata)).stderr)
 
     def test_links_are_never_read_as_files(self):
         payload = [(name, data) for name, data in FILES.items() if name != 'images/containers.tar']

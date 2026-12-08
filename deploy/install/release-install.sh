@@ -40,9 +40,14 @@ install_release_packages() {
   local packages=()
   if [[ -d $release_directory/packages ]]; then
     packages=("$release_directory"/packages/*.deb)
-    DEBIAN_FRONTEND=noninteractive apt-get --no-download --no-install-recommends -y \
-      -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
-      -o APT::Get::List-Cleanup=0 install "${packages[@]}"
+    install -d -m 0700 "$release_work/apt-sources" "$release_work/apt-lists"
+    touch "$release_work/apt-sources.list"
+    # APT's file method still has to stage local .deb arguments. Exclude all
+    # configured repositories and cached indexes while allowing that method.
+    DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends --no-remove -y \
+      -o "Dir::Etc::sourcelist=$release_work/apt-sources.list" \
+      -o "Dir::Etc::sourceparts=$release_work/apt-sources" \
+      -o "Dir::State::lists=$release_work/apt-lists" install "${packages[@]}"
   fi
   for tool in docker git jq openssl rsync sudo; do
     command -v "$tool" >/dev/null || fail "Missing installer prerequisite: $tool. Use the complete release for this distribution."

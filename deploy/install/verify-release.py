@@ -88,6 +88,8 @@ def parse_manifest(data):
                 or type(item['bytes']) is not int or not 0 < item['bytes'] <= MAX_ARCHIVE_BYTES
                 or not isinstance(item['sha256'], str) or not SHA256.fullmatch(item['sha256'])):
             raise InvalidRelease('Invalid release file metadata')
+        if name == RELEASE_IMAGE_LOCK and item['bytes'] > 4096:
+            raise InvalidRelease('Release database image lock exceeds the size limit')
         total += item['bytes']
     if total > MAX_ARCHIVE_BYTES:
         raise InvalidRelease('Release contents exceed the size limit')
