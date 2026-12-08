@@ -37,6 +37,7 @@ GRYPE_FEED = 'https://grype.anchore.io/databases'
 GRYPE_DATABASE_INVALID_EXIT = 3
 GRYPE_DATABASE_STALE_EXIT = 4
 EXCEPTION_POLICY_INVALID_EXIT = 5
+IMAGE_SCAN_TIMEOUT_SECONDS = 900
 IMAGE_PREFIX = 'docker.io/whaledeck-release/'
 APPLICATIONS = ('api', 'worker', 'gateway', 'migrator')
 DEPENDENCIES = ('POSTGRES_IMAGE', 'MARIADB_IMAGE', 'MONGODB_IMAGE', 'MSSQL_IMAGE',
@@ -182,6 +183,19 @@ def select_images(release, layout, expected, *, runtime=False):
     return targets
 
 
+def run_image_scan(command, *, work, environment, output, errors, failure):
+    # Only report fixed context and process metadata when the scratch logs are
+    # removed. Scanner output may contain paths or metadata from the image.
+    try:
+        result = subprocess.run(command, cwd=work, env=environment, stdout=output,
+                                stderr=errors, check=False, timeout=IMAGE_SCAN_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        raise InvalidInventory(f'{failure} (timeout after {IMAGE_SCAN_TIMEOUT_SECONDS} seconds)') from error
+    if result.returncode < 0:
+        raise InvalidInventory(f'{failure} (signal {-result.returncode})')
+    require(result.returncode == 0, f'{failure} (exit code {result.returncode})')
+
+
 def catalog_image(syft, work, layout, name, descriptor, reports):
     selected = work / 'selected-image'
     selected.mkdir(exist_ok=True)
@@ -201,11 +215,11 @@ def catalog_image(syft, work, layout, name, descriptor, reports):
         'SYFT_CHECK_FOR_APP_UPDATE': 'false',
     }
     with diagnostics.open('xb') as log:
-        result = subprocess.run([
+        run_image_scan([
             str(syft), '--config', str(work / 'syft.yaml'), 'scan', f'oci-dir:{selected}',
             '-o', f'syft-json={native}', '-o', f'cyclonedx-json={standard}',
-        ], cwd=work, env=environment, check=False, stdout=log, stderr=subprocess.STDOUT, timeout=900)
-    require(result.returncode == 0, f'Syft could not catalog {name}')
+        ], work=work, environment=environment, output=log, errors=subprocess.STDOUT,
+            failure=f'Syft could not catalog {name}')
     document = json.loads(native.read_text(encoding='utf-8'))
     cdx = json.loads(standard.read_text(encoding='utf-8'))
     require(document['source']['metadata']['manifestDigest'] == descriptor['digest'] and
@@ -346,10 +360,9 @@ def scan_reports(work, reports, inventory, prepared, exceptions, policy_sha256):
         destination = reports / f'{role}.grype.json'
         diagnostics = reports / f'{role}.grype.log'
         with destination.open('xb') as stream, diagnostics.open('xb') as log:
-            result = subprocess.run(command + [f'sbom:{source}', '-o', 'json'],
-                                    cwd=work, env=environment, stdout=stream, stderr=log,
-                                    check=False, timeout=900)
-        require(result.returncode == 0, f'Grype could not scan {role}')
+            run_image_scan(command + [f'sbom:{source}', '-o', 'json'], work=work,
+                           environment=environment, output=stream, errors=log,
+                           failure=f'Grype could not scan {role}')
         document = json.loads(destination.read_text(encoding='utf-8'))
         require(document['descriptor']['version'] == GRYPE_VERSION and isinstance(document['matches'], list)
                 and not document.get('ignoredMatches'), f'Incomplete Grype findings for {role}')

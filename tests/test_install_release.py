@@ -7,9 +7,11 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -572,6 +574,27 @@ class ReleaseImageInventory(unittest.TestCase):
         self.assertEqual(11, len(targets))
         self.assertEqual(('database-postgres', 'sha256:' + 'f' * 64),
                          targets['docker.io/whaledeck-release/postgres_image:' + 'f' * 64])
+
+    def test_image_scan_failure_exposes_process_status_without_scanner_text(self):
+        run = self.inventory['run_image_scan']
+        command = [sys.executable, '-c', 'import sys; sys.stderr.write("private scanner details"); sys.exit(7)']
+        parameters = {'work': self.root, 'environment': {}, 'output': subprocess.DEVNULL,
+                      'failure': 'Syft could not catalog database-mssql'}
+        log_path = self.root / 'tool.log'
+        with log_path.open('wb') as log:
+            with self.assertRaises(self.inventory['InvalidInventory']) as failure:
+                run(command, errors=log, **parameters)
+        self.assertEqual('Syft could not catalog database-mssql (exit code 7)', str(failure.exception))
+        self.assertEqual('private scanner details', log_path.read_text())
+
+        for outcome, expected in (
+            (subprocess.CompletedProcess(command, -9), 'signal 9'),
+            (subprocess.TimeoutExpired(command, 900, stderr=b'private scanner details'), 'timeout after 900 seconds'),
+        ):
+            with self.subTest(expected=expected), patch.object(subprocess, 'run', side_effect=[outcome]):
+                with self.assertRaises(self.inventory['InvalidInventory']) as failure:
+                    run(command, errors=subprocess.DEVNULL, **parameters)
+            self.assertEqual(f'Syft could not catalog database-mssql ({expected})', str(failure.exception))
 
     def test_vulnerability_database_must_be_current_and_from_the_approved_source(self):
         status = {
