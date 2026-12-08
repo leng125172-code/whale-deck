@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import TelemetrySparkline from '@/components/overview/TelemetrySparkline.vue'
 import { formatQuantity } from '@/services/displayUnits'
-import { telemetrySegments } from '@/services/rollingTelemetry'
 import type { UsageMetric } from '@/services/workstationOverview'
 
 const props = defineProps<{
@@ -33,20 +33,6 @@ const status = computed(() => {
 const scaleMax = computed(() =>
   props.relativeToCore ? Math.max(100, props.metric.peak ?? 0, props.metric.percentage ?? 0) : 100,
 )
-const paths = computed(() =>
-  telemetrySegments(props.metric.trend).map((segment) => {
-    const points = segment.map(({ index, value }) => ({
-      x: 3 + (index / Math.max(1, props.metric.trend.length - 1)) * 114,
-      y: 41 - (value / scaleMax.value) * 38,
-    }))
-    return {
-      key: segment[0]!.index,
-      start: points[0]!,
-      single: points.length === 1,
-      path: points.map(({ x, y }, index) => `${index ? 'L' : 'M'}${x} ${y}`).join(' '),
-    }
-  }),
-)
 </script>
 
 <template>
@@ -60,18 +46,13 @@ const paths = computed(() =>
         <strong>{{ available ? number : '—' }}</strong>
         <span v-if="available">%</span>
       </span>
-      <svg
-        v-if="paths.length"
+      <TelemetrySparkline
+        v-if="metric.trend.some((value) => value !== null && Number.isFinite(value))"
         class="usage-card__trend"
-        viewBox="0 0 120 44"
-        role="img"
-        :aria-label="`${metric.label}近 6 分钟趋势，缺失采样留空`"
-      >
-        <template v-for="segment in paths" :key="segment.key">
-          <circle v-if="segment.single" :cx="segment.start.x" :cy="segment.start.y" r="2" />
-          <path v-else :d="segment.path" />
-        </template>
-      </svg>
+        :values="metric.trend"
+        :scale-max="scaleMax"
+        :label="`${metric.label}近 6 分钟趋势，缺失采样留空`"
+      />
       <span v-else class="usage-card__empty">暂无趋势</span>
     </div>
     <dl v-if="metric.average !== null" class="usage-card__stats">
@@ -160,17 +141,6 @@ const paths = computed(() =>
   max-width: 100%;
   height: 44px;
   color: var(--el-text-color-regular);
-}
-
-.usage-card__trend path {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 1.5;
-}
-
-.usage-card__trend circle {
-  fill: currentColor;
 }
 
 .usage-card__stats,

@@ -146,6 +146,7 @@ export interface WorkstationOverviewSnapshot {
   resources: ResourceSummary[]
   healthMessage: string
   healthDetail: string
+  agentAvailable: boolean
   usage: UsageMetric[]
   network: TelemetryDataset
   diskIo: TelemetryDataset
@@ -172,6 +173,7 @@ export function createEmptyWorkstationOverview(): WorkstationOverviewSnapshot {
     resources: [],
     healthMessage: '等待工作站数据',
     healthDetail: '正在连接 Agent 与指标服务',
+    agentAvailable: false,
     usage: [],
     network: emptyTelemetry(),
     diskIo: emptyTelemetry(),
@@ -294,6 +296,7 @@ export async function fetchWorkstationOverview(
     healthMessage:
       response.agent?.available && response.agent.dockerAvailable ? '主机资源正常' : '管理服务降级',
     healthDetail: `Agent ${response.agent?.status || '不可用'} · 采样 ${formatSampleTime(response.sampledAtUtc)}`,
+    agentAvailable: response.agent?.available ?? false,
     usage: makeUsageMetrics(response, usageSeries),
     network: makeTelemetry('network', history, metricValues, 'throughput', window),
     diskIo: makeTelemetry(
@@ -495,13 +498,17 @@ function telemetryFilter(
       : [
           {
             label: window === 'live' ? '读取' : '末端读取均值',
-            value: formatMetric(firstValue, measure, firstSample.point?.quality === 'Idle'),
+            value: formatTelemetryValue(firstValue, measure, firstSample.point?.quality === 'Idle'),
             tone: 'success',
             sampleBucketUtc: firstSample.point?.sampledAtUtc,
           },
           {
             label: window === 'live' ? '写入' : '末端写入均值',
-            value: formatMetric(secondValue, measure, secondSample.point?.quality === 'Idle'),
+            value: formatTelemetryValue(
+              secondValue,
+              measure,
+              secondSample.point?.quality === 'Idle',
+            ),
             tone: 'warning',
             sampleBucketUtc: secondSample.point?.sampledAtUtc,
           },
@@ -600,7 +607,7 @@ function aggregateTelemetry(
             : mode === 'network'
               ? '当前下行'
               : '读取',
-        value: formatMetric(
+        value: formatTelemetryValue(
           firstCard.value === null
             ? null
             : firstCard.value * (measure === 'throughput' ? 1024 * 1024 : 1),
@@ -619,7 +626,7 @@ function aggregateTelemetry(
             : mode === 'network'
               ? '当前上行'
               : '写入',
-        value: formatMetric(
+        value: formatTelemetryValue(
           secondCard.value === null
             ? null
             : secondCard.value * (measure === 'throughput' ? 1024 * 1024 : 1),
@@ -654,7 +661,7 @@ function formatRate(bytesPerSecond: number | null) {
   return formatByteRate(bytesPerSecond, '暂无采样')
 }
 
-function formatMetric(value: number | null, measure: DiskMeasure, idle = false) {
+export function formatTelemetryValue(value: number | null, measure: DiskMeasure, idle = false) {
   if (measure === 'throughput') return formatRate(value)
   if (value === null) return idle ? '无 I/O' : '暂无有效采样'
   return formatQuantity(

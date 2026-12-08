@@ -1,5 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { installTelemetryFixture, telemetryFixture } from './telemetry-fixture'
+
+test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 
 async function choose(page: Page, name: string, label: string) {
   await page
@@ -7,6 +9,28 @@ async function choose(page: Page, name: string, label: string) {
     .locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]')
     .click()
   await page.getByRole('option', { name: label, exact: true }).click()
+}
+
+async function checkTextContrast(card: Locator, selectors: string[]) {
+  const contrast = await card.evaluate((element, textSelectors) => {
+    const context = document.createElement('canvas').getContext('2d')!
+    const luminance = (color: string) => {
+      context.clearRect(0, 0, 1, 1)
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      const linear = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), (byte) => {
+        const channel = byte / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
+    }
+    const background = luminance(getComputedStyle(element).backgroundColor)
+    return textSelectors.map((selector) => {
+      const foreground = luminance(getComputedStyle(element.querySelector(selector)!).color)
+      return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+    })
+  }, selectors)
+  expect(contrast.every((value) => value >= 4.5)).toBe(true)
 }
 
 for (const width of [320, 1045, 1440, 1920]) {
@@ -69,27 +93,7 @@ for (const width of [320, 1045, 1440, 1920]) {
       await expect(cpu.locator('svg path')).toHaveCount(2)
       await expect(cpu).toContainText('42.5%')
       await expect(cpu).toContainText('占用较高')
-      const contrast = await cpu.evaluate((card) => {
-        const context = document.createElement('canvas').getContext('2d')!
-        const luminance = (color: string) => {
-          context.clearRect(0, 0, 1, 1)
-          context.fillStyle = color
-          context.fillRect(0, 0, 1, 1)
-          const linear = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), (byte) => {
-            const channel = byte / 255
-            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-          })
-          return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
-        }
-        const background = luminance(getComputedStyle(card).backgroundColor)
-        return ['.usage-card__value strong', '.usage-card__status'].map((selector) => {
-          const foreground = luminance(getComputedStyle(card.querySelector(selector)!).color)
-          return (
-            (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
-          )
-        })
-      })
-      expect(contrast.every((value) => value >= 4.5)).toBe(true)
+      await checkTextContrast(cpu, ['.usage-card__value strong', '.usage-card__status'])
       const memory = page.getByRole('article', { name: '内存使用率', exact: true })
       await expect(memory).toContainText('采样已过期')
       await expect(memory.locator('.usage-card__value')).toHaveText('—')
@@ -176,7 +180,60 @@ for (const state of ['fresh', 'idle', 'expired'] as const) {
   })
 }
 
-for (const width of [320, 1045, 1440]) {
+test('live telemetry keeps historical traces while current readings are unavailable', async ({
+  page,
+}) => {
+  await installTelemetryFixture(page)
+  let unavailable = false
+  let holdRetry = false
+  let retryStarted = false
+  let completeRetry!: () => void
+  const retry = new Promise<void>((resolve) => {
+    completeRetry = resolve
+  })
+  await page.route('**/api/v1/overview', async (route) => {
+    if (holdRetry) {
+      retryStarted = true
+      await retry
+    }
+    await route.fulfill(
+      unavailable
+        ? { status: 503, json: { title: 'Unavailable' } }
+        : {
+            json: {
+              scope: 'Administrator',
+              sampledAtUtc: new Date().toISOString(),
+              platformStatus: 'Degraded',
+              portals: [],
+              agent: { available: false, dockerAvailable: false, status: 'Offline' },
+              host: null,
+              resources: [],
+              metrics: [],
+              applications: [],
+              catalogIsStale: false,
+            },
+          },
+    )
+  })
+  await page.goto('/')
+  const panel = page.locator('#monitoring')
+  const rate = panel.locator('.telemetry-stat').first()
+  await expect(rate.locator('strong')).toHaveText('Agent 离线')
+  await expect(rate.getByRole('img', { name: /当前下行趋势，实时 · 6 分钟/ })).toBeVisible()
+  await expect(rate.getByText('窗口峰值', { exact: true })).toBeVisible()
+  unavailable = true
+  await expect(rate.locator('strong')).toHaveText('刷新失败', { timeout: 12000 })
+  await expect(rate.locator('svg path').first()).toBeVisible()
+  holdRetry = true
+  try {
+    await expect.poll(() => retryStarted, { timeout: 12000 }).toBe(true)
+    await expect(rate.locator('strong')).toHaveText('刷新失败')
+  } finally {
+    completeRetry()
+  }
+})
+
+for (const width of [320, 1045, 1440, 1920]) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`${width}px ${colorScheme}: history/disk controls and chart fit`, async ({ page }) => {
       const errors: string[] = []
@@ -188,6 +245,16 @@ for (const width of [320, 1045, 1440]) {
       const panel = page.locator('#monitoring')
       await expect(panel.getByRole('heading', { name: '实时监控' })).toBeVisible()
       await expect(panel.locator('.telemetry-chart')).toHaveAttribute('aria-label', /单位 MiB\/s/)
+      const downstream = panel.locator('.telemetry-stat').first()
+      await expect(downstream.locator('svg')).toBeVisible()
+      expect(await downstream.locator('svg path').count()).toBeGreaterThan(1)
+      await expect(downstream.getByText('窗口峰值', { exact: true })).toBeVisible()
+      await checkTextContrast(downstream, [
+        '.telemetry-stat__heading',
+        '.telemetry-stat__main strong',
+        '.telemetry-stat__peak dt',
+        '.telemetry-stat__peak dd',
+      ])
       await panel.getByText('磁盘 IO', { exact: true }).click()
       for (const [label, axis] of [
         ['1 小时', '1 小时前'],
@@ -206,6 +273,8 @@ for (const width of [320, 1045, 1440]) {
       await expect(panel.locator('.telemetry-chart')).toHaveAttribute('aria-label', /单位 ms/)
       await choose(page, '监控设备', 'nvme0n1')
       await expect(panel.locator('.telemetry-stat').first()).toContainText('ms')
+      await expect(panel.locator('.telemetry-stat').first()).toContainText('时间桶均值峰值')
+      await expect(panel.getByRole('img', { name: /末端读取均值趋势，7 天/ })).toBeVisible()
       await panel.scrollIntoViewIfNeeded()
       const bounds = await panel
         .locator('.monitoring-toolbar > *, .telemetry-chart, .telemetry-summary')

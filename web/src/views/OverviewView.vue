@@ -19,12 +19,14 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import TelemetryChart from '@/components/overview/TelemetryChart.vue'
+import TelemetrySparkline from '@/components/overview/TelemetrySparkline.vue'
 import UsageMetricCard from '@/components/overview/UsageMetricCard.vue'
 import { copyText } from '@/services/clipboard'
 import {
   createEmptyWorkstationOverview,
   createOverviewUsageHistory,
   fetchWorkstationOverview,
+  formatTelemetryValue,
   type ContainerState,
   type RecommendedApplication,
   type ResourceKey,
@@ -108,6 +110,37 @@ const activeFilter = computed(
     activeTelemetry.value.filters.find((item) => item.value === selectedTelemetryFilter.value) ??
     activeTelemetry.value.filters[0]!,
 )
+const monitoringStats = computed(() => {
+  const unit = activeTelemetry.value.unit
+  const measure = unit === 'MiB/s' ? 'throughput' : unit === 'IOPS' ? 'iops' : 'latency'
+  return activeFilter.value.stats.map((stat, index) => {
+    const trend = activeFilter.value.series[index]?.values
+    const peak =
+      trend?.reduce<number | null>(
+        (highest, value) => (value === null ? highest : Math.max(highest ?? value, value)),
+        null,
+      ) ?? null
+    let unavailable = ''
+    if (trend && monitorWindow.value === 'live') {
+      if (loadError.value) unavailable = '刷新失败'
+      else if (!snapshot.value.agentAvailable) unavailable = 'Agent 离线'
+    }
+    return {
+      ...stat,
+      value: unavailable || stat.value,
+      sampleBucketUtc: unavailable ? undefined : stat.sampleBucketUtc,
+      trend,
+      peak,
+      peakText:
+        peak === null
+          ? ''
+          : formatTelemetryValue(peak * (unit === 'MiB/s' ? 1024 ** 2 : 1), measure),
+    }
+  })
+})
+const monitoringScale = computed(() =>
+  Math.max(0, ...monitoringStats.value.map((stat) => stat.peak ?? 0)),
+)
 const hasLiveUsage = computed(
   () => !loadError.value && snapshot.value.usage.some((metric) => metric.status === 'live'),
 )
@@ -120,14 +153,16 @@ async function loadOverview() {
   const controller = request
   const timeout = window.setTimeout(() => controller.abort(), 30_000)
   loading.value = snapshot.value.sampledAtUtc === ''
-  loadError.value = ''
   try {
     const value = await fetchWorkstationOverview(telemetryHistory, controller.signal, {
       window: monitorWindow.value,
       diskMeasure: diskMeasure.value,
       usageHistory,
     })
-    if (current === generation) snapshot.value = value
+    if (current === generation) {
+      snapshot.value = value
+      loadError.value = ''
+    }
   } catch (reason) {
     if (current !== generation) return
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
@@ -165,6 +200,7 @@ watch(
     telemetryHistory.clear()
     usageHistory.clear()
     snapshot.value = createEmptyWorkstationOverview()
+    loadError.value = ''
     networkFilter.value = 'all'
     diskFilter.value = 'all'
     if (authSession.authenticated.value) void loadOverview()
@@ -415,7 +451,7 @@ onBeforeUnmount(() => {
 
           <div class="telemetry-summary">
             <div
-              v-for="stat in activeFilter.stats"
+              v-for="stat in monitoringStats"
               :key="stat.label"
               class="telemetry-stat"
               :class="`telemetry-stat--${stat.tone}`"
@@ -425,8 +461,21 @@ onBeforeUnmount(() => {
                   : undefined
               "
             >
-              <span>{{ stat.label }}</span>
-              <strong>{{ stat.value }}</strong>
+              <span class="telemetry-stat__heading">{{ stat.label }}</span>
+              <div class="telemetry-stat__main">
+                <strong>{{ stat.value }}</strong>
+                <TelemetrySparkline
+                  v-if="stat.trend && stat.peak !== null"
+                  class="telemetry-stat__trend"
+                  :values="stat.trend"
+                  :scale-max="monitoringScale"
+                  :label="`${stat.label}趋势，${telemetryWindowLabels[monitorWindow]}，缺失采样留空`"
+                />
+              </div>
+              <dl v-if="stat.peakText" class="telemetry-stat__peak">
+                <dt>{{ monitorWindow === 'live' ? '窗口峰值' : '时间桶均值峰值' }}</dt>
+                <dd>{{ stat.peakText }}</dd>
+              </dl>
             </div>
             <div class="telemetry-legend" aria-label="图例">
               <span v-for="item in activeFilter.series" :key="item.name">
@@ -906,15 +955,15 @@ onBeforeUnmount(() => {
 }
 
 .telemetry-summary {
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 166px), 1fr));
+  gap: 8px;
   padding: 18px 22px 4px;
 }
 
 .telemetry-stat {
   --stat-color: var(--el-color-info);
-  min-width: 124px;
+  min-width: 0;
   padding: 9px 11px;
   border: 1px solid color-mix(in srgb, var(--stat-color) 20%, var(--el-border-color-lighter));
   border-radius: 9px;
@@ -933,29 +982,58 @@ onBeforeUnmount(() => {
   --stat-color: var(--el-color-warning);
 }
 
-.telemetry-stat span,
-.telemetry-stat strong {
-  display: block;
-}
-
-.telemetry-stat span {
-  color: var(--el-text-color-secondary);
+.telemetry-stat__heading,
+.telemetry-stat__peak dt {
+  color: var(--el-text-color-regular);
   font-size: 12px;
 }
 
-.telemetry-stat strong {
-  margin-top: 3px;
-  color: var(--stat-color);
-  font-size: 13px;
+.telemetry-stat__main,
+.telemetry-stat__peak {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.telemetry-stat__main {
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.telemetry-stat__main strong {
+  color: var(--el-text-color-primary);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.telemetry-stat__trend {
+  flex: 0 1 76px;
+  width: 76px;
+  max-width: 100%;
+  height: 28px;
+  color: var(--el-text-color-regular);
+}
+
+.telemetry-stat__peak {
+  margin: 4px 0 0;
+}
+
+.telemetry-stat__peak dd {
+  margin: 0;
+  color: var(--el-text-color-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .telemetry-legend {
   display: flex;
-  flex: 1;
+  grid-column: 1 / -1;
   align-items: center;
   justify-content: flex-end;
   gap: 14px;
-  color: var(--el-text-color-secondary);
+  color: var(--el-text-color-regular);
   font-size: 12px;
 }
 
@@ -1278,12 +1356,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1040px) {
-  .telemetry-summary {
-    flex-wrap: wrap;
-  }
-
   .telemetry-legend {
-    min-width: 100%;
     justify-content: flex-start;
     padding: 4px 2px;
   }
@@ -1308,11 +1381,6 @@ onBeforeUnmount(() => {
 
   .monitoring-filter {
     width: 100%;
-  }
-
-  .telemetry-stat {
-    min-width: calc(50% - 5px);
-    flex: 1;
   }
 
   .application-grid {
@@ -1341,10 +1409,6 @@ onBeforeUnmount(() => {
 
   .resource-card {
     min-height: 126px;
-  }
-
-  .telemetry-stat {
-    min-width: 100%;
   }
 }
 

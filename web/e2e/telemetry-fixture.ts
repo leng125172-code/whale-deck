@@ -53,6 +53,17 @@ export async function installTelemetryFixture(page: Page) {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/auth/me')) {
+      return route.fulfill({
+        json: {
+          subject: 'telemetry-fixture',
+          name: 'Telemetry fixture',
+          groups: [],
+          isAdministrator: true,
+          permissionExpiresAtUtc: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        },
+      })
+    }
     const history = telemetryFixture('live')
     const current = history.map((series) => ({
       ...series.points[series.points.length - 1],
