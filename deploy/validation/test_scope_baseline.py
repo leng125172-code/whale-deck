@@ -31,6 +31,10 @@ def task_rows(text):
     return rows
 
 
+def table_ids(text, pattern):
+    return re.findall(rf'^\| ({pattern}) \|', text, re.MULTILINE)
+
+
 class SingleWorkstationScopeTests(unittest.TestCase):
     def setUp(self):
         self.goal = (ROOT / 'docs/GOAL_P0_P5.md').read_text(encoding='utf-8')
@@ -94,6 +98,37 @@ class SingleWorkstationScopeTests(unittest.TestCase):
     def test_task_table_parser_rejects_silent_extra_columns(self):
         with self.assertRaisesRegex(ValueError, 'SCOPE_TASK_ROW_COLUMNS'):
             task_rows('| P0-01 | title | state | evidence | extra |')
+
+
+class TavernScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.docs = ROOT / 'docs'
+        self.ledger = (self.docs / 'AI_TAVERN_ACCEPTANCE.md').read_text(encoding='utf-8')
+
+    def test_ledger_preserves_all_core_and_installable_extension_ids(self):
+        inventory = (self.docs / 'research/SILLYTAVERN_FEATURE_INVENTORY.md').read_text(encoding='utf-8')
+        core = re.findall(r'^- (ST-[A-Z]+-\d{2})[：:]', inventory, re.MULTILINE)
+        extensions = table_ids(inventory, r'ST-ADDON-\d{2}')
+        expected = core + extensions
+
+        self.assertEqual(206, len(core))
+        self.assertEqual(66, len(extensions))
+        self.assertEqual(272, len(set(expected)))
+        self.assertCountEqual(expected, table_ids(self.ledger, r'ST-[A-Z]+-\d{2}'))
+
+    def test_ledger_preserves_pet_parents_and_separate_provider_and_live2d_ids(self):
+        sections = (
+            ('AI_TAVERN_MASCOT.md', r'PET-[A-Z]+-\d{2}', 6),
+            ('AI_PROVIDERS_LIVE2D.md', r'AI-PROVIDER-\d{3}', 8),
+            ('AI_PROVIDERS_LIVE2D.md', r'PET-L2D-\d{3}', 8),
+        )
+        for document, pattern, count in sections:
+            with self.subTest(document=document, pattern=pattern):
+                source = (self.docs / document).read_text(encoding='utf-8')
+                expected = table_ids(source, pattern)
+                self.assertEqual(count, len(expected))
+                self.assertEqual(count, len(set(expected)))
+                self.assertCountEqual(expected, table_ids(self.ledger, pattern))
 
 
 if __name__ == '__main__': unittest.main()
