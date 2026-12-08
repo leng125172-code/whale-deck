@@ -182,6 +182,12 @@ Whale Deck `5b581470` 和数据库平台 `5b7ffaf3` 的归档独立校验 732 �
 
 Chub、RisuRealm、Pygmalion 和 Perchance 再次成功导入并导出。AI Character Cards 此轮返回 HTTP 429，页面显示限流提示，确认没有保存残缺角色。三个账号的角色隔离、组外拒绝及撤权均复验。来宾正常关机，回执以 `release-b963cf47-installed-tavern-notes` 开头。
 
+### 私有角色库分类
+
+`69f1f183` 与数据库平台 `5b7ffaf3` 的离线归档独立校验 732 个文件。无桌面来宾升级后，11 个容器和 Host Agent 就绪。真实 Authentik 账号在浏览器保存私有标签和收藏，按名称搜索及降序排列，再叠加仅收藏及排除标签。确认未提交的角色正文仍在编辑器内，角色库标签保持私有，JSON 角色卡携带原有内嵌标签。
+
+五个社区来源均完成导入及重新导出。Chub 首次返回 HTTP 502，重试后成功。真实 Authentik 账号复验私有角色隔离、传输授权、组外拒绝及撤权。来宾正常关机，回执以 `release-69f1f183-installed-tavern-library` 开头。
+
 ### 私有角色头像上传
 
 Whale Deck `6b8a2716` 的归档独立校验 732 个文件。在无桌面 Ubuntu 26.04 来宾离线升级后，11 个容器及 Host Agent 就绪。真实 Authentik 用户从角色页上传约 1.37 MiB 的 PNG，经过宿主维护入口与网关后成功显示 800×600 的头像。读取应答携带 `no-store`，保留验证后的图像数据，未保存的角色描述仍在编辑框中。
