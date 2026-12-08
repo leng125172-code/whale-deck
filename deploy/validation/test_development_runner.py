@@ -550,6 +550,29 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(runner.valid_output_log(log | {'limited': False}))
         self.assertFalse(runner.valid_output_log(log | {'items': [log['items'][0] | {'message': 'raw detail'}]}))
 
+    def test_postgres_dependency_is_pinned_to_the_versioned_environment_and_shared_budget(self):
+        version = json.loads(self.request['environment'])
+        version.update(version=2, services=[{
+            'key': 'postgres', 'version': '18.6', 'image': 'docker.io/library/postgres@sha256:' + 'd' * 64,
+        }])
+
+        def request(environment):
+            raw = json.dumps(environment, separators=(',', ':'))
+            return self.request | {'environment': raw, 'storage': self.request['storage'] | {
+                'environmentSha256': hashlib.sha256(raw.encode()).hexdigest()},
+                'argv': runner.REPORT_COMMANDS['node'][0], 'workspaceServices': True, 'memoryMiB': 512}
+
+        bound = request(version)
+        self.binding(bound)
+        with self.assertRaisesRegex(runner.RunError, 'ENVIRONMENT_INVALID'):
+            self.binding({key: value for key, value in bound.items() if key != 'workspaceServices'})
+        with self.assertRaisesRegex(runner.RunError, 'ENVIRONMENT_INVALID'):
+            self.binding(bound | {'memoryMiB': 256})
+        with self.assertRaisesRegex(runner.RunError, 'ENVIRONMENT_INVALID'):
+            self.binding(request(version | {'services': [version['services'][0] | {'image': self.image}]}))
+        with self.assertRaisesRegex(runner.RunError, 'DELEGATION_UNAVAILABLE'):
+            runner.start(self.driver, isolation, rootfs, None, bound)
+
     def test_environment_and_process_rejections(self):
         with self.assertRaisesRegex(runner.RunError, 'ENVIRONMENT_CHANGED'):
             self.binding(self.request | {'environment': self.request['environment'] + ' '})

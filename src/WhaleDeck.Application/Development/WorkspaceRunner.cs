@@ -50,7 +50,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 
 public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
     bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false, bool PythonTests = false,
-    bool ResourceTimeline = false, bool IsolatedParallel = false, bool LiveOutput = false);
+    bool ResourceTimeline = false, bool IsolatedParallel = false, bool LiveOutput = false, bool PostgresService = false);
 
 public interface IWorkspaceRunnerGateway
 {

@@ -17,6 +17,7 @@ import {
   workspaceError,
   workspacePath,
   workspaceTemplateLabel,
+  workspaceServiceLabel,
   type RunInput,
   type StoragePlan,
   type Workspace,
@@ -594,6 +595,13 @@ function cancel(run: WorkspaceRun) {
           <dd v-for="pin in workspace.environment.runtimes" :key="pin.key">
             {{ pin.key }} {{ pin.version }}<br /><code>{{ pin.image }}</code>
           </dd>
+          <template v-if="workspace.environment.services?.length">
+            <dt>测试服务</dt>
+            <dd v-for="service in workspace.environment.services" :key="service.key">
+              {{ workspaceServiceLabel(service.key) }} {{ service.version }}<br />
+              <code>{{ service.image }}</code>
+            </dd>
+          </template>
         </dl>
         <div v-if="owned" class="workspace-actions">
           <el-button

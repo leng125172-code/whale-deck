@@ -96,6 +96,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         var features = runner is null ? default : await runner.GetFeaturesAsync(input, token);
         if (input.Runtime == "python" && !features.PythonTests)
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
+        if (workspace.Environment.Services is not null && !(features.SharedBudget && features.PostgresService))
+            throw new InvalidOperationException("WORKSPACE_RUN_AGENT_POSTGRES_REQUIRED");
         return features;
     }
 

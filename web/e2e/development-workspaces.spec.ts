@@ -65,6 +65,7 @@ async function fixture(page: Page, developer = true) {
     badDigest: false,
     registered: false,
     templateVersion: '',
+    withPostgres: false,
     refreshedTemplateVersion: '',
     registrationKeys: [] as string[],
     allocated: false,
@@ -130,6 +131,7 @@ async function fixture(page: Page, developer = true) {
       ? { runtime: 'code-server', task: 'ide' }
       : { runtime: testRuntime().key, task: 'test' }
   const budget = { cpuMillis: 500, memoryMiB: 512, diskMiB: 1024 }
+  const postgres = { key: 'postgres', version: '18.6', image: 'postgres@sha256:' + planDigest }
   const workspace = () => ({
     id,
     slug: 'browser-space',
@@ -141,7 +143,8 @@ async function fixture(page: Page, developer = true) {
     lifecycleVersion: state.lifecycleVersion,
     budget,
     environment: {
-      version: 1,
+      version: state.withPostgres ? 2 : 1,
+      ...(state.withPostgres && { services: [postgres] }),
       runtimes: state.ideRuntime
         ? [
             {
@@ -226,6 +229,7 @@ async function fixture(page: Page, developer = true) {
                 key: 'dotnet-vue',
                 manifestSha256: state.templateVersion,
                 runtimes: templateRuntimes,
+                ...(state.withPostgres && { services: [postgres] }),
                 budget,
               },
             ],
@@ -1009,6 +1013,7 @@ test('requires reviewing the current environment template after its version chan
 }, info) => {
   const state = await fixture(page)
   state.templateVersion = 'c'.repeat(64)
+  state.withPostgres = true
   state.refreshedTemplateVersion = 'd'.repeat(64)
   await page.goto(workspacePath + '/new')
   const slug = page.getByRole('textbox', { name: '空间标识' })
@@ -1019,6 +1024,7 @@ test('requires reviewing the current environment template after its version chan
   await page.getByRole('option', { name: 'C# + Vue', exact: true }).click()
   await expect(page.getByRole('checkbox', { name: 'node 22' })).toBeChecked()
   await expect(page.getByRole('checkbox', { name: 'dotnet 10.0.402' })).toBeChecked()
+  await expect(page.getByText('PostgreSQL 18.6 测试服务')).toBeVisible()
   await expect(page.getByRole('spinbutton', { name: '内存（MiB）' })).toBeDisabled()
   await expect(page.getByText('c'.repeat(64), { exact: true })).toBeVisible()
   await submit.click()
@@ -1037,6 +1043,8 @@ test('requires reviewing the current environment template after its version chan
   await submit.click()
   await expect(page.getByText('登记模板', { exact: true })).toBeVisible()
   await expect(page.getByText('d'.repeat(64), { exact: true })).toBeVisible()
+  await expect(page.getByText('测试服务', { exact: true })).toBeVisible()
+  await expect(page.getByText('postgres@sha256:' + planDigest, { exact: true })).toBeVisible()
   expect(new Set(state.registrationKeys).size).toBe(2)
 })
 

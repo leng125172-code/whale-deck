@@ -169,7 +169,7 @@ def enforce_staging_quota():
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
     expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
     for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations', 'captureStackFrames',
-                   'captureDependencyLocks', 'captureResourceTimeline', 'captureOutput'):
+                   'captureDependencyLocks', 'captureResourceTimeline', 'captureOutput', 'workspaceServices'):
         if option in request:
             expected.add(option)
             if request[option] is not True:
@@ -192,8 +192,16 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if hashlib.sha256(raw.encode('ascii')).hexdigest() != request['storage']['environmentSha256']:
         refuse('ENVIRONMENT_CHANGED')
     environment = rootfs.decode(raw)
-    if set(environment) != {'version', 'runtimes'} or type(environment['version']) is not int or environment['version'] != 1:
+    services_enabled = request.get('workspaceServices', False)
+    version = 2 if services_enabled else 1
+    keys = {'version', 'runtimes', 'services'} if services_enabled else {'version', 'runtimes'}
+    if set(environment) != keys or type(environment['version']) is not int or environment['version'] != version:
         refuse('ENVIRONMENT_INVALID')
+    if services_enabled:
+        services = environment['services']
+        if (not isinstance(services, list) or len(services) != 1 or
+                not valid_postgres_service(services[0], rootfs) or request['cpuMillis'] < 500 or request['memoryMiB'] < 512):
+            refuse('ENVIRONMENT_INVALID')
     runtimes = environment['runtimes']
     if not isinstance(runtimes, list) or not 1 <= len(runtimes) <= 4:
         refuse('ENVIRONMENT_INVALID')
@@ -224,8 +232,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
         refuse('REQUEST_INVALID')
     if selected == 'python' and report_spec(request) is None:
         refuse('REQUEST_INVALID')
-    if (request.get('captureSource') or request.get('captureDiagnostics') or request.get('parallelSlot')) and (
-            report_spec(request) is None) and (
+    if (request.get('captureSource') or request.get('captureDiagnostics') or request.get('parallelSlot')
+            or services_enabled and selected != 'code-server') and report_spec(request) is None and (
             selected != 'dotnet' or request['argv'] != ['/usr/share/dotnet/dotnet', 'build']):
         refuse('REQUEST_INVALID')
     if selected == 'code-server' and (ide is None or request['argv'] != ide.ARGV or
@@ -233,6 +241,16 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
         refuse('IDE_PIN_INVALID')
     fingerprint = hashlib.sha256(rootfs.canonical(request)).hexdigest()
     return pins[selected], {'runId': run_id, 'requestSha256': fingerprint}
+
+
+def valid_postgres_service(service, rootfs):
+    if (not isinstance(service, dict) or set(service) != {'key', 'version', 'image'} or service['key'] != 'postgres'
+            or not isinstance(service['version'], str) or not re.fullmatch(r'18\.[0-9]{1,3}', service['version'])
+            or not isinstance(service['image'], str)
+            or not re.fullmatch(r'(?:docker\.io/library/)?postgres@sha256:[a-f0-9]{64}', service['image'])):
+        return False
+    rootfs.reference_digest(service['image'])
+    return True
 
 
 def workspace_directory(driver, rootfs, payload, name, proof):
@@ -1449,6 +1467,38 @@ def run_slot(request):
     return 'ide' if request['runtime'] == 'code-server' else 'task'
 
 
+@contextlib.contextmanager
+def postgres_dependency(driver, isolation, rootfs, unpacker, namespace, bundle, cache, proof,
+                        service, parent, run_id, config):
+    postgres = load('whaledeck-development-runner-postgres.py')
+    with contextlib.ExitStack() as stack:
+        service_bundle = workspace_directory(driver, rootfs, bundle, 'postgres-container', proof)
+        stack.callback(os.close, service_bundle)
+        data = workspace_directory(driver, rootfs, bundle, 'postgres-data', proof)
+        stack.callback(os.close, data)
+        work = workspace_directory(driver, rootfs, data, 'work', proof)
+        stack.callback(os.close, work)
+        sockets = workspace_directory(driver, rootfs, work, 'socket', proof)
+        stack.callback(os.close, sockets)
+        os.fchown(work, postgres.UID, postgres.UID)
+        os.fchown(sockets, postgres.UID, postgres.UID)
+        os.fchmod(sockets, 0o755)
+
+        image = service['image']
+        digest = rootfs.reference_digest(image)[7:]
+        with driver.opened(cache, digest, DIRECTORY) as source:
+            rootfs.materialize(driver.files, source, service_bundle, image, lambda fd, staged, output:
+                unpacker.unpack(driver.files, rootfs, isolation, fd, staged, output, cgroup_parent=parent))
+        with namespace.project(data, service_bundle, os.fstat(data).st_ino) as projected:
+            try:
+                with postgres.launch(isolation, rootfs, driver.files, service_bundle, projected, image,
+                                     parent, sockets, run_id):
+                    postgres.mount_client(config, sockets)
+                    yield
+            except postgres.ServiceError as error:
+                refuse(str(error))
+
+
 def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, control=None, ide=None):
     image, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
     ide_digest = rootfs.reference_digest(image) if ide is not None else None
@@ -1457,7 +1507,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     slot = run_slot(request)
     shared = cgroup_parent is not None and control.shared_budget(driver, cgroup_parent, request, slot=slot, refuse=refuse)
     parallel = 'parallelSlot' in request
-    if parallel and not shared:
+    if (parallel or request.get('workspaceServices')) and not shared:
         refuse('DELEGATION_UNAVAILABLE')
     spec = report_spec(request)
     capture_source = request.get('captureSource', False)
@@ -1465,6 +1515,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     capture_locations = request.get('captureDiagnosticLocations', False)
     capture_stack_frames = request.get('captureStackFrames', False)
     options = observation_options(request)
+    postgres_service = (rootfs.decode(request['environment'])['services'][0]
+                        if request.get('workspaceServices') and ide is None else None)
     source_reader = (load('whaledeck-development-source.py')
                      if parallel or capture_source or capture_locations or capture_stack_frames else None)
     run_id = binding['runId']
@@ -1546,6 +1598,9 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                                                capture_resource_timeline=options['capture_resource_timeline'],
                                                capture_output=request.get('captureOutput', False))
             with contextlib.ExitStack() as execution:
+                if postgres_service is not None:
+                    execution.enter_context(postgres_dependency(driver, isolation, rootfs, unpacker, namespace, bundle,
+                                                                  cache, proof, postgres_service, cgroup_parent, run_id, config))
                 readiness = None
                 if ide is not None:
                     readiness = execution.enter_context(ide.stage(proof['workspaceId'], run_id, RUN_UID))

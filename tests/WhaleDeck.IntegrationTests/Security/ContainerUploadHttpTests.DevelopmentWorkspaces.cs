@@ -239,7 +239,7 @@ public sealed partial class ContainerUploadHttpTests
     {
         const string path = "/api/v1/development/workspaces";
         var directory = new WorkspaceReportHttpFixture();
-        Task<Fixture> Start(string nodeVersion, char imageDigit)
+        Task<Fixture> Start(string nodeVersion, char imageDigit, char postgresDigestDigit = 'd')
         {
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -252,6 +252,9 @@ public sealed partial class ContainerUploadHttpTests
                 ["DevelopmentWorkspaces:Runtimes:dotnet:Image"] = "mcr.microsoft.com/dotnet/sdk@sha256:" + new string('a', 64),
                 ["DevelopmentWorkspaces:Runtimes:node:Version"] = nodeVersion,
                 ["DevelopmentWorkspaces:Runtimes:node:Image"] = "docker.io/library/node@sha256:" + new string(imageDigit, 64),
+                ["DevelopmentWorkspaces:Postgres:Version"] = "18.6",
+                ["DevelopmentWorkspaces:Postgres:Image"] = "docker.io/library/postgres@sha256:" + new string(postgresDigestDigit, 64),
+                ["DevelopmentWorkspaces:Templates:qa-combination:WithPostgres"] = "true",
                 ["DevelopmentWorkspaces:Templates:qa-combination:Runtimes:0"] = "node",
                 ["DevelopmentWorkspaces:Templates:qa-combination:Runtimes:1"] = "dotnet",
                 ["DevelopmentWorkspaces:Templates:qa-combination:Budget:CpuMillis"] = "700",
@@ -280,10 +283,13 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         var token = await Csrf(developer);
         var catalog = (await developer.GetFromJsonAsync<WorkspaceCatalog>(path + "/catalog"))!;
-        Assert.Contains(catalog.Templates, template => template.Key == "dotnet-vue");
+        Assert.Null(Assert.Single(catalog.Templates, template => template.Key == "dotnet-vue").Services);
         Assert.DoesNotContain(catalog.Templates, template => template.Key == "python");
         var template = Assert.Single(catalog.Templates, value => value.Key == "qa-combination");
         Assert.Equal(new(700, 768, 1024), template.Budget);
+        var postgres = Assert.Single(template.Services!);
+        Assert.Equal(new WorkspaceRuntimeSpec("postgres", "18.6", "docker.io/library/postgres@sha256:" + new string('d', 64)),
+            postgres);
         Assert.Collection(template.Runtimes, runtime => Assert.Equal("dotnet", runtime.Key), runtime => Assert.Equal("node", runtime.Key));
         var command = new WorkspaceRegistrationCommand("template-first", "qa-workspace-root", ["node", "dotnet"], template.Budget)
         {
@@ -304,6 +310,8 @@ public sealed partial class ContainerUploadHttpTests
         using var replay = Assert.Single(requests, response => response.StatusCode == HttpStatusCode.OK);
         var original = (await created.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace;
         Assert.Equal(command.Template, original.Template);
+        Assert.Equal(2, original.Environment.Version);
+        Assert.Equal(postgres, Assert.Single(original.Environment.Services!));
         Assert.Equal(original.Id, (await replay.Content.ReadFromJsonAsync<WorkspaceRegistrationReceipt>())!.Workspace.Id);
         using (var matching = await Register(developer, token, command with { Slug = "template-copy" }, Guid.NewGuid()))
         {
@@ -324,6 +332,7 @@ public sealed partial class ContainerUploadHttpTests
         var persisted = (await restarted.GetFromJsonAsync<WorkspaceDefinition>($"{path}/{original.Id:D}"))!;
         Assert.Equal(original.Template, persisted.Template);
         Assert.Equal(original.Environment.Runtimes, persisted.Environment.Runtimes);
+        Assert.Equal(postgres, Assert.Single(persisted.Environment.Services!));
         Assert.Equal(original.EnvironmentSha256, persisted.EnvironmentSha256);
         using (var savedReply = await Register(restarted, restartedToken, command, key))
         {
@@ -343,11 +352,21 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Equal(refreshed.Template, currentWorkspace.Template);
             Assert.Equal(newTemplate.Runtimes, currentWorkspace.Environment.Runtimes);
         }
+        await using var changedService = await Start("24.16.0", 'c', 'e');
+        using var withUpdatedService = await changedService.Client("developer-subject", false);
+        var updatedServiceCatalog = (await withUpdatedService.GetFromJsonAsync<WorkspaceCatalog>(path + "/catalog"))!;
+        var sameTools = Assert.Single(updatedServiceCatalog.Templates, value => value.Key == template.Key);
+        Assert.Equal(newTemplate.Runtimes, sameTools.Runtimes);
+        Assert.NotEqual(newTemplate.ManifestSha256, sameTools.ManifestSha256);
+        Assert.EndsWith(new string('e', 64), Assert.Single(sameTools.Services!).Image);
+        var saved = (await withUpdatedService.GetFromJsonAsync<WorkspaceDefinition>($"{path}/{original.Id:D}"))!;
+        Assert.Equal(postgres, Assert.Single(saved.Environment.Services!));
         await using var db = new PlatformDbContext(options);
         Assert.Single(await db.DevelopmentWorkspaces.Where(row => row.Id == original.Id && row.TemplateSha256 == template.ManifestSha256).ToArrayAsync());
         Assert.Equal(1, await db.AuditEvents.CountAsync(row => row.TargetId == original.Id.ToString("D") && row.Action == "development.workspace.register"));
         Assert.False(await db.DevelopmentWorkspaces.AnyAsync(row => row.Slug == "template-stale"));
         Console.WriteLine("INBOX_PHASE=development-workspace-templates-real-http-postgres-catalog-drift-replay");
+        Console.WriteLine("INBOX_PHASE=development-workspace-postgres-service-pin-real-http-postgres-drift");
 
         static async Task Code(HttpResponseMessage response, string expected)
         {

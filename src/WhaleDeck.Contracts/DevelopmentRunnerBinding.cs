@@ -31,6 +31,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint LiveResourcesProtocolMinor = 95;
     public const uint IsolatedParallelProtocolMinor = 96;
     public const uint LiveOutputProtocolMinor = 97;
+    public const uint PostgresServiceProtocolMinor = 98;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -52,6 +53,7 @@ public static partial class DevelopmentRunnerBinding
     public const string LiveResourcesCapability = "development.run.live-resources";
     public const string IsolatedParallelCapability = "development.run.isolated-parallel";
     public const string LiveOutputCapability = "development.run.live-output";
+    public const string PostgresServiceCapability = "development.run.postgres-service";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -170,6 +172,9 @@ public static partial class DevelopmentRunnerBinding
         IsSupported(value, Reclaim) && value.ProtocolMinor >= SharedBudgetProtocolMinor &&
         value.Capabilities.Contains(SharedBudgetCapability);
 
+    public static bool SupportsPostgresService(CapabilitiesResponse value) => SupportsSharedBudget(value) &&
+        value.ProtocolMinor >= PostgresServiceProtocolMinor && value.Capabilities.Contains(PostgresServiceCapability);
+
     public static bool SupportsLiveOutput(CapabilitiesResponse value) => SupportsLiveResources(value) && SupportsSharedBudget(value) &&
         value.ProtocolMinor >= LiveOutputProtocolMinor && value.Capabilities.Contains(LiveOutputCapability);
 
@@ -203,8 +208,10 @@ public static partial class DevelopmentRunnerBinding
             request.CaptureOutput && !request.CaptureResourceTimeline ||
             request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
             request.Runtime == "python" && ReportFormat(request) is null ||
+            request.WorkspaceServices && (request.CpuMillis < 500 || request.MemoryMib < 512) ||
             request.ParallelSlot > 2 ||
-            (request.CaptureSource || request.CaptureDiagnostics || request.ParallelSlot != 0) && ReportFormat(request) is null &&
+            (request.CaptureSource || request.CaptureDiagnostics || request.ParallelSlot != 0 ||
+                request.WorkspaceServices && request.Runtime != "code-server") && ReportFormat(request) is null &&
                 !(request.Runtime == "dotnet" && request.Argv.SequenceEqual(DotnetBuild)))
             return false;
         var executable = request.Argv[0];
@@ -238,7 +245,8 @@ public static partial class DevelopmentRunnerBinding
         captureDependencyLocks = request.CaptureDependencyLocks ? true : (bool?)null,
         captureResourceTimeline = request.CaptureResourceTimeline ? true : (bool?)null,
         parallelSlot = request.ParallelSlot != 0 ? request.ParallelSlot : (uint?)null,
-        captureOutput = request.CaptureOutput ? true : (bool?)null
+        captureOutput = request.CaptureOutput ? true : (bool?)null,
+        workspaceServices = request.WorkspaceServices ? true : (bool?)null
     }, HostRequestJson);
 
     public static string HostInput(WorkspaceTestArtifactRequest request)

@@ -26,7 +26,7 @@ export interface Workspace {
   lifecycleState?: string
   lifecycleVersion?: number
   budget: WorkspaceBudget
-  environment: { version: number; runtimes: RuntimePin[] }
+  environment: { version: number; runtimes: RuntimePin[]; services?: RuntimePin[] }
   environmentSha256: string
   template?: WorkspaceTemplateReference
   ideOrigin?: string | null
@@ -60,6 +60,7 @@ interface WorkspaceTemplateReference {
 }
 interface WorkspaceTemplate extends WorkspaceTemplateReference {
   runtimes: RuntimePin[]
+  services?: RuntimePin[]
   budget: WorkspaceBudget
 }
 export interface WorkspaceRegistration {
@@ -78,6 +79,7 @@ const templateLabels = new Map([
 ])
 
 export const workspaceTemplateLabel = (key: string) => templateLabels.get(key) ?? key
+export const workspaceServiceLabel = (key: string) => (key === 'postgres' ? 'PostgreSQL' : key)
 export interface StoragePlan {
   workspaceId: string
   storageRootId: string
@@ -436,6 +438,8 @@ export function workspaceError(error: unknown) {
       return '步骤或前置依赖无效。请检查循环依赖、重复步骤和缺失的步骤。'
     if (error.problem.code === 'WORKSPACE_PIPELINE_ALREADY_PENDING')
       return '这个空间已有流水线在执行，请等待完成或取消后再提交。'
+    if (error.problem.code === 'WORKSPACE_RUN_AGENT_POSTGRES_REQUIRED')
+      return '当前 Agent 尚未启用此模板需要的 PostgreSQL 测试服务。'
     if (error.problem.code === 'WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE')
       return '当前 Agent 暂不支持隔离并行，可取消勾选后提交串行流水线。'
     if (error.problem.code === 'WORKSPACE_PIPELINE_KEY_CONFLICT')

@@ -9,6 +9,7 @@ import {
   workspaceError,
   workspacePath,
   workspaceTemplateLabel,
+  workspaceServiceLabel,
   type Workspace,
   type WorkspaceCatalog,
   type WorkspaceRegistration,
@@ -249,6 +250,10 @@ const states: Record<string, string> = {
           </el-select>
           <p v-if="selectedTemplate" class="template-version">
             模板版本 <code>{{ selectedTemplate.manifestSha256 }}</code>
+          </p>
+          <p v-for="service in selectedTemplate?.services" :key="service.key">
+            {{ workspaceServiceLabel(service.key) }}
+            {{ service.version }} 测试服务
           </p>
         </el-form-item>
         <el-form-item label="固定运行时">

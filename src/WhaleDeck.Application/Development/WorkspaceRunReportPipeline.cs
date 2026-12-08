@@ -158,12 +158,17 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
         claim.Execution.Command.CaptureDiagnostics ? new(claim.Receipt?.Diagnostics) : null;
 
     public static WorkspaceReportReproduction? Reproduction(WorkspaceRunReportClaim claim) =>
-        WorkspaceRuns.Reproduction(claim.Execution.Run, claim.Execution.Command);
+        claim.Execution.Workspace.Environment.Services is null
+            ? WorkspaceRuns.Reproduction(claim.Execution.Run, claim.Execution.Command)
+            : null;
 
     public static WorkspaceReportEnvironment EnvironmentFromSnapshot(WorkspaceDefinition workspace) =>
         new(workspace.EnvironmentSha256, workspace.Version,
-            [.. workspace.Environment.Runtimes.Select(runtime => new WorkspaceReportTool(runtime.Key, runtime.Version,
-                runtime.Image[(runtime.Image.IndexOf('@', StringComparison.Ordinal) + 1)..]))]);
+            [.. workspace.Environment.Runtimes.Select(runtime => ReportTool(runtime.Key, runtime)),
+                .. (workspace.Environment.Services ?? []).Select(service => ReportTool("service-" + service.Key, service))]);
+
+    private static WorkspaceReportTool ReportTool(string name, WorkspaceRuntimeSpec runtime) =>
+        new(name, runtime.Version, runtime.Image[(runtime.Image.IndexOf('@', StringComparison.Ordinal) + 1)..]);
 
     public static WorkspaceReportSource Source(WorkspaceRunReportClaim claim)
     {

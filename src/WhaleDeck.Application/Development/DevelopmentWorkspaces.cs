@@ -9,7 +9,8 @@ namespace WhaleDeck.Application.Development;
 public sealed record WorkspaceBudget(int CpuMillis, int MemoryMiB, int DiskMiB);
 public sealed record WorkspaceRuntimePin(string Version, string Image);
 public sealed record WorkspaceRuntimeSpec(string Key, string Version, string Image);
-public sealed record WorkspaceEnvironment(int Version, WorkspaceRuntimeSpec[] Runtimes);
+public sealed record WorkspaceEnvironment(int Version, WorkspaceRuntimeSpec[] Runtimes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRuntimeSpec[]? Services = null);
 public sealed record WorkspaceRegistrationCommand(string Slug, string StorageRootId, string[] Runtimes, WorkspaceBudget Budget)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -27,8 +28,9 @@ public sealed record WorkspaceRegistrationReceipt(WorkspaceDefinition Workspace,
 public sealed record WorkspaceCatalog(WorkspaceRuntimeSpec[] Runtimes, string[] StorageRootIds, WorkspaceBudget Capacity,
     WorkspaceTemplate[] Templates);
 public sealed record WorkspaceTemplateReference(string Key, string ManifestSha256);
-public sealed record WorkspaceTemplate(string Key, string ManifestSha256, WorkspaceRuntimeSpec[] Runtimes, WorkspaceBudget Budget);
-public sealed record WorkspaceTemplatePolicy(string[] Runtimes, WorkspaceBudget Budget);
+public sealed record WorkspaceTemplate(string Key, string ManifestSha256, WorkspaceRuntimeSpec[] Runtimes, WorkspaceBudget Budget,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceRuntimeSpec[]? Services = null);
+public sealed record WorkspaceTemplatePolicy(string[] Runtimes, WorkspaceBudget Budget, bool WithPostgres = false);
 public sealed record WorkspacePage(WorkspaceDefinition[] Items, string? NextAfter);
 
 public interface IWorkspaceStorageGateway
@@ -43,6 +45,7 @@ public sealed class WorkspaceRegistrationPolicy
     public string[] StorageRootIds { get; init; } = [];
     public Guid[] CreateGroupIds { get; init; } = [];
     public Dictionary<string, WorkspaceRuntimePin> Runtimes { get; init; } = new(StringComparer.Ordinal);
+    public WorkspaceRuntimePin? Postgres { get; init; }
     public Dictionary<string, WorkspaceTemplatePolicy> Templates { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, WorkspaceGitRepositoryGrant> GitRepositories { get; init; } = new(StringComparer.Ordinal);
     public WorkspaceBudget Capacity { get; init; } = new(8000, 16384, 102400);
@@ -107,8 +110,8 @@ public sealed partial class DevelopmentWorkspaces(
             !WithinCapacity(command.Budget, policy.Capacity))
             throw new ArgumentException("WORKSPACE_REGISTRATION_NOT_APPROVED");
 
-        var environment = new WorkspaceEnvironment(1, selected?.Runtimes ??
-            [.. canonical.Runtimes.Select(runtime => Spec(runtime, policy.Runtimes[runtime]))]);
+        var environment = new WorkspaceEnvironment(selected?.Services is null ? 1 : 2, selected?.Runtimes ??
+            [.. canonical.Runtimes.Select(runtime => Spec(runtime, policy.Runtimes[runtime]))], selected?.Services);
         var now = clock.GetUtcNow();
         var createdAt = new DateTimeOffset(now.Ticks - now.Ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
         var workspace = new WorkspaceDefinition(Guid.NewGuid(), command.Slug, actor.Subject, command.StorageRootId,
@@ -137,10 +140,13 @@ public sealed partial class DevelopmentWorkspaces(
             policy.Capacity is not { CpuMillis: >= 100, MemoryMiB: >= 128, DiskMiB: >= 256 } ||
             policy.Runtimes.Any(row => !ValidKey(row.Key) || row.Value is null || !VersionPattern().IsMatch(row.Value.Version ?? "") ||
                 !ImagePattern().IsMatch(row.Value.Image ?? "")) ||
+            policy.Postgres is { } postgres && !ValidPostgres(postgres.Version, postgres.Image) ||
             policy.Templates.Count > 32 ||
             policy.Templates.Any(row => !ValidKey(row.Key) || row.Value is null ||
                 !ValidRuntimes(row.Value.Runtimes) || !ValidBudget(row.Value.Budget) ||
-                !WithinCapacity(row.Value.Budget, policy.Capacity) || row.Value.Runtimes.Any(runtime => !policy.Runtimes.ContainsKey(runtime))) ||
+                !WithinCapacity(row.Value.Budget, policy.Capacity) ||
+                row.Value.WithPostgres && (policy.Postgres is null || !HasPostgresBudget(row.Value.Budget)) ||
+                row.Value.Runtimes.Any(runtime => !policy.Runtimes.ContainsKey(runtime))) ||
             policy.GitRepositories.Count > 128 ||
             policy.GitRepositories.Any(row => !ValidKey(row.Key) || row.Value is null ||
                 row.Value.CredentialRef is { } reference && !ValidKey(reference) ||
@@ -154,8 +160,12 @@ public sealed partial class DevelopmentWorkspaces(
     {
         if (Hash(System.Text.Encoding.UTF8.GetBytes(value)) != digest)
             throw new InvalidDataException("WORKSPACE_ENVIRONMENT_INTEGRITY");
-        return JsonSerializer.Deserialize<WorkspaceEnvironment>(value, Json)
-            ?? throw new InvalidDataException("WORKSPACE_ENVIRONMENT_INTEGRITY");
+        var environment = JsonSerializer.Deserialize<WorkspaceEnvironment>(value, Json);
+        if (environment is not { Version: 1, Services: null } &&
+            (environment is not { Version: 2, Services: [{ Key: "postgres" } postgres] } ||
+             !ValidPostgres(postgres.Version, postgres.Image)))
+            throw new InvalidDataException("WORKSPACE_ENVIRONMENT_INTEGRITY");
+        return environment;
     }
 
     internal async Task RequireCreatorAsync(TerminalActor actor, CancellationToken token)
@@ -174,9 +184,17 @@ public sealed partial class DevelopmentWorkspaces(
             template.Runtimes.Any(runtime => !policy.Runtimes.ContainsKey(runtime)))
             return null;
         WorkspaceRuntimeSpec[] runtimes = [.. template.Runtimes.Order(StringComparer.Ordinal).Select(runtime => Spec(runtime, policy.Runtimes[runtime]))];
-        var digest = Digest(new { key, runtimes, template.Budget });
-        return new(key, digest, runtimes, template.Budget);
+        WorkspaceRuntimeSpec[]? services = template.WithPostgres ? [Spec("postgres", policy.Postgres!)] : null;
+        var digest = services is null ? Digest(new { key, runtimes, template.Budget }) :
+            Digest(new { key, runtimes, template.Budget, services });
+        return new(key, digest, runtimes, template.Budget, services);
     }
+
+    private static bool ValidPostgres(string? version, string? image) =>
+        version is not null && PostgresVersion().IsMatch(version) && image is not null && PostgresImage().IsMatch(image);
+
+    private static bool HasPostgresBudget(WorkspaceBudget budget) =>
+        budget is { CpuMillis: >= 500, MemoryMiB: >= 512 };
 
     private static bool ValidRuntimes(string[]? runtimes) => runtimes is { Length: > 0 and <= 4 } && runtimes.All(ValidKey) &&
         runtimes.Distinct(StringComparer.Ordinal).Count() == runtimes.Length;
@@ -195,4 +213,9 @@ public sealed partial class DevelopmentWorkspaces(
     private static partial Regex VersionPattern();
     [GeneratedRegex("\\A[a-z0-9][a-z0-9._/-]{2,199}@sha256:[a-f0-9]{64}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex ImagePattern();
+    [GeneratedRegex("\\A18\\.[0-9]{1,3}\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PostgresVersion();
+    [GeneratedRegex("\\A(?:docker\\.io/library/)?postgres@sha256:[a-f0-9]{64}\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PostgresImage();
+
 }

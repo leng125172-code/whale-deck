@@ -533,6 +533,7 @@ message WorkspaceRunRequest {
   bool capture_resource_timeline = 14;
   uint32 parallel_slot = 15;
   bool capture_output = 16;
+  bool workspace_services = 17;
 }
 
 message WorkspaceRunReceipt {

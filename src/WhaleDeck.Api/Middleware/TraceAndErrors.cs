@@ -55,6 +55,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "WORKSPACE_PIPELINE_GRAPH_INVALID", "The pipeline steps or dependencies are invalid."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_ALREADY_PENDING" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_ALREADY_PENDING", "A pipeline for this workspace is already pending."),
+            InvalidOperationException { Message: "WORKSPACE_RUN_AGENT_POSTGRES_REQUIRED" } =>
+                (StatusCodes.Status503ServiceUnavailable, "WORKSPACE_RUN_AGENT_POSTGRES_REQUIRED", "The workspace Agent does not support the registered PostgreSQL dependency."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE" } =>
                 (StatusCodes.Status503ServiceUnavailable, "WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE", "The workspace Agent does not support isolated parallel steps."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_KEY_CONFLICT" } =>
