@@ -60,7 +60,7 @@
 
 无网卡来宾用虚拟 PCIe NVMe 的 ext4 文件系统作为缓存。相同安装函数从只读媒体首次导入了固定摘要的 PostgreSQL 镜像，再次执行命中原缓存并重新验证。关机后从磁盘独立读回原生镜像、清单和架构收据。证据位于 `deploy/artifacts/install-runner-oci-native.*`。
 
-随后以 `dbd4acc8` 和 `120ebcdd` 的同源组件制作完整 730 项发布包。无网卡新来宾从只读媒体首次安装通过，APT 需下载 `0 B`。实际安装器将 PostgreSQL 18.6 Runner 镜像及清单写入 NVMe 缓存，11 个容器、两路 OIDC 跳转和初始持久化校验均通过。首次验收证据位于 `deploy/artifacts/install-bundled-runner-full.*`。
+随后以 `dbd4acc8` 和 `120ebcdd` 的同源组件制作完整 730 项发布包。无网卡新来宾从只读媒体首次安装通过，APT 需下载 `0 B`。实际安装器将 PostgreSQL 18.6 Runner 镜像及清单写入 NVMe 缓存。同包重跑返回 `replayed: true`，摘要和架构一致。来宾首次重启后在第 256 秒通过 11 个容器、两处 HTTP 入口、两路 OIDC 跳转、Runner 缓存收据和持久化校验。证据位于 `deploy/artifacts/install-bundled-runner-full.*`。
 
 ### 跨版本升级的 Git 验证
 
