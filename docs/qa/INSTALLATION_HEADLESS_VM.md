@@ -190,6 +190,10 @@ Chub、RisuRealm、Pygmalion 和 Perchance 再次成功导入并导出。AI Char
 
 `bccf9bdd` 和 `4c91c630` 的首轮虚拟机验收在安装业务组件前退出。两份串口记录均报告验收 ISO 缺少 `run-identity.sh`。修订验收介质的身份准备及证明文件清单已与通过的 `69f1f183` 介质比对，并增加组装前检查。两次失败均保留，原提交继续使用各自的归档及新来宾复验。
 
+`673b5cf8` 与数据库平台 `5b7ffaf3` 的离线归档独立校验 732 个文件。无桌面来宾完成离线升级，真实 Authentik 登录、角色资料、列表筛选和原有批量分类通过。布局用例重新点击仍处于打开状态的「管理标签」按钮，关闭了被测面板，等待输入框超时。来宾随后正常关机。已将排队脚本改为按 `aria-expanded` 确保面板打开。生产构建 Chromium 验证了面板关闭及已打开的两种起始状态，同归档来宾复验已排队。首轮记录保留在 `deploy/artifacts/install-authentik-permission.SvxAoHuk/failed-673b5cf8-tavern-layout-panel.log`，原有批量分类的回执为 `release-673b5cf8-installed-legacy-bulk.json`。布局和本次新增的跨页标签动作继续等待通过回执。
+
+`ce32ba66` 的角色卡 token 统计通过 24 项原生集成测试、16 项生产构建浏览器场景。隔离的 PostgreSQL 容器执行迁移和回退，保留已有角色编号、版本和文本，并校验计数列约束。对应离线发布包通过独立安装器 732 项文件校验，断网运行发布包 API 镜像核对两种词表和许可文件可读。真实 Authentik 来宾实装复验已排队。
+
 ### 私有角色头像上传
 
 Whale Deck `6b8a2716` 的归档独立校验 732 个文件。在无桌面 Ubuntu 26.04 来宾离线升级后，11 个容器及 Host Agent 就绪。真实 Authentik 用户从角色页上传约 1.37 MiB 的 PNG，经过宿主维护入口与网关后成功显示 800×600 的头像。读取应答携带 `no-store`，保留验证后的图像数据，未保存的角色描述仍在编辑框中。
