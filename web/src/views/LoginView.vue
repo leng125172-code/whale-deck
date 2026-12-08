@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, Key, Lock, UserFilled } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import AppTopbar from '@/components/AppTopbar.vue'
 import { authSession } from '@/services/authSession'
 
@@ -10,22 +10,43 @@ const router = useRouter()
 const isPreviewMode = import.meta.env.DEV
 const loginIllustrationUrl = '/images/whaledeck-login-illustration.png'
 const authenticating = ref(false)
+const checkingSession = ref(false)
+const returnUrl = computed(() => {
+  const requested = route.query.returnUrl
+  return typeof requested === 'string' &&
+    requested.startsWith('/') &&
+    !requested.startsWith('//') &&
+    !requested.includes('\\')
+    ? requested
+    : '/'
+})
 
 async function authenticate() {
-  if (authenticating.value) return
+  if (authenticating.value || checkingSession.value) return
   authenticating.value = true
-  const requestedReturnUrl = typeof route.query.returnUrl === 'string' ? route.query.returnUrl : '/'
-  const returnUrl =
-    requestedReturnUrl.startsWith('/') && !requestedReturnUrl.startsWith('//')
-      ? requestedReturnUrl
-      : '/'
 
   if (authSession.authenticatePreview()) {
-    await router.replace(returnUrl)
+    await router.replace(returnUrl.value)
     return
   }
 
-  authSession.redirectToAuthentik(returnUrl)
+  authSession.redirectToAuthentik(returnUrl.value)
+}
+
+async function retrySession() {
+  if (checkingSession.value || authenticating.value) return
+  checkingSession.value = true
+  try {
+    await authSession.refresh()
+  } catch {
+    // The session service distinguishes an unavailable provider from denial.
+    return
+  } finally {
+    checkingSession.value = false
+  }
+  if (route.name === 'login' && authSession.authenticated.value) {
+    await router.replace(returnUrl.value)
+  }
 }
 </script>
 
@@ -77,6 +98,23 @@ async function authenticate() {
             :closable="false"
             show-icon
           />
+          <el-alert
+            v-if="authSession.unavailable.value"
+            type="warning"
+            title="暂时无法确认当前会话"
+            :closable="false"
+            show-icon
+          >
+            <el-button
+              text
+              size="small"
+              :loading="checkingSession"
+              :disabled="authenticating"
+              @click="retrySession"
+            >
+              重试会话检查
+            </el-button>
+          </el-alert>
 
           <div class="identity-provider">
             <span class="identity-provider__mark"
@@ -94,6 +132,7 @@ async function authenticate() {
             type="primary"
             size="large"
             :loading="authenticating"
+            :disabled="checkingSession"
             @click="authenticate"
           >
             使用用户名和密码登录

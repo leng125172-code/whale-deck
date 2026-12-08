@@ -3,7 +3,9 @@ import { fileBrowserLocationKey, rememberFileBrowserLocation } from '@/services/
 import { copyHint, saveCopyHint } from '@/services/containerCopyHints'
 import { permissionHint, savePermissionHint } from '@/services/containerPermissionHints'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn<() => Promise<unknown>>() }))
+const { request } = vi.hoisted(() => ({
+  request: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
+}))
 vi.mock('@/services/apiClient', async (original) => ({
   ...(await original<typeof import('@/services/apiClient')>()),
   apiRequest: request,
@@ -53,6 +55,50 @@ it('settles initialization without identity or privileges after an unavailable b
   expect(authSession.authenticated.value).toBe(false)
   expect(authSession.user.value).toBeNull()
   expect(authSession.unavailable.value).toBe(true)
+})
+
+it('recovers the session after a transient gateway response during startup', async () => {
+  const { ApiError } = await import('@/services/apiClient')
+  request
+    .mockRejectedValueOnce(new ApiError('temporarily unavailable', 503, {}))
+    .mockResolvedValueOnce({ subject: 'admin', isAdministrator: true })
+  const { authSession } = await import('@/services/authSession')
+  const pending = authSession.initialize()
+  expect(authSession.user.value).toBeNull()
+  expect(authSession.authenticated.value).toBe(false)
+  await pending
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(authSession.initialized.value).toBe(true)
+  expect(authSession.user.value?.subject).toBe('admin')
+  expect(authSession.unavailable.value).toBe(false)
+})
+
+it('bounds a stalled initial identity read before trying a fresh request', async () => {
+  request
+    .mockImplementationOnce(
+      (_, init) =>
+        new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          )
+        }),
+    )
+    .mockResolvedValueOnce({ subject: 'ordinary', isAdministrator: false })
+  const { authSession } = await import('@/services/authSession')
+  vi.useFakeTimers()
+  try {
+    const initialization = authSession.initialize()
+    await vi.advanceTimersByTimeAsync(5500)
+    expect(request).toHaveBeenCalledOnce()
+    expect(authSession.user.value).toBeNull()
+    await vi.advanceTimersByTimeAsync(350)
+    await initialization
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(authSession.user.value?.subject).toBe('ordinary')
+    expect(authSession.user.value?.isAdministrator).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it.each(['ordinary', 'another-admin'])(
@@ -165,13 +211,14 @@ it.each([503, 'network', 'abort'])(
       id: null,
     })
     const { ApiError } = await import('@/services/apiClient')
-    request.mockRejectedValueOnce(
+    const failure =
       reason === 503
         ? new ApiError('temporarily unavailable', 503, {})
         : reason === 'abort'
           ? new DOMException('aborted', 'AbortError')
-          : new TypeError('network unavailable'),
-    )
+          : new TypeError('network unavailable')
+    request.mockRejectedValueOnce(failure)
+    if (reason === 503) request.mockRejectedValueOnce(failure)
     const { authSession } = await import('@/services/authSession')
     await authSession.initialize()
     expect(authSession.authenticated.value).toBe(false)
@@ -182,7 +229,7 @@ it.each([503, 'network', 'abort'])(
     expect(hints.recursiveAclHint('admin', recursiveReference.containerId)).toEqual(
       recursiveReference,
     )
-    expect(request).toHaveBeenCalledOnce()
+    expect(request).toHaveBeenCalledTimes(reason === 503 ? 2 : 1)
   },
 )
 
@@ -263,13 +310,14 @@ it.each([503, 'network', 'abort'])(
       id: null,
     })
     const { ApiError } = await import('@/services/apiClient')
-    request.mockRejectedValueOnce(
+    const failure =
       reason === 503
         ? new ApiError('temporarily unavailable', 503, {})
         : reason === 'abort'
           ? new DOMException('aborted', 'AbortError')
-          : new TypeError('network unavailable'),
-    )
+          : new TypeError('network unavailable')
+    request.mockRejectedValueOnce(failure)
+    if (reason === 503) request.mockRejectedValueOnce(failure)
     const { authSession } = await import('@/services/authSession')
     await authSession.initialize()
     expect(authSession.authenticated.value).toBe(false)
@@ -280,7 +328,7 @@ it.each([503, 'network', 'abort'])(
     expect(hints.recursiveAclRestoreHint('admin', recursiveReference.containerId)).toEqual(
       recursiveReference,
     )
-    expect(request).toHaveBeenCalledOnce()
+    expect(request).toHaveBeenCalledTimes(reason === 503 ? 2 : 1)
   },
 )
 

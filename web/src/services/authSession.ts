@@ -51,6 +51,9 @@ import {
 } from '@/services/fileBrowserLocation'
 
 const previewStorageKey = 'whaledeck-preview-authenticated'
+// Allow the maintenance proxy's five-second forwarding budget to settle.
+const initialSessionTimeoutMs = 5500
+const initialSessionRetryDelayMs = 350
 const authenticated = ref(false)
 const initialized = ref(false)
 const user = ref<CurrentUser | null>(null)
@@ -116,6 +119,25 @@ function bindLifecycle(onExpired: () => void) {
   return stop
 }
 
+async function probeInitialSession(current: number): Promise<CurrentUser> {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), initialSessionTimeoutMs)
+    try {
+      return await apiRequest<CurrentUser>('auth/me', { signal: controller.signal })
+    } catch (reason) {
+      const transient =
+        controller.signal.aborted ||
+        (reason instanceof ApiError && [502, 503, 504].includes(reason.status))
+      if (attempt !== 0 || !transient || current !== generation) throw reason
+      await new Promise<void>((resolve) => window.setTimeout(resolve, initialSessionRetryDelayMs))
+      if (current !== generation) throw reason
+    } finally {
+      window.clearTimeout(timeout)
+    }
+  }
+}
+
 async function loadAuthSession() {
   if (initialized.value) return
   const current = generation
@@ -141,12 +163,10 @@ async function loadAuthSession() {
     return
   }
 
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 2500)
   let identityKnown = false
 
   try {
-    const resolved = await apiRequest<CurrentUser>('auth/me', { signal: controller.signal })
+    const resolved = await probeInitialSession(current)
     if (current !== generation) return
     identityKnown = true
     user.value = resolved
@@ -159,7 +179,6 @@ async function loadAuthSession() {
     identityKnown = reason instanceof ApiError && [401, 403].includes(reason.status)
     unavailable.value = !identityKnown
   } finally {
-    window.clearTimeout(timeout)
     if (current === generation) {
       reconcileFileBrowserLocation(user.value?.subject, user.value?.isAdministrator === true)
       reconcileDirectoryHints(user.value?.subject, user.value?.isAdministrator === true)

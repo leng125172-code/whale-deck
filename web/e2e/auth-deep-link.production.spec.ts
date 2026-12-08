@@ -6,15 +6,24 @@ import { installTerminalFixture } from './fixtures/terminal.mjs'
 test.describe('production initial authentication', () => {
   test.skip(!process.env.WHALEDECK_PRODUCTION_PREVIEW_URL, 'Requires a built production preview')
   test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL })
-  for (const status of [200, 401]) test(`file manager direct authorization ${status} has no file surface or requests`, async ({ page }) => {
-    let fileRequests = 0
-    page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/v1/files/')) fileRequests++ })
-    await installTerminalFixture(page, { administrator: false, authenticationStatus: status, authenticationDelayMs: 350 })
-    await page.goto('/files')
-    await expect(page).toHaveURL(status === 401 ? /\/login\?/ : /\/forbidden$/)
-    await expect(page.getByTestId('files-page')).toHaveCount(0)
-    expect(fileRequests).toBe(0)
-  })
+  for (const status of [200, 401])
+    test(`file manager direct authorization ${status} has no file surface or requests`, async ({
+      page,
+    }) => {
+      let fileRequests = 0
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname.startsWith('/api/v1/files/')) fileRequests++
+      })
+      await installTerminalFixture(page, {
+        administrator: false,
+        authenticationStatus: status,
+        authenticationDelayMs: 350,
+      })
+      await page.goto('/files')
+      await expect(page).toHaveURL(status === 401 ? /\/login\?/ : /\/forbidden$/)
+      await expect(page.getByTestId('files-page')).toHaveCount(0)
+      expect(fileRequests).toBe(0)
+    })
   for (const authenticationStatus of [200, 401]) {
     test(`container terminal direct authorization: ${authenticationStatus}`, async ({ page }) => {
       const control = await installTerminalFixture(page, {
@@ -60,6 +69,44 @@ test.describe('production initial authentication', () => {
     expect(target.searchParams.get('returnUrl')).toBe('/host/terminal')
     await expect(page.locator('.terminal-surface')).toHaveCount(0)
     expect(control.state.authReads).toBe(1)
+  })
+
+  test('a single gateway failure preserves the authenticated deep link', async ({ page }) => {
+    const control = await installTerminalFixture(page)
+    let attempts = 0
+    await page.route('**/api/v1/auth/me', async (route) => {
+      if (++attempts === 1) return route.fulfill({ status: 503, body: 'Maintenance' })
+      await route.fallback()
+    })
+
+    await page.goto('/host/terminal')
+    await expect(page.getByRole('heading', { name: '宿主终端', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/host\/terminal$/)
+    expect(attempts).toBe(2)
+    expect(control.state.sockets).toBe(0)
+  })
+
+  test('rechecking an unavailable session restores its original protected route', async ({
+    page,
+  }) => {
+    const control = await installTerminalFixture(page)
+    let attempts = 0
+    await page.route('**/api/v1/auth/me', async (route) => {
+      if (++attempts <= 2) return route.fulfill({ status: 503, body: 'Maintenance' })
+      await route.fallback()
+    })
+
+    await page.goto('/host/terminal')
+    await expect(page.getByText('暂时无法确认当前会话', { exact: true })).toBeVisible()
+    expect(new URL(page.url()).searchParams.get('returnUrl')).toBe('/host/terminal')
+    await expect(page.locator('.terminal-surface')).toHaveCount(0)
+    expect(attempts).toBe(2)
+
+    await page.getByRole('button', { name: '重试会话检查', exact: true }).click()
+    await expect(page).toHaveURL(/\/host\/terminal$/)
+    await expect(page.getByRole('heading', { name: '宿主终端', exact: true })).toBeVisible()
+    expect(attempts).toBe(3)
+    expect(control.state.sockets).toBe(0)
   })
 
   test('administrator direct navigation makes one identity request and never auto-connects', async ({
