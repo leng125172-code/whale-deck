@@ -86,6 +86,16 @@
 
 修复包从中断的 `4d0b7ecc` 安装磁盘快照继续执行断网升级。安装器完成部署，随后核对 11 个健康容器、API、Worker、网关、Agent 和 MaintenanceHost 的实际修订，以及双入口 OIDC 跳转。后续验收脚本引用了上一轮已清理的业务样本清单并退出。保留已升级磁盘，补做本轮的重启留存和登录到扫描报告的验证。
 
+### Authentik 登录模板权限
+
+使用新的独立样本复验 `420d9f75` 的重启留存，文件内容和 PostgreSQL 行均能读回。接入浏览器后，OIDC 授权跳转进入了 Authentik，但最终登录页返回 HTTP 500。断网诊断副本重现了 8081 存活检查响应 200、同一入口登录页响应 500。服务端以 UID 1000 运行，日志记录访问 `/templates/if/error.html` 时发生 `PermissionError`。升级来宾实际读到模板挂载源是 `root:root/0700`。
+
+数据库平台 `5b7ffaf3` 在启动 Authentik 前仅将模板挂载源目录设置为 `0755`，保持容器挂载只读。依赖健康检查让 Server 和 Worker 用镜像原运行身份验证 `/templates` 可遍历。保留 `420d9f75` 应用构件，换用修复后的数据库源码归档，独立安装器验证了发布包 732 项内容。失败诊断、归档摘要和断网升级脚本位于 `deploy/artifacts/install-authentik-permission.SvxAoHuk`。
+
+同一故障磁盘的无网卡副本用正式离线入口成功升级到 `5b7ffaf3`。11 个容器健康，模板目录由 `0700` 改为 `0755`，两个 Authentik 容器保留 UID 1000 和只读模板挂载，三个运行配置文件保留 `0600`。8081 的登录页返回 200，两路 OIDC 跳转再次通过，归档重新暂存并复核 SHA-256，来宾随后正常关机。串口证据见同一目录下的 `offline-upgrade.txt`。继续用真实浏览器验收完整登录、取消任务和报告下载。
+
+重启后再次读回独立文件与 PostgreSQL 样本。浏览器请求实际登录页、认证执行器和品牌资源均返回 200。验收脚本按 Authentik 的独立用户名、密码及中文授权页面逐步提交，通过 Authentik 登录及授权确认后，应用侧的 `/signin-oidc/internal` 回调返回 HTTP 503，浏览器随后回到登录页。应用会话及扫描业务验收仍待完成。浏览器两次记录分别为 `browser-login-diagnostic-after.txt` 和 `browser-proof-with-consent.log`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
