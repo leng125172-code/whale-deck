@@ -120,6 +120,8 @@
 
 在线下载随后也加入暂存空间预算，预留归档和解包内容共存所需空间。以本机 HTTPS 服务、可信测试证书和 4096 字节预算复测，带长度和分块传输的等长响应均完整写入并通过 SHA-256 检查，两个超限响应均收到明确拒绝，503 响应也拒绝。回归测试另覆盖旧版 curl 不能拒绝未预告长度的响应时，由输出端限制写入量的路径。34 项安装测试通过。证据见 `online-release-download-budget-https.txt`。
 
+包含两项暂存保护的同源候选包以 Whale Deck `f42502d0` 和数据库平台 `5b7ffaf3` 构建。Agent、MaintenanceHost、API、Worker、Gateway 和 Migrator 的版本标识均核对到相同的 Whale Deck 提交。独立安装器验证了 Ubuntu 26.04 amd64 归档的 732 项内容，整包 SHA-256 为 `5b4c664d4c850607cfde1da93dc071efb8a3482d885bcca1f59e93f7974ca25c`。归档已交给新的在线与离线来宾顺序验收，离线重启通过后再验证原安装组件的浏览器扫描和下载。证据见 `release-f42502d0-package-verification.txt`。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48085968696)
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
