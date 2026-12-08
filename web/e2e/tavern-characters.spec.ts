@@ -5,6 +5,7 @@ import type {
   TavernCharacterDraft,
   TavernCharacterOrganization,
   TavernCharacterReference,
+  TavernLibraryLayout,
 } from '../src/services/tavernCharacters'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
@@ -22,6 +23,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   const archives = new Map<string, Buffer>()
   const writes: { method: string; body: unknown; id: string }[] = []
   let listReads = 0
+  let layout: TavernLibraryLayout = { version: 0, foldersEnabled: false, tags: [] }
   const summary = (row: TavernCharacter) => ({
     id: row.id,
     name: row.draft.name,
@@ -47,6 +49,38 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     if (path === 'auth/csrf')
       return respond({ token: 'browser-fixture', headerName: 'X-XSRF-TOKEN' })
     if (path === 'tavern/characters/access') return respond({ allowed, canTransfer })
+    if (path === 'tavern/characters/library/layout') {
+      if (method === 'PUT') {
+        const requested = request.postDataJSON() as TavernLibraryLayout
+        layout = { ...requested, version: layout.version + 1 }
+      }
+      return respond(layout)
+    }
+    if (path === 'tavern/characters/library/backup') {
+      return respond({
+        formatVersion: 1,
+        foldersEnabled: layout.foldersEnabled,
+        tags: layout.tags,
+        characters: [...rows.values()].map(({ id, organization }) => ({ id, ...organization })),
+      })
+    }
+    if (path === 'tavern/characters/library/restore') {
+      const { backup } = request.postDataJSON() as {
+        backup: Omit<TavernLibraryLayout, 'version'> & {
+          characters: Array<{ id: string } & TavernCharacterOrganization>
+        }
+      }
+      layout = {
+        version: layout.version + 1,
+        foldersEnabled: backup.foldersEnabled,
+        tags: backup.tags,
+      }
+      for (const { id, favorite, tags } of backup.characters) {
+        const row = rows.get(id)
+        if (row) row.organization = { favorite, tags }
+      }
+      return respond({ layout, updated: 0, skipped: 0, updatedCharacter: null })
+    }
     if (path === 'tavern/characters/tags') {
       const query = url.searchParams.get('search')?.toLowerCase() ?? ''
       const tags = [...rows.values()].flatMap((row) => row.organization?.tags ?? [])
@@ -89,6 +123,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
       const changed = [...rows.values()].filter((row) => row.organization?.tags.includes(tag))
       return respond({
         affected: changed.length,
+        layout,
         updatedCharacter: changed
           .map((row) => {
             row.organization!.tags = [
@@ -115,17 +150,26 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
               includeTags: url.searchParams.getAll('includeTags'),
               excludeTags: url.searchParams.getAll('excludeTags'),
               sort: url.searchParams.get('sort'),
+              folder: url.searchParams.get('folder'),
             }
       const query: string = filters.search?.toLowerCase() ?? ''
       const include: string[] = filters.includeTags
       const exclude: string[] = filters.excludeTags
       const direction = filters.sort === 'name-descending' ? -1 : 1
+      const hidden =
+        layout.foldersEnabled && !filters.folder
+          ? layout.tags
+              .filter((tag) => tag.folder === 'closed' && !include.includes(tag.name))
+              .map((tag) => tag.name)
+          : []
       return respond({
         items: [...rows.values()]
           .filter((row) => {
             const tags = row.organization?.tags ?? []
             return (
               (!filters.favoritesOnly || row.organization?.favorite) &&
+              (!filters.folder || tags.includes(filters.folder)) &&
+              hidden.every((tag) => !tags.includes(tag)) &&
               include.every((tag) => tags.includes(tag)) &&
               exclude.every((tag) => !tags.includes(tag)) &&
               [row.draft.name, ...tags].some((text) => text.toLowerCase().includes(query))
@@ -518,6 +562,64 @@ test('bulk classification and private tag management preserve the open editor', 
   expect(
     [...control.rows.values()].find((row) => row.draft.name === 'Zeta')?.draft.description,
   ).toBe('编辑草稿')
+})
+
+test('closed folders and tag colors survive backup and restore from the character library', async ({
+  page,
+}) => {
+  await fixture(page, true, true)
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('名称', { exact: true }).fill('资料角色')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await expect(list.getByRole('button', { name: '资料角色', exact: true })).toBeVisible()
+  const tagInput = page.getByRole('textbox', { name: '角色库标签', exact: true })
+  await tagInput.fill('旧资料')
+  await tagInput.press('Enter')
+  await page.getByRole('button', { name: '保存标签', exact: true }).click()
+  await list.getByRole('button', { name: '管理标签', exact: true }).click()
+  await list.getByRole('combobox', { name: '当前标签', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '旧资料', exact: true }).click()
+  await list.getByLabel('标签背景色', { exact: true }).fill('#123456')
+  await list.getByLabel('标签文字色', { exact: true }).fill('#FFFFFF')
+  await list.getByRole('combobox', { name: '文件夹类型', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '封闭文件夹', exact: true }).click()
+  await list.getByText('显示标签文件夹', { exact: true }).click()
+  await list.getByRole('button', { name: '保存布局', exact: true }).click()
+  const folder = list.getByRole('navigation', { name: '角色文件夹', exact: true })
+  await expect(folder.getByRole('button', { name: '旧资料', exact: true })).toBeVisible()
+  await expect(list.getByRole('button', { name: '资料角色', exact: true })).toHaveCount(0)
+  await folder.getByRole('button', { name: '旧资料', exact: true }).click()
+  await expect(list.getByRole('button', { name: '资料角色', exact: true })).toBeVisible()
+  const tagChip = list.locator('.tavern-characters__items').getByText('旧资料', { exact: true })
+  await expect(tagChip).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(tagChip.locator('..')).toHaveCSS('background-color', 'rgb(18, 52, 86)')
+
+  const downloading = page.waitForEvent('download')
+  await list.getByRole('button', { name: '下载分类备份', exact: true }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('whaledeck-character-library.json')
+  const backup = await readFile((await download.path())!)
+  expect(JSON.parse(backup.toString()).tags[0]).toEqual({
+    name: '旧资料',
+    background: '#123456',
+    textColor: '#FFFFFF',
+    folder: 'closed',
+  })
+  await list.getByText('显示标签文件夹', { exact: true }).click()
+  await list.getByRole('button', { name: '保存布局', exact: true }).click()
+  await expect(folder).toHaveCount(0)
+  await list.getByLabel('选择角色库备份', { exact: true }).setInputFiles({
+    name: 'whaledeck-character-library.json',
+    mimeType: 'application/json',
+    buffer: backup,
+  })
+  await page.getByRole('button', { name: '恢复分类', exact: true }).click()
+  await expect(folder.getByRole('button', { name: '旧资料', exact: true })).toBeVisible()
+  await expect(list.getByRole('button', { name: '资料角色', exact: true })).toHaveCount(0)
+  await folder.getByRole('button', { name: '旧资料', exact: true }).click()
+  await expect(list.getByRole('button', { name: '资料角色', exact: true })).toBeVisible()
 })
 
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {

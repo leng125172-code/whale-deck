@@ -65,6 +65,16 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT", "Use distinct tags for additions and removals."),
             ArgumentException { Message: "TAVERN_CHARACTER_SELECTION_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_SELECTION_INVALID", "Choose a change and 1–100 distinct current characters."),
+            ArgumentException { Message: "TAVERN_LIBRARY_LAYOUT_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_LIBRARY_LAYOUT_INVALID", "Use distinct tag names, valid folder states, and six-digit hexadecimal colors."),
+            ArgumentException { Message: "TAVERN_LIBRARY_BACKUP_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_LIBRARY_BACKUP_INVALID", "Choose a valid version 1 character library backup."),
+            ArgumentException { Message: "TAVERN_LIBRARY_BACKUP_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_LIBRARY_BACKUP_LIMIT", "This library exceeds the backup size limit."),
+            InvalidOperationException { Message: "TAVERN_LIBRARY_LAYOUT_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_LIBRARY_LAYOUT_CHANGED", "Reload the library layout and review the changes."),
+            KeyNotFoundException { Message: "TAVERN_LIBRARY_FOLDER_NOT_FOUND" } =>
+                (StatusCodes.Status404NotFound, "TAVERN_LIBRARY_FOLDER_NOT_FOUND", "The character folder is unavailable."),
             ArgumentException { Message: "TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE", "The retained character card metadata exceeds its size limit."),
             ArgumentException { Message: "TAVERN_CARD_EXPORT_REQUIRES_CHARX" } =>

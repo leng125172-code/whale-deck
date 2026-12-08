@@ -5,11 +5,12 @@ using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
-public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCharacterRepository
+public sealed partial class TavernCharacterRepository(PlatformDbContext db) : ITavernCharacterRepository
 {
     public async Task<TavernCharacterPage> ListAsync(string owner, TavernCharacterFilter filter, CancellationToken token)
     {
         var rows = Visible(owner).AsNoTracking();
+        rows = ApplyFolder(rows, owner, await ReadLayoutAsync(owner, token), filter);
         if (filter.Search.Length > 0)
         {
             var pattern = "%" + LikeLiteral(filter.Search) + "%";
@@ -44,7 +45,7 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     public async Task<string[]> ListTagsAsync(string owner, string search, CancellationToken token)
     {
         var pattern = "%" + LikeLiteral(search) + "%";
-        return await db.Database.SqlQuery<string>($"""
+        var matching = await db.Database.SqlQuery<string>($"""
             SELECT min(tags.tag) AS "Value"
             FROM tavern_characters AS characters
             CROSS JOIN LATERAL unnest(characters.library_tags) AS tags(tag)
@@ -54,6 +55,9 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
             ORDER BY "Value"
             LIMIT 100
             """).ToArrayAsync(token);
+        var layout = await ReadLayoutAsync(owner, token);
+        return layout.Tags.Where(tag => tag.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Select(tag => tag.Name).Union(matching, StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
     }
 
     public async Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token) =>
@@ -142,6 +146,10 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
         var candidates = Visible(actor.Subject).AsNoTracking()
             .Where(row => row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
         var rows = await Summaries(candidates).ToArrayAsync(token);
+        var layoutRecord = await db.TavernLibraryLayouts.SingleOrDefaultAsync(item => item.OwnerSubject == actor.Subject, token);
+        var layout = Layout(layoutRecord);
+        var updatedLayout = ChangeLayoutTag(layout, tag, replacement);
+        updatedLayout = SetLayout(actor, layoutRecord, layout, updatedLayout, "tavern.library.change-tag", now);
         var comparer = StringComparer.OrdinalIgnoreCase;
         var affected = 0;
         TavernCharacterSummary? updatedCharacter = null;
@@ -158,8 +166,8 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
             if (openCharacter?.Id == row.Id && openCharacter.ExpectedVersion == row.Version)
                 updatedCharacter = saved;
         }
-        await db.SaveChangesAsync(token);
-        return new(affected, updatedCharacter);
+        await SaveLibraryChangesAsync(token);
+        return new(affected, updatedCharacter, updatedLayout);
     }
 
     public async Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion,

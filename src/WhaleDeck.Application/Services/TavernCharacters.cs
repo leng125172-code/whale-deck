@@ -17,10 +17,11 @@ public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, 
     TavernCharacterOrganization Organization);
 public sealed record TavernCharacterPage(TavernCharacterSummary[] Items, int? NextOffset);
 public sealed record TavernCharacterListQuery(string? Search = null, int Offset = 0, int Take = 30,
-    bool FavoritesOnly = false, string? Sort = null, string[]? IncludeTags = null, string[]? ExcludeTags = null);
+    bool FavoritesOnly = false, string? Sort = null, string[]? IncludeTags = null, string[]? ExcludeTags = null,
+    string? Folder = null);
 public enum TavernCharacterSort { Name, NameDescending, Newest, Oldest, RecentlyEdited, Favorites }
 public sealed record TavernCharacterFilter(string Search, int Offset, int Take, bool FavoritesOnly,
-    TavernCharacterSort Sort, string[] IncludeTags, string[] ExcludeTags);
+    TavernCharacterSort Sort, string[] IncludeTags, string[] ExcludeTags, string? Folder);
 public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
 public sealed record TavernCardContent(string? SourceJson, byte[]? Image, byte[]? AssetArchive, bool ReplaceImage);
 public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image, byte[]? AssetArchive);
@@ -30,7 +31,7 @@ public sealed record TavernCharacterReference(Guid Id, long ExpectedVersion);
 public sealed record OrganizeTavernCharacters(TavernCharacterReference[]? Characters, bool? Favorite,
     string[]? AddTags, string[]? RemoveTags);
 public sealed record ChangeTavernLibraryTag(string? Tag, string? Replacement, TavernCharacterReference? OpenCharacter);
-public sealed record TavernLibraryTagResult(int Affected, TavernCharacterSummary? UpdatedCharacter);
+public sealed record TavernLibraryTagResult(int Affected, TavernCharacterSummary? UpdatedCharacter, TavernLibraryLayout Layout);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
 public sealed record ImportTavernCharacterLink(string? Url);
 public sealed record TavernCardDownload(byte[] Card, byte[]? Portrait = null);
@@ -60,6 +61,11 @@ public interface ITavernCharacterRepository
         bool? favorite, string[] addTags, string[] removeTags, DateTimeOffset now, CancellationToken token);
     Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
         TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token);
+    Task<TavernLibraryLayout> ReadLayoutAsync(string owner, CancellationToken token);
+    Task<TavernLibraryLayout> SaveLayoutAsync(TerminalActor actor, TavernLibraryLayout layout, DateTimeOffset now, CancellationToken token);
+    Task<TavernLibraryBackup> ReadLibraryBackupAsync(string owner, CancellationToken token);
+    Task<TavernLibraryRestoreResult> RestoreLibraryAsync(TerminalActor actor, RestoreTavernLibrary command, DateTimeOffset now,
+        CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token);
 }
 
@@ -82,7 +88,7 @@ public sealed class TavernAccessPolicy(string? groupIds, string? transferGroupId
         .ToHashSet();
 }
 
-public sealed class TavernCharacters(
+public sealed partial class TavernCharacters(
     TavernAccessPolicy policy, IPrivilegedIdentityDirectory identities, ILoginSessionRegistry sessions,
     ITavernCharacterRepository repository, TimeProvider clock)
 {
@@ -121,8 +127,9 @@ public sealed class TavernCharacters(
         var exclude = NormalizeTags(query.ExcludeTags);
         if (include.Intersect(exclude, StringComparer.OrdinalIgnoreCase).Any())
             throw new ArgumentException("TAVERN_CHARACTER_FILTER_TAGS_CONFLICT");
+        var folder = query.Folder is null ? null : NormalizeTags([query.Folder])[0];
         return await repository.ListAsync(actor.Subject, new(Text(query.Search?.Trim(), 120), query.Offset,
-            query.Take, query.FavoritesOnly, sort, include, exclude), token);
+            query.Take, query.FavoritesOnly, sort, include, exclude, folder), token);
     }
 
     public async Task<string[]> ListTagsAsync(TerminalActor actor, string? search, CancellationToken token)

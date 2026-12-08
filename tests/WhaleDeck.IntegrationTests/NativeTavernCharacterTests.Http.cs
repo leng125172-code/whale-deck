@@ -124,6 +124,7 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await VerifyCardRoundTrip(owner, path);
         await VerifyLibrary(owner, other);
+        await VerifyLibraryLayout(owner, other);
         await VerifyPngRoundTrip(owner, other, transferPeer);
         await VerifyAvatar(owner, other, anonymous, denied, directory);
         await VerifyCardLink(owner, other, transferPeer, directory, links);

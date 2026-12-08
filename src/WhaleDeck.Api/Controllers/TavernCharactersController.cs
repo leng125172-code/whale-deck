@@ -34,6 +34,24 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     public async Task<TavernLibraryTagResult> ChangeTag(ChangeTavernLibraryTag command, CancellationToken token) =>
         await characters.ChangeTagAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
 
+    [HttpGet("library/layout")]
+    public async Task<TavernLibraryLayout> ReadLayout(CancellationToken token) =>
+        await characters.ReadLayoutAsync((await identity.ReadAsync(HttpContext)).Actor, token);
+
+    [HttpPut("library/layout"), Consumes("application/json"), RequestSizeLimit(512 * 1024)]
+    public async Task<TavernLibraryLayout> SaveLayout(TavernLibraryLayout layout, CancellationToken token) =>
+        await characters.SaveLayoutAsync((await identity.ReadAsync(HttpContext)).Actor, layout, token);
+
+    [HttpGet("library/backup")]
+    public async Task<FileContentResult> ExportLibrary(CancellationToken token) =>
+        File(await characters.ExportLibraryAsync((await identity.ReadAsync(HttpContext)).Actor, token),
+            "application/json; charset=utf-8", "whaledeck-character-library.json");
+
+    [HttpPost("library/restore"), Consumes("application/json"),
+     RequestSizeLimit(TavernCharacters.MaximumLibraryBackupBytes + 64 * 1024)]
+    public async Task<TavernLibraryRestoreResult> RestoreLibrary(RestoreTavernLibrary command, CancellationToken token) =>
+        await characters.RestoreLibraryAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
+
     [HttpGet("{id:guid}")]
     public async Task<TavernCharacter> Get(Guid id, CancellationToken token) =>
         await characters.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);

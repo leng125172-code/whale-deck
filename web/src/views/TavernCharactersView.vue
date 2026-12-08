@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { ElAvatar, ElInputTag, ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
@@ -8,6 +8,7 @@ import {
   tavernCardFileFormat,
   tavernCharacters,
   tavernCreatorNotesLimit,
+  tavernLibraryBackupLimit,
 } from '@/services/tavernCharacters'
 import type {
   TavernCardFormat,
@@ -18,6 +19,8 @@ import type {
   TavernCharacterOrganization,
   TavernCharacterPage,
   TavernCharacterSummary,
+  TavernLibraryLayout,
+  TavernLibraryTagStyle,
 } from '@/services/tavernCharacters'
 
 const TavernCreatorNotesPreview = defineAsyncComponent(
@@ -96,6 +99,22 @@ const batchAddTags = ref<string[]>([])
 const batchRemoveTags = ref<string[]>([])
 const managedTag = ref('')
 const tagReplacement = ref('')
+const emptyLayout = (): TavernLibraryLayout => ({ version: 0, foldersEnabled: false, tags: [] })
+const libraryLayout = ref(emptyLayout())
+const layoutFoldersEnabled = ref(false)
+const tagBackground = ref('')
+const tagTextColor = ref('')
+const tagFolder = ref<TavernLibraryTagStyle['folder']>('none')
+const tagPosition = ref(1)
+const libraryFile = ref<HTMLInputElement | null>(null)
+const libraryFolders = computed(() =>
+  libraryLayout.value.foldersEnabled
+    ? libraryLayout.value.tags.filter(({ folder }) => folder !== 'none')
+    : [],
+)
+const tagStyles = computed(
+  () => new Map(libraryLayout.value.tags.map((tag) => [tag.name.toLowerCase(), tag])),
+)
 const selected = ref<TavernCharacter | null>(null)
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
@@ -124,7 +143,26 @@ function showLibraryPanel(panel: typeof libraryPanel.value) {
   batchRemoveTags.value = []
   managedTag.value = ''
   tagReplacement.value = ''
+  layoutFoldersEnabled.value = libraryLayout.value.foldersEnabled
 }
+
+function applyLibraryLayout(layout: TavernLibraryLayout) {
+  libraryLayout.value = layout
+  layoutFoldersEnabled.value = layout.foldersEnabled
+  for (const filter of [filters.value, appliedFilters.value]) {
+    if (!libraryFolders.value.some(({ name }) => name === filter.folder)) delete filter.folder
+  }
+}
+
+watch(managedTag, (name) => {
+  const style = tagStyles.value.get(name.toLowerCase())
+  tagBackground.value = style?.background ?? ''
+  tagTextColor.value = style?.textColor ?? ''
+  tagFolder.value = style?.folder ?? 'none'
+  tagPosition.value = style
+    ? libraryLayout.value.tags.indexOf(style) + 1
+    : libraryLayout.value.tags.length + 1
+})
 
 async function run(action: (signal: AbortSignal) => Promise<void>, transfer = false) {
   if (busy.value) return
@@ -150,6 +188,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
       canTransfer.value = false
       page.value = { items: [], nextOffset: null }
       tagOptions.value = []
+      applyLibraryLayout(emptyLayout())
       showLibraryPanel(null)
       clearSelection()
     } else {
@@ -171,6 +210,31 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         reason.problem.code === 'TAVERN_CHARACTER_BATCH_TAGS_CONFLICT'
       ) {
         error.value = '同一标签只能在添加或移除中选择一项。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_LIBRARY_LAYOUT_INVALID'
+      ) {
+        error.value = '检查标签配置。颜色请使用六位十六进制，例如 #3B82F6。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_LIBRARY_LAYOUT_CHANGED'
+      ) {
+        error.value = '标签布局已变化，请重新读取布局再保存。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_LIBRARY_FOLDER_NOT_FOUND'
+      ) {
+        error.value = '当前文件夹已变化，请重新读取布局。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_LIBRARY_BACKUP_INVALID'
+      ) {
+        error.value = '备份文件无效，请选择 WhaleDeck 角色分类备份。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_LIBRARY_BACKUP_LIMIT'
+      ) {
+        error.value = '角色库备份超过大小上限。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE'
@@ -238,6 +302,11 @@ function resetFilters() {
   return applyFilters()
 }
 
+function openLibraryFolder(folder?: string) {
+  filters.value = { ...filters.value, folder }
+  return applyFilters()
+}
+
 async function searchTags(term: string) {
   const request = ++tagRequest
   const signal = controller.signal
@@ -253,6 +322,7 @@ async function searchTags(term: string) {
       canTransfer.value = false
       page.value = { items: [], nextOffset: null }
       tagOptions.value = []
+      applyLibraryLayout(emptyLayout())
       showLibraryPanel(null)
       clearSelection()
     } else error.value = '暂时无法查找角色库标签。'
@@ -270,6 +340,9 @@ function refreshAccess() {
       access.value = 'denied'
       return
     }
+    const layout = await tavernCharacters.layout(signal)
+    if (signal.aborted) return
+    applyLibraryLayout(layout)
     await readList(0, '', signal)
     if (!signal.aborted) {
       access.value = 'allowed'
@@ -293,6 +366,7 @@ watch(
     tagRequest++
     notice.value = ''
     page.value = { items: [], nextOffset: null }
+    applyLibraryLayout(emptyLayout())
     showLibraryPanel(null)
     clearSelection()
     if (subject) void refreshAccess()
@@ -453,13 +527,16 @@ function changeManagedTag(replacement: string | null) {
     )
     if (signal.aborted) return
     reconcileOpenOrganization(result.updatedCharacter)
-    if (result.affected) {
+    if (result.affected || result.layout.version !== libraryLayout.value.version) {
       for (const filter of [filters.value, appliedFilters.value]) {
         const { includeTags, excludeTags } = filter
         filter.includeTags = relabelFilter(includeTags, excludeTags, tag, replacement)
         filter.excludeTags = relabelFilter(excludeTags, includeTags, tag, replacement)
+        if (filter.folder?.toLowerCase() === tag.toLowerCase())
+          filter.folder = replacement ?? undefined
       }
     }
+    applyLibraryLayout(result.layout)
     notice.value = `已更新 ${result.affected} 个角色的库标签。`
     showLibraryPanel('tags')
     tagRequest++
@@ -467,6 +544,102 @@ function changeManagedTag(replacement: string | null) {
     tagOptions.value = []
     await readList(0, search.value, signal)
   })
+}
+
+function saveLibraryLayout() {
+  const name = managedTag.value.trim()
+  const current = libraryLayout.value
+  const tags = current.tags.filter((tag) => !name || tag.name.toLowerCase() !== name.toLowerCase())
+  if (name) {
+    tags.splice(tagPosition.value - 1, 0, {
+      name,
+      background: tagBackground.value.trim() || null,
+      textColor: tagTextColor.value.trim() || null,
+      folder: tagFolder.value,
+    })
+  }
+  return run(async (signal) => {
+    const layout = await tavernCharacters.saveLayout(
+      {
+        version: current.version,
+        foldersEnabled: layoutFoldersEnabled.value,
+        tags,
+      },
+      signal,
+    )
+    if (signal.aborted) return
+    applyLibraryLayout(layout)
+    notice.value = '角色库布局已保存。'
+    await readList(0, search.value, signal)
+  })
+}
+
+function reloadLibraryLayout() {
+  return run(async (signal) => {
+    const layout = await tavernCharacters.layout(signal)
+    if (signal.aborted) return
+    applyLibraryLayout(layout)
+    showLibraryPanel('tags')
+    await readList(0, search.value, signal)
+  })
+}
+
+function downloadLibrary() {
+  if (!canTransfer.value) return
+  return run(async (signal) => {
+    const file = await tavernCharacters.backupLibrary(signal)
+    if (!signal.aborted) downloadBlob(file, 'whaledeck-character-library.json')
+  }, true)
+}
+
+async function restoreLibrary(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const signal = controller.signal
+  if (!file || busy.value || !canTransfer.value) return
+  const expectedVersion = libraryLayout.value.version
+  if (file.size > tavernLibraryBackupLimit) {
+    error.value = '角色库备份须在 7 MiB 以内。'
+    return
+  }
+  let backup: unknown
+  try {
+    backup = JSON.parse(await file.text())
+  } catch {
+    if (!signal.aborted) error.value = '无法读取这个 JSON 备份。'
+    return
+  }
+  if (signal.aborted) return
+  try {
+    await ElMessageBox.confirm(
+      '将恢复文件中的角色收藏、标签和布局。角色卡正文及头像会保留。',
+      '恢复角色库分类',
+      {
+        confirmButtonText: '恢复分类',
+        cancelButtonText: '取消',
+        type: 'warning',
+      },
+    )
+  } catch {
+    return
+  }
+  if (signal.aborted || !canTransfer.value) return
+  const open = selected.value
+  return run(async (requestSignal) => {
+    const saved = await tavernCharacters.restoreLibrary(
+      expectedVersion,
+      backup,
+      open ? { id: open.id, expectedVersion: open.version } : null,
+      requestSignal,
+    )
+    if (requestSignal.aborted) return
+    reconcileOpenOrganization(saved.updatedCharacter)
+    applyLibraryLayout(saved.layout)
+    showLibraryPanel('tags')
+    notice.value = `已恢复 ${saved.updated} 个角色的分类，跳过 ${saved.skipped} 个不可用角色。`
+    await readList(0, search.value, requestSignal)
+  }, true)
 }
 
 function relabelFilter(tags: string[], opposite: string[], before: string, after: string | null) {
@@ -628,13 +801,17 @@ function downloadCard(format: TavernCardFormat) {
   return run(async (signal) => {
     const file = await tavernCharacters.export(id, format, signal)
     if (signal.aborted) return
-    const url = URL.createObjectURL(file)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `tavern-character-${id}.${format}`
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 500)
+    downloadBlob(file, `tavern-character-${id}.${format}`)
   }, true)
+}
+
+function downloadBlob(file: Blob, name: string) {
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 500)
 }
 
 function importFromLink(replace: boolean) {
@@ -757,6 +934,28 @@ function importFromLink(replace: boolean) {
             管理标签
           </el-button>
         </div>
+        <nav
+          v-if="libraryFolders.length"
+          class="tavern-characters__actions"
+          aria-label="角色文件夹"
+        >
+          <el-button
+            :aria-pressed="!appliedFilters.folder"
+            :disabled="busy"
+            @click="openLibraryFolder()"
+          >
+            角色库首页
+          </el-button>
+          <el-button
+            v-for="folder in libraryFolders"
+            :key="folder.name"
+            :aria-pressed="appliedFilters.folder === folder.name"
+            :disabled="busy"
+            @click="openLibraryFolder(folder.name)"
+          >
+            {{ folder.name }}
+          </el-button>
+        </nav>
         <el-form
           v-if="libraryPanel === 'batch'"
           aria-label="批量分类设置"
@@ -818,6 +1017,8 @@ function importFromLink(replace: boolean) {
               placeholder="查找当前标签"
               filterable
               remote
+              allow-create
+              default-first-option
               :loading="tagLoading"
               :remote-method="searchTags"
               @visible-change="(open: boolean) => open && searchTags('')"
@@ -835,6 +1036,59 @@ function importFromLink(replace: boolean) {
             <el-button type="danger" text :disabled="!managedTag" @click="removeManagedTag"
               >从角色库移除</el-button
             >
+          </div>
+          <el-form-item label="标签文件夹">
+            <el-checkbox v-model="layoutFoldersEnabled">显示标签文件夹</el-checkbox>
+          </el-form-item>
+          <template v-if="managedTag">
+            <el-form-item label="标签背景色">
+              <el-input
+                v-model="tagBackground"
+                aria-label="标签背景色"
+                maxlength="7"
+                placeholder="#2563EB"
+              />
+            </el-form-item>
+            <el-form-item label="标签文字色">
+              <el-input
+                v-model="tagTextColor"
+                aria-label="标签文字色"
+                maxlength="7"
+                placeholder="#FFFFFF"
+              />
+            </el-form-item>
+            <el-form-item label="文件夹类型">
+              <el-select v-model="tagFolder" aria-label="文件夹类型">
+                <el-option label="普通标签" value="none" />
+                <el-option label="开放文件夹" value="open" />
+                <el-option label="封闭文件夹" value="closed" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="标签顺序">
+              <el-input-number
+                v-model="tagPosition"
+                aria-label="标签顺序"
+                :min="1"
+                :max="Math.min(libraryLayout.tags.length + 1, 512)"
+                :step-strictly="true"
+              />
+            </el-form-item>
+          </template>
+          <div class="tavern-characters__actions">
+            <el-button @click="saveLibraryLayout">保存布局</el-button>
+            <el-button @click="reloadLibraryLayout">重新读取布局</el-button>
+          </div>
+          <div v-if="canTransfer" class="tavern-characters__actions">
+            <el-button @click="downloadLibrary">下载分类备份</el-button>
+            <el-button @click="libraryFile?.click()">从备份恢复</el-button>
+            <input
+              ref="libraryFile"
+              type="file"
+              accept=".json,application/json"
+              aria-label="选择角色库备份"
+              hidden
+              @change="restoreLibrary"
+            />
           </div>
         </el-form>
         <p v-if="!page.items.length">暂无匹配角色</p>
@@ -865,9 +1119,15 @@ function importFromLink(replace: boolean) {
               class="tavern-characters__card-tags"
             >
               <el-tag v-if="item.organization?.favorite" size="small" type="warning">收藏</el-tag>
-              <el-tag v-for="tag in item.organization?.tags" :key="tag" size="small" type="info">{{
-                tag
-              }}</el-tag>
+              <el-tag
+                v-for="tag in item.organization?.tags"
+                :key="tag"
+                size="small"
+                type="info"
+                :color="tagStyles.get(tag.toLowerCase())?.background ?? undefined"
+                :style="{ color: tagStyles.get(tag.toLowerCase())?.textColor ?? undefined }"
+                >{{ tag }}</el-tag
+              >
             </div>
           </li>
         </ul>

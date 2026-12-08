@@ -41,6 +41,20 @@ export interface TavernCharacterFilters {
   sort: string
   includeTags: string[]
   excludeTags: string[]
+  folder?: string
+}
+
+export interface TavernLibraryTagStyle {
+  name: string
+  background: string | null
+  textColor: string | null
+  folder: 'none' | 'open' | 'closed'
+}
+
+export interface TavernLibraryLayout {
+  version: number
+  foldersEnabled: boolean
+  tags: TavernLibraryTagStyle[]
 }
 
 export interface TavernCharacter {
@@ -60,6 +74,7 @@ const endpoint = 'tavern/characters'
 export const tavernCharacterPath = '/ai/characters'
 export const tavernAvatarLimitMiB = 8
 export const tavernCreatorNotesLimit = 32000
+export const tavernLibraryBackupLimit = 7 * 1024 * 1024
 const avatarPath = '/avatar.png'
 export type TavernCardFormat = 'json' | 'png' | 'charx'
 
@@ -88,6 +103,7 @@ export const tavernCharacters = {
     }
     const query = new URLSearchParams({ search, offset: String(offset), sort: filters.sort })
     if (filters.favoritesOnly) query.set('favoritesOnly', 'true')
+    if (filters.folder) query.set('folder', filters.folder)
     return apiRequest<TavernCharacterPage>(endpoint + '?' + query, { signal })
   },
   tags: (search: string, signal: AbortSignal) =>
@@ -123,10 +139,41 @@ export const tavernCharacters = {
     openCharacter: TavernCharacterReference | null,
     signal: AbortSignal,
   ) =>
-    apiRequest<{ affected: number; updatedCharacter: TavernCharacterSummary | null }>(
-      endpoint + '/tags/change',
-      { method: 'POST', body: JSON.stringify({ tag, replacement, openCharacter }), signal },
-    ),
+    apiRequest<{
+      affected: number
+      updatedCharacter: TavernCharacterSummary | null
+      layout: TavernLibraryLayout
+    }>(endpoint + '/tags/change', {
+      method: 'POST',
+      body: JSON.stringify({ tag, replacement, openCharacter }),
+      signal,
+    }),
+  layout: (signal: AbortSignal) =>
+    apiRequest<TavernLibraryLayout>(endpoint + '/library/layout', { signal }),
+  saveLayout: (layout: TavernLibraryLayout, signal: AbortSignal) =>
+    apiRequest<TavernLibraryLayout>(endpoint + '/library/layout', {
+      method: 'PUT',
+      body: JSON.stringify(layout),
+      signal,
+    }),
+  backupLibrary: (signal: AbortSignal) =>
+    apiRequest<Blob>(endpoint + '/library/backup', { signal }, (response) => response.blob()),
+  restoreLibrary: (
+    expectedVersion: number,
+    backup: unknown,
+    openCharacter: TavernCharacterReference | null,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<{
+      updated: number
+      skipped: number
+      layout: TavernLibraryLayout
+      updatedCharacter: TavernCharacterSummary | null
+    }>(endpoint + '/library/restore', {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion, backup, openCharacter }),
+      signal,
+    }),
   avatar: (id: string, still: boolean, signal: AbortSignal) =>
     apiRequest<Blob | undefined>(
       endpoint + '/' + id + avatarPath + '?still=' + still,

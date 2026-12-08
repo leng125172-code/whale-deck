@@ -6,9 +6,19 @@ namespace WhaleDeck.Infrastructure.Persistence;
 public sealed partial class PlatformDbContext
 {
     internal DbSet<TavernCharacterRecord> TavernCharacters => Set<TavernCharacterRecord>();
+    internal DbSet<TavernLibraryLayoutRecord> TavernLibraryLayouts => Set<TavernLibraryLayoutRecord>();
 
     private static void ConfigureTavernCharacters(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<TavernLibraryLayoutRecord>(entity =>
+        {
+            entity.ToTable("tavern_library_layouts", table =>
+                table.HasCheckConstraint("ck_tavern_library_layouts_version", "version > 0"));
+            entity.HasKey(item => item.OwnerSubject);
+            entity.Property(item => item.OwnerSubject).HasMaxLength(256);
+            entity.Property(item => item.Version).IsConcurrencyToken();
+            entity.Property(item => item.TagsJson).HasColumnType("jsonb");
+        });
         modelBuilder.Entity<TavernCharacterRecord>(entity =>
         {
             entity.ToTable("tavern_characters", table =>
@@ -45,6 +55,14 @@ public sealed partial class PlatformDbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }
+}
+
+internal sealed class TavernLibraryLayoutRecord
+{
+    public required string OwnerSubject { get; init; }
+    public long Version { get; set; }
+    public bool FoldersEnabled { get; set; }
+    public string TagsJson { get; set; } = "[]";
 }
 
 internal sealed class TavernCharacterRecord
