@@ -36,6 +36,9 @@ cleanup_release_install() {
 
 stage_install_release() {
   command -v python3 >/dev/null || fail 'Python 3 is required to verify the release before installation.'
+  release_upgrade_recovery=
+  release_upgrade_capture=
+  release_upgrade_attempt=
   release_work=$(mktemp -d /var/tmp/whaledeck-install.XXXXXXXX)
   trap cleanup_release_install EXIT
   local archive=$offline_release receipt
