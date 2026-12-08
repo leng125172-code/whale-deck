@@ -124,6 +124,28 @@ class ReleaseVerification(unittest.TestCase):
         checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
         self.assertIn('Invalid release archive terminator', self.cli(checksum).stderr)
 
+    def test_standard_tar_padding_can_span_the_last_record_block(self):
+        payload = dict(FILES)
+        metadata = manifest()
+        name = 'host/agent/WhaleDeck.Agent'
+        for blocks in range(1, tarfile.RECORDSIZE // tarfile.BLOCKSIZE + 1):
+            data = b'a' * (blocks * tarfile.BLOCKSIZE)
+            payload[name] = data
+            metadata['files'][name] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+            checksum = self.write_archive(metadata, payload=payload.items())
+            with tarfile.open(self.archive) as archive:
+                archive.getmembers()
+                padding = self.archive.stat().st_size - archive.offset
+            if padding > tarfile.RECORDSIZE:
+                break
+        self.assertEqual(tarfile.RECORDSIZE + tarfile.BLOCKSIZE, padding)
+        verified = self.cli(checksum)
+        self.assertEqual(0, verified.returncode, verified.stderr)
+        with self.archive.open('ab') as output:
+            output.write(bytes(tarfile.BLOCKSIZE))
+        appended = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        self.assertIn('Invalid release archive terminator', self.cli(appended).stderr)
+
     def test_manifest_revision_must_match_the_bundle_reference(self):
         metadata = manifest()
         metadata['source'] = 'f' * 40

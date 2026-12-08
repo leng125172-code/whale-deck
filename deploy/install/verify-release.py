@@ -168,8 +168,11 @@ def check_payload(stream, staging=None, platform=None):
             raise InvalidRelease('Release archive is missing a declared file')
         end = archive.offset
     stream.seek(end)
-    padding = stream.read(tarfile.RECORDSIZE + 1)
-    if (not 2 * tarfile.BLOCKSIZE <= len(padding) <= tarfile.RECORDSIZE
+    # The two end blocks can cross a record boundary. A writer may then
+    # pad to the end of that record, leaving up to one extra block.
+    maximum_padding = tarfile.RECORDSIZE + tarfile.BLOCKSIZE
+    padding = stream.read(maximum_padding + 1)
+    if (not 2 * tarfile.BLOCKSIZE <= len(padding) <= maximum_padding
             or len(padding) % tarfile.BLOCKSIZE or padding.strip(b'\0')):
         raise InvalidRelease('Invalid release archive terminator')
     return manifest
