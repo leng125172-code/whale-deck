@@ -14,7 +14,8 @@ public sealed record WorkspaceRunCommand(Guid RunId, string Runtime, string[] Ar
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureStackFrames = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDependencyLocks = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureResourceTimeline = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ParallelSlot = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ParallelSlot = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureOutput = false);
 public sealed record WorkspaceRunSourceBaseline(string Fingerprint, string? GitCommit);
 public sealed record WorkspaceRunnerSourceSnapshot(string Fingerprint, bool? ChangedDuringRun,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceDependencyLocks? DependencyLocks = null);
@@ -28,6 +29,9 @@ public sealed record WorkspaceRunnerDiagnostics(long OutputBytes, int ScannedByt
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceResourceTimeline? ResourceTimeline = null);
 public sealed record WorkspaceResourceTimeline(ImmutableArray<WorkspaceResourcePoint> Points, bool Limited);
 public sealed record WorkspaceResourcePoint(int ElapsedMs, long CpuUsageUsec, long MemoryCurrentBytes);
+public sealed record WorkspaceOutputEvent(int Sequence, int ElapsedMs, string Stream, string Kind, string? Code, int? Count);
+public sealed record WorkspaceOutputLog(ImmutableArray<WorkspaceOutputEvent> Items, bool Limited);
+public sealed record WorkspaceRunnerTelemetry(WorkspaceResourceTimeline? Timeline, WorkspaceOutputLog? Output);
 public sealed record WorkspaceRunnerDiagnosticLocations(ImmutableArray<WorkspaceRunnerDiagnosticLocation> Items, bool Limited);
 public sealed record WorkspaceRunnerDiagnosticLocation(string File, int Line, int Column, string Code);
 public sealed record WorkspaceRunnerStackFrames(ImmutableArray<WorkspaceRunnerStackFrame> Items, bool Limited);
@@ -46,7 +50,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 
 public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
     bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false, bool PythonTests = false,
-    bool ResourceTimeline = false, bool IsolatedParallel = false);
+    bool ResourceTimeline = false, bool IsolatedParallel = false, bool LiveOutput = false);
 
 public interface IWorkspaceRunnerGateway
 {
@@ -68,7 +72,8 @@ public interface IWorkspaceRunnerGateway
         var dependencyLocks = source && await SupportsDependencyLocksAsync(token);
         var pythonTests = input is { Runtime: "python", Task: "test" } && await SupportsPythonTestsAsync(token);
         var resourceTimeline = diagnostics && await SupportsResourceTimelineAsync(token);
-        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks, pythonTests, resourceTimeline);
+        return new(shared, trx, coverage, source, diagnostics, diagnosticLocations, stackFrames, dependencyLocks, pythonTests, resourceTimeline,
+            LiveOutput: shared && resourceTimeline && await SupportsLiveOutputAsync(token));
     }
 
 
@@ -78,6 +83,7 @@ public interface IWorkspaceRunnerGateway
     Task<bool> SupportsPythonStackFramesAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticLocationsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(false);
+    Task<bool> SupportsLiveOutputAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsResourceTimelineAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsDependencyLocksAsync(CancellationToken token) => Task.FromResult(false);
@@ -87,6 +93,9 @@ public interface IWorkspaceRunnerGateway
     Task<WorkspaceResourceTimeline?> ReadLiveResourcesAsync(TerminalActor actor, WorkspaceDefinition workspace,
         WorkspaceRunCommand command, CancellationToken token) =>
         Task.FromException<WorkspaceResourceTimeline?>(new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported));
+    async Task<WorkspaceRunnerTelemetry> ReadLiveTelemetryAsync(TerminalActor actor, WorkspaceDefinition workspace,
+        WorkspaceRunCommand command, CancellationToken token) =>
+        new(await ReadLiveResourcesAsync(actor, workspace, command, token), null);
     Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token);
     Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Root-only workspace launcher. Its caller must authorize the full run request."""
 
+from collections import deque
 import contextlib
 import ctypes
 import errno
@@ -53,7 +54,10 @@ DIAGNOSTICS = 'diagnostics.json'
 LIVE_RESOURCES = 'resource-timeline-live.json'
 LIVE_RESOURCES_STAGING = '.resource-timeline-live-staging'
 LIVE_RESOURCES_MAX_AGE_NS = 5_000_000_000
-LIVE_RESOURCES_LIMIT = 8192
+LIVE_RESOURCES_LIMIT = 16 * 1024
+OUTPUT_LIMIT = 48
+OUTPUT_LINE_LIMIT = 512
+OUTPUT_COUNT_LIMIT = 1_000_000
 DIAGNOSTIC_SCAN_LIMIT = 1024 * 1024
 RECEIPT_LIMIT = 32768
 RESOURCE_TIMELINE_LIMIT = 64
@@ -165,7 +169,7 @@ def enforce_staging_quota():
 def request_binding(driver, isolation, rootfs, request, *, ide=None):
     expected = {'runId', 'storage', 'environment', 'runtime', 'argv', 'cpuMillis', 'memoryMiB', 'deadlineSeconds'}
     for option in ('captureSource', 'captureDiagnostics', 'captureDiagnosticLocations', 'captureStackFrames',
-                   'captureDependencyLocks', 'captureResourceTimeline'):
+                   'captureDependencyLocks', 'captureResourceTimeline', 'captureOutput'):
         if option in request:
             expected.add(option)
             if request[option] is not True:
@@ -215,6 +219,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
     if request.get('captureDependencyLocks') and not request.get('captureSource'):
         refuse('REQUEST_INVALID')
     if request.get('captureResourceTimeline') and not request.get('captureDiagnostics'):
+        refuse('REQUEST_INVALID')
+    if request.get('captureOutput') and not request.get('captureResourceTimeline'):
         refuse('REQUEST_INVALID')
     if selected == 'python' and report_spec(request) is None:
         refuse('REQUEST_INVALID')
@@ -578,22 +584,143 @@ def safe_report_path(path):
             and all(part and part[0] != ' ' and part[-1] != ' ' and part not in ('.', '..') for part in path.split('/')))
 
 
+class ExecutionOutput:
+    """Keep only structured fields from recognized stdout and stderr lines."""
+
+    compiler = re.compile(rb'(?:^|:)[ \t]*(error|warning)[ \t]+(' + DIAGNOSTIC_ERROR_CODE.pattern + rb')\b')
+    pytest_counts = re.compile(rb'([0-9]{1,7}) (passed|failed|skipped|errors?)\b')
+    spec_count = re.compile(rb'(?:\xe2\x84\xb9[ \t]+)?(tests|pass|fail|skipped) ([0-9]{1,7})\Z')
+    trx_counts = re.compile(rb'(?:Passed|Failed|Skipped)![ \t]+-[ \t]+Failed:[ \t]*([0-9]{1,7}),'
+                            rb'[ \t]*Passed:[ \t]*([0-9]{1,7}),[ \t]*Skipped:[ \t]*([0-9]{1,7}),')
+    collected = re.compile(rb'collected ([0-9]{1,7}) items?(?:[ \t]+/.*)?\Z')
+    counters = {
+        b'tests': 'TestsCollected', b'pass': 'TestsPassed', b'passed': 'TestsPassed', b'fail': 'TestsFailed',
+        b'failed': 'TestsFailed', b'error': 'TestsFailed', b'errors': 'TestsFailed', b'skipped': 'TestsSkipped',
+    }
+    statuses = {
+        b'Determining projects to restore...': 'RestoreStarted',
+        b'All projects are up-to-date for restore.': 'RestoreCurrent',
+        b'Build succeeded.': 'BuildSucceeded',
+        b'Build FAILED.': 'BuildFailed',
+    }
+
+    def __init__(self):
+        self.items = deque(maxlen=OUTPUT_LIMIT)
+        self.pending = {'stdout': b'', 'stderr': b''}
+        self.hidden = set()
+        self.sequence = 0
+        self.limited = False
+
+    def add(self, elapsed, stream, kind, **details):
+        self.sequence += 1
+        self.limited |= len(self.items) == OUTPUT_LIMIT
+        self.items.append(dict(sequence=self.sequence, elapsedMs=elapsed, stream=stream, kind=kind, **details))
+
+    def add_count(self, elapsed, stream, kind, count):
+        if int(count) <= OUTPUT_COUNT_LIMIT:
+            self.add(elapsed, stream, kind, count=int(count))
+
+    def line(self, line, stream, elapsed):
+        line = line.strip()
+        if not line:
+            return
+        if kind := self.statuses.get(line):
+            self.add(elapsed, stream, kind)
+        elif match := self.compiler.search(line):
+            self.add(elapsed, stream, 'CompilerError' if match[1] == b'error' else 'CompilerWarning',
+                     code=match[2].decode('ascii'))
+        elif match := self.collected.fullmatch(line):
+            self.add_count(elapsed, stream, 'TestsCollected', match[1])
+        elif match := self.spec_count.fullmatch(line):
+            self.add_count(elapsed, stream, self.counters[match[1]], match[2])
+        elif match := self.trx_counts.match(line):
+            for kind, count in zip(('TestsFailed', 'TestsPassed', 'TestsSkipped'), match.groups()):
+                self.add_count(elapsed, stream, kind, count)
+        elif line.startswith(b'===') and line.endswith(b'===') and (counts := self.pytest_counts.findall(line)):
+            for count, result in counts:
+                self.add_count(elapsed, stream, self.counters[result], count)
+        else:
+            self.hide(stream, elapsed)
+
+    def hide(self, stream, elapsed):
+        if stream not in self.hidden:
+            self.hidden.add(stream)
+            self.add(elapsed, stream, 'DetailHidden')
+
+    def consume(self, data, stream, elapsed):
+        parts = data.split(b'\n')
+        for part in parts[:-1]:
+            self.fragment(part, stream, elapsed)
+            pending = self.pending[stream]
+            if pending is not None:
+                self.line(pending, stream, elapsed)
+            self.pending[stream] = b''
+        self.fragment(parts[-1], stream, elapsed)
+
+    def fragment(self, data, stream, elapsed):
+        pending = self.pending[stream]
+        if pending is None:
+            return
+        if len(pending) + len(data) > OUTPUT_LINE_LIMIT:
+            self.pending[stream] = None
+            self.limited = True
+            self.hide(stream, elapsed)
+        else:
+            self.pending[stream] = pending + data
+
+    def snapshot(self):
+        return {'items': list(self.items), 'limited': self.limited} if self.items else None
+
+
+def valid_output_log(log):
+    if (not isinstance(log, dict) or set(log) != {'items', 'limited'} or type(log['limited']) is not bool
+            or not isinstance(log['items'], list) or not 0 < len(log['items']) <= OUTPUT_LIMIT):
+        return False
+    sequence, elapsed = None, 0
+    for item in log['items']:
+        if not isinstance(item, dict) or not {'sequence', 'elapsedMs', 'stream', 'kind'} <= set(item):
+            return False
+        number, moment, stream, kind = item['sequence'], item['elapsedMs'], item['stream'], item['kind']
+        if (type(number) is not int or not 1 <= number <= DIAGNOSTIC_SCAN_LIMIT or type(moment) is not int
+                or not elapsed <= moment <= RESOURCE_TIMELINE_MAX_MS or stream not in ('stdout', 'stderr')
+                or (number != sequence + 1 if sequence is not None else number > 1 and not log['limited'])):
+            return False
+        keys = {'sequence', 'elapsedMs', 'stream', 'kind'}
+        if kind in ('CompilerError', 'CompilerWarning'):
+            code = item.get('code')
+            if not isinstance(code, str) or not code.isascii() or not DIAGNOSTIC_ERROR_CODE.fullmatch(code.encode('ascii')):
+                return False
+            keys.add('code')
+        elif kind in ExecutionOutput.counters.values():
+            count = item.get('count')
+            if type(count) is not int or not 0 <= count <= OUTPUT_COUNT_LIMIT:
+                return False
+            keys.add('count')
+        elif kind not in ExecutionOutput.statuses.values() and kind != 'DetailHidden':
+            return False
+        if keys != set(item):
+            return False
+        sequence, elapsed = number, moment
+    return True
+
+
 class ExecutionDiagnostics:
     """Untrusted output is scanned in memory; no arbitrary text is retained."""
 
     def __init__(self, *, capture_locations=False, capture_stack_frames=False, stack_runtime='dotnet',
-                 capture_resource_timeline=False):
+                 capture_resource_timeline=False, capture_output=False):
+        self.output = ExecutionOutput() if capture_output else None
         self.capture_locations = capture_locations
         self.capture_stack_frames = capture_stack_frames
         self.stack_runtime = stack_runtime
-        self.location_tail = b''
+        self.location_tails = {}
         self.locations = set()
         self.locations_limited = False
         self.stack_frames = {}
         self.stack_frames_limited = False
         self.output_bytes = 0
         self.scanned_bytes = 0
-        self.tail = b''
+        self.tails = {}
         self.codes = set()
         self.codes_limited = False
         self.categories = set()
@@ -604,15 +731,20 @@ class ExecutionDiagnostics:
         self.timeline_interval_ms = 200
         self.timeline_limited = False
 
-    def consume(self, block):
+    def consume(self, block, stream='merged', elapsed=0):
         self.output_bytes += len(block)
         allowed = min(len(block), DIAGNOSTIC_SCAN_LIMIT - self.scanned_bytes)
+        if self.output is not None:
+            self.output.limited |= allowed < len(block)
         if allowed <= 0:
             return
-        data = self.tail + block[:allowed]
+        block = block[:allowed]
+        data = self.tails.get(stream, b'') + block
         self.scanned_bytes += allowed
+        if self.output is not None:
+            self.output.consume(block, stream, elapsed)
         if self.capture_locations or self.capture_stack_frames:
-            self.consume_locations(block[:allowed])
+            self.consume_locations(block, stream)
         for match in re.findall(rb'\berror[ \t]+(' + DIAGNOSTIC_ERROR_CODE.pattern + rb')\b', data):
             code = match.decode('ascii')
             if len(self.codes) < 32 or code in self.codes:
@@ -624,10 +756,10 @@ class ExecutionDiagnostics:
             if needle in lower:
                 self.categories.add(category)
         # Bounded overlap also recognizes codes split across pipe reads.
-        self.tail = data[-96:]
+        self.tails[stream] = data[-96:]
 
-    def consume_locations(self, block):
-        data = self.location_tail + block
+    def consume_locations(self, block, stream):
+        data = self.location_tails.get(stream, b'') + block
         if self.capture_locations:
             for file, line, match in self.source_matches(DIAGNOSTIC_LOCATION, data):
                 column = int(match[3])
@@ -653,7 +785,7 @@ class ExecutionDiagnostics:
         # Preserve enough of a split compiler prefix to resume scanning. If the
         # bounded tail begins mid-line, keep that fragment from gaining an
         # artificial start-of-line at the beginning of the next pipe read.
-        self.location_tail = (b'\0' if offset and data[offset - 1] != 10 else b'') + data[offset:]
+        self.location_tails[stream] = (b'\0' if offset and data[offset - 1] != 10 else b'') + data[offset:]
 
     @staticmethod
     def source_matches(pattern, data, suffixes=DIAGNOSTIC_SOURCE_SUFFIXES):
@@ -891,11 +1023,14 @@ def valid_diagnostic_stack_frames(value, scanned, stack_runtime):
 
 
 def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=None, publish_resources=None):
-    process = subprocess.Popen(argv, **(options | {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT}))
+    stderr = subprocess.PIPE if diagnostics.output is not None else subprocess.STDOUT
+    process = subprocess.Popen(argv, **(options | {'stdout': subprocess.PIPE, 'stderr': stderr}))
     try:
-        os.set_blocking(process.stdout.fileno(), False)
         with selectors.DefaultSelector() as selector:
-            selector.register(process.stdout, selectors.EVENT_READ)
+            for stream, pipe in (('stdout', process.stdout), ('stderr', process.stderr)):
+                if pipe is not None:
+                    os.set_blocking(pipe.fileno(), False)
+                    selector.register(pipe, selectors.EVENT_READ, stream)
             started = time.monotonic()
             end, next_sample = started + deadline, 0
             next_publication = started
@@ -908,7 +1043,11 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
                     next_sample = now + 0.2
                     if publish_resources is not None and now >= next_publication:
                         if diagnostics.latest_point and diagnostics.latest_point != last_published_point:
-                            publish_resources(diagnostics.summary()['resourceTimeline'])
+                            timeline = diagnostics.summary()['resourceTimeline']
+                            if diagnostics.output is None:
+                                publish_resources(timeline)
+                            else:
+                                publish_resources(timeline, diagnostics.output.snapshot())
                             last_published_point = diagnostics.latest_point
                         next_publication = now + 1
                     if readiness is not None and process.poll() is None:
@@ -924,7 +1063,10 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
                 for key, _ in selector.select(min(0.1, end - now)):
                     block = os.read(key.fd, 65536)
                     if block:
-                        diagnostics.consume(block)
+                        if diagnostics.output is None:
+                            diagnostics.consume(block)
+                        else:
+                            diagnostics.consume(block, key.data, int((time.monotonic() - started) * 1000))
                     else:
                         selector.unregister(key.fileobj)
             code = process.wait(timeout=max(0.01, end - time.monotonic()))
@@ -933,6 +1075,8 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
             return subprocess.CompletedProcess(argv, code)
     finally:
         process.stdout.close()
+        if process.stderr is not None:
+            process.stderr.close()
         if process.poll() is None:
             process.kill()
             process.wait(timeout=5)
@@ -1139,13 +1283,15 @@ def observe(driver, isolation, rootfs, request, *, ide=None):
             return read_result(driver, directory, binding, report_spec(request), **observation_options(request))
 
 
-def publish_live_resources(rootfs, directory, binding, timeline):
+def publish_live_resources(rootfs, directory, binding, timeline, output=None, *, include_output=False):
     if not timeline['points']:
         return
     try:
         with lock_run(directory):
             clear_live_resources(directory, staging_only=True)
             record = {**binding, 'recordedNs': time.monotonic_ns(), 'resourceTimeline': timeline}
+            if include_output:
+                record['outputLog'] = output
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
             fd = os.open(LIVE_RESOURCES_STAGING, flags, 0o600, dir_fd=directory)
             with os.fdopen(fd, 'wb') as stream:
@@ -1168,6 +1314,9 @@ def read_live_resources(driver, isolation, rootfs, control, request):
     if not request.get('captureResourceTimeline'):
         refuse('REQUEST_INVALID')
     pending = dict(binding, resourceTimeline=None)
+    include_output = request.get('captureOutput', False)
+    if include_output:
+        pending['outputLog'] = None
     with driver.attested_payload(request['storage']) as (payload, proof):
         driver.require_active(request['storage'], proof)
         try:
@@ -1182,15 +1331,16 @@ def read_live_resources(driver, isolation, rootfs, control, request):
                 recorded = driver.read_json(directory, LIVE_RESOURCES, LIVE_RESOURCES_LIMIT)
             except FileNotFoundError:
                 return pending
-            if (set(recorded) != set(binding) | {'recordedNs', 'resourceTimeline'}
+            if (set(recorded) != set(pending) | {'recordedNs'}
                     or any(recorded.get(key) != value for key, value in binding.items())
-                    or type(recorded['recordedNs']) is not int or not valid_resource_timeline(recorded['resourceTimeline'])):
+                    or type(recorded['recordedNs']) is not int or not valid_resource_timeline(recorded['resourceTimeline'])
+                    or (recorded.get('outputLog') is not None and not valid_output_log(recorded['outputLog']))):
                 refuse('RECEIPT_INVALID')
             if (not 0 <= time.monotonic_ns() - recorded['recordedNs'] <= LIVE_RESOURCES_MAX_AGE_NS
                     or not control.active_workload(driver, directory, refuse=refuse,
                                                    workspace=request['storage']['workspaceId'], slot=run_slot(request))):
                 return pending
-            return dict(binding, resourceTimeline=recorded['resourceTimeline'])
+            return {key: recorded[key] for key in pending}
 
 
 def artifact(driver, isolation, rootfs, request, *, retire):
@@ -1393,7 +1543,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 config['linux']['cgroupsPath'] = cgroup_parent + '/workload'
             diagnostics = ExecutionDiagnostics(capture_locations=capture_locations, capture_stack_frames=capture_stack_frames,
                                                stack_runtime=request['runtime'],
-                                               capture_resource_timeline=options['capture_resource_timeline'])
+                                               capture_resource_timeline=options['capture_resource_timeline'],
+                                               capture_output=request.get('captureOutput', False))
             with contextlib.ExitStack() as execution:
                 readiness = None
                 if ide is not None:
@@ -1411,7 +1562,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                         if existing is not None:
                             return existing
                         preserve_source_snapshot(driver, rootfs, directory, before)
-                publish_resources = (functools.partial(publish_live_resources, rootfs, directory, binding)
+                publish_resources = (functools.partial(publish_live_resources, rootfs, directory, binding,
+                                                       include_output=request.get('captureOutput', False))
                                      if shared and options['capture_resource_timeline'] else None)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,

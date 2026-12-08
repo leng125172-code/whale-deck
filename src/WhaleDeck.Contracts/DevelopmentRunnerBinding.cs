@@ -30,6 +30,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint ResourceTimelineProtocolMinor = 94;
     public const uint LiveResourcesProtocolMinor = 95;
     public const uint IsolatedParallelProtocolMinor = 96;
+    public const uint LiveOutputProtocolMinor = 97;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -50,6 +51,7 @@ public static partial class DevelopmentRunnerBinding
     public const string ResourceTimelineCapability = "development.run.resource-timeline";
     public const string LiveResourcesCapability = "development.run.live-resources";
     public const string IsolatedParallelCapability = "development.run.isolated-parallel";
+    public const string LiveOutputCapability = "development.run.live-output";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
@@ -168,6 +170,9 @@ public static partial class DevelopmentRunnerBinding
         IsSupported(value, Reclaim) && value.ProtocolMinor >= SharedBudgetProtocolMinor &&
         value.Capabilities.Contains(SharedBudgetCapability);
 
+    public static bool SupportsLiveOutput(CapabilitiesResponse value) => SupportsLiveResources(value) && SupportsSharedBudget(value) &&
+        value.ProtocolMinor >= LiveOutputProtocolMinor && value.Capabilities.Contains(LiveOutputCapability);
+
     public static bool SupportsIsolatedParallel(CapabilitiesResponse value) => SupportsSharedBudget(value) &&
         value.ProtocolMinor >= IsolatedParallelProtocolMinor && value.Capabilities.Contains(IsolatedParallelCapability);
 
@@ -195,6 +200,7 @@ public static partial class DevelopmentRunnerBinding
             request.CaptureStackFrames && !ValidStackFrameRequest(request) ||
             request.CaptureDependencyLocks && !request.CaptureSource ||
             request.CaptureResourceTimeline && !request.CaptureDiagnostics ||
+            request.CaptureOutput && !request.CaptureResourceTimeline ||
             request.CaptureDiagnosticLocations && (!request.CaptureDiagnostics || request.Runtime != "dotnet") ||
             request.Runtime == "python" && ReportFormat(request) is null ||
             request.ParallelSlot > 2 ||
@@ -231,7 +237,8 @@ public static partial class DevelopmentRunnerBinding
         captureStackFrames = request.CaptureStackFrames ? true : (bool?)null,
         captureDependencyLocks = request.CaptureDependencyLocks ? true : (bool?)null,
         captureResourceTimeline = request.CaptureResourceTimeline ? true : (bool?)null,
-        parallelSlot = request.ParallelSlot != 0 ? request.ParallelSlot : (uint?)null
+        parallelSlot = request.ParallelSlot != 0 ? request.ParallelSlot : (uint?)null,
+        captureOutput = request.CaptureOutput ? true : (bool?)null
     }, HostRequestJson);
 
     public static string HostInput(WorkspaceTestArtifactRequest request)
@@ -289,7 +296,8 @@ public static partial class DevelopmentRunnerBinding
         request.CaptureResourceTimeline && receipt.RunId == request.RunId &&
         receipt.InputSha256 == Digest(HostInput(request)) && IsDigest(receipt.RequestSha256) &&
         (receipt.ResourceTimeline is not { } timeline ||
-         timeline.Points.Count > 0 && DevelopmentRunDiagnosticsBinding.ValidTimeline(timeline));
+         timeline.Points.Count > 0 && DevelopmentRunDiagnosticsBinding.ValidTimeline(timeline)) &&
+        (receipt.OutputLog is null || request.CaptureOutput && DevelopmentRunOutputBinding.IsValid(receipt.OutputLog));
 
     private static bool ValidDependencyLocks(WorkspaceRunDependencyLocks locks)
     {

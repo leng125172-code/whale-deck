@@ -444,6 +444,42 @@ public sealed class DevelopmentRunnerRpcTests
     }
 
     [Fact]
+    public void LiveOutputAllowsOnlyBoundStructuredEntries()
+    {
+        var request = new WorkspaceRunRequest
+        {
+            RunId = Guid.NewGuid().ToString("N"), Storage = new(), CaptureDiagnostics = true,
+            CaptureResourceTimeline = true, CaptureOutput = true
+        };
+        string Reply(object[] items, bool limited = false) => JsonSerializer.Serialize(new
+        {
+            runId = request.RunId, requestSha256 = new string('a', 64),
+            inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+            resourceTimeline = (object?)null,
+            outputLog = new { items, limited }
+        });
+
+        var error = new { sequence = 1, elapsedMs = 200, stream = "stderr", kind = "CompilerError", code = "CS0103" };
+        var parsed = DevelopmentRunnerGrpcService.ParseLiveResources(request, Reply([error]));
+        Assert.Equal("CS0103", Assert.Single(parsed.OutputLog.Items).Code);
+
+        foreach (var invalid in new[]
+        {
+            Reply([error with { code = "private-data" }]), Reply([error with { sequence = 2 }]),
+            Reply([error, error with { sequence = 2, elapsedMs = 199 }]), Reply([error with { stream = "input" }]),
+            Reply([new { sequence = 1, elapsedMs = 20, stream = "stdout", kind = "Other", message = "private-data" }]),
+            Reply(Enumerable.Range(1, 49).Select(sequence => (object)(error with { sequence = sequence })).ToArray())
+        })
+            Assert.Equal(StatusCode.DataLoss,
+                Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseLiveResources(request, invalid)).StatusCode);
+
+        var original = Reply([error]);
+        request.CaptureOutput = false;
+        Assert.DoesNotContain("captureOutput", DevelopmentRunnerBinding.HostInput(request));
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseLiveResources(request, original));
+    }
+
+    [Fact]
     public void DiagnosticLocationsAreBoundToTheRequestAndValidated()
     {
         var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",

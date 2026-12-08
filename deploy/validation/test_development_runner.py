@@ -374,7 +374,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(['PermissionDenied'], summary['untrustedCategories'])
         self.assertNotIn('private-key-value', json.dumps(summary))
         self.assertLess(len(json.dumps(summary)), 4096)
-        self.assertLessEqual(len(diagnostics.tail), 96)
+        self.assertLessEqual(len(diagnostics.tails['merged']), 96)
 
     def test_split_errors_and_many_codes_remain_bounded(self):
         diagnostics = runner.ExecutionDiagnostics()
@@ -520,6 +520,35 @@ class RunnerTests(unittest.TestCase):
             self.binding(self.request | {'parallelSlot': 1})
         with self.assertRaisesRegex(runner.RunError, 'DELEGATION_UNAVAILABLE'):
             runner.start(self.driver, isolation, rootfs, None, report | {'parallelSlot': 1})
+
+    def test_live_output_preserves_order_and_stream_without_exposing_raw_text(self):
+        output = runner.ExecutionDiagnostics(capture_output=True)
+        output.consume(b'Determining projects to restore...\n', stream='stdout', elapsed=20)
+        output.consume(b'/work/Private.cs(3,2): error CS', stream='stderr', elapsed=21)
+        output.consume(b'secret-do-not-copy \x1b[31mprivate text\n', stream='stdout', elapsed=22)
+        output.consume(b'0001: private word\n', stream='stderr', elapsed=23)
+        output.consume(b'==== 2 passed, 1 failed in 2.03s ====\n', stream='stdout', elapsed=24)
+        log = output.output.snapshot()
+        self.assertTrue(runner.valid_output_log(log))
+        self.assertEqual(['RestoreStarted', 'DetailHidden', 'CompilerError', 'TestsPassed', 'TestsFailed'],
+                         [item['kind'] for item in log['items']])
+        self.assertEqual({'sequence': 3, 'elapsedMs': 23, 'stream': 'stderr', 'kind': 'CompilerError', 'code': 'CS0001'},
+                         log['items'][2])
+        self.assertNotIn('Private.cs', json.dumps(log))
+        self.assertNotIn('secret-do-not-copy', json.dumps(log))
+
+    def test_live_output_skips_overlong_lines_and_bounds_retained_snapshots(self):
+        output = runner.ExecutionDiagnostics(capture_output=True)
+        output.consume(b'a' * 1024 + b'Build FAILED.\n' + b'Build succeeded.\n' * (runner.OUTPUT_LIMIT + 1),
+                       stream='stdout', elapsed=1)
+        log = output.output.snapshot()
+        self.assertTrue(runner.valid_output_log(log))
+        self.assertTrue(log['limited'])
+        self.assertEqual(runner.OUTPUT_LIMIT, len(log['items']))
+        self.assertEqual(3, log['items'][0]['sequence'])
+        self.assertEqual({'BuildSucceeded'}, {entry['kind'] for entry in log['items']})
+        self.assertFalse(runner.valid_output_log(log | {'limited': False}))
+        self.assertFalse(runner.valid_output_log(log | {'items': [log['items'][0] | {'message': 'raw detail'}]}))
 
     def test_environment_and_process_rejections(self):
         with self.assertRaisesRegex(runner.RunError, 'ENVIRONMENT_CHANGED'):

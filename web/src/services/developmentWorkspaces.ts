@@ -143,9 +143,22 @@ export interface WorkspaceResourceTimeline {
   points: { elapsedMs: number; cpuUsageUsec: number; memoryCurrentBytes: number }[]
   limited: boolean
 }
+export interface WorkspaceOutputEvent {
+  sequence: number
+  elapsedMs: number
+  stream: 'stdout' | 'stderr'
+  kind: string
+  code?: string | null
+  count?: number | null
+}
+export interface WorkspaceOutputLog {
+  items: WorkspaceOutputEvent[]
+  limited: boolean
+}
 export interface WorkspaceRunResources {
   state: 'Pending' | 'Live' | 'Ended' | 'Unavailable'
   timeline?: WorkspaceResourceTimeline | null
+  output?: WorkspaceOutputLog | null
 }
 export interface WorkspacePipelineStep extends RunInput {
   key: string

@@ -11,7 +11,8 @@ public sealed record WorkspaceRunView(Guid RunId, Guid WorkspaceId, string Runti
 public sealed record WorkspaceRunPage(WorkspaceRunView[] Items, Guid? NextAfter);
 public sealed record WorkspaceRunMilestone(long Sequence, string Kind, DateTimeOffset OccurredAtUtc);
 public sealed record WorkspaceRunActivity(WorkspaceRunMilestone[] Items, long? NextAfter, bool IsSettled);
-public sealed record WorkspaceRunResources(string State, WorkspaceResourceTimeline? Timeline = null);
+public sealed record WorkspaceRunResources(string State, WorkspaceResourceTimeline? Timeline = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceOutputLog? Output = null);
 public sealed record WorkspaceRunResourceTarget(WorkspaceRunView Run, WorkspaceDefinition Workspace, WorkspaceRunCommand Command);
 public sealed record WorkspaceDesktopTestSession(WorkspaceSessionTarget Target, Guid SessionId, DateTimeOffset AccessExpiresAtUtc);
 public sealed record WorkspaceRunClaim(WorkspaceRunView Run, WorkspaceDefinition Workspace, TerminalActor Actor, Guid Lease,
@@ -25,7 +26,7 @@ public interface IWorkspaceRunStore
         CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
         bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false, bool captureDiagnostics = false,
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
-        bool captureResourceTimeline = false);
+        bool captureResourceTimeline = false, bool captureOutput = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token, long? afterEvent = null);
     Task<WorkspaceRunResourceTarget?> GetResourceTargetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
@@ -83,7 +84,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         return await queue.EnqueueAsync(workspace, actor, key, input, token, features.SharedBudget, desktop, bundle, coverage,
             input.Task != "ide" && features.Source, input.Task != "ide" && features.Diagnostics,
             input.Runtime == "dotnet" && features.Diagnostics && features.DiagnosticLocations, features.StackFrames,
-            features.DependencyLocks, features.ResourceTimeline);
+            features.DependencyLocks, features.ResourceTimeline, features.LiveOutput);
     }
 
     internal async Task<WorkspaceRunnerFeatures> PrepareAsync(WorkspaceDefinition workspace, WorkspaceRunInput input, CancellationToken token)
@@ -127,18 +128,19 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             return new("Unavailable");
         if (target.Run.State != "Running") return new("Pending");
 
-        WorkspaceResourceTimeline? timeline;
-        try { timeline = await runner.ReadLiveResourcesAsync(actor, target.Workspace, target.Command, token); }
+        WorkspaceRunnerTelemetry telemetry;
+        try { telemetry = await runner.ReadLiveTelemetryAsync(actor, target.Workspace, target.Command, token); }
         catch (WorkspaceRunnerException error)
         {
             return new(error.Failure == WorkspaceRunnerFailure.NotFound ? "Pending" : "Unavailable");
         }
-        if (timeline is null) return new("Pending");
+        var output = target.Command.CaptureOutput ? telemetry.Output : null;
+        if (telemetry.Timeline is null && output is null) return new("Pending");
         var rechecked = await RequireAsync(actor, id, token);
         var latest = await queue.GetAsync(id, runId, actor.Subject, token);
         return latest is { State: "Running", CompletedAtUtc: null, CancellationRequested: false } &&
                SameActiveEnvironment(rechecked, target.Workspace)
-            ? new("Live", timeline)
+            ? new("Live", telemetry.Timeline, output)
             : new("Ended");
     }
 
@@ -184,7 +186,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false,
         WorkspaceRunSourceBaseline? sourceBaseline = null, bool captureDiagnostics = false,
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
-        bool captureResourceTimeline = false, int parallelSlot = 0)
+        bool captureResourceTimeline = false, int parallelSlot = 0, bool captureOutput = false)
     {
         var testStackFrames = input is { Runtime: "node" or "python", Task: "test" } && captureDiagnostics && captureStackFrames;
         return new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage, testStackFrames),
@@ -200,7 +202,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
                 input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames,
             CaptureDependencyLocks: input.Task != "ide" && captureSource && captureDependencyLocks,
             CaptureResourceTimeline: input.Task != "ide" && captureDiagnostics && captureResourceTimeline,
-            ParallelSlot: parallelSlot);
+            ParallelSlot: parallelSlot,
+            CaptureOutput: input.Task != "ide" && useSharedBudget && captureDiagnostics && captureResourceTimeline && captureOutput);
     }
 
     private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false,

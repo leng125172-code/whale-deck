@@ -50,10 +50,10 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
     {
         try
         {
-            if (output.Length > 8192) throw new JsonException();
+            if (output.Length > DevelopmentRunOutputBinding.MaximumReceiptBytes) throw new JsonException();
             using var doc = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 5 });
             var root = doc.RootElement;
-            if (root.EnumerateObject().Count() != 4) throw new JsonException();
+            if (root.EnumerateObject().Count() != (request.CaptureOutput ? 5 : 4)) throw new JsonException();
             var receipt = new WorkspaceRunLiveResourceReceipt
             {
                 RunId = root.GetProperty("runId").GetString()!,
@@ -62,10 +62,40 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             };
             var timeline = root.GetProperty("resourceTimeline");
             if (timeline.ValueKind != JsonValueKind.Null) receipt.ResourceTimeline = ParseTimeline(timeline);
+            if (request.CaptureOutput)
+            {
+                var outputLog = root.GetProperty("outputLog");
+                if (outputLog.ValueKind != JsonValueKind.Null) receipt.OutputLog = ParseOutputLog(outputLog);
+            }
             return DevelopmentRunnerBinding.MatchesLiveResources(request, receipt) ? receipt : throw new JsonException();
         }
         catch (Exception error) when (error is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException)
         { throw Error(StatusCode.DataLoss, "WORKSPACE_RUN_RECEIPT_INVALID"); }
+    }
+
+    private static WorkspaceRunOutputLog ParseOutputLog(JsonElement value)
+    {
+        if (value.EnumerateObject().Count() != 2) throw new JsonException();
+        var items = value.GetProperty("items");
+        if (items.GetArrayLength() > DevelopmentRunOutputBinding.MaximumItems) throw new JsonException();
+        var log = new WorkspaceRunOutputLog { Limited = value.GetProperty("limited").GetBoolean() };
+        foreach (var item in items.EnumerateArray())
+        {
+            var hasCode = item.TryGetProperty("code", out var code);
+            var hasCount = item.TryGetProperty("count", out var count);
+            if (item.EnumerateObject().Count() != 4 + (hasCode ? 1 : 0) + (hasCount ? 1 : 0)) throw new JsonException();
+            var entry = new WorkspaceRunOutputEvent
+            {
+                Sequence = item.GetProperty("sequence").GetUInt32(),
+                ElapsedMs = item.GetProperty("elapsedMs").GetUInt32(),
+                Stream = item.GetProperty("stream").GetString()!,
+                Kind = item.GetProperty("kind").GetString()!
+            };
+            if (hasCode) entry.Code = code.GetString()!;
+            if (hasCount) entry.Count = count.GetUInt32();
+            log.Items.Add(entry);
+        }
+        return log;
     }
 
     public override Task<WorkspaceRunReceipt> Cancel(WorkspaceRunRequest request, ServerCallContext context) =>

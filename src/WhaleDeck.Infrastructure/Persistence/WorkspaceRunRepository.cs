@@ -18,7 +18,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         WorkspaceRunInput input, CancellationToken token, bool useSharedBudget = false, WorkspaceDesktopTestSession? desktop = null,
         bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false, bool captureDiagnostics = false,
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
-        bool captureResourceTimeline = false) =>
+        bool captureResourceTimeline = false, bool captureOutput = false) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
@@ -48,7 +48,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         }
         var features = new WorkspaceRunnerFeatures(useSharedBudget, useTrxBundle, useCoverage, captureSource,
             captureDiagnostics, captureDiagnosticLocations, captureStackFrames, captureDependencyLocks,
-            ResourceTimeline: captureResourceTimeline);
+            ResourceTimeline: captureResourceTimeline, LiveOutput: captureOutput);
         var (row, job) = await StageRunAsync(db, policy, workspace, actor, input, features, idempotency, request, clock.GetUtcNow(), token);
         try
         {
@@ -91,7 +91,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
                 WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays,
                     features.SharedBudget, features.TrxBundle, features.Coverage, features.Source, sourceBaseline,
                     features.Diagnostics, features.DiagnosticLocations, features.StackFrames, features.DependencyLocks, features.ResourceTimeline,
-                    parallelSlot)), Json),
+                    parallelSlot, features.LiveOutput)), Json),
             LoginBinding = actor.LoginBinding, AvailableAtUtc = now
         };
         db.OperationJobs.Add(job);

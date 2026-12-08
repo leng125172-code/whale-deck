@@ -354,6 +354,8 @@ public sealed partial class ContainerUploadHttpTests
                 var live = Assert.IsType<WorkspaceRunResources>(await developer.GetFromJsonAsync<WorkspaceRunResources>(resourcesPath));
                 Assert.Equal("Live", live.State);
                 Assert.Equal(new WorkspaceResourcePoint(220, 50000, 90000), live.Timeline!.Points[^1]);
+                Assert.Equal(new WorkspaceOutputEvent(1, 200, "stderr", "CompilerWarning", "CS0103", null),
+                    Assert.Single(live.Output!.Items));
                 runner.OnResourceRead = () => directory.LiveMembership = false;
                 try
                 {
@@ -361,6 +363,7 @@ public sealed partial class ContainerUploadHttpTests
                     // check must discard samples already returned by the Agent.
                     using var revokedResources = await developer.GetAsync(resourcesPath);
                     Assert.Equal(HttpStatusCode.Forbidden, revokedResources.StatusCode);
+                    Assert.DoesNotContain("CS0103", await revokedResources.Content.ReadAsStringAsync());
                 }
                 finally
                 {
@@ -375,6 +378,7 @@ public sealed partial class ContainerUploadHttpTests
                 var ended = Assert.IsType<WorkspaceRunResources>(await developer.GetFromJsonAsync<WorkspaceRunResources>(resourcesPath));
                 Assert.Equal("Ended", ended.State);
                 Assert.Null(ended.Timeline);
+                Assert.Null(ended.Output);
             }
             await TickReport(restarted.CreateAsyncScope());
             Assert.Equal("Retire", await Stage(coverageRun.RunId));
@@ -636,6 +640,16 @@ public sealed partial class ContainerUploadHttpTests
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsResourceTimelineAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
+        public Task<bool> SupportsLiveOutputAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
+        public async Task<WorkspaceRunnerTelemetry> ReadLiveTelemetryAsync(TerminalActor actor, WorkspaceDefinition workspace,
+            WorkspaceRunCommand command, CancellationToken token)
+        {
+            Assert.True(command.CaptureOutput);
+            var timeline = await ReadLiveResourcesAsync(actor, workspace, command, token);
+            return new(timeline, new([new WorkspaceOutputEvent(1, 200, "stderr", "CompilerWarning", "CS0103", null)], false));
+        }
 
         public Task<WorkspaceResourceTimeline?> ReadLiveResourcesAsync(TerminalActor actor, WorkspaceDefinition workspace,
             WorkspaceRunCommand command, CancellationToken token)

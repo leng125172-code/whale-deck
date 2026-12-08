@@ -546,6 +546,19 @@ async function fixture(page: Page, developer = true) {
               { elapsedMs: 2450, cpuUsageUsec: 700000, memoryCurrentBytes: 92000000 },
             ],
           },
+          output: {
+            limited: true,
+            items: [
+              { sequence: 2, elapsedMs: 2150, stream: 'stdout', kind: 'TestsCollected', count: 4 },
+              {
+                sequence: 3,
+                elapsedMs: 2450,
+                stream: 'stderr',
+                kind: 'CompilerWarning',
+                code: 'CS0103',
+              },
+            ],
+          },
         })
       }
       if (suffix === `/${id}/runs/${runId}/cancel`) {
@@ -692,9 +705,17 @@ test('polls live resource samples for the selected run and removes them after ca
   await expect(cpu.locator('circle.telemetry-chart__point')).toBeVisible()
   await trend.screenshot({ path: info.outputPath('workspace-live-resources.png') })
   expect(state.liveResourceRequests).toBeGreaterThan(1)
+  const output = page.getByRole('region', { name: '实时输出' })
+  await expect(output.getByText('收集到的测试数 4')).toBeVisible()
+  await expect(output.getByText('编译警告 CS0103')).toBeVisible()
+  await expect(output.getByText('stderr', { exact: true })).toBeVisible()
+  await expect(output.getByText('输出较多或有超长行，部分记录已省略。')).toBeVisible()
   await page.getByRole('button', { name: '取消运行' }).click()
   await expect(trend).toHaveCount(0)
   await expect(page.getByText('已取消', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '最后收到的输出' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('region', { name: /收到的输出|实时输出/ })).toHaveCount(0)
 })
 
 test('keeps workspace task activity through report cleanup and page reload', async ({

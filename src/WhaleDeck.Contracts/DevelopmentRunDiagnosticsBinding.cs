@@ -111,4 +111,6 @@ public static partial class DevelopmentRunDiagnosticsBinding
 
     [GeneratedRegex(@"\A(?:MSB|CS|NETSDK|NU|VSTEST)[0-9]{4,5}\z", RegexOptions.CultureInvariant)]
     private static partial Regex ErrorCode();
+
+    internal static bool IsErrorCode(string value) => ErrorCode().IsMatch(value);
 }

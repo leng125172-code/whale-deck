@@ -7,6 +7,7 @@ import WorkspaceLifecycle from '@/components/WorkspaceLifecycle.vue'
 import WorkspaceArchive from '@/components/WorkspaceArchive.vue'
 import WorkspaceRetirement from '@/components/WorkspaceRetirement.vue'
 import WorkspaceResourceTrend from '@/components/WorkspaceResourceTrend.vue'
+import WorkspaceRunOutput from '@/components/WorkspaceRunOutput.vue'
 import WorkspacePipelines from '@/components/WorkspacePipelines.vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
@@ -20,6 +21,7 @@ import {
   type StoragePlan,
   type Workspace,
   type WorkspacePreview,
+  type WorkspaceOutputLog,
   type WorkspaceRun,
   type WorkspaceRunResources,
 } from '@/services/developmentWorkspaces'
@@ -29,6 +31,7 @@ const router = useRouter()
 const id = computed(() => String(route.params.workspaceId ?? ''))
 const runId = computed(() => String(route.params.runId ?? ''))
 const liveResources = ref<WorkspaceRunResources | null>(null)
+const observedOutput = ref<WorkspaceOutputLog | null>(null)
 const showRuns = computed(() => route.name === 'development-workspace-runs')
 const showSources = computed(() => route.name === 'development-workspace-source')
 const workspace = ref<Workspace | null>(null)
@@ -166,6 +169,7 @@ watch(
     clearLocalIdePairing()
     selected.value = null
     liveResources.value = null
+    observedOutput.value = null
     next.value = null
     action.value = ''
     error.value = ''
@@ -186,6 +190,7 @@ function fail(failure: unknown, signal: AbortSignal) {
     previews.value = []
     selected.value = null
     liveResources.value = null
+    observedOutput.value = null
     next.value = null
     pending.value = null
   }
@@ -263,10 +268,18 @@ async function updateSelected(current: WorkspaceRun, signal: AbortSignal) {
   }
   try {
     const read = await api.liveResources(current.workspaceId, current.runId, signal)
-    if (!signal.aborted && !selected.value?.cancellationRequested) liveResources.value = read
+    if (
+      signal.aborted ||
+      selected.value?.cancellationRequested ||
+      selected.value?.runId !== current.runId
+    )
+      return
+    liveResources.value = read
+    if (read.output?.items.length) observedOutput.value = read.output
   } catch (failure) {
     if (signal.aborted) return
     if (failure instanceof ApiError && [401, 403].includes(failure.status)) throw failure
+    if (failure instanceof ApiError && failure.status === 404) observedOutput.value = null
     liveResources.value = { state: 'Unavailable' }
   }
 }
@@ -741,6 +754,11 @@ function cancel(run: WorkspaceRun) {
                 </el-timeline-item>
               </el-timeline>
             </section>
+            <WorkspaceRunOutput
+              v-if="observedOutput"
+              :output="observedOutput"
+              :live="liveResources?.state === 'Live' && !!liveResources.output"
+            />
             <WorkspaceResourceTrend
               v-if="liveResources?.state === 'Live' && liveResources.timeline"
               :timeline="liveResources.timeline"

@@ -532,6 +532,7 @@ message WorkspaceRunRequest {
   bool capture_dependency_locks = 13;
   bool capture_resource_timeline = 14;
   uint32 parallel_slot = 15;
+  bool capture_output = 16;
 }
 
 message WorkspaceRunReceipt {
@@ -592,6 +593,21 @@ message WorkspaceRunLiveResourceReceipt {
   string request_sha256 = 2;
   string input_sha256 = 3;
   WorkspaceRunResourceTimeline resource_timeline = 4;
+  WorkspaceRunOutputLog output_log = 5;
+}
+
+message WorkspaceRunOutputLog {
+  repeated WorkspaceRunOutputEvent items = 1;
+  bool limited = 2;
+}
+
+message WorkspaceRunOutputEvent {
+  uint32 sequence = 1;
+  uint32 elapsed_ms = 2;
+  string stream = 3;
+  string kind = 4;
+  optional string code = 5;
+  optional uint32 count = 6;
 }
 
 message WorkspaceRunDiagnosticLocations {

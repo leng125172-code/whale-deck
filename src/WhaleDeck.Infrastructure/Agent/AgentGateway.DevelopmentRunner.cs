@@ -29,7 +29,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps),
             input is { Runtime: "python", Task: "test" } && DevelopmentRunnerBinding.SupportsPythonTests(caps),
             reports && DevelopmentRunnerBinding.SupportsResourceTimeline(caps),
-            reports && DevelopmentRunnerBinding.SupportsIsolatedParallel(caps));
+            reports && DevelopmentRunnerBinding.SupportsIsolatedParallel(caps),
+            reports && DevelopmentRunnerBinding.SupportsLiveOutput(caps));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
@@ -49,6 +50,9 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
 
     public Task<bool> SupportsResourceTimelineAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsResourceTimeline, token);
+
+    public Task<bool> SupportsLiveOutputAsync(CancellationToken token) =>
+        SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsLiveOutput, token);
 
     public Task<bool> SupportsSourceAsync(CancellationToken token) =>
         SupportsRunnerCapabilityAsync(DevelopmentRunnerBinding.SupportsSource, token);
@@ -81,6 +85,10 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         CancellationToken token) => WorkspaceRunAsync(actor, workspace, command, DevelopmentRunnerBinding.Observe, token);
 
     public async Task<WorkspaceResourceTimeline?> ReadLiveResourcesAsync(TerminalActor actor, WorkspaceDefinition workspace,
+        WorkspaceRunCommand command, CancellationToken token) =>
+        (await ReadLiveTelemetryAsync(actor, workspace, command, token)).Timeline;
+
+    public async Task<WorkspaceRunnerTelemetry> ReadLiveTelemetryAsync(TerminalActor actor, WorkspaceDefinition workspace,
         WorkspaceRunCommand command, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -89,14 +97,18 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         try
         {
             if (await GetRunnerCapabilitiesAsync(deadline.Token) is not { } caps || !DevelopmentRunnerBinding.SupportsLiveResources(caps) ||
-                request.ParallelSlot != 0 && !DevelopmentRunnerBinding.SupportsIsolatedParallel(caps))
+                request.ParallelSlot != 0 && !DevelopmentRunnerBinding.SupportsIsolatedParallel(caps) ||
+                request.CaptureOutput && !DevelopmentRunnerBinding.SupportsLiveOutput(caps))
                 throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
             var headers = SignWorkspaceRun(DevelopmentRunnerBinding.ReadLiveResources, DevelopmentRunnerBinding.Hash(request));
             var client = new DevelopmentRunnerService.DevelopmentRunnerServiceClient(_channel);
             var receipt = await client.ReadLiveResourcesAsync(request, headers, DateTime.UtcNow.AddSeconds(9), deadline.Token);
             if (!DevelopmentRunnerBinding.MatchesLiveResources(request, receipt))
                 throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Integrity);
-            return MapResourceTimeline(receipt.ResourceTimeline);
+            return new(MapResourceTimeline(receipt.ResourceTimeline), receipt.OutputLog is { } output
+                ? new([.. output.Items.Select(item => new WorkspaceOutputEvent((int)item.Sequence, (int)item.ElapsedMs,
+                    item.Stream, item.Kind, item.HasCode ? item.Code : null, item.HasCount ? (int)item.Count : null))], output.Limited)
+                : null);
         }
         catch (RpcException failure) when (!token.IsCancellationRequested)
         {
@@ -153,6 +165,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             request.Runtime == "python" && !DevelopmentRunnerBinding.SupportsPythonTests(caps) ||
             request.CaptureDiagnostics && !DevelopmentRunnerBinding.SupportsDiagnostics(caps) ||
             request.CaptureResourceTimeline && !DevelopmentRunnerBinding.SupportsResourceTimeline(caps) ||
+            request.CaptureOutput && !DevelopmentRunnerBinding.SupportsLiveOutput(caps) ||
             request.CaptureDiagnosticLocations && !DevelopmentRunnerBinding.SupportsDiagnosticLocations(caps) ||
             request.CaptureStackFrames && !DevelopmentRunnerBinding.SupportsStackFrames(caps, request.Runtime) ||
             request.Runtime == "code-server" && !DevelopmentRunnerBinding.SupportsIde(caps) ||
@@ -218,6 +231,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             command.CpuMillis < 100 || command.CpuMillis > workspace.Budget.CpuMillis ||
             command.MemoryMiB < 128 || command.MemoryMiB > workspace.Budget.MemoryMiB ||
             command.DeadlineSeconds is < 1 or > 3600 || !workspace.Environment.Runtimes.Any(pin => pin.Key == command.Runtime) ||
+            command.CaptureOutput && (!command.RequireControl || !command.UseSharedBudget) ||
             command.ParallelSlot is < 0 or > 2 || command.ParallelSlot != 0 && (!command.UseSharedBudget || !command.RequireControl))
             throw new ArgumentException("WORKSPACE_RUN_BINDING_INVALID");
 
@@ -237,7 +251,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             CaptureStackFrames = command.CaptureStackFrames,
             CaptureDependencyLocks = command.CaptureDependencyLocks,
             CaptureResourceTimeline = command.CaptureResourceTimeline,
-            ParallelSlot = (uint)command.ParallelSlot
+            ParallelSlot = (uint)command.ParallelSlot,
+            CaptureOutput = command.CaptureOutput
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))
