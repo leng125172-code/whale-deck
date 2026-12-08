@@ -29,11 +29,12 @@ bash install.sh --verify-release /path/to/whaledeck-release.tar --release-sha256
 
 The verifier checks the target platform metadata, the pinned `master` and `main` Git bundle references, declared members, and every file checksum. Packaging and private extraction share that verifier. The archive format uses an uncompressed tar file with `release.json` as its first member.
 
-For a complete release, both modes use the same archive and checksum. Run the installer from the matching release's installer files.
+For a complete release, both modes use the same archive and checksum. The release can include a standalone installer generated from its committed installer files.
 
 ```bash
-sudo bash install.sh --online "$release_url" --release-sha256 "$release_checksum"
-sudo bash install.sh --offline /path/to/whaledeck-release.tar --release-sha256 "$release_checksum"
+python3 deploy/install/make-installer.py > whaledeck-install.sh
+sudo bash whaledeck-install.sh --online "$release_url" --release-sha256 "$release_checksum"
+sudo bash whaledeck-install.sh --offline /path/to/whaledeck-release.tar --release-sha256 "$release_checksum"
 ```
 
 `--online` retrieves the archive over HTTPS. Both modes check the archive and host platform before installing bundled packages, restoring Git snapshots, loading pinned images, and applying the database migration. Install from a clean machine with Python 3 and mounted `/data` and `/dataNvme` filesystems. The online mode also needs curl and trusted CA certificates. For an interrupted install, rerun the same release with the original checkout and local configuration. Existing checkouts must be clean and match the release's exact commits. Release installation skips the database-platform operating-system update timer.

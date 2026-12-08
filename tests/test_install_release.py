@@ -71,6 +71,19 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual({'source': 'a' * 40, 'database': 'b' * 40, 'platform': manifest()['platform'],
                           'verifiedFiles': len(FILES)}, json.loads(outcome.stdout))
 
+    def test_portable_installer_verifies_a_release_outside_the_checkout(self):
+        launcher = self.archive.parent / 'whaledeck-install.sh'
+        builder = ROOT / 'deploy/install/make-installer.py'
+        with launcher.open('wb') as output:
+            subprocess.run(['python3', '-I', str(builder)], check=True, stdout=output, timeout=10)
+        checksum = self.write_archive()
+        result = subprocess.run(
+            ['bash', str(launcher), '--verify-release', str(self.archive), '--release-sha256', checksum],
+            check=False, text=True, capture_output=True, timeout=10, cwd=self.archive.parent,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(len(FILES), json.loads(result.stdout)['verifiedFiles'])
+
     def test_missing_and_duplicate_members_are_refused(self):
         incomplete = [(name, value) for name, value in FILES.items() if name != 'images/containers.tar']
         self.assertIn('missing a declared file', self.cli(self.write_archive(payload=incomplete)).stderr)
