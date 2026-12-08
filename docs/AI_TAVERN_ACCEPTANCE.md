@@ -47,7 +47,7 @@
 | ST ID | 原清单能力 | 主要批次 / 用例组 | 当前结果 / 证据 |
 | --- | --- | --- | --- |
 | ST-CHAR-01 | 创建、编辑、删除、复制、重命名角色。 | DEV-AI-002 / C-CHAR | `64c95e15` 已通过隔离来宾安装态验收，覆盖真实 Authentik、两用户私有角色隔离、组外拒绝和现有会话的授权撤销。物理工作站复验仍待进行。[来宾证据](qa/INSTALLATION_HEADLESS_VM.md#酒馆角色与-authentik-组授权) |
-| ST-CHAR-02 | 角色卡文件导入、导出、替换更新，以及支持来源的链接导入。 | DEV-AI-002 / C-CHAR | JSON V1/V2/V3.0、PNG/APNG 与 CHARX 已接通导入、明确替换及下载。原生 HTTP/PostgreSQL 验证双帧 APNG、交错 PNG、内嵌文件往返、换卡失败保留旧版本、复制和删除后的私有访问。GitHub Raw、Catbox 和 Discord CDN 直链使用同一流程，原生 HTTP 验证了下载中撤权，实际 GitHub Raw 官方样例经出站代理通过格式校验。Chub、RisuRealm、Pygmalion、AI Character Cards 与 Perchance 的公开角色链接已接入。供应商直链全面覆盖及安装态全链路继续验收。 |
+| ST-CHAR-02 | 角色卡文件导入、导出、替换更新，以及支持来源的链接导入。 | DEV-AI-002 / C-CHAR | JSON V1/V2/V3.0、PNG/APNG 与 CHARX 已接通导入、明确替换及下载。原生 HTTP/PostgreSQL 验证双帧 APNG、交错 PNG、内嵌文件往返、换卡失败保留旧版本、复制和删除后的私有访问。GitHub Raw、Catbox 和 Discord CDN 直链使用同一流程，原生 HTTP 验证了下载中撤权，实际 GitHub Raw 官方样例经出站代理通过格式校验。Chub、RisuRealm、Pygmalion、AI Character Cards 与 Perchance 的公开角色链接已接入。`032f68ec` 已在真实 Authentik 来宾验证约 13 MiB CHARX 上传、重导出后附件摘要、拒绝损坏替换和角色权限撤销。社区来源的安装态和其余来源兼容继续验收。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#charx-大文件与角色卡权限) |
 | ST-CHAR-03 | 角色头像与名称管理。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-04 | 人物描述、性格摘要、场景设定。 | DEV-AI-002 / C-CHAR | 字段编辑及持久化已实现。生成上下文和安装态待验收。 |
 | ST-CHAR-05 | 开场白及多条备选开场白。 | DEV-AI-002 / C-CHAR | 字段编辑、有序持久化和复制已验证。对话初始化和安装态待验收。 |
