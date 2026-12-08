@@ -189,5 +189,39 @@ class ReleaseVerification(unittest.TestCase):
             self.assertEqual(content, (prepared / name).read_bytes())
 
 
+class ReleaseStorage(unittest.TestCase):
+    def validate(self, backup_mounted, runtime_device):
+        return subprocess.run(
+            ['bash', '-ec', r'''
+source "$1"
+fail() { echo "$1" >&2; exit 1; }
+mountpoint() { [[ $3 == /data && $mock_backup_mounted == yes ]]; }
+stat() {
+    case "$4" in
+        /data) printf '19\n' ;;
+        /dataNvme) printf '%s\n' "$mock_runtime_device" ;;
+        *) return 1 ;;
+    esac
+}
+mock_backup_mounted=$2
+mock_runtime_device=$3
+validate_release_storage /data /dataNvme
+''', 'release-storage', str(ROOT / 'deploy/install/release-install.sh'), backup_mounted, runtime_device],
+            check=False, text=True, capture_output=True, timeout=10,
+        )
+
+    def test_runtime_can_use_root_when_the_mounted_backup_is_separate(self):
+        result = self.validate('yes', '24')
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_missing_backup_mount_or_shared_filesystem_is_rejected(self):
+        missing = self.validate('no', '24')
+        self.assertEqual(1, missing.returncode)
+        self.assertIn('backup storage is not mounted', missing.stderr)
+        shared = self.validate('yes', '19')
+        self.assertEqual(1, shared.returncode)
+        self.assertIn('must use separate filesystems', shared.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

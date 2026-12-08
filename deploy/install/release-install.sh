@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 # Sourced by install.sh for both prebuilt release modes.
 
+validate_release_storage() {
+  local backup_path=$1 runtime_path=$2 backup_device runtime_device
+  mountpoint -q -- "$backup_path" || fail "Required backup storage is not mounted: $backup_path"
+  backup_device=$(stat -Lc '%d' -- "$backup_path")
+  runtime_device=$(stat -Lc '%d' -- "$runtime_path")
+  [[ $backup_device != "$runtime_device" ]] ||
+    fail "Backup storage $backup_path and runtime storage $runtime_path must use separate filesystems."
+}
+
 stage_install_release() {
   command -v python3 >/dev/null || fail 'Python 3 is required to verify the release before installation.'
   release_work=$(mktemp -d /var/tmp/whaledeck-install.XXXXXXXX)

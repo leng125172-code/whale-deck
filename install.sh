@@ -365,14 +365,12 @@ write_runtime_environment() {
 log 'Stage 1/7: system preflight.'
 for mount in /data /dataNvme; do
   [[ -d $mount ]] || fail "Required storage path is missing: $mount"
-  if [[ $release_mode == true ]]; then
-    mountpoint -q "$mount" || fail "Required storage path is not mounted: $mount"
-  fi
   used=$(df -P "$mount" | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
   ((used < 85)) || fail "$mount usage is ${used}%; installation requires less than 85%."
 done
 
 if [[ $release_mode == true ]]; then
+  validate_release_storage /data /dataNvme
   log 'Stages 2–4/7: bundled prerequisites and Docker.'
   install_release_packages
 else
