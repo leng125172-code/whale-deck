@@ -74,10 +74,14 @@
 
 `b429fc77` 的独立安装器在 Ubuntu Server 无网卡来宾通过前置条件测试。测试文件系统占用 88% 时，在线和离线入口均在下载或解包前拒绝；安装锁被占用时拒绝并保留锁文件；锁为符号链接时拒绝且目标文件内容保持。条件满足后，离线入口调用发布包校验器并按预期拒绝缺失的归档。首两次来宾探针分别暴露了参数数组转义及错误提示断言问题，已修正探针并从干净磁盘重跑。串口摘录、来宾检查脚本及独立安装器摘要位于 `deploy/artifacts/install-preflight-vm.b429fc77.*`。
 
+### 从上一发布包手动恢复
+
+从通过升级验收的磁盘快照启动无网卡来宾，以 `b429fc77` 独立安装器使用 `--recover-previous --offline` 恢复 `39ae1289` 的完整 728 项发布包。首轮确认六个运行组件回到上一版本，Git checkout 保留在 `dbd4acc8`。恢复前后数据库容器 ID 和启动时间一致，数据库 schema 摘要、配置、SQL 数据和 HDD/NVMe 文件样本一致。相同归档重跑识别出已运行的目标版本，维护账本摘要保持。首次重启后第 368 秒，重新验证旧版本、11 个容器、两路 HTTP 200、双入口 OIDC、Runner 缓存、维护状态及持久化样本。归档校验收据、验证脚本及两次启动的串口摘录位于 `deploy/artifacts/install-manual-recovery-full.DvuwNB93`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
 - 以同源发布包在物理工作站验收安装、升级以及重启后的状态。
-- 从已验收的升级磁盘快照手动恢复上一发布包，并验证恢复重跑、重启和原有数据库及文件。
+- 在真实部署链路验收 HTTPS 手动恢复，并在物理工作站复验手动恢复和数据保留。
 
 无网卡启动、磁盘 UUID、Ubuntu 镜像签名、初次 APT 失败和原生镜像摘要记录位于 `deploy/artifacts/install-headless-qa.mlLVzOIE`。同包续装记录位于本地 `deploy/artifacts/install-headless-readiness.*`。安装入口见 [安装指南](../../deploy/install/README.md#prebuilt-release-archives)。
