@@ -111,6 +111,7 @@ const milestoneLabels = new Map([
   ['Succeeded', '任务已成功结束'],
   ['TaskFailed', '任务失败'],
   ['TimedOut', '任务达到时限'],
+  ['DependencyFailed', '测试服务启动失败，任务未执行'],
   ['Interrupted', '任务中断，宿主已回收'],
   ['ResultUnknown', '未能确认宿主结果'],
   ['AgentUnavailable', '宿主运行能力不可用'],

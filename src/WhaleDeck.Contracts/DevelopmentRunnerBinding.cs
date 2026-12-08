@@ -297,6 +297,7 @@ public static partial class DevelopmentRunnerBinding
             "Succeeded" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode == 0,
             "Failed" => receipt.HasRuntimeExitCode && receipt.RuntimeExitCode is >= 1 and <= 255,
             "TimedOut" or "Cancelled" or "Interrupted" => !receipt.HasRuntimeExitCode,
+            "DependencyFailed" => request.WorkspaceServices && request.Runtime != "code-server" && !receipt.HasRuntimeExitCode,
             _ => false
         });
 

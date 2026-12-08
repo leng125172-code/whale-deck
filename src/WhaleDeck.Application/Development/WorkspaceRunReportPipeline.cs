@@ -132,7 +132,7 @@ public sealed class WorkspaceRunReportPipeline(IWorkspaceRunReportWork work, IWo
             }
         }
         var started = dispatched ?? run.CreatedAtUtc;
-        var hasHostResult = receipt is not null;
+        var hasHostResult = receipt is { Status: not "DependencyFailed" };
         var step = new WorkspaceReportStepEvidence(stepId, run.Runtime + "-" + run.Task,
             hasHostResult ? outcome : WorkspaceRunOutcome.Skipped, hasHostResult ? dispatched : null,
             hasHostResult ? completed : null, receipt?.RuntimeExitCode, [.. slots]);

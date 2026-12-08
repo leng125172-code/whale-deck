@@ -19,7 +19,7 @@ SOCKET_FILE = '.s.PGSQL.5432'
 USER = 'whaledeck'
 DATABASE = 'postgres'
 PASSWD = b'root:x:0:0:root:/root:/usr/sbin/nologin\nwhaledeck-pg:x:10002:10002:PostgreSQL:/work:/usr/sbin/nologin\n'
-SYSTEM_V_MEMORY = ('shmget', 'shmat', 'shmdt', 'shmctl')
+SERVER_SYSCALLS = ('shmget', 'shmat', 'shmdt', 'shmctl', 'signalfd', 'signalfd4')
 
 
 class ServiceError(Exception):
@@ -91,7 +91,7 @@ def configuration(isolation, rootfs, files, bundle, projected, image, parent, ar
                                   rootfs_policy=rootfs, runtime_image=image)
     config['linux']['cgroupsPath'] = parent + '/' + cgroup
     config['linux']['resources']['pids']['limit'] = PIDS
-    config['linux']['seccomp']['syscalls'].append({'names': list(SYSTEM_V_MEMORY), 'action': 'SCMP_ACT_ALLOW'})
+    config['linux']['seccomp']['syscalls'].append({'names': list(SERVER_SYSCALLS), 'action': 'SCMP_ACT_ALLOW'})
     config['mounts'].append({
         'destination': '/etc/passwd', 'type': 'bind',
         'source': os.path.join(os.readlink(f'/proc/self/fd/{bundle}'), 'postgres-passwd'),

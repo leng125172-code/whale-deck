@@ -111,6 +111,8 @@ public sealed class WorkspaceRunDispatcher(IWorkspaceRunStore queue, WorkspaceRu
                 queue.FinishAsync(claim, "Failed", "TimedOut", "WORKSPACE_RUN_TIMED_OUT", receipt, token),
             "Interrupted" when receipt.RuntimeExitCode is null =>
                 queue.FinishAsync(claim, "Failed", "Interrupted", "WORKSPACE_RUN_INTERRUPTED", receipt, token),
+            "DependencyFailed" when receipt.RuntimeExitCode is null && claim.Workspace.Environment.Services is not null =>
+                queue.FinishAsync(claim, "Failed", "DependencyFailed", "WORKSPACE_RUN_DEPENDENCY_FAILED", receipt, token),
             _ => throw new InvalidDataException("WORKSPACE_RUN_RECEIPT_INVALID")
         };
     }

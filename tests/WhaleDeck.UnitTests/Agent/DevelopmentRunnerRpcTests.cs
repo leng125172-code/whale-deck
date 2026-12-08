@@ -480,6 +480,27 @@ public sealed class DevelopmentRunnerRpcTests
     }
 
     [Fact]
+    public void PostgresDependencyFailureRequiresServiceOptInAndNoWorkloadExit()
+    {
+        var request = new WorkspaceRunRequest
+        {
+            RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet", WorkspaceServices = true
+        };
+        request.Argv.AddRange(["/usr/share/dotnet/dotnet", "build"]);
+        string Reply(int? exitCode) => JsonSerializer.Serialize(new
+        {
+            runId = request.RunId, requestSha256 = new string('a', 64),
+            inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request)),
+            status = "DependencyFailed", runtimeExitCode = exitCode
+        });
+
+        Assert.Equal("DependencyFailed", DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(null)).Status);
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(1)));
+        request.WorkspaceServices = false;
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseReceipt(request, Reply(null)));
+    }
+
+    [Fact]
     public void DiagnosticLocationsAreBoundToTheRequestAndValidated()
     {
         var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",

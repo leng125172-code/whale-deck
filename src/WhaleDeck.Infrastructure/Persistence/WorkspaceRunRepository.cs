@@ -160,6 +160,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         ("WORKSPACE_RUN_TASK_FAILED", "Failed", "TaskFailed") => "TaskFailed",
         ("WORKSPACE_RUN_TIMED_OUT", "Failed", "TimedOut") => "TimedOut",
         ("WORKSPACE_RUN_INTERRUPTED", "Failed", "Interrupted") => "Interrupted",
+        ("WORKSPACE_RUN_DEPENDENCY_FAILED", "Failed", "DependencyFailed") => "DependencyFailed",
         ("WORKSPACE_RUN_RESULT_UNKNOWN", "Failed", "ResultUnknown") => "ResultUnknown",
         ("WORKSPACE_RUN_AGENT_RESTORE_REQUIRED" or "WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED" or
          "WORKSPACE_RUN_AGENT_IDE_REQUIRED" or "WORKSPACE_RUN_AGENT_REPORT_TRANSFER_REQUIRED" or

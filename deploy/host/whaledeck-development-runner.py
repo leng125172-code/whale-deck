@@ -143,6 +143,10 @@ class RunError(Exception):
     """A rejected launch or unconfirmed execution state."""
 
 
+class ServiceDependencyError(RunError):
+    """A service failed before the workload could start, with cleanup confirmed."""
+
+
 def refuse(reason):
     raise RunError('WORKSPACE_RUN_' + reason)
 
@@ -1183,12 +1187,13 @@ def observation_options(request):
             'capture_stack_frames': request.get('captureStackFrames', False),
             'capture_dependency_locks': request.get('captureDependencyLocks', False),
             'capture_resource_timeline': request.get('captureResourceTimeline', False),
-            'stack_runtime': request['runtime']}
+            'stack_runtime': request['runtime'],
+            'workspace_services': request.get('workspaceServices', False) and request['runtime'] != 'code-server'}
 
 
 def terminal_result(driver, directory, binding, spec, *, capture_source=False, capture_diagnostics=False,
                     capture_locations=False, capture_stack_frames=False, capture_dependency_locks=False,
-                    stack_runtime='dotnet', capture_resource_timeline=False):
+                    stack_runtime='dotnet', capture_resource_timeline=False, workspace_services=False):
     try:
         result = driver.read_json(directory, RESULT, RECEIPT_LIMIT)
     except FileNotFoundError:
@@ -1213,8 +1218,9 @@ def terminal_result(driver, directory, binding, spec, *, capture_source=False, c
         expected.add('diagnostics')
     if (set(result) != expected
             or any(result.get(key) != value for key, value in binding.items())
-            or state not in ('Succeeded', 'Failed', 'TimedOut', 'Cancelled', 'Interrupted')
-            or (state in ('TimedOut', 'Cancelled', 'Interrupted') and code is not None)
+            or state not in ('Succeeded', 'Failed', 'TimedOut', 'Cancelled', 'Interrupted', 'DependencyFailed')
+            or (state in ('TimedOut', 'Cancelled', 'Interrupted', 'DependencyFailed') and code is not None)
+            or (state == 'DependencyFailed' and not workspace_services)
             or (state in ('Succeeded', 'Failed') and (
                 type(code) is not int or not 0 <= code <= 255 or (code == 0) != (state == 'Succeeded')))
             or (spec and not valid_report(result.get('testReport'), spec, state))):
@@ -1486,9 +1492,12 @@ def postgres_dependency(driver, isolation, rootfs, unpacker, namespace, bundle, 
 
         image = service['image']
         digest = rootfs.reference_digest(image)[7:]
-        with driver.opened(cache, digest, DIRECTORY) as source:
-            rootfs.materialize(driver.files, source, service_bundle, image, lambda fd, staged, output:
-                unpacker.unpack(driver.files, rootfs, isolation, fd, staged, output, cgroup_parent=parent))
+        try:
+            source = stack.enter_context(driver.opened(cache, digest, DIRECTORY))
+        except FileNotFoundError:
+            raise ServiceDependencyError('POSTGRES_IMAGE_UNAVAILABLE') from None
+        rootfs.materialize(driver.files, source, service_bundle, image, lambda fd, staged, output:
+            unpacker.unpack(driver.files, rootfs, isolation, fd, staged, output, cgroup_parent=parent))
         with namespace.project(data, service_bundle, os.fstat(data).st_ino) as projected:
             try:
                 with postgres.launch(isolation, rootfs, driver.files, service_bundle, projected, image,
@@ -1496,6 +1505,8 @@ def postgres_dependency(driver, isolation, rootfs, unpacker, namespace, bundle, 
                     postgres.mount_client(config, sockets)
                     yield
             except postgres.ServiceError as error:
+                if str(error) in ('POSTGRES_INITIALIZATION_FAILED', 'POSTGRES_START_FAILED', 'POSTGRES_READY_TIMEOUT'):
+                    raise ServiceDependencyError(str(error)) from None
                 refuse(str(error))
 
 
@@ -1575,7 +1586,9 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                 shutil.rmtree('bundle', dir_fd=directory)
                 os.fsync(directory)
             raise
-        with namespace.project(projection, bundle, projection_inode) as projected:
+        status, code = 'DependencyFailed', None
+        before = after = summary = None
+        with contextlib.suppress(ServiceDependencyError), namespace.project(projection, bundle, projection_inode) as projected:
             verify_work(driver, projected, proof)
             config = isolation.oci_config(files, bundle, projected, request['argv'], RUN_UID, request['cpuMillis'],
                                           request['memoryMiB'], rootfs_policy=rootfs, runtime_image=image,
@@ -1641,7 +1654,8 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             result = persist_result(driver, rootfs, directory, binding, status, code, report=report,
                                     source=source_result(before, after),
                                     diagnostics=summary)
-            persist_diagnostics(rootfs, directory, binding, status, code, diagnostics)
+            if status != 'DependencyFailed':
+                persist_diagnostics(rootfs, directory, binding, status, code, diagnostics)
             return result
 
 
