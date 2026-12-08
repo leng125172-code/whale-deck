@@ -96,7 +96,7 @@ if [[ -n $online_release || -n $offline_release ]]; then
   [[ -z $online_release || $online_release =~ ^https://[^/?#[:space:]@]+/[^[:space:]]+$ ]] || {
     echo 'Use an HTTPS release URL without embedded credentials.' >&2; exit 2;
   }
-  [[ $source_branch == master && $database_branch == main && ! $configure_mirror =~ ^[yY]$ && -z $registry_mirror ]] || {
+  [[ $source_branch == master && $database_branch == main && ! $configure_mirror =~ ^[yY]$ ]] || {
     echo 'Release installation uses the pinned master/main revisions and does not configure registries.' >&2; exit 2;
   }
 else
@@ -476,8 +476,13 @@ if [[ -f $provisioned_environment ]]; then
   [[ ! -L ${provisioned_environment%/*} && ! -L $provisioned_environment && -O $provisioned_environment &&
      $(stat -c '%a' "$provisioned_environment") == 600 ]] ||
     fail 'Authentik provisioning state must be a root-owned 0600 regular file.'
-  python3 "$source_dir/deploy/install/sync-authentik-presentation.py" --env-file "$provisioned_environment"
-  python3 "$source_dir/deploy/install/sync-authentik-branding.py" --env-file "$provisioned_environment" --apply
+  authentik_deadline=$((SECONDS + 180))
+  until curl --fail --silent --max-time 20 --output /dev/null http://127.0.0.1:18081/-/health/ready/; do
+    (( SECONDS < authentik_deadline )) || fail 'The local Authentik gateway did not become ready.'
+    sleep 3
+  done
+  WHALEDECK_AUTHENTIK_INSTALL_GATEWAY=1 python3 "$source_dir/deploy/install/sync-authentik-presentation.py" --env-file "$provisioned_environment"
+  WHALEDECK_AUTHENTIK_INSTALL_GATEWAY=1 python3 "$source_dir/deploy/install/sync-authentik-branding.py" --env-file "$provisioned_environment" --apply
   unlink "$provisioned_environment"
 fi
 log 'Whale Deck deployment completed. Host access remains HTTP/IP-only through the MaintenanceHost entry points.'

@@ -10,11 +10,19 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import shlex
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
+
+ORIGIN = (
+    "http://127.0.0.1:18081"
+    if os.environ.get("WHALEDECK_AUTHENTIK_INSTALL_GATEWAY") == "1"
+    else "http://127.0.0.1:8081"
+)
 
 
 def main() -> None:
@@ -39,7 +47,7 @@ def main() -> None:
     session = requests.Session()
     session.trust_env = False
     session.headers["Authorization"] = f"Bearer {token}"
-    api = "http://127.0.0.1:8081/api/v3/"
+    api = ORIGIN + "/api/v3/"
     flow = session.get(api + "flows/instances/", params={"slug": "default-invalidation-flow"}, timeout=20)
     flow.raise_for_status()
     flows = [item for item in flow.json()["results"] if item["slug"] == "default-invalidation-flow"]
@@ -82,17 +90,24 @@ def main() -> None:
         icon_url = updated["meta_icon_url"]
         if not icon_url or updated["meta_launch_url"] != f"http://{address}:8080/api/v1/auth/login?returnUrl=%2F":
             raise RuntimeError("Application presentation verification failed.")
-        # Assert media is reachable without depending on Whale Deck/Gateway.
-        verified = session.get(requests.compat.urljoin("http://127.0.0.1:8081/", icon_url), timeout=20)
-        verified.raise_for_status()
-        if hashlib.sha256(verified.content).digest() != hashlib.sha256(icon).digest():
-            raise RuntimeError("Uploaded application icon differs from source.")
+        media = urlsplit(icon_url)
+        if media.scheme not in ("", "http", "https") or not media.path.startswith("/") or media.path.startswith("//"):
+            raise RuntimeError("Unexpected Authentik icon URL.")
+        local_media = urlunsplit(("http", urlsplit(ORIGIN).netloc, media.path, media.query, ""))
+        with requests.Session() as anonymous:
+            anonymous.trust_env = False
+            verified = anonymous.get(local_media, timeout=30, allow_redirects=False)
+            verified.raise_for_status()
+            if verified.status_code != 200 or hashlib.sha256(verified.content).digest() != hashlib.sha256(icon).digest():
+                raise RuntimeError("Uploaded application icon differs from source.")
         print(f"Configured whaledeck-{slug}: {address}, uploaded icon verified, full logout enabled.")
 
 
 if __name__ == "__main__":
     try:
         main()
+    except requests.HTTPError as error:
+        raise SystemExit(f"Authentik presentation synchronization failed with HTTP {error.response.status_code}.") from None
     except Exception:
         # Requests exceptions can include remote response content; keep errors
         # intentionally bounded and free of credentials.

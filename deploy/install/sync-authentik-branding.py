@@ -13,6 +13,7 @@ import base64
 import copy
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import shlex
@@ -23,7 +24,11 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-ORIGIN = 'http://127.0.0.1:8081'
+ORIGIN = (
+    'http://127.0.0.1:18081'
+    if os.environ.get('WHALEDECK_AUTHENTIK_INSTALL_GATEWAY') == '1'
+    else 'http://127.0.0.1:8081'
+)
 API = ORIGIN + '/api/v3/'
 MANAGED = frozenset(('branding_title', 'branding_logo', 'branding_favicon',
     'branding_default_flow_background', 'branding_custom_css'))
