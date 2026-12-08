@@ -89,6 +89,22 @@ class DevelopmentImageImportTests(unittest.TestCase):
                     self.assertEqual(b'archive', stream.read())
                     source.write_bytes(b'changed archive')
 
+    def test_cache_exposes_the_nvme_policy_before_opening_the_archive(self):
+        files, rootfs, storage = (images.load(name) for name in ('files', 'development-rootfs', 'development-storage'))
+        reference = 'docker.io/library/postgres@sha256:' + 'a' * 64
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / 'cache'
+            rejection = files.Rejected('WORKSPACE_STORAGE_NVME_REQUIRED')
+            with (patch.object(images, 'BASE', cache), patch.object(images, 'load', side_effect=[files, rootfs, storage]),
+                  patch.object(images.os, 'geteuid', return_value=0), patch.object(images.os, 'umask'),
+                  patch.object(storage.WorkspaceStorage, 'directory'),
+                  patch.object(storage.WorkspaceStorage, 'require_nvme', side_effect=rejection),
+                  patch.object(images, 'archive_stream') as archive_stream):
+                with self.assertRaisesRegex(images.ImageError, '^WORKSPACE_STORAGE_NVME_REQUIRED$'):
+                    images.cache(reference, Path(directory) / 'unopened.tar')
+                archive_stream.assert_not_called()
+            self.assertEqual([], list(cache.iterdir()))
+
     def test_exporter_that_ignores_termination_is_killed_and_reaped(self):
         process = subprocess.Popen([sys.executable, '-c',
             'import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print("ready",flush=True);time.sleep(60)'],

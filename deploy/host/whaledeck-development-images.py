@@ -176,7 +176,10 @@ def cache(reference, archive_path=None):
     with driver.absolute(BASE) as parent:
         driver.directory(parent, private=True)
         info = os.fstat(parent)
-        driver.require_nvme(f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}')
+        try:
+            driver.require_nvme(f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}')
+        except files.Rejected as error:
+            raise ImageError('WORKSPACE_STORAGE_NVME_REQUIRED') from error
         lock = os.open('.' + key + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
                        0o600, dir_fd=parent)
         try:
