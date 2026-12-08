@@ -122,7 +122,7 @@
 
 包含两项暂存保护的同源候选包以 Whale Deck `f42502d0` 和数据库平台 `5b7ffaf3` 构建。Agent、MaintenanceHost、API、Worker、Gateway 和 Migrator 的版本标识均核对到相同的 Whale Deck 提交。独立安装器验证了 Ubuntu 26.04 amd64 归档的 732 项内容，整包 SHA-256 为 `5b4c664d4c850607cfde1da93dc071efb8a3482d885bcca1f59e93f7974ca25c`。归档已交给新的在线与离线来宾顺序验收，离线重启通过后再验证原安装组件的浏览器扫描和下载。证据见 `release-f42502d0-package-verification.txt`。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48085968696)
 
-新版整包的全新在线来宾以同一独立安装器完成 HTTPS 下载和本机暂存，于启动第 258 秒通过归档校验。SQL Server 和数据库平台全部依赖先后达到健康状态。第 1339 秒通过首装，核对 11 个容器、双入口 OIDC 和登录页 HTTP 200、组件版本、NVMe Runner 镜像及持久化样本。同一来宾进入同包复跑。证据见 `release-f42502d0-online-in-guest-verification.txt` 和 `release-f42502d0-online-first-install.txt`。
+新版整包的全新在线来宾以同一独立安装器完成 HTTPS 下载和本机暂存，于启动第 258 秒通过归档校验。SQL Server 和数据库平台全部依赖先后达到健康状态。第 1339 秒通过首装，核对 11 个容器、双入口 OIDC 和登录页 HTTP 200、组件版本、NVMe Runner 镜像及持久化样本。第二次 HTTPS 下载返回 200，来宾第 1605 秒通过同包复跑并复用同摘要的 Runner 镜像。首次重启第 187 秒再次通过相同检查，重启验收单元退出状态为 0。证据见 `release-f42502d0-online-in-guest-verification.txt`、`release-f42502d0-online-first-install.txt` 和 `release-f42502d0-online-replay-reboot.txt`。
 
 2026-12-08 只读复核物理工作站，运行目录和暂存目录均落在使用率 97% 的 NVMe 根分区，独立 HDD 备份分区为 9%。按当时 `df` 的已用与可用块计算，根盘至少需释放 112.73 GiB 才能达到低于 85% 的安装门槛。宿主代理与维护服务仍在运行。物理工作站安装、升级和恢复验收继续待条件。证据见 `physical-workstation-install-preflight-20261208.txt`。
 
