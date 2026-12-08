@@ -106,9 +106,11 @@
 
 无网卡首装读入全部 11 个锁定镜像，启动并确认 8 个数据库和身份服务容器健康。宿主安装完成后，随包 Runner 镜像导入以 `Rejected` 终止。该来宾的 Runner 缓存目录落在 virtio 根盘，未满足 PCIe NVMe 条件。直接改用 NVMe 根盘的尝试没有产生启动串口输出，已停止该验收来宾。复用先前通过的独立虚拟 PCIe NVMe 缓存盘布局，以同一归档继续两种模式，并在首装、重跑和重启各阶段核对 NVMe 挂载和固定镜像收据。`45598701` 使上述导入拒绝返回 `WORKSPACE_STORAGE_NVME_REQUIRED`，存储准入规则保持一致。首轮日志摘录为 `same-package-virtio-cache-rejection.txt`。
 
-安装态扫描复测中，BFF 授权挑战已返回 302，但 Authentik 的 `GET /application/o/authorize/` 连续四次在约 5–6 秒返回维护页。`6381e569` 在 8081 身份入口仅对这一 GET 设置独立的 30 秒等待。断网回归使用同一个 6.5 秒上游响应，旧版本于 5.046 秒返回 503，新版本于 6.509 秒收到 302。身份 POST、其他身份 GET、8080 网关路由保留原路径，存活检查在 2.022 秒返回维护页。维护宿主 68 项、全量 .NET 6,308 项单测通过。回归数据见 `authorization-proxy-transport/http-times.tsv`，真实登录及扫描重跑仍在进行。
+安装态扫描复测中，BFF 授权挑战已返回 302，但 Authentik 的 `GET /application/o/authorize/` 连续四次在约 5–6 秒返回维护页。`6381e569` 在 8081 身份入口仅对这一 GET 设置独立的 30 秒等待。断网回归使用同一个 6.5 秒上游响应，旧版本于 5.046 秒返回 503，新版本于 6.509 秒收到 302。身份 POST、其他身份 GET、8080 网关路由保留原路径，存活检查在 2.022 秒返回维护页。维护宿主 68 项、全量 .NET 6,308 项单测以及该提交的 13 项 CI 通过。应用该宿主组件的验收来宾中，浏览器经 Authentik 完成登录，BFF 确认为管理员，两次扫描提交均返回 202。Worker 接受取消并完成首个扫描任务的取消，第二次扫描报告仍在核验。回归及运行数据见 `authorization-proxy-transport/http-times.tsv` 与 `oidc-authorize-bounded-scan-progress.txt`。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48073486771)
 
-同包 HTTPS 新装已完成下载和 732 项归档校验。该来宾接入独立 PCIe NVMe 后继续部署，SQL Server 在启动约 129 秒后被 Compose 判为不健康，安装停在数据库平台部署。断网续装则从原失败虚拟盘的独立覆盖层启动，添加同规格 PCIe NVMe 缓存盘。相同归档下真实 Runner 导入返回 `ready: true`、`replayed: false`，PostgreSQL 镜像摘要与锁文件一致。该续装已越过原拒绝点，应用健康、重复执行和重启仍在核验。证据分别见 `same-package-online-sql-health-failure.txt` 与 `same-package-offline-resume-nvme-cache.txt`。
+同包 HTTPS 新装已完成下载和 732 项归档校验。该来宾接入独立 PCIe NVMe 后继续部署，SQL Server 在启动约 129 秒后被 Compose 判为不健康，安装停在数据库平台部署。诊断来宾以原盘为只读底盘，读取到两次 SQL Server 启动中止。第一次记录 `0xc0070102` 及 `0xC0000001`，第二次记录 SQLPAL 和 `errno 22`。数据库的三个绑定目录均为 `10001:0`、`0770`，日志目录中有中止产物，未生成 SQL Server errorlog。下一轮 HTTPS 新装采用相同归档、锁定镜像、来宾规格和盘布局，在其他验收来宾退出后启动，以核对故障能否复现。证据见 `same-package-online-sql-health-failure.txt`、`same-package-online-sql-diagnostic.txt` 与 `same-package-online-sql-startup-errors.txt`。
+
+断网续装从原失败虚拟盘的独立覆盖层启动，添加同规格 PCIe NVMe 缓存盘。原归档实际导入 Runner 镜像并返回 `ready: true, replayed: false`，同包重跑返回 `ready: true, replayed: true`，PostgreSQL 镜像摘要与锁文件一致。两轮均验证 11 个容器、两处入口及 Authentik 登录页、精确组件版本、持久化样本和无物理网卡条件，分别在启动第 845 秒及第 1090 秒通过。重启及独立无网卡新装另行核验。证据见 `same-package-offline-resume-and-rerun.txt`。
 
 ## 尚待核验
 
