@@ -10,6 +10,7 @@ namespace WhaleDeck.Infrastructure.Persistence;
 public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider clock, WorkspaceRegistrationPolicy policy)
     : IWorkspaceRunStore, IWorkspaceRunReportWork
 {
+    private const int ActivityPageSize = 32;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Snapshot(WorkspaceDefinition Workspace, WorkspaceRunCommand Command);
 
@@ -104,14 +105,56 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             JsonSerializer.Serialize(new { workspaceId = workspace.Id, version = workspace.Version,
                 environmentSha256 = workspace.EnvironmentSha256, input.Runtime, input.Task }, Json), token);
 
-    public async Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token)
+    public async Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token,
+        long? afterEvent = null)
     {
         var pair = await (from row in db.WorkspaceRunIntents.AsNoTracking()
                           join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
-                          where row.WorkspaceId == workspaceId && row.Id == runId && job.ActorSubject == owner && job.JobType == WorkspaceRuns.JobType
+                          where row.WorkspaceId == workspaceId && row.Id == runId && job.ResourceId == workspaceId &&
+                                job.ActorSubject == owner && job.JobType == WorkspaceRuns.JobType
                           select new { row, job }).SingleOrDefaultAsync(token);
-        return pair is null ? null : View(pair.row, pair.job);
+        if (pair is null) return null;
+        var view = View(pair.row, pair.job);
+        if (afterEvent is not { } cursor) return view;
+
+        // State and events use the same committed version even if a Worker
+        // advances the run between the two queries.
+        var through = pair.job.Version + 1;
+        var events = await db.OperationJobEvents.AsNoTracking()
+            .Where(item => item.JobId == runId && item.Sequence > cursor && item.Sequence <= through)
+            .OrderBy(item => item.Sequence)
+            .Select(item => new { item.Sequence, item.MessageCode, item.State, item.Phase, item.OccurredAtUtc })
+            .Take(ActivityPageSize + 1).ToArrayAsync(token);
+        var milestones = events.Take(ActivityPageSize).Select(item =>
+            ActivityKind(item.MessageCode, item.State, item.Phase) is { } kind
+                ? new WorkspaceRunMilestone(item.Sequence, kind, item.OccurredAtUtc)
+                : null).OfType<WorkspaceRunMilestone>().ToArray();
+        var nextAfter = events.Length > ActivityPageSize ? (long?)events[ActivityPageSize - 1].Sequence : null;
+        var isSettled = pair.row.FinishedAtUtc is not null && pair.row.ReportStage is not ("Collect" or "Retire");
+        return view with { Activity = new(milestones, nextAfter, isSettled) };
     }
+
+    private static string? ActivityKind(string code, string state, string phase) => (code, state, phase) switch
+    {
+        ("WORKSPACE_RUN_QUEUED", "Queued", "Queued") => "Queued",
+        ("WORKSPACE_RUN_DISPATCH_COMMITTED", "Running", "DispatchCommitted") => "DispatchCommitted",
+        ("WORKSPACE_RUN_CANCEL_REQUESTED", "Running", _) => "CancellationRequested",
+        ("WORKSPACE_RUN_CANCEL_REQUESTED" or "WORKSPACE_RUN_ADMISSION_ENDED", "Canceled", "CanceledBeforeDispatch") => "CanceledBeforeDispatch",
+        ("WORKSPACE_RUN_SETTLED", "Canceled", "CanceledAtHost") => "CanceledAtHost",
+        ("WORKSPACE_RUN_SETTLED", "Succeeded", "Completed") => "Succeeded",
+        ("WORKSPACE_RUN_TASK_FAILED", "Failed", "TaskFailed") => "TaskFailed",
+        ("WORKSPACE_RUN_TIMED_OUT", "Failed", "TimedOut") => "TimedOut",
+        ("WORKSPACE_RUN_INTERRUPTED", "Failed", "Interrupted") => "Interrupted",
+        ("WORKSPACE_RUN_RESULT_UNKNOWN", "Failed", "ResultUnknown") => "ResultUnknown",
+        ("WORKSPACE_RUN_AGENT_RESTORE_REQUIRED" or "WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED" or
+         "WORKSPACE_RUN_AGENT_IDE_REQUIRED" or "WORKSPACE_RUN_AGENT_REPORT_TRANSFER_REQUIRED" or
+         "WORKSPACE_RUN_AGENT_CONTROL_REQUIRED", "Failed", "AgentUnavailable") => "AgentUnavailable",
+        ("WORKSPACE_RUN_REPORT_STORED", "Succeeded" or "Failed" or "Canceled", _) => "ReportStored",
+        ("WORKSPACE_RUN_REPORT_STORED_ATTENTION", "Succeeded" or "Failed" or "Canceled", _) => "ReportStoredAttention",
+        ("WORKSPACE_RUN_REPORT_ARTIFACT_RETIRED", "Succeeded" or "Failed" or "Canceled", _) => "ReportArtifactRetired",
+        ("WORKSPACE_RUN_REPORT_ATTENTION", "Succeeded" or "Failed" or "Canceled", _) => "ReportAttention",
+        _ => null
+    };
 
     public async Task<WorkspaceRunResourceTarget?> GetResourceTargetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token)
     {
@@ -297,7 +340,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
     }, token);
 
     public Task ReleaseReportAsync(WorkspaceRunReportClaim claim, string? terminalStage, CancellationToken token) =>
-        ChangeAsync(claim.Execution.Run.RunId, (row, _) =>
+        ChangeAsync(claim.Execution.Run.RunId, (row, job) =>
         {
             var now = clock.GetUtcNow();
             if (row.ReportStage != claim.Stage || row.Lease != claim.Execution.Lease ||
@@ -307,6 +350,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
                 if ((claim.Stage, terminalStage) is not (("Retire", "Complete") or ("Retire", "Attention") or ("Collect", "Attention")))
                     throw new ArgumentException("WORKSPACE_REPORT_STAGE_INVALID");
                 row.ReportStage = terminalStage;
+                RecordReportEvent(db, job, terminalStage == "Complete" ? "WORKSPACE_RUN_REPORT_ARTIFACT_RETIRED" :
+                    "WORKSPACE_RUN_REPORT_ATTENTION", now);
                 Audit(db, claim.Execution.Actor, row, claim.Stage == "Retire" ? "development.workspace.report.retire" :
                     "development.workspace.report.collect", terminalStage, now);
             }
@@ -355,6 +400,12 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         JobId = job.Id, Sequence = job.Version + 1, State = job.State, Phase = job.Phase, MessageCode = code, OccurredAtUtc = now
     });
 
+    internal static void RecordReportEvent(PlatformDbContext db, OperationJob job, string code, DateTimeOffset now)
+    {
+        job.Version++;
+        Event(db, job, code, now);
+    }
+
     private static void Audit(PlatformDbContext db, TerminalActor actor, WorkspaceRunIntent row, string action, string result, DateTimeOffset now) =>
         db.AuditEvents.Add(new()
         {
@@ -362,9 +413,11 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             Result = result, JobId = row.Id, TraceId = actor.TraceId, SourceIp = actor.SourceIp, OccurredAtUtc = now
         });
 
-    private WorkspaceRunView View(WorkspaceRunIntent row, OperationJob job) => new(row.Id, row.WorkspaceId,
-        row.Runtime, row.Task, job.State, job.Phase, job.CreatedAtUtc, job.CompletedAtUtc, job.CancelRequestedAtUtc is not null,
-        job.ErrorCode, Receipt(job)?.Status, row.ReportStage switch
+    private WorkspaceRunView View(WorkspaceRunIntent row, OperationJob job)
+    {
+        var receipt = Receipt(job);
+        return new(row.Id, row.WorkspaceId, row.Runtime, row.Task, job.State, job.Phase, job.CreatedAtUtc, job.CompletedAtUtc,
+            job.CancelRequestedAtUtc is not null, job.ErrorCode, receipt?.Status, row.ReportStage switch
         {
             not null when job.CompletedAtUtc is { } completed && SnapshotOf(row).Command.ReportRetentionDays is { } days &&
                 completed.AddDays(days) <= clock.GetUtcNow() => "Expired",
@@ -372,7 +425,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             "Retire" or "Complete" => "Available",
             "Attention" => "ArtifactAttention",
             _ => null
-        });
+        }, receipt?.RuntimeExitCode);
+    }
 
     private static KeyNotFoundException NotFound() => new("WORKSPACE_RUN_NOT_FOUND");
 }

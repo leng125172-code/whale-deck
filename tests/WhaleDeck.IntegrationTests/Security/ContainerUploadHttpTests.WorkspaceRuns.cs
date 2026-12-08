@@ -70,6 +70,17 @@ public sealed partial class ContainerUploadHttpTests
         using var second = pair[1];
         var run = await Accepted(first);
         Assert.Equal(run.RunId, (await Accepted(second)).RunId);
+        var queuedActivity = Assert.IsType<WorkspaceRunActivity>((await Read(run.RunId)).Activity);
+        Assert.False(queuedActivity.IsSettled);
+        var queuedEvent = Assert.Single(queuedActivity.Items);
+        Assert.Equal("Queued", queuedEvent.Kind);
+        Assert.Null(queuedActivity.NextAfter);
+        await inspection.OperationJobEvents.Where(item => item.JobId == run.RunId && item.Sequence == queuedEvent.Sequence)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.DetailJson, "{\"private\":\"synthetic-internal-progress-detail\"}"));
+        Assert.DoesNotContain("synthetic-internal-progress-detail",
+            await developer.GetStringAsync($"{path}/{run.RunId:D}"), StringComparison.Ordinal);
+        using (var malformed = await developer.GetAsync($"{path}/{run.RunId:D}?afterEvent=-1"))
+            Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
         using (var conflict = await Enqueue(developer, csrf, new WorkspaceRunInput("dotnet", "test"), idempotency))
             Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         using (var busy = await Enqueue(developer, csrf, input, Guid.NewGuid()))
@@ -81,7 +92,10 @@ public sealed partial class ContainerUploadHttpTests
 
         await Task.WhenAll(Tick(original.Scope()), Tick(original.Scope()));
         Assert.Equal(1, runner.Starts);
-        Assert.Equal("Running", (await Read(run.RunId)).State);
+        var running = await Read(run.RunId, queuedEvent.Sequence);
+        Assert.Equal("Running", running.State);
+        Assert.Equal("DispatchCommitted", Assert.Single(running.Activity!.Items).Kind);
+        Assert.False(running.Activity.IsSettled);
         clock.Advance(5);
         await using var originalScope = original.Scope();
         var workerServices = new ServiceCollection();
@@ -101,12 +115,14 @@ public sealed partial class ContainerUploadHttpTests
         var recovered = await Read(run.RunId);
         Assert.Equal("Interrupted", recovered.HostStatus);
         Assert.Equal("Failed", recovered.State);
+        Assert.Equal(["Queued", "DispatchCommitted", "Interrupted"], recovered.Activity!.Items.Select(item => item.Kind));
         Assert.Equal(1, runner.Starts);
         Assert.Equal(1, runner.Reclaims);
 
         var queued = await NewRun();
         using (var canceled = await Cancel(queued.RunId))
             Assert.Equal("CanceledBeforeDispatch", (await Accepted(canceled)).Phase);
+        Assert.Equal(["Queued", "CanceledBeforeDispatch"], (await Read(queued.RunId)).Activity!.Items.Select(item => item.Kind));
         await Tick(restarted.CreateAsyncScope());
         Assert.Equal(1, runner.Starts);
 
@@ -214,10 +230,18 @@ public sealed partial class ContainerUploadHttpTests
         await RunReportWorkerUntil(async () => runner.RetireCalls == 1 && !await inspection.WorkspaceRunIntents
             .AnyAsync(row => row.Id == reportRun.RunId && row.Lease != null));
         Assert.Equal("Retire", await Stage(reportRun.RunId));
+        var stored = await Read(reportRun.RunId);
+        Assert.Equal(1, stored.ExitCode);
+        Assert.False(stored.Activity!.IsSettled);
+        Assert.Equal(["Queued", "DispatchCommitted", "TaskFailed", "ReportStored"], stored.Activity.Items.Select(item => item.Kind));
         clock.Advance(16);
         await RunReportWorkerUntil(async () => await Stage(reportRun.RunId) == "Complete");
         Assert.Equal(2, runner.RetireCalls);
         Assert.Equal(1, runner.RetireEffects);
+        var retired = await Read(reportRun.RunId, stored.Activity.Items[^1].Sequence);
+        Assert.True(retired.Activity!.IsSettled);
+        Assert.Equal("ReportArtifactRetired", Assert.Single(retired.Activity.Items).Kind);
+        Assert.Equal(5, (await Read(reportRun.RunId)).Activity!.Items.Length);
 
         using var jsonResponse = await developer.GetAsync($"{path}/{reportRun.RunId:D}/report/json");
         jsonResponse.EnsureSuccessStatusCode();
@@ -233,6 +257,8 @@ public sealed partial class ContainerUploadHttpTests
         Assert.DoesNotContain("synthetic-private-test-data",
             await developer.GetStringAsync($"{path}/{reportRun.RunId:D}/report/markdown"), StringComparison.Ordinal);
         directory.LiveMembership = false;
+        using (var revokedProgress = await developer.GetAsync($"{path}/{reportRun.RunId:D}"))
+            Assert.Equal(HttpStatusCode.Forbidden, revokedProgress.StatusCode);
         using (var revoked = await developer.GetAsync($"{path}/{reportRun.RunId:D}/report/json"))
             Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
         directory.LiveMembership = true;
@@ -244,7 +270,10 @@ public sealed partial class ContainerUploadHttpTests
         await Tick(restarted.CreateAsyncScope());
         await TickReport(restarted.CreateAsyncScope());
         Assert.Equal("Attention", await Stage(suspect.RunId));
-        Assert.Equal("ArtifactAttention", (await Read(suspect.RunId)).ReportStatus);
+        var attention = await Read(suspect.RunId);
+        Assert.Equal("ArtifactAttention", attention.ReportStatus);
+        Assert.True(attention.Activity!.IsSettled);
+        Assert.Equal("ReportStoredAttention", attention.Activity.Items[^1].Kind);
         await TickReport(restarted.CreateAsyncScope());
         Assert.Equal(2, runner.RetireCalls);
         Assert.Equal(1, await inspection.AuditEvents.CountAsync(row => row.JobId == reportRun.RunId &&
@@ -252,6 +281,7 @@ public sealed partial class ContainerUploadHttpTests
         Assert.Equal(1, await inspection.AuditEvents.CountAsync(row => row.JobId == reportRun.RunId &&
             row.Action == "development.workspace.report.retire"));
         Console.WriteLine("INBOX_PHASE=workspace-report-real-postgres-atomic-stage-recovery-redaction-and-owner-download");
+        Console.WriteLine("INBOX_PHASE=workspace-run-activity-real-http-postgres-cursor-restart-and-report-retry");
 
         var firstPage = Assert.IsType<WorkspaceRunPage>(await developer.GetFromJsonAsync<WorkspaceRunPage>(path + "?take=2"));
         Assert.Equal([suspect.RunId, reportRun.RunId], firstPage.Items.Select(item => item.RunId));
@@ -534,8 +564,9 @@ public sealed partial class ContainerUploadHttpTests
             return await developer.SendAsync(request);
         }
 
-        async Task<WorkspaceRunView> Read(Guid runId) =>
-            Assert.IsType<WorkspaceRunView>(await developer.GetFromJsonAsync<WorkspaceRunView>($"{path}/{runId:D}"));
+        async Task<WorkspaceRunView> Read(Guid runId, long afterEvent = 0) =>
+            Assert.IsType<WorkspaceRunView>(await developer.GetFromJsonAsync<WorkspaceRunView>(
+                $"{path}/{runId:D}?afterEvent={afterEvent}"));
 
         static async Task<WorkspaceRunView> Accepted(HttpResponseMessage response)
         {

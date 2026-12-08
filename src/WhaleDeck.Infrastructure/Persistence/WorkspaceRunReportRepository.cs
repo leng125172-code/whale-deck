@@ -102,6 +102,9 @@ public sealed class WorkspaceRunReportRepository(PlatformDbContext db, TimeProvi
                     WHERE id = {report.RunId} AND lease = {claim.Execution.Lease} AND report_stage = 'Collect'
                     """, cancellationToken);
                 if (updated != 1) throw new InvalidDataException("WORKSPACE_REPORT_STAGE_CONFLICT");
+                var job = await db.OperationJobs.SingleAsync(item => item.Id == claim.Execution.Run.RunId, cancellationToken);
+                WorkspaceRunRepository.RecordReportEvent(db, job, stage == "Attention" ?
+                    "WORKSPACE_RUN_REPORT_STORED_ATTENTION" : "WORKSPACE_RUN_REPORT_STORED", available);
                 db.AuditEvents.Add(new AuditEvent
                 {
                     ActorSubject = report.ActorSubject, Action = "development.workspace.report.collect", TargetType = "workspace",

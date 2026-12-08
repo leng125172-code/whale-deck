@@ -79,7 +79,8 @@ const tasks = computed(() =>
 )
 const picked = computed(() => tasks.value.find((item) => item.key === selection.value)?.input)
 const active = (run: WorkspaceRun) => !run.completedAtUtc
-const observing = (run: WorkspaceRun) => active(run) || run.reportStatus === 'Pending'
+const observing = (run: WorkspaceRun) =>
+  active(run) || run.reportStatus === 'Pending' || run.activity?.isSettled === false
 const reportAvailable = (run: WorkspaceRun) =>
   run.reportStatus === 'Available' || run.reportStatus === 'ArtifactAttention'
 const states: Record<string, string> = {
@@ -96,6 +97,29 @@ const states: Record<string, string> = {
   ArtifactAttention: '报告可下载 · 工件需核对',
   Expired: '报告已到期',
 }
+const milestoneLabels = new Map([
+  ['Queued', '已进入队列'],
+  ['DispatchCommitted', '已记录宿主派发'],
+  ['CancellationRequested', '已请求取消'],
+  ['CanceledBeforeDispatch', '派发前已取消'],
+  ['CanceledAtHost', '宿主确认已取消'],
+  ['Succeeded', '任务已成功结束'],
+  ['TaskFailed', '任务失败'],
+  ['TimedOut', '任务达到时限'],
+  ['Interrupted', '任务中断，宿主已回收'],
+  ['ResultUnknown', '未能确认宿主结果'],
+  ['AgentUnavailable', '宿主运行能力不可用'],
+  ['ReportStored', '报告已生成'],
+  ['ReportStoredAttention', '报告已保存，工件需核对'],
+  ['ReportArtifactRetired', '报告原件已完成清理'],
+  ['ReportAttention', '报告工件需核对'],
+])
+const milestones = computed(() =>
+  (selected.value?.activity?.items ?? []).flatMap((item) => {
+    const label = milestoneLabels.get(item.kind)
+    return label ? [{ ...item, label }] : []
+  }),
+)
 const runState = (run: WorkspaceRun) =>
   run.phase === 'ResultUnknown'
     ? '结果未知'
@@ -380,11 +404,12 @@ function cancel(run: WorkspaceRun) {
   void perform('cancel', async (signal) => {
     const result = await api.cancel(id.value, run.runId, signal)
     if (signal.aborted) return
-    if (selected.value?.runId === result.runId) {
-      selected.value = result
-      liveResources.value = null
-    }
     runs.value = runs.value.map((item) => (item.runId === result.runId ? result : item))
+    if (selected.value?.runId === result.runId) {
+      selected.value = { ...result, activity: selected.value.activity }
+      liveResources.value = null
+      await fetchRuns(signal, undefined, true)
+    }
   })
 }
 </script>
@@ -659,6 +684,10 @@ function cancel(run: WorkspaceRun) {
               <dd v-if="selected.errorCode">
                 <code>{{ selected.errorCode }}</code>
               </dd>
+              <template v-if="selected.exitCode != null">
+                <dt>退出码</dt>
+                <dd>{{ selected.exitCode }}</dd>
+              </template>
               <dt>报告</dt>
               <dd>
                 {{
@@ -688,6 +717,17 @@ function cancel(run: WorkspaceRun) {
                 查看运行报告
               </RouterLink>
             </div>
+            <section v-if="milestones.length" aria-label="任务进度">
+              <h3>任务进度</h3>
+              <el-timeline>
+                <el-timeline-item v-for="item in milestones" :key="item.sequence">
+                  {{ item.label }}
+                  <time class="workspace-milestone-time" :datetime="item.occurredAtUtc">{{
+                    new Date(item.occurredAtUtc).toLocaleString()
+                  }}</time>
+                </el-timeline-item>
+              </el-timeline>
+            </section>
             <WorkspaceResourceTrend
               v-if="liveResources?.state === 'Live' && liveResources.timeline"
               :timeline="liveResources.timeline"
@@ -741,6 +781,12 @@ function cancel(run: WorkspaceRun) {
 </template>
 
 <style scoped>
+.workspace-milestone-time {
+  display: block;
+  margin-block-start: 4px;
+  color: var(--el-text-color-secondary);
+}
+
 .workspace-page a {
   color: var(--el-color-primary);
 }

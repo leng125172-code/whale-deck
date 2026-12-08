@@ -71,6 +71,7 @@ async function fixture(page: Page, developer = true) {
     canceled: false,
     liveResourceRequests: 0,
     showLiveResources: false,
+    activityStep: '' as '' | 'Dispatch' | 'ReportStored' | 'Retired',
     loseQueueReply: true,
     queueKeys: [] as string[],
     allocationBody: null as unknown,
@@ -149,19 +150,39 @@ async function fixture(page: Page, developer = true) {
       template: { key: 'dotnet-vue', manifestSha256: state.templateVersion },
     }),
   })
-  const run = () => ({
-    workspaceId: id,
-    runId,
-    ...workspaceTask(),
-    state: state.canceled ? 'Canceled' : 'Running',
-    phase: state.canceled ? 'CanceledAtHost' : 'DispatchCommitted',
-    createdAtUtc: '2026-11-09T12:58:00Z',
-    completedAtUtc: state.canceled ? report.finalizedAtUtc : null,
-    cancellationRequested: state.canceled,
-    errorCode: null,
-    hostStatus: null,
-    reportStatus: state.canceled ? 'Available' : null,
-  })
+  const run = () => {
+    const failed = state.activityStep === 'ReportStored' || state.activityStep === 'Retired'
+    const completed = state.canceled || failed
+    return {
+      workspaceId: id,
+      runId,
+      ...workspaceTask(),
+      state: state.canceled ? 'Canceled' : failed ? 'Failed' : 'Running',
+      phase: state.canceled ? 'CanceledAtHost' : failed ? 'TaskFailed' : 'DispatchCommitted',
+      createdAtUtc: '2026-11-09T12:58:00Z',
+      completedAtUtc: completed ? report.finalizedAtUtc : null,
+      cancellationRequested: state.canceled,
+      errorCode: null,
+      hostStatus: null,
+      reportStatus: completed ? 'Available' : null,
+      exitCode: failed ? 1 : null,
+      ...(state.activityStep && {
+        activity: {
+          isSettled: state.activityStep === 'Retired',
+          items: [
+            'Queued',
+            'DispatchCommitted',
+            ...(failed ? ['TaskFailed', 'ReportStored'] : []),
+            ...(state.activityStep === 'Retired' ? ['ReportArtifactRetired'] : []),
+          ].map((kind, index) => ({
+            sequence: index + 1,
+            kind,
+            occurredAtUtc: new Date(Date.UTC(2026, 10, 9, 12, 58 + index)).toISOString(),
+          })),
+        },
+      }),
+    }
+  }
   await page.route(
     (url) => url.pathname === api || url.pathname.startsWith(api + '/'),
     async (route) => {
@@ -621,6 +642,30 @@ test('polls live resource samples for the selected run and removes them after ca
   await page.getByRole('button', { name: '取消运行' }).click()
   await expect(trend).toHaveCount(0)
   await expect(page.getByText('已取消', { exact: true })).toBeVisible()
+})
+
+test('keeps workspace task activity through report cleanup and page reload', async ({
+  page,
+}, info) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = state.queued = true
+  state.activityStep = 'Dispatch'
+  await page.setViewportSize({ width: 390, height: 960 })
+  await page.goto(`${workspacePath}/${id}/runs/${runId}`)
+  const progress = page.getByRole('region', { name: '任务进度' })
+  await expect(progress.getByText('已记录宿主派发')).toBeVisible()
+  state.activityStep = 'ReportStored'
+  await expect(progress.getByText('报告已生成')).toBeVisible({ timeout: 10_000 })
+  await expect(
+    page.getByText('退出码', { exact: true }).locator('xpath=following-sibling::dd[1]'),
+  ).toHaveText('1')
+  state.activityStep = 'Retired'
+  await expect(progress.getByText('报告原件已完成清理')).toBeVisible({ timeout: 10_000 })
+  await page.reload()
+  await expect(progress.getByText('报告原件已完成清理')).toBeVisible()
+  await expect(progress.getByText('已进入队列')).toHaveCount(1)
+  await expect(progress.locator('time[datetime]')).toHaveCount(5)
+  await progress.screenshot({ path: info.outputPath('workspace-run-activity.png') })
 })
 
 test('Web IDE task waits for the registered origin on the run page', async ({ page }) => {

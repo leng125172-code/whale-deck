@@ -7,8 +7,10 @@ namespace WhaleDeck.Application.Development;
 public sealed record WorkspaceRunInput(string Runtime, string Task);
 public sealed record WorkspaceRunView(Guid RunId, Guid WorkspaceId, string Runtime, string Task, string State, string Phase,
     DateTimeOffset CreatedAtUtc, DateTimeOffset? CompletedAtUtc, bool CancellationRequested, string? ErrorCode, string? HostStatus,
-    string? ReportStatus = null);
+    string? ReportStatus = null, int? ExitCode = null, WorkspaceRunActivity? Activity = null);
 public sealed record WorkspaceRunPage(WorkspaceRunView[] Items, Guid? NextAfter);
+public sealed record WorkspaceRunMilestone(long Sequence, string Kind, DateTimeOffset OccurredAtUtc);
+public sealed record WorkspaceRunActivity(WorkspaceRunMilestone[] Items, long? NextAfter, bool IsSettled);
 public sealed record WorkspaceRunResources(string State, WorkspaceResourceTimeline? Timeline = null);
 public sealed record WorkspaceRunResourceTarget(WorkspaceRunView Run, WorkspaceDefinition Workspace, WorkspaceRunCommand Command);
 public sealed record WorkspaceDesktopTestSession(WorkspaceSessionTarget Target, Guid SessionId, DateTimeOffset AccessExpiresAtUtc);
@@ -24,7 +26,7 @@ public interface IWorkspaceRunStore
         bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false, bool captureDiagnostics = false,
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
         bool captureResourceTimeline = false);
-    Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
+    Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token, long? afterEvent = null);
     Task<WorkspaceRunResourceTarget?> GetResourceTargetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false, bool activeOnly = false);
@@ -91,10 +93,11 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,
-        bool testsOnly = false)
+        bool testsOnly = false, long? afterEvent = null)
     {
+        if (afterEvent is < 0 or > 9_007_199_254_740_991) throw new ArgumentException("WORKSPACE_RUN_EVENT_CURSOR_INVALID");
         _ = await RequireAsync(actor, id, token);
-        var run = await queue.GetAsync(id, runId, actor.Subject, token);
+        var run = await queue.GetAsync(id, runId, actor.Subject, token, afterEvent);
         if (run is null || testsOnly && run.Task != "test") throw new KeyNotFoundException("WORKSPACE_RUN_NOT_FOUND");
         return run;
     }

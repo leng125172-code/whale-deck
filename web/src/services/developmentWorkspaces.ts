@@ -108,6 +108,11 @@ export interface RunInput {
   runtime: string
   task: string
 }
+export interface WorkspaceRunMilestone {
+  sequence: number
+  kind: string
+  occurredAtUtc: string
+}
 export interface WorkspaceRun extends RunInput {
   runId: string
   workspaceId: string
@@ -119,6 +124,12 @@ export interface WorkspaceRun extends RunInput {
   errorCode: string | null
   hostStatus: string | null
   reportStatus: string | null
+  exitCode?: number | null
+  activity?: {
+    items: WorkspaceRunMilestone[]
+    nextAfter?: number | null
+    isSettled: boolean
+  } | null
 }
 export interface Page<T> {
   items: T[]
