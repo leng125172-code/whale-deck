@@ -102,7 +102,9 @@ P4-09 仍不恢复独立商业 AI 网关/计费/Skills 市场。此次允许为�
 
 Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不代表生成或付费请求未发生。所有稳定模型用EF migration与真实PG约束，不能用缓存、前端localStorage或一个大JSONB取代关系与归属；聊天正文/提示词/附件/密钥不放localStorage。
 
-角色列表和编辑器位于 `/tavern/characters`。配置项 `WHALEDECK_TAVERN_USE_GROUP_IDS` 接受以逗号分隔的 Authentik 组 UUID，空值时酒馆不开放。请求经现有 BFF 会话、实时身份和组授权检查，按照本人身份查找角色。创建和复制使用客户端固定 UUID，修改、复制及删除核对版本。删除清除正文，保留编号墓碑以拒绝迟到的创建。操作审计仅记录资源标识等操作事实。
+角色列表和编辑器位于 `/ai/characters`，早期入口 `/tavern/characters` 跳转至该页面。配置项 `WHALEDECK_TAVERN_USE_GROUP_IDS` 接受以逗号分隔的 Authentik 组 UUID，空值时酒馆不开放。请求经现有 BFF 会话、实时身份和组授权检查，按照本人身份查找角色。创建和复制使用客户端固定 UUID，修改、复制及删除核对版本。删除清除正文，保留编号墓碑以拒绝迟到的创建。操作审计仅记录资源标识等操作事实。
+
+JSON 角色卡支持 V1、V2 导入，导出使用 V2。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。导入文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md)
 
 两项原生验收在无网络 PostgreSQL 容器内应用了迁移。持久化用例涵盖跨用户拒绝、版本冲突、会话撤销、改名、复制、删除和审计脱敏。HTTP 用例接通真实 ASP.NET Core 控制器、BFF 服务端 Cookie、Origin、CSRF 与 PostgreSQL，身份目录由测试夹具提供。生产构建浏览器用例使用本地 API 夹具覆盖窄屏和桌面的编辑流程及拒绝态。真实 Authentik 组授权、安装态和对话生成仍分别待验收。
 

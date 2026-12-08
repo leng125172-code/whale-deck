@@ -25,6 +25,7 @@ import AppTopbar from '@/components/AppTopbar.vue'
 import NotificationDrawer from '@/components/NotificationDrawer.vue'
 import { createNotificationInbox } from '@/services/notificationInbox'
 import { authSession } from '@/services/authSession'
+import { tavernCharacterPath } from '@/services/tavernCharacters'
 import { apiRequest } from '@/services/apiClient'
 import { developmentWorkspaces, workspacePath } from '@/services/developmentWorkspaces'
 import type { AlertEvent, GlobalSearchResult, Job } from '@/services/contracts'
@@ -80,7 +81,7 @@ const navigationGroups = [
       { index: '/portal', label: '我的门户', icon: Link, administratorOnly: false },
       { index: '/services', label: '内部服务', icon: Link, administratorOnly: false },
       { index: workspacePath, label: '开发空间', icon: FolderOpened, administratorOnly: false },
-      { index: '/tavern/characters', label: '酒馆角色', icon: UserFilled, administratorOnly: false },
+      { index: tavernCharacterPath, label: '酒馆角色', icon: UserFilled, administratorOnly: false },
     ],
   },
   {
@@ -165,7 +166,7 @@ const visibleNavigationGroups = computed(() =>
       ...group,
       items: group.items.filter((item) => {
         if (item.index === workspacePath) return canDevelop.value
-        if (item.index === '/tavern/characters') return authSession.user.value?.canUseTavern === true
+        if (item.index === tavernCharacterPath) return authSession.user.value?.canUseTavern === true
         return !item.administratorOnly || isAdministrator.value
       }),
     }))

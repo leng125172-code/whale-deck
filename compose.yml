@@ -104,6 +104,7 @@ services:
       Authentication__Authentik__ApiToken: ${WHALEDECK_AUTHENTIK_API_TOKEN:?set WHALEDECK_AUTHENTIK_API_TOKEN}
       Authentication__Authentik__AdministratorGroupId: ${WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID:?set WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID}
       Tavern__UseGroupIds: "${WHALEDECK_TAVERN_USE_GROUP_IDS:-}"
+      Tavern__TransferGroupIds: "${WHALEDECK_TAVERN_TRANSFER_GROUP_IDS:-}"
       DataProtection__KeyDirectory: /var/lib/whaledeck/data-protection
     volumes:
       # Mount the parent directory so reconnects see the new socket inode after an Agent restart.

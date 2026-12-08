@@ -50,11 +50,12 @@ const router = createRouter({
         },
         { path: 'portal', name: 'portal', component: PortalView, meta: { title: '我的门户' } },
         {
-          path: 'tavern/characters',
+          path: 'ai/characters',
           name: 'tavern-characters',
           component: () => import('@/views/TavernCharactersView.vue'),
           meta: { title: '酒馆角色' },
         },
+        { path: 'tavern/characters', redirect: { name: 'tavern-characters' } },
         {
           path: 'development/workspaces',
           name: 'development-workspaces',

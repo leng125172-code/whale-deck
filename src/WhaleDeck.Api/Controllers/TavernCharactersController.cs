@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhaleDeck.Api.Security;
@@ -10,8 +11,8 @@ namespace WhaleDeck.Api.Controllers;
 public sealed class TavernCharactersController(TavernCharacters characters, TerminalCookieIdentity identity) : ControllerBase
 {
     [HttpGet("access")]
-    public async Task<IActionResult> Access(CancellationToken token) =>
-        Ok(new { allowed = await characters.CanUseAsync((await identity.ReadAsync(HttpContext)).Actor, token) });
+    public async Task<TavernCharacterAccess> Access(CancellationToken token) =>
+        await characters.AccessAsync((await identity.ReadAsync(HttpContext)).Actor, token);
 
     [HttpGet]
     public async Task<TavernCharacterPage> List(
@@ -22,6 +23,19 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     [HttpGet("{id:guid}")]
     public async Task<TavernCharacter> Get(Guid id, CancellationToken token) =>
         await characters.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+
+    [HttpPut("{id:guid}/card"), Consumes("application/json"), RequestSizeLimit(TavernCharacterCard.MaximumBytes)]
+    public async Task<ActionResult<TavernCharacter>> Import(
+        Guid id, [FromQuery] long expectedVersion, [FromBody] JsonElement card, CancellationToken token)
+    {
+        var saved = await characters.ImportAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, card, token);
+        return expectedVersion == 0 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+    }
+
+    [HttpGet("{id:guid}/card")]
+    public async Task<FileContentResult> Export(Guid id, CancellationToken token) =>
+        File(await characters.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, id, token),
+            "application/json; charset=utf-8", $"tavern-character-{id:D}.json");
 
     [HttpPut("{id:guid}"), Consumes("application/json")]
     public async Task<ActionResult<TavernCharacter>> Save(Guid id, SaveTavernCharacter command, CancellationToken token)

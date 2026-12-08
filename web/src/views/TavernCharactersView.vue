@@ -27,6 +27,9 @@ const fields = [
   { key: 'exampleDialogue', label: '示例对话', limit: 16000 },
 ] as const
 const access = ref<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
+const canTransfer = ref(false)
+const cardInput = ref<HTMLInputElement | null>(null)
+let replaceCard = false
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -47,7 +50,7 @@ function clearSelection() {
   pendingId.value = ''
 }
 
-async function run(action: (signal: AbortSignal) => Promise<void>) {
+async function run(action: (signal: AbortSignal) => Promise<void>, transfer = false) {
   if (busy.value) return
   const signal = controller.signal
   busy.value = true
@@ -58,7 +61,17 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
   } catch (reason) {
     if (signal.aborted) return
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
+      if (reason.status === 403 && transfer) {
+        const resolved = await tavernCharacters.access(signal).catch(() => null)
+        if (signal.aborted) return
+        if (resolved?.allowed) {
+          canTransfer.value = resolved.canTransfer === true
+          error.value = '当前账号没有角色卡传输权限。'
+          return
+        }
+      }
       access.value = 'denied'
+      canTransfer.value = false
       page.value = { items: [], nextOffset: null }
       clearSelection()
     } else {
@@ -91,7 +104,10 @@ function refreshAccess() {
       return
     }
     await readList(0, '', signal)
-    if (!signal.aborted) access.value = 'allowed'
+    if (!signal.aborted) {
+      access.value = 'allowed'
+      canTransfer.value = result.canTransfer === true
+    }
   })
 }
 
@@ -101,6 +117,7 @@ watch(
     controller.abort()
     controller = new AbortController()
     busy.value = false
+    canTransfer.value = false
     searchInput.value = ''
     notice.value = ''
     page.value = { items: [], nextOffset: null }
@@ -186,16 +203,87 @@ function remove() {
     await readList(0, search.value, signal)
   })
 }
+
+function chooseCard(replace: boolean) {
+  replaceCard = replace
+  cardInput.value?.click()
+}
+
+function uploadCard(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !canTransfer.value) return
+  const original = replaceCard ? selected.value : null
+  if (replaceCard && !original) return
+  return run(async (signal) => {
+    if (file.size > 2 * 1024 * 1024) {
+      error.value = 'JSON 角色卡大小须在 2 MiB 以内。'
+      return
+    }
+    if (original) {
+      try {
+        await ElMessageBox.confirm('导入后将以角色卡内容替换已保存角色。', '替换角色卡', {
+          confirmButtonText: '确认替换',
+          cancelButtonText: '取消',
+          type: 'warning',
+        })
+      } catch {
+        return
+      }
+    } else {
+      startNew()
+    }
+    if (signal.aborted) return
+    const saved = await tavernCharacters.import(
+      original?.id ?? pendingId.value,
+      original?.version ?? 0,
+      file,
+      signal,
+    )
+    if (signal.aborted) return
+    useCharacter(saved)
+    notice.value = '角色卡已导入。'
+    await readList(0, search.value, signal)
+  }, true)
+}
+
+function downloadCard() {
+  if (!canTransfer.value || !selected.value) return
+  const id = selected.value.id
+  return run(async (signal) => {
+    const file = await tavernCharacters.export(id, signal)
+    if (signal.aborted) return
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `tavern-character-${id}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 500)
+  }, true)
+}
 </script>
 
 <template>
   <div class="tavern-characters">
     <header class="page-heading">
       <h1>酒馆角色</h1>
-      <el-button v-if="access === 'allowed'" type="primary" :disabled="busy" @click="startNew">
-        新建角色
-      </el-button>
+      <div v-if="access === 'allowed'" class="tavern-characters__actions">
+        <el-button v-if="canTransfer" :disabled="busy" @click="chooseCard(false)"
+          >导入 JSON</el-button
+        >
+        <el-button type="primary" :disabled="busy" @click="startNew">新建角色</el-button>
+      </div>
     </header>
+    <input
+      v-if="canTransfer"
+      ref="cardInput"
+      aria-label="选择 JSON 角色卡"
+      type="file"
+      accept=".json,application/json"
+      hidden
+      @change="uploadCard"
+    />
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="notice" class="tavern-characters__notice" role="status">{{ notice }}</p>
     <p v-if="access === 'checking'" role="status">正在核验酒馆权限</p>
@@ -289,6 +377,12 @@ function remove() {
               >保存角色</el-button
             >
             <el-button v-if="mode === 'edit'" @click="startCopy">复制角色</el-button>
+            <el-button v-if="mode === 'edit' && canTransfer" @click="chooseCard(true)"
+              >替换 JSON 角色卡</el-button
+            >
+            <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard"
+              >下载已保存角色卡</el-button
+            >
             <el-button v-if="mode === 'edit'" type="danger" plain @click="remove"
               >删除角色</el-button
             >

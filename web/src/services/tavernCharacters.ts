@@ -30,10 +30,11 @@ export interface TavernCharacterPage {
 }
 
 const endpoint = 'tavern/characters'
+export const tavernCharacterPath = '/ai/characters'
 
 export const tavernCharacters = {
   access: (signal: AbortSignal) =>
-    apiRequest<{ allowed: boolean }>(endpoint + '/access', { signal }),
+    apiRequest<{ allowed: boolean; canTransfer?: boolean }>(endpoint + '/access', { signal }),
   list: (search: string, offset: number, signal: AbortSignal) =>
     apiRequest<TavernCharacterPage>(
       endpoint + '?' + new URLSearchParams({ search, offset: String(offset) }),
@@ -58,4 +59,13 @@ export const tavernCharacters = {
       method: 'DELETE',
       signal,
     }),
+  import: (id: string, expectedVersion: number, file: File, signal: AbortSignal) =>
+    apiRequest<TavernCharacter>(endpoint + '/' + id + '/card?expectedVersion=' + expectedVersion, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: file,
+      signal,
+    }),
+  export: (id: string, signal: AbortSignal) =>
+    apiRequest<Blob>(endpoint + '/' + id + '/card', { signal }, (response) => response.blob()),
 }

@@ -10270,6 +10270,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(8000)")
                         .HasColumnName("scenario");
 
+                    b.Property<string>("SourceCardJson")
+                        .HasColumnType("text")
+                        .HasColumnName("source_card_json");
+
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");

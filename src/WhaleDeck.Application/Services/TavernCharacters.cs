@@ -1,3 +1,4 @@
+using System.Text.Json;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
 
@@ -10,6 +11,8 @@ public sealed record TavernCharacter(
     Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc);
 public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc);
 public sealed record TavernCharacterPage(TavernCharacterSummary[] Items, int? NextOffset);
+public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
+public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson);
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
 
@@ -17,38 +20,49 @@ public interface ITavernCharacterRepository
 {
     Task<TavernCharacterPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token);
     Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token);
+    Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
-        DateTimeOffset now, string action, CancellationToken token);
+        DateTimeOffset now, string action, CancellationToken token, string? sourceJson = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, CancellationToken token, string? sourceJson = null);
     Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token);
 }
 
-public sealed class TavernAccessPolicy(string? groupIds)
+public sealed class TavernAccessPolicy(string? groupIds, string? transferGroupIds = null)
 {
-    private readonly HashSet<Guid> _groups = (groupIds ?? "")
-        .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-        .Select(value => Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty
-            ? id : throw new InvalidOperationException("Tavern use groups must be Authentik group UUIDs."))
-        .ToHashSet();
+    private readonly HashSet<Guid> _groups = Parse(groupIds);
+    private readonly HashSet<Guid> _transferGroups = Parse(transferGroupIds);
 
     public bool Enabled => _groups.Count != 0;
-    public bool Allows(IReadOnlyCollection<string> groups) =>
-        groups.Any(value => Guid.TryParseExact(value, "D", out var id) && _groups.Contains(id));
+    public bool Allows(IReadOnlyCollection<string> groups) => Matches(groups, _groups);
+    public bool AllowsTransfer(IReadOnlyCollection<string> groups) => Matches(groups, _transferGroups);
+
+    private static bool Matches(IReadOnlyCollection<string> groups, HashSet<Guid> approved) =>
+        groups.Any(value => Guid.TryParseExact(value, "D", out var id) && approved.Contains(id));
+
+    private static HashSet<Guid> Parse(string? value) => (value ?? "")
+        .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .Select(part => Guid.TryParseExact(part, "D", out var id) && id != Guid.Empty
+            ? id : throw new InvalidOperationException("Tavern groups must be Authentik group UUIDs."))
+        .ToHashSet();
 }
 
 public sealed class TavernCharacters(
     TavernAccessPolicy policy, IPrivilegedIdentityDirectory identities, ILoginSessionRegistry sessions,
     ITavernCharacterRepository repository, TimeProvider clock)
 {
-    public async Task<bool> CanUseAsync(TerminalActor actor, CancellationToken token)
+    public async Task<bool> CanUseAsync(TerminalActor actor, CancellationToken token) =>
+        (await AccessAsync(actor, token)).Allowed;
+
+    public async Task<TavernCharacterAccess> AccessAsync(TerminalActor actor, CancellationToken token)
     {
         FileManagementService.ValidateActor(actor);
         if (!policy.Enabled || !await sessions.IsActiveAsync(actor.Subject, actor.LoginBinding, token))
-            return false;
+            return new(false, false);
         var identity = await identities.ResolveForPrivilegedActionAsync(actor.Subject, actor.Name, token);
-        return identity.Subject == actor.Subject && identity.PermissionExpiresAtUtc > clock.GetUtcNow() &&
+        var allowed = identity.Subject == actor.Subject && identity.PermissionExpiresAtUtc > clock.GetUtcNow() &&
             policy.Allows(identity.Groups) && await sessions.IsActiveAsync(actor.Subject, actor.LoginBinding, token);
+        return new(allowed, allowed && policy.AllowsTransfer(identity.Groups));
     }
 
     public async Task<TavernCharacterPage> ListAsync(
@@ -85,11 +99,32 @@ public sealed class TavernCharacters(
         await RequireAccessAsync(actor, token);
         if (command.Id == Guid.Empty || command.Id == source || command.SourceVersion < 1)
             throw new ArgumentException("TAVERN_CHARACTER_COPY_INVALID");
-        var original = await FindAsync(actor.Subject, source, token);
-        if (original.Version != command.SourceVersion)
+        var original = await FindCardAsync(actor.Subject, source, token);
+        if (original.Character.Version != command.SourceVersion)
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
-        return await repository.CreateAsync(actor, command.Id, original.Draft with { Name = Name(command.Name) },
-            clock.GetUtcNow(), "tavern.character.copy", token);
+        return await repository.CreateAsync(actor, command.Id, original.Character.Draft with { Name = Name(command.Name) },
+            clock.GetUtcNow(), "tavern.character.copy", token, original.SourceJson);
+    }
+
+    public async Task<TavernCharacter> ImportAsync(
+        TerminalActor actor, Guid id, long expectedVersion, JsonElement card, CancellationToken token)
+    {
+        await RequireTransferAsync(actor, token);
+        if (id == Guid.Empty || expectedVersion < 0)
+            throw new ArgumentException("TAVERN_CHARACTER_IMPORT_INVALID");
+        var (input, source) = TavernCharacterCard.Read(card);
+        var draft = Normalize(input);
+        var now = clock.GetUtcNow();
+        return expectedVersion == 0
+            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, source)
+            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, source);
+    }
+
+    public async Task<byte[]> ExportAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        await RequireTransferAsync(actor, token);
+        var stored = await FindCardAsync(actor.Subject, id, token);
+        return TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson);
     }
 
     public async Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, CancellationToken token)
@@ -108,6 +143,15 @@ public sealed class TavernCharacters(
 
     private async Task<TavernCharacter> FindAsync(string owner, Guid id, CancellationToken token) =>
         await repository.FindAsync(owner, id, token) ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
+
+    private async Task<TavernStoredCard> FindCardAsync(string owner, Guid id, CancellationToken token) =>
+        await repository.FindCardAsync(owner, id, token) ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
+
+    private async Task RequireTransferAsync(TerminalActor actor, CancellationToken token)
+    {
+        if (!(await AccessAsync(actor, token)).CanTransfer)
+            throw new UnauthorizedAccessException("TAVERN_TRANSFER_NOT_GRANTED");
+    }
 
     private static TavernCharacterDraft Normalize(TavernCharacterDraft draft)
     {

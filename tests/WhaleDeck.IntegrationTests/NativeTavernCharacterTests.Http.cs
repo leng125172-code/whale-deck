@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -43,7 +45,7 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
         builder.Services.AddSingleton<ILoginSessionRegistry>(storage);
-        builder.Services.AddSingleton(new TavernAccessPolicy(UseGroup.ToString("D")));
+        builder.Services.AddSingleton(new TavernAccessPolicy(UseGroup.ToString("D"), TransferGroup.ToString("D")));
         builder.Services.AddScoped<ITavernCharacterRepository, TavernCharacterRepository>();
         builder.Services.AddScoped<TavernCharacters>();
         builder.Services.AddScoped<TerminalCookieIdentity>();
@@ -114,9 +116,78 @@ public sealed partial class NativeTavernCharacterTests
         {
             foreach (var response in concurrent) response.Dispose();
         }
+        using (var response = await other.GetAsync(path + "/card"))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await VerifyCardRoundTrip(owner, path);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    private static async Task VerifyCardRoundTrip(HttpClient owner, string path)
+    {
+        using var source = new StringContent("""
+            {"spec":"chara_card_v2","spec_version":"2.0","outer":17,"data":{
+              "name":"导入角色","description":"私有内容","personality":"","scenario":"","first_mes":"你好","mes_example":"",
+              "alternate_greetings":["请坐"],"creator":"本地夹具","extensions":{"fixture":{"nested":[true,1]}},"unknown_field":"保留"
+            }}
+            """, Encoding.UTF8, "application/json");
+        using (var response = await owner.PutAsync(path + "/card?expectedVersion=2", source))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var saved = Assert.IsType<TavernCharacter>(await response.Content.ReadFromJsonAsync<TavernCharacter>());
+            Assert.Equal(3L, saved.Version);
+            Assert.Equal("导入角色", saved.Draft.Name);
+        }
+        using (var response = await owner.PutAsJsonAsync(path, new SaveTavernCharacter(3,
+            new("改名后", "私有内容", "", "", "你好", ["请坐"], ""))))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var exported = await owner.GetAsync(path + "/card");
+        Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
+        Assert.Equal("attachment", exported.Content.Headers.ContentDisposition!.DispositionType);
+        using var card = JsonDocument.Parse(await exported.Content.ReadAsStringAsync());
+        var data = card.RootElement.GetProperty("data");
+        Assert.Equal(17, card.RootElement.GetProperty("outer").GetInt32());
+        Assert.Equal("改名后", data.GetProperty("name").GetString());
+        Assert.Equal("保留", data.GetProperty("unknown_field").GetString());
+        Assert.True(data.GetProperty("extensions").GetProperty("fixture").GetProperty("nested")[0].GetBoolean());
+        using var invalid = new StringContent("""
+            {"name":"甲","name":"乙","description":"","personality":"","scenario":"","first_mes":"","mes_example":""}
+            """, Encoding.UTF8, "application/json");
+        using (var response = await owner.PutAsync(path + "/card?expectedVersion=4", invalid))
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(4L, (await owner.GetFromJsonAsync<TavernCharacter>(path))!.Version);
+    }
+
+    [Fact]
+    public void LegacyJsonCardExportsAsV2WithUnknownFieldsPreserved()
+    {
+        using var legacy = JsonDocument.Parse("""
+            {"name":"旧角色","description":"描述","personality":"","scenario":"","first_mes":"你好","mes_example":"",
+              "custom_data":{"array":[1,"值"]}}
+            """);
+        var source = TavernCharacterCard.Read(legacy.RootElement);
+        using var converted = JsonDocument.Parse(TavernCharacterCard.Write(source.Draft, source.SourceJson));
+        Assert.Equal("chara_card_v2", converted.RootElement.GetProperty("spec").GetString());
+        var data = converted.RootElement.GetProperty("data");
+        Assert.Equal("旧角色", data.GetProperty("name").GetString());
+        Assert.Equal("值", data.GetProperty("custom_data").GetProperty("array")[1].GetString());
+        Assert.Empty(data.GetProperty("extensions").EnumerateObject());
+        Assert.Empty(data.GetProperty("alternate_greetings").EnumerateArray());
+    }
+
+    [Fact]
+    public void LegacyDepthBudgetLeavesRoomForV2Envelope()
+    {
+        static string Legacy(int nested) => """
+            {"name":"角色","description":"","personality":"","scenario":"","first_mes":"","mes_example":"","extra":
+            """ + new string('[', nested) + "0" + new string(']', nested) + "}";
+        using var accepted = JsonDocument.Parse(Legacy(30));
+        var card = TavernCharacterCard.Read(accepted.RootElement);
+        using var roundTrip = JsonDocument.Parse(TavernCharacterCard.Write(card.Draft, card.SourceJson));
+        Assert.Equal("角色", TavernCharacterCard.Read(roundTrip.RootElement).Draft.Name);
+        using var tooDeep = JsonDocument.Parse(Legacy(31));
+        Assert.Throws<ArgumentException>(() => TavernCharacterCard.Read(tooDeep.RootElement));
     }
 
     private static async Task<HttpClient> TavernClient(Uri origin, string subject, ServerSideTicketStore store, TicketDataFormat format)

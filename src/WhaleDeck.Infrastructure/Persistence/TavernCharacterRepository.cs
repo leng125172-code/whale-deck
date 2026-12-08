@@ -26,11 +26,18 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     public async Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token) =>
         (await Visible(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token))?.View();
 
+    public async Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, CancellationToken token)
+    {
+        var row = await Visible(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
+        return row is null ? null : new(row.View(), row.SourceCardJson);
+    }
+
     public async Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
-        DateTimeOffset now, string action, CancellationToken token)
+        DateTimeOffset now, string action, CancellationToken token, string? sourceJson = null)
     {
         var row = new TavernCharacterRecord { OwnerSubject = actor.Subject, Id = id };
         row.SetDraft(draft, now);
+        row.SourceCardJson = sourceJson;
         db.TavernCharacters.Add(row);
         Audit(actor, id, action, now);
         try { await db.SaveChangesAsync(token); }
@@ -43,12 +50,13 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     }
 
     public async Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion,
-        TavernCharacterDraft draft, DateTimeOffset now, CancellationToken token)
+        TavernCharacterDraft draft, DateTimeOffset now, CancellationToken token, string? sourceJson = null)
     {
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, token);
         row.SetDraft(draft, now);
+        if (sourceJson is not null) row.SourceCardJson = sourceJson;
         row.Version = checked(row.Version + 1);
-        Audit(actor, id, "tavern.character.edit", now);
+        Audit(actor, id, sourceJson is null ? "tavern.character.edit" : "tavern.character.replace-card", now);
         await db.SaveChangesAsync(token);
         return row.View();
     }
@@ -57,6 +65,7 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     {
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, token);
         row.SetDraft(TavernCharacterRecord.Empty, now);
+        row.SourceCardJson = null;
         row.Version = checked(row.Version + 1);
         row.Deleted = true;
         Audit(actor, id, "tavern.character.delete", now);

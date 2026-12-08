@@ -42,6 +42,7 @@ internal sealed class TavernCharacterRecord
     public string Greeting { get; set; } = "";
     public string[] AlternateGreetings { get; set; } = [];
     public string ExampleDialogue { get; set; } = "";
+    public string? SourceCardJson { get; set; }
 
     internal void SetDraft(TavernCharacterDraft draft, DateTimeOffset now)
     {

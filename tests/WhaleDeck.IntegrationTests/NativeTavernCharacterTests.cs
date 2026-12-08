@@ -11,6 +11,7 @@ namespace WhaleDeck.IntegrationTests;
 public sealed partial class NativeTavernCharacterTests
 {
     private static readonly Guid UseGroup = Guid.Parse("640f2c03-2f77-47bd-a7f2-5349f00bedbb");
+    private static readonly Guid TransferGroup = Guid.Parse("4d5d948f-e36b-4297-97c7-754972d455d9");
 
     [NativeTavernPostgresFact]
     public async Task MigratesAndPersistsPrivateCharactersWithVersionedWritesAndContentFreeAudit()
@@ -97,10 +98,12 @@ public sealed partial class NativeTavernCharacterTests
     private sealed class Directory : IPrivilegedIdentityDirectory
     {
         public string? RevokedSubject { get; set; }
-        public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken cancellationToken) =>
-            Task.FromResult(new CurrentUserDto(subject, name,
-                subject == "tavern-c" || subject == RevokedSubject ? [] : [UseGroup.ToString("D")],
-                subject == "tavern-c", DateTimeOffset.UtcNow.AddMinutes(2)));
+        public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken cancellationToken)
+        {
+            string[] groups = subject == "tavern-c" || subject == RevokedSubject ? [] :
+                subject == "tavern-http-owner" ? [UseGroup.ToString("D"), TransferGroup.ToString("D")] : [UseGroup.ToString("D")];
+            return Task.FromResult(new CurrentUserDto(subject, name, groups, subject == "tavern-c", DateTimeOffset.UtcNow.AddMinutes(2)));
+        }
     }
 
     private sealed class Sessions : ILoginSessionRegistry

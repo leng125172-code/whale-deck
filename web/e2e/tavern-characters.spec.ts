@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { TavernCharacter, TavernCharacterDraft } from '../src/services/tavernCharacters'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
-const routePath = '/tavern/characters'
+const routePath = '/ai/characters'
 
-async function fixture(page: Page, allowed = true) {
+async function fixture(page: Page, allowed = true, canTransfer = false) {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
   const rows = new Map<string, TavernCharacter>()
+  const portable = new Map<string, unknown>()
   const writes: { method: string; body: unknown; id: string }[] = []
   let listReads = 0
   await page.route('**/api/v1/**', async (route) => {
@@ -26,7 +28,7 @@ async function fixture(page: Page, allowed = true) {
       })
     if (path === 'auth/csrf')
       return respond({ token: 'browser-fixture', headerName: 'X-XSRF-TOKEN' })
-    if (path === 'tavern/characters/access') return respond({ allowed })
+    if (path === 'tavern/characters/access') return respond({ allowed, canTransfer })
     if (path === 'tavern/characters') {
       listReads++
       const query = url.searchParams.get('search') ?? ''
@@ -45,6 +47,30 @@ async function fixture(page: Page, allowed = true) {
     if (path.startsWith('tavern/characters/')) {
       const id = path.split('/')[2]!
       const row = rows.get(id)
+      const save = (savedId: string, version: number, draft: TavernCharacterDraft) => {
+        const value = { id: savedId, version, draft, updatedAtUtc: new Date().toISOString() }
+        rows.set(savedId, value)
+        return respond(value, version === 1 ? 201 : 200)
+      }
+      if (path.endsWith('/card')) {
+        if (!canTransfer) return respond({ status: 403 }, 403)
+        if (method === 'GET') return respond(portable.get(id))
+        const version = Number(url.searchParams.get('expectedVersion'))
+        const body = request.postDataJSON()
+        writes.push({ method, id, body: version })
+        if (version !== (row?.version ?? 0)) return respond({ status: 409 }, 409)
+        const data = body.data
+        portable.set(id, body)
+        return save(id, version + 1, {
+          name: data.name,
+          description: data.description,
+          personality: data.personality,
+          scenario: data.scenario,
+          greeting: data.first_mes,
+          alternateGreetings: data.alternate_greetings,
+          exampleDialogue: data.mes_example,
+        })
+      }
       if (method === 'GET') return row ? respond(row) : respond({ status: 404 }, 404)
       if (method === 'DELETE') {
         const version = Number(url.searchParams.get('expectedVersion'))
@@ -55,11 +81,6 @@ async function fixture(page: Page, allowed = true) {
       }
       const body = request.postDataJSON()
       writes.push({ method, id, body })
-      const save = (savedId: string, version: number, draft: TavernCharacterDraft) => {
-        const value = { id: savedId, version, draft, updatedAtUtc: new Date().toISOString() }
-        rows.set(savedId, value)
-        return respond(value, version === 1 ? 201 : 200)
-      }
       if (method === 'POST' && path.endsWith('/copies')) {
         if (!row || row.version !== body.sourceVersion || rows.has(body.id))
           return respond({ status: 409 }, 409)
@@ -124,4 +145,56 @@ test('a denied deep link does not read or write any characters', async ({ page }
   await expect(page.getByRole('button', { name: '新建角色' })).toHaveCount(0)
   expect(control.listReads()).toBe(0)
   expect(control.writes).toEqual([])
+})
+
+test('JSON import, explicit replacement and export through the canonical character route', async ({
+  page,
+}) => {
+  const control = await fixture(page, true, true)
+  const card = (name: string) => ({
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name,
+      description: '角色卡正文',
+      personality: '',
+      scenario: '',
+      first_mes: '欢迎',
+      mes_example: '',
+      alternate_greetings: ['请坐'],
+      extensions: { marker: '保留信息' },
+    },
+  })
+  await page.goto('/tavern/characters')
+  await expect(page).toHaveURL(/\/ai\/characters$/)
+  await expect(page.getByRole('button', { name: '导入 JSON', exact: true })).toBeVisible()
+  const upload = async (label: string, name: string) => {
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await (
+      await chooser
+    ).setFiles({
+      name: 'role.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(card(name))),
+    })
+  }
+  await upload('导入 JSON', '导入角色')
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('导入角色')
+  await upload('替换 JSON 角色卡', '替换角色')
+  const confirmation = page.getByRole('dialog', { name: '替换角色卡', exact: true })
+  await confirmation.getByRole('button', { name: '取消', exact: true }).click()
+  expect(control.writes).toHaveLength(1)
+  await upload('替换 JSON 角色卡', '替换角色')
+  await confirmation.getByRole('button', { name: '确认替换', exact: true }).click()
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('替换角色')
+  expect(control.writes).toEqual([
+    { method: 'PUT', id: control.writes[0]!.id, body: 0 },
+    { method: 'PUT', id: control.writes[0]!.id, body: 1 },
+  ])
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载已保存角色卡', exact: true }).click()
+  const saved = await download
+  expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.json`)
+  expect(JSON.parse(await readFile(await saved.path(), 'utf8'))).toEqual(card('替换角色'))
 })

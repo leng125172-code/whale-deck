@@ -1,0 +1,123 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace WhaleDeck.Application.Services;
+
+public static class TavernCharacterCard
+{
+    public const int MaximumBytes = 2 * 1024 * 1024;
+    private const int MaximumMetadataBytes = 512 * 1024;
+    private const string Spec = "chara_card_v2";
+    private const string Version = "2.0";
+    private static readonly string[] AdditionalText =
+        ["creator_notes", "system_prompt", "post_history_instructions", "creator", "character_version"];
+    private static readonly string[] EditableKeys =
+        ["name", "description", "personality", "scenario", "first_mes", "mes_example", "alternate_greetings"];
+    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public static (TavernCharacterDraft Draft, string SourceJson) Read(JsonElement card)
+    {
+        if (card.ValueKind != JsonValueKind.Object)
+            throw Invalid();
+        var raw = card.GetRawText();
+        if (Encoding.UTF8.GetByteCount(raw) > MaximumBytes)
+            throw Invalid();
+        var versioned = card.TryGetProperty("spec", out _);
+        var envelopeDepth = versioned ? 0 : 1;
+        var remaining = 20000;
+        ValidateTree(card, envelopeDepth, ref remaining);
+        var data = card;
+        if (versioned)
+        {
+            if (String(card, "spec") != Spec || String(card, "spec_version") != Version ||
+                !card.TryGetProperty("data", out data) || data.ValueKind != JsonValueKind.Object)
+                throw Invalid();
+        }
+        else if (card.TryGetProperty("spec_version", out _))
+        {
+            throw Invalid();
+        }
+        foreach (var key in AdditionalText)
+            if (data.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.String)
+                throw Invalid();
+        if (data.TryGetProperty("extensions", out var extensions) && extensions.ValueKind != JsonValueKind.Object)
+            throw Invalid();
+        if (data.TryGetProperty("character_book", out var book) && book.ValueKind != JsonValueKind.Object)
+            throw Invalid();
+        _ = Strings(data, "tags");
+        var draft = new TavernCharacterDraft(String(data, "name"), String(data, "description"), String(data, "personality"),
+            String(data, "scenario"), String(data, "first_mes"), Strings(data, "alternate_greetings"), String(data, "mes_example"));
+        var source = JsonNode.Parse(raw)!.AsObject();
+        var metadata = versioned ? source["data"]!.AsObject() : source;
+        foreach (var key in EditableKeys) metadata.Remove(key);
+        var retained = source.ToJsonString(Json);
+        if (Encoding.UTF8.GetByteCount(retained) > MaximumMetadataBytes)
+            throw new ArgumentException("TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE");
+        // Leave room for the current editable fields and V2 defaults on export.
+        remaining = 19900;
+        using var retainedDocument = JsonDocument.Parse(retained);
+        ValidateTree(retainedDocument.RootElement, envelopeDepth, ref remaining);
+        return (draft, retained);
+    }
+
+    public static byte[] Write(TavernCharacterDraft draft, string? source)
+    {
+        var sourceObject = source is null ? new JsonObject() : JsonNode.Parse(source)!.AsObject();
+        var card = sourceObject.ContainsKey("spec") ? sourceObject :
+            new JsonObject { ["spec"] = Spec, ["spec_version"] = Version, ["data"] = sourceObject };
+        var data = card["data"]!.AsObject();
+        data["name"] = draft.Name;
+        data["description"] = draft.Description;
+        data["personality"] = draft.Personality;
+        data["scenario"] = draft.Scenario;
+        data["first_mes"] = draft.Greeting;
+        data["mes_example"] = draft.ExampleDialogue;
+        data["alternate_greetings"] = new JsonArray((draft.AlternateGreetings ?? [])
+            .Select(greeting => (JsonNode?)JsonValue.Create(greeting)).ToArray());
+        foreach (var key in AdditionalText)
+            if (!data.ContainsKey(key)) data[key] = "";
+        if (!data.ContainsKey("tags")) data["tags"] = new JsonArray();
+        if (!data.ContainsKey("extensions")) data["extensions"] = new JsonObject();
+        var export = JsonSerializer.SerializeToUtf8Bytes(card, Json);
+        if (export.Length > MaximumBytes)
+            throw new ArgumentException("TAVERN_CHARACTER_CARD_EXPORT_TOO_LARGE");
+        return export;
+    }
+
+    private static string String(JsonElement owner, string key) =>
+        owner.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? "" : throw Invalid();
+
+    private static string[] Strings(JsonElement owner, string key)
+    {
+        if (!owner.TryGetProperty(key, out var array)) return [];
+        if (array.ValueKind != JsonValueKind.Array)
+            throw Invalid();
+        return [.. array.EnumerateArray().Select(value =>
+            value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : throw Invalid())];
+    }
+
+    private static void ValidateTree(JsonElement node, int depth, ref int remaining)
+    {
+        if (depth > 32 || --remaining < 0)
+            throw Invalid();
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var value in node.EnumerateObject())
+            {
+                if (!keys.Add(value.Name)) throw Invalid();
+                ValidateTree(value.Value, depth + 1, ref remaining);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var value in node.EnumerateArray())
+                ValidateTree(value, depth + 1, ref remaining);
+        }
+    }
+
+    private static ArgumentException Invalid() => new("TAVERN_CHARACTER_CARD_INVALID");
+}
