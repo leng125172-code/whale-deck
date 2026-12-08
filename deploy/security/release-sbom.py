@@ -213,6 +213,7 @@ def catalog_image(syft, work, layout, name, descriptor, reports):
         'HOME': str(work),
         'TMPDIR': str(work),
         'SYFT_CHECK_FOR_APP_UPDATE': 'false',
+        'SYFT_PARALLELISM': '2',
     }
     with diagnostics.open('xb') as log:
         run_image_scan([

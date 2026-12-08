@@ -13,6 +13,8 @@ python3 -I deploy/security/release-sbom.py /path/to/release.tar \
 
 Use an existing output directory with enough temporary space for the verified release and OCI contents. The command publishes the new ZIP after every catalog has succeeded. Each CycloneDX and Syft JSON pair is bound in `inventory.json` to its OCI manifest digest and file checksums. The inventory also contains the archive checksum, the source and database revisions, and the pinned generator version.
 
+Syft uses two catalog workers per image to fit the offline scan service's resource budget. All catalogers selected by the pinned scanner still run.
+
 ## Vulnerability reports
 
 Use the Linux archive from the [pinned Grype release](https://github.com/anchore/grype/releases/tag/v0.122.1) and a local schema v6 database. To prepare that cache, verify the Grype release archive against the checksum pinned in `release-sbom.py`, extract the executable into a private tools directory, then update the cache from [Anchore's official database source](https://oss.anchore.com/docs/guides/vulnerability/database/).
