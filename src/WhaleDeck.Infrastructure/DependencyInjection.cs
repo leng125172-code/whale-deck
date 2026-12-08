@@ -340,6 +340,7 @@ public static class DependencyInjection
         services.AddSingleton<IManagementQuery>(provider => provider.GetRequiredService<AgentGateway>());
         services.AddScoped<PortalService>();
         services.AddSingleton(new TavernAccessPolicy(configuration["Tavern:UseGroupIds"], configuration["Tavern:TransferGroupIds"]));
+        services.AddSingleton<ITavernCardLinkSource>(_ => new TavernCardLinkSource(configuration["Tavern:CardEgressProxy"]));
         services.AddScoped<ITavernCharacterRepository, TavernCharacterRepository>();
         services.AddScoped<TavernCharacters>();
         services.AddScoped<OverviewService>();

@@ -105,6 +105,7 @@ services:
       Authentication__Authentik__AdministratorGroupId: ${WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID:?set WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID}
       Tavern__UseGroupIds: "${WHALEDECK_TAVERN_USE_GROUP_IDS:-}"
       Tavern__TransferGroupIds: "${WHALEDECK_TAVERN_TRANSFER_GROUP_IDS:-}"
+      Tavern__CardEgressProxy: "${WHALEDECK_TAVERN_CARD_EGRESS_PROXY:-}"
       DataProtection__KeyDirectory: /var/lib/whaledeck/data-protection
     volumes:
       # Mount the parent directory so reconnects see the new socket inode after an Agent restart.
@@ -131,6 +132,7 @@ services:
       - authentik_frontend
       - postgres_backend
       - valkey_backend
+      - tavern_card_egress
     deploy:
       resources:
         limits:
@@ -209,6 +211,11 @@ services:
       - postgres_backend
 
 networks:
+  tavern_card_egress:
+    name: whaledeck-tavern-card-egress
+    driver: bridge
+    labels:
+      io.whaledeck.protected: "true"
   notifications_egress:
     name: whaledeck-notifications-egress
     driver: bridge

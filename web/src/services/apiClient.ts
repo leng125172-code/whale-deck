@@ -68,7 +68,7 @@ export async function toApiError(response: Response) {
 
 export async function apiRequest<T>(
   path: string,
-  init: RequestInit = {},
+  { timeoutMs = 15_000, ...init }: RequestInit & { timeoutMs?: number } = {},
   readJson?: (response: Response) => Promise<T>,
 ): Promise<T> {
   const method = (init.method || 'GET').toUpperCase()
@@ -77,7 +77,7 @@ export async function apiRequest<T>(
   const externalAbort = () => controller.abort()
   if (init.signal?.aborted) controller.abort()
   else init.signal?.addEventListener('abort', externalAbort, { once: true })
-  const timeout = window.setTimeout(() => controller.abort(), 15_000)
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')

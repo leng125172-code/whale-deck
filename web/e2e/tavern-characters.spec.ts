@@ -53,6 +53,24 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         rows.set(savedId, value)
         return respond(value, version === 1 ? 201 : 200)
       }
+      if (path.endsWith('/card-link')) {
+        if (!canTransfer) return respond({ status: 403 }, 403)
+        const version = Number(url.searchParams.get('expectedVersion'))
+        const { url: source } = request.postDataJSON() as { url: string }
+        writes.push({ method, id, body: { version, source } })
+        if (version !== (row?.version ?? 0)) return respond({ status: 409 }, 409)
+        if (source.endsWith('/missing.json'))
+          return respond({ code: 'TAVERN_CARD_LINK_UNAVAILABLE' }, 502)
+        return save(id, version + 1, {
+          name: version ? '链接替换角色' : '链接导入角色',
+          description: '',
+          personality: '',
+          scenario: '',
+          greeting: '',
+          alternateGreetings: [],
+          exampleDialogue: '',
+        })
+      }
       if (path.endsWith('/card.png')) {
         if (!canTransfer) return respond({ status: 403 }, 403)
         if (method === 'GET')
@@ -240,4 +258,35 @@ test('PNG role-card upload and download use the private binary endpoints', async
   const saved = await download
   expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.png`)
   expect(await readFile(await saved.path())).toEqual(payload)
+})
+
+test('link import and explicit replacement keep the saved role after a download failure', async ({
+  page,
+}) => {
+  const control = await fixture(page, true, true)
+  const source = 'https://raw.githubusercontent.com/example/card/main/'
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '从链接导入', exact: true }).click()
+  const create = page.getByRole('dialog', { name: '从链接导入角色卡' })
+  await create.getByRole('textbox').fill(source + 'role.json')
+  await create.getByRole('button', { name: '导入', exact: true }).click()
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('链接导入角色')
+  await page.getByRole('button', { name: '用链接替换', exact: true }).click()
+  const replace = page.getByRole('dialog', { name: '用链接替换角色卡' })
+  await replace.getByRole('button', { name: '取消', exact: true }).click()
+  expect(control.writes).toHaveLength(1)
+  await page.getByRole('button', { name: '用链接替换', exact: true }).click()
+  await replace.getByRole('textbox').fill(source + 'missing.json')
+  await replace.getByRole('button', { name: '确认替换', exact: true }).click()
+  await expect(page.getByText('暂时无法下载角色卡，请确认原链接仍可访问。')).toBeVisible()
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('链接导入角色')
+  await page.getByRole('button', { name: '用链接替换', exact: true }).click()
+  await replace.getByRole('textbox').fill(source + 'updated.json')
+  await replace.getByRole('button', { name: '确认替换', exact: true }).click()
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue('链接替换角色')
+  expect(control.writes.map(({ body }) => body)).toEqual([
+    { version: 0, source: source + 'role.json' },
+    { version: 1, source: source + 'missing.json' },
+    { version: 1, source: source + 'updated.json' },
+  ])
 })

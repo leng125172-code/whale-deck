@@ -53,6 +53,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WORKSPACE_TEMPLATE_CHANGED", "Refresh the catalog and confirm the current workspace template."),
             ArgumentException { Message: "WORKSPACE_PIPELINE_GRAPH_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "WORKSPACE_PIPELINE_GRAPH_INVALID", "The pipeline steps or dependencies are invalid."),
+            ArgumentException { Message: "TAVERN_CARD_LINK_INVALID" or "TAVERN_CARD_LINK_SOURCE_NOT_APPROVED" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CARD_LINK_NOT_APPROVED", "Enter an approved HTTPS character card link."),
+            InvalidOperationException { Message: "TAVERN_CARD_LINK_UNAVAILABLE" } =>
+                (StatusCodes.Status502BadGateway, "TAVERN_CARD_LINK_UNAVAILABLE", "The approved card source could not be reached."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_ALREADY_PENDING" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_ALREADY_PENDING", "A pipeline for this workspace is already pending."),
             InvalidOperationException { Message: "WORKSPACE_RUN_AGENT_POSTGRES_REQUIRED" } =>

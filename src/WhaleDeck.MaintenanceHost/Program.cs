@@ -69,6 +69,7 @@ builder.Services.AddReverseProxy()
         ContainerFileProxyConfiguration.CreateCluster(),
         ContainerUploadProxyConfiguration.CreateCluster(),
         TavernCardProxyConfiguration.CreateCluster(),
+        TavernCardProxyConfiguration.CreateLinkCluster(),
         MetricProxyConfiguration.CreateCluster(),
         ContainerAclHistoryProxyConfiguration.CreateCluster(),
         ContainerRecursiveAclHistoryProxyConfiguration.CreateCluster(),

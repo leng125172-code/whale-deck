@@ -15,6 +15,12 @@ public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
 public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image);
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
+public sealed record ImportTavernCharacterLink(string? Url);
+
+public interface ITavernCardLinkSource
+{
+    Task<byte[]> DownloadAsync(string? url, CancellationToken token);
+}
 
 public interface ITavernCharacterRepository
 {
@@ -114,6 +120,32 @@ public sealed class TavernCharacters(
         return await SaveImportAsync(actor, id, expectedVersion, parsed.Draft, parsed.SourceJson, null, token);
     }
 
+    public async Task<TavernCharacter> ImportLinkAsync(TerminalActor actor, Guid id, long expectedVersion,
+        ImportTavernCharacterLink command, ITavernCardLinkSource source, CancellationToken token)
+    {
+        await RequireTransferAsync(actor, token);
+        ValidateImport(id, expectedVersion);
+        if (expectedVersion > 0 && (await FindAsync(actor.Subject, id, token)).Version != expectedVersion)
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
+
+        var bytes = await source.DownloadAsync(command.Url, token);
+        await RequireTransferAsync(actor, token);
+        if (TavernPngCard.HasSignature(bytes))
+            return await SavePngAsync(actor, id, expectedVersion, bytes, token);
+
+        if (bytes.Length is 0 or > TavernCharacterCard.MaximumBytes)
+            throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+        try
+        {
+            var utf8 = bytes.AsMemory();
+            if (utf8.Span.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) utf8 = utf8[3..];
+            using var json = JsonDocument.Parse(utf8);
+            var parsed = TavernCharacterCard.Read(json.RootElement);
+            return await SaveImportAsync(actor, id, expectedVersion, parsed.Draft, parsed.SourceJson, null, token);
+        }
+        catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
+    }
+
     public async Task<TavernCharacter> ImportPngAsync(TerminalActor actor, Guid id, long expectedVersion,
         Stream input, CancellationToken token)
     {
@@ -127,7 +159,13 @@ public sealed class TavernCharacters(
                 throw new ArgumentException("TAVERN_CHARACTER_PNG_TOO_LARGE");
             buffer.Write(block, 0, read);
         }
-        var file = TavernPngCard.Read(buffer.GetBuffer().AsSpan(0, (int)buffer.Length), token);
+        return await SavePngAsync(actor, id, expectedVersion, buffer.GetBuffer().AsMemory(0, (int)buffer.Length), token);
+    }
+
+    private async Task<TavernCharacter> SavePngAsync(TerminalActor actor, Guid id, long expectedVersion,
+        ReadOnlyMemory<byte> bytes, CancellationToken token)
+    {
+        var file = TavernPngCard.Read(bytes.Span, token);
         try
         {
             using var json = JsonDocument.Parse(file.Metadata);
@@ -157,13 +195,18 @@ public sealed class TavernCharacters(
     private async Task<TavernCharacter> SaveImportAsync(TerminalActor actor, Guid id, long expectedVersion,
         TavernCharacterDraft input, string source, byte[]? image, CancellationToken token)
     {
-        if (id == Guid.Empty || expectedVersion < 0)
-            throw new ArgumentException("TAVERN_CHARACTER_IMPORT_INVALID");
+        ValidateImport(id, expectedVersion);
         var draft = Normalize(input);
         var now = clock.GetUtcNow();
         return expectedVersion == 0
             ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, source, image)
             : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, source, image);
+    }
+
+    private static void ValidateImport(Guid id, long expectedVersion)
+    {
+        if (id == Guid.Empty || expectedVersion < 0)
+            throw new ArgumentException("TAVERN_CHARACTER_IMPORT_INVALID");
     }
 
     public async Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, CancellationToken token)

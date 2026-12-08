@@ -34,6 +34,7 @@ public sealed partial class NativeTavernCharacterTests
     public async Task HttpUsesBffSessionSameOriginCsrfAndCurrentOwnership()
     {
         var directory = new Directory();
+        var links = new CardLinkFixture();
         var protection = new EphemeralDataProtectionProvider();
         var storage = new MemoryBffSessionStorage(TimeProvider.System);
         var tickets = new ServerSideTicketStore(storage, protection, TimeProvider.System);
@@ -46,6 +47,7 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
         builder.Services.AddSingleton<ILoginSessionRegistry>(storage);
         builder.Services.AddSingleton(new TavernAccessPolicy(UseGroup.ToString("D"), TransferGroup.ToString("D")));
+        builder.Services.AddSingleton<ITavernCardLinkSource>(links);
         builder.Services.AddScoped<ITavernCharacterRepository, TavernCharacterRepository>();
         builder.Services.AddScoped<TavernCharacters>();
         builder.Services.AddScoped<TerminalCookieIdentity>();
@@ -121,6 +123,7 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await VerifyCardRoundTrip(owner, path);
         await VerifyPngRoundTrip(owner, other, transferPeer);
+        await VerifyCardLink(owner, other, transferPeer, directory, links);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

@@ -12,6 +12,7 @@ public static class TavernPngCard
     private const int MaximumFrames = 120;
     private const int MaximumChunks = 8192;
     private static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
+    public static bool HasSignature(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Signature);
     private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(index =>
     {
         var value = (uint)index;
@@ -26,7 +27,7 @@ public static class TavernPngCard
 
     internal static (byte[] Metadata, byte[] Image, bool Version3) Read(ReadOnlySpan<byte> bytes, CancellationToken token)
     {
-        if (bytes.Length > MaximumBytes || !bytes.StartsWith(Signature))
+        if (bytes.Length > MaximumBytes || !HasSignature(bytes))
             throw Invalid();
         using var reader = new Reader();
         var offset = Signature.Length;

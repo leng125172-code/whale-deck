@@ -6,24 +6,28 @@ namespace WhaleDeck.MaintenanceHost;
 public static class TavernCardProxyConfiguration
 {
     public static RouteConfig[] CreateRoutes() =>
-        [Route("card", 2 * 1024 * 1024), Route("card.png", 12 * 1024 * 1024)];
+        [Route("card", 2 * 1024 * 1024), Route("card.png", 12 * 1024 * 1024), Route("card-link", 8192, link: true)];
 
-    private static RouteConfig Route(string suffix, long maximumBytes) => new()
+    private static RouteConfig Route(string suffix, long maximumBytes, bool link = false) => new()
     {
-        RouteId = "tavern-" + suffix, ClusterId = "tavern-card-transfer", Order = -50,
+        RouteId = "tavern-" + suffix, ClusterId = link ? "tavern-card-link" : "tavern-card-transfer", Order = -50,
         Match = new RouteMatch
         {
             Path = "/api/v1/tavern/characters/{id:length(36):guid}/" + suffix,
-            Methods = ["GET", "PUT"]
+            Methods = link ? ["PUT"] : ["GET", "PUT"]
         },
         MaxRequestBodySize = maximumBytes,
         Transforms = [new Dictionary<string, string> { ["RequestHeaderOriginalHost"] = "true" }]
     };
 
-    public static ClusterConfig CreateCluster() => new()
+    public static ClusterConfig CreateCluster() => Cluster("tavern-card-transfer", 35);
+
+    public static ClusterConfig CreateLinkCluster() => Cluster("tavern-card-link", 55);
+
+    private static ClusterConfig Cluster(string id, int seconds) => new()
     {
-        ClusterId = "tavern-card-transfer",
-        HttpRequest = new ForwarderRequestConfig { ActivityTimeout = TimeSpan.FromSeconds(35) },
+        ClusterId = id,
+        HttpRequest = new ForwarderRequestConfig { ActivityTimeout = TimeSpan.FromSeconds(seconds) },
         Destinations = new Dictionary<string, DestinationConfig> { ["gateway"] = new() { Address = "http://127.0.0.1:18080/" } }
     };
 }

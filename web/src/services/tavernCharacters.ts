@@ -69,6 +69,16 @@ export const tavernCharacters = {
         signal,
       },
     ),
+  importLink: (id: string, expectedVersion: number, url: string, signal: AbortSignal) =>
+    apiRequest<TavernCharacter>(
+      endpoint + '/' + id + '/card-link?expectedVersion=' + expectedVersion,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ url }),
+        signal,
+        timeoutMs: 55_000,
+      },
+    ),
   export: (id: string, format: 'json' | 'png', signal: AbortSignal) =>
     apiRequest<Blob>(
       endpoint + '/' + id + (format === 'png' ? '/card.png' : '/card'),

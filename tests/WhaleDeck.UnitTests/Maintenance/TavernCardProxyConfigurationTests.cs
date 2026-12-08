@@ -19,6 +19,8 @@ public sealed class TavernCardProxyConfigurationTests
         await using var upstream = Builder().Build();
         upstream.MapPut("/{**path}", async (HttpContext context) =>
         {
+            if (context.Request.Path.Value!.EndsWith("/card-link", StringComparison.Ordinal))
+                await Task.Delay(TimeSpan.FromSeconds(6), context.RequestAborted);
             await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted);
             return new ReceivedCard(context.Request.ContentLength, context.Request.Host.ToString());
         });
@@ -26,12 +28,15 @@ public sealed class TavernCardProxyConfigurationTests
         var routes = TavernCardProxyConfiguration.CreateRoutes();
         Assert.Equal(TavernCharacterCard.MaximumBytes, routes[0].MaxRequestBodySize);
         Assert.Equal(TavernPngCard.MaximumBytes, routes[1].MaxRequestBodySize);
+        Assert.Equal(8192, routes[2].MaxRequestBodySize);
         var cluster = TavernCardProxyConfiguration.CreateCluster() with
         {
             Destinations = new Dictionary<string, DestinationConfig> { ["owned"] = new() { Address = Assert.Single(upstream.Urls) } }
         };
+        var linkCluster = TavernCardProxyConfiguration.CreateLinkCluster() with { Destinations = cluster.Destinations };
+        Assert.Equal(TimeSpan.FromSeconds(55), linkCluster.HttpRequest!.ActivityTimeout);
         var builder = Builder();
-        builder.Services.AddReverseProxy().LoadFromMemory(routes, [cluster]);
+        builder.Services.AddReverseProxy().LoadFromMemory(routes, [cluster, linkCluster]);
         await using var proxy = builder.Build();
         proxy.MapReverseProxy();
         await proxy.StartAsync();
@@ -53,6 +58,12 @@ public sealed class TavernCardProxyConfigurationTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
         using var unexpected = await client.PutAsync(path + ".png/extra", null);
         Assert.Equal(HttpStatusCode.NotFound, unexpected.StatusCode);
+        using var linkBody = JsonContent.Create(new { url = "https://raw.githubusercontent.com/example/card/main/role.json" });
+        using var link = await client.PutAsync(path + "-link", linkBody);
+        Assert.Equal(HttpStatusCode.OK, link.StatusCode);
+        using var oversizedLinkBody = new ByteArrayContent(new byte[8193]);
+        using var oversizedLink = await client.PutAsync(path + "-link", oversizedLinkBody);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversizedLink.StatusCode);
     }
 
     private static WebApplicationBuilder Builder()

@@ -76,10 +76,19 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
       clearSelection()
     } else {
       if (access.value === 'checking') access.value = 'unavailable'
-      error.value =
-        reason instanceof ApiError && reason.status === 409
-          ? '角色版本已变化或编号已登记，请重新读取角色后核对。'
-          : '无法完成请求，请稍后重试。'
+      if (reason instanceof ApiError && reason.problem.code === 'TAVERN_CARD_LINK_NOT_APPROVED') {
+        error.value = '请使用受支持来源的 HTTPS 卡片直链。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CARD_LINK_UNAVAILABLE'
+      ) {
+        error.value = '暂时无法下载角色卡，请确认原链接仍可访问。'
+      } else {
+        error.value =
+          reason instanceof ApiError && reason.status === 409
+            ? '角色版本已变化或编号已登记，请重新读取角色后核对。'
+            : '无法完成请求，请稍后重试。'
+      }
     }
   } finally {
     if (!signal.aborted) busy.value = false
@@ -265,6 +274,43 @@ function downloadCard(format: 'json' | 'png') {
     window.setTimeout(() => URL.revokeObjectURL(url), 500)
   }, true)
 }
+
+function importFromLink(replace: boolean) {
+  if (!canTransfer.value) return
+  const original = replace ? selected.value : null
+  if (replace && !original) return
+  return run(async (signal) => {
+    const sources = '支持 GitHub Raw、Catbox 和 Discord CDN 的 HTTPS 卡片直链。'
+    const result = await ElMessageBox.prompt(
+      original ? `链接里的卡片将替换当前角色。${sources}` : sources,
+      original ? '用链接替换角色卡' : '从链接导入角色卡',
+      {
+        confirmButtonText: original ? '确认替换' : '导入',
+        cancelButtonText: '取消',
+        inputPattern: /^https:\/\/[^\s]{1,2039}$/i,
+        inputErrorMessage: '请输入完整的 HTTPS 卡片直链。',
+        inputPlaceholder: 'https://',
+      },
+    ).catch(() => null)
+    if (!result || signal.aborted) return
+    if (!original) startNew()
+    notice.value = '正在下载角色卡…'
+    const saved = await tavernCharacters
+      .importLink(
+        original?.id ?? pendingId.value,
+        original?.version ?? 0,
+        result.value.trim(),
+        signal,
+      )
+      .finally(() => {
+        if (!signal.aborted) notice.value = ''
+      })
+    if (signal.aborted) return
+    useCharacter(saved)
+    notice.value = '角色卡已导入。'
+    await readList(0, search.value, signal)
+  }, true)
+}
 </script>
 
 <template>
@@ -274,6 +320,9 @@ function downloadCard(format: 'json' | 'png') {
       <div v-if="access === 'allowed'" class="tavern-characters__actions">
         <el-button v-if="canTransfer" :disabled="busy" @click="chooseCard(false)"
           >导入角色卡</el-button
+        >
+        <el-button v-if="canTransfer" :disabled="busy" @click="importFromLink(false)"
+          >从链接导入</el-button
         >
         <el-button type="primary" :disabled="busy" @click="startNew">新建角色</el-button>
       </div>
@@ -382,6 +431,9 @@ function downloadCard(format: 'json' | 'png') {
             <el-button v-if="mode === 'edit'" @click="startCopy">复制角色</el-button>
             <el-button v-if="mode === 'edit' && canTransfer" @click="chooseCard(true)"
               >替换角色卡</el-button
+            >
+            <el-button v-if="mode === 'edit' && canTransfer" @click="importFromLink(true)"
+              >用链接替换</el-button
             >
             <el-button v-if="mode === 'edit' && canTransfer" @click="downloadCard('json')"
               >下载 JSON</el-button
