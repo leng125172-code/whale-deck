@@ -66,4 +66,6 @@ Grype 提示部分 Go 二进制缺少函数符号，因而采用模块级匹配�
 
 全量浏览器第一轮重试收到 OIDC 准备接口 409。改为先确认 Authentik 页面和 BFF 授权挑战可用后，真实管理员登录完成，但首次扫描提交收到 HTTP 503。下一轮等待 11 个容器和 Host Agent 就绪，并通过原页面以相同幂等键重试暂时不可用的提交。完整扫描、报告下载与落库审计仍待验收。
 
-无桌面来宾加载 `6381e569` 维护宿主与 `e7b5c794` 扫描器后，真实 Authentik 登录建立了 BFF 管理员会话。浏览器两次扫描提交分别在 581 和 60 毫秒获得 202。第一个任务从 `ScanningRelease` 经 `CancellationRequested` 到 `Canceled`，第二个经 `DispatchingToAgent` 进入 `ScanningRelease`，报告下载和审计待扫描完成后验证。证据见 `oidc-authorize-bounded-scan-progress.txt`。
+在已安装 `420d9f75` 和数据库平台 `5b7ffaf3` 的独立无桌面来宾中，加载 `6381e569` 维护宿主与 `e7b5c794` 扫描器后，真实 Authentik 登录建立了 BFF 管理员会话。浏览器两次扫描提交分别在 581 和 60 毫秒获得 202。第一个任务从 `ScanningRelease` 经 `CancellationRequested` 到 `Canceled`。第二个经 `DispatchingToAgent` 和 `ScanningRelease` 到 `Succeeded / Completed`，由原任务详情页下载报告。
+
+下载 ZIP 的 SHA-256 为 `1e7a3e83bc0dae970e445c437813f24eca0453be63425355616d7b9233d88922`。PostgreSQL 中的原任务、接受审计、成功审计和下载各有一条，宿主保存的 ZIP 与下载摘要一致。独立解包验证 12 个镜像、4,875 条匹配、修复报告及 60 个镜像结果的 SHA-256，归档内文件与清单逐项相符。原归档摘要为 `de9460d08feeff3079c47c30e93544eaf63bcc4e88dd7cc677e0206a1d0f02f4`。收据、摘要、ZIP 及浏览器截图位于 `deploy/artifacts/install-authentik-permission.SvxAoHuk/installed-browser-*` 和 `installed-scan-job.png`。
