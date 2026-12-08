@@ -62,6 +62,8 @@
 
 随后以 `dbd4acc8` 和 `120ebcdd` 的同源组件制作完整 730 项发布包。无网卡新来宾从只读媒体首次安装通过，APT 需下载 `0 B`。实际安装器将 PostgreSQL 18.6 Runner 镜像及清单写入 NVMe 缓存。同包重跑返回 `replayed: true`，摘要和架构一致。来宾首次重启后在第 256 秒通过 11 个容器、两处 HTTP 入口、两路 OIDC 跳转、Runner 缓存收据和持久化校验。证据位于 `deploy/artifacts/install-bundled-runner-full.*`。
 
+同一归档的 HTTPS 首装也已通过。来宾于第 1045 秒验证全部 11 个容器健康、两个健康请求均为 HTTP 200、双入口 OIDC 跳转、NVMe 上的 Runner 镜像和数据库及文件样本。HTTPS 响应、归档校验收据和首装串口摘录位于 `deploy/artifacts/install-online-initial-dbd4acc8.*`。同包重跑及重启另行记录。
+
 ### 跨版本升级的 Git 验证
 
 `6a772aa9` 的安装器支持通过随包历史在离线环境验证快进关系。实验从 `39ae1289` 的真实发布包恢复两个浅 checkout，再用 `dbd4acc8` 的完整应用历史执行预检、快进和重复执行。两个最终提交、模拟私有配置文件的摘要和 Git 对象连通性均通过检查。包含升级历史的完整包共验证 731 项内容。证据位于 `deploy/artifacts/install-upgrade-history.*`。

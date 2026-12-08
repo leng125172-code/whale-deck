@@ -25,8 +25,9 @@ if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --verify-release 
 fi
 offline=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest")
 online=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --online https://example.test/release.tar --release-sha256 "$digest")
-[[ $offline == *'start the bundled images.' && $offline != *'Download'* ]]
-[[ $online == $'Download the HTTPS release archive.\n'"$offline" ]]
+preflight='Acquire the installer lock and check the workstation storage.'
+[[ $offline == "$preflight"$'\n'*'start the bundled images.' && $offline != *'Download'* ]]
+[[ $online == "$preflight"$'\nDownload the HTTPS release archive.\n'"${offline#*$'\n'}" ]]
 upgrade=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest" --upgrade)
 [[ $upgrade == *'verify offline fast-forward ancestry'* ]]
 if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --upgrade >/dev/null 2>&1; then
