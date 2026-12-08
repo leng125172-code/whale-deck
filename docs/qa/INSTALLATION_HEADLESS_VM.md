@@ -96,6 +96,8 @@
 
 重启后再次读回独立文件与 PostgreSQL 样本。浏览器请求实际登录页、认证执行器和品牌资源均返回 200。验收脚本按 Authentik 的独立用户名、密码及中文授权页面逐步提交，通过 Authentik 登录及授权确认后，应用侧的 `/signin-oidc/internal` 回调返回 HTTP 503，浏览器随后回到登录页。应用会话及扫描业务验收仍待完成。浏览器两次记录分别为 `browser-login-diagnostic-after.txt` 和 `browser-proof-with-consent.log`。
 
+同一系统的诊断副本再次复现回调 POST 在 5.62 秒收到维护页，API 日志显示此时取消的是 Authentik UserInfo 请求。MaintenanceHost 为内外两个回调 POST 配置 30 秒等待，存活检查保持 2 秒，其他网关路径保持原有 5 秒。67 项维护宿主单测通过。复现计时和脱敏服务端日志见 `browser-proof-timed-before.log` 和 `app-callback-diagnostic-before.txt`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。

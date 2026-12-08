@@ -40,6 +40,7 @@ builder.Services.AddReverseProxy()
             .. ContainerAclHistoryProxyConfiguration.CreateRoutes(),
             .. ContainerRecursiveAclHistoryProxyConfiguration.CreateRoutes(),
             LivenessProxyConfiguration.CreateRoute(),
+            .. OidcCallbackProxyConfiguration.CreateRoutes(),
             new Yarp.ReverseProxy.Configuration.RouteConfig
             {
                 RouteId = "authentik",
@@ -69,6 +70,7 @@ builder.Services.AddReverseProxy()
         ContainerAclHistoryProxyConfiguration.CreateCluster(),
         ContainerRecursiveAclHistoryProxyConfiguration.CreateCluster(),
         LivenessProxyConfiguration.CreateCluster(),
+        OidcCallbackProxyConfiguration.CreateCluster(),
         new Yarp.ReverseProxy.Configuration.ClusterConfig
         {
             ClusterId = "gateway",
