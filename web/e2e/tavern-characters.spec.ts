@@ -6,7 +6,9 @@ import type {
   TavernCharacterDraft,
   TavernCharacterOrganization,
   TavernCharacterReference,
+  TavernCharacterTokenStatistics,
   TavernLibraryLayout,
+  TavernTokenizer,
 } from '../src/services/tavernCharacters'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
@@ -22,6 +24,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   const portable = new Map<string, unknown>()
   const images = new Map<string, Buffer>()
   const archives = new Map<string, Buffer>()
+  const tokenStatistics = new Map<string, Record<TavernTokenizer, TavernCharacterTokenStatistics>>()
   const previews = new Map<
     string,
     {
@@ -189,12 +192,17 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
               excludeTags: url.searchParams.getAll('excludeTags'),
               sort: url.searchParams.get('sort'),
               folder: url.searchParams.get('folder'),
+              tokenizer: url.searchParams.get('tokenizer'),
               offset: Number(url.searchParams.get('offset') ?? 0),
             }
       const query: string = filters.search?.toLowerCase() ?? ''
       const include: string[] = filters.includeTags
       const exclude: string[] = filters.excludeTags
       const direction = filters.sort === 'name-descending' ? -1 : 1
+      const measureTokens = filters.sort === 'most-tokens' || filters.sort === 'least-tokens'
+      const encoding: TavernTokenizer =
+        filters.tokenizer === 'o200k_base' ? 'o200k_base' : 'cl100k_base'
+      const count = (row: TavernCharacter) => tokenStatistics.get(row.id)?.[encoding].total ?? 0
       const hidden =
         layout.foldersEnabled && !filters.folder
           ? layout.tags
@@ -214,15 +222,29 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
             [row.draft.name, ...tags].some((text) => text.toLowerCase().includes(query))
           )
         })
-        .sort((left, right) => direction * left.draft.name.localeCompare(right.draft.name))
+        .sort(
+          (left, right) =>
+            (measureTokens
+              ? (filters.sort === 'least-tokens' ? 1 : -1) * (count(left) - count(right))
+              : 0) || direction * left.draft.name.localeCompare(right.draft.name),
+        )
       return respond({
-        items: matching.slice(offset, offset + 30).map(summary),
+        items: matching.slice(offset, offset + 30).map((row) => ({
+          ...summary(row),
+          tokenCount: measureTokens ? count(row) : undefined,
+        })),
         nextOffset: matching.length > offset + 30 ? offset + 30 : null,
       })
     }
     if (path.startsWith('tavern/characters/')) {
       const id = path.split('/')[2]!
       const row = rows.get(id)
+      if (path.endsWith('/token-statistics')) {
+        const encoding =
+          url.searchParams.get('tokenizer') === 'o200k_base' ? 'o200k_base' : 'cl100k_base'
+        const counts = tokenStatistics.get(id)?.[encoding]
+        return counts ? respond(counts) : respond({ status: 404 }, 404)
+      }
       const save = (
         savedId: string,
         version: number,
@@ -423,7 +445,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     }
     return respond(path.startsWith('notifications') ? { items: [], unreadCount: 0 } : [])
   })
-  return { writes, rows, listReads: () => listReads }
+  return { writes, rows, tokenStatistics, listReads: () => listReads }
 }
 
 for (const [width, colorScheme] of [
@@ -777,6 +799,69 @@ test('closed folders and tag colors survive backup and restore from the characte
   await expect(list.getByRole('button', { name: '资料角色', exact: true })).toHaveCount(0)
   await folder.getByRole('button', { name: '旧资料', exact: true }).click()
   await expect(list.getByRole('button', { name: '资料角色', exact: true })).toBeVisible()
+})
+
+test('card token sorting and saved-text statistics use the selected tokenizer', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  function seed(
+    name: string,
+    cl100k: Omit<TavernCharacterTokenStatistics, 'encoding'>,
+    o200k: Omit<TavernCharacterTokenStatistics, 'encoding'>,
+  ) {
+    const id = crypto.randomUUID()
+    control.rows.set(id, {
+      id,
+      version: 1,
+      updatedAtUtc: new Date().toISOString(),
+      draft: {
+        name,
+        description: '',
+        personality: '',
+        scenario: '',
+        greeting: '',
+        exampleDialogue: '',
+        alternateGreetings: [],
+      },
+      organization: { favorite: false, tags: [] },
+    })
+    control.tokenStatistics.set(id, {
+      cl100k_base: { encoding: 'cl100k_base', ...cl100k },
+      o200k_base: { encoding: 'o200k_base', ...o200k },
+    })
+  }
+  seed(
+    'Token probe A',
+    { permanent: 18, opening: 18, alternateGreetings: 8, exampleDialogue: 2, total: 46 },
+    { permanent: 14, opening: 11, alternateGreetings: 5, exampleDialogue: 2, total: 32 },
+  )
+  const other = { permanent: 39, opening: 0, alternateGreetings: 0, exampleDialogue: 0, total: 39 }
+  seed('Token probe B', other, other)
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  await list.getByRole('combobox', { name: '角色排序', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '卡片 token 最多', exact: true }).click()
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  const names = list.locator('.tavern-characters__items li button')
+  await expect(names).toHaveText(['Token probe A', 'Token probe B'])
+  await expect(list.getByText('46 token', { exact: true })).toBeVisible()
+  await list.getByRole('combobox', { name: '角色列表分词方式', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: 'o200k_base', exact: true }).click()
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(names).toHaveText(['Token probe B', 'Token probe A'])
+
+  await list.getByRole('button', { name: 'Token probe A', exact: true }).click()
+  const editor = page.getByRole('region', { name: '角色编辑' })
+  await editor.getByLabel('人物描述', { exact: true }).fill('仍在编辑中的正文')
+  await editor.getByRole('button', { name: '统计已保存文本', exact: true }).click()
+  await expect(editor.getByText('46', { exact: true })).toBeVisible()
+  await editor.getByRole('combobox', { name: '文本统计分词方式', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: 'o200k_base', exact: true }).click()
+  await expect(editor.getByText('46', { exact: true })).toHaveCount(0)
+  await editor.getByRole('button', { name: '统计已保存文本', exact: true }).click()
+  await expect(editor.getByText('32', { exact: true })).toBeVisible()
+  await expect(editor.getByLabel('人物描述', { exact: true })).toHaveValue('仍在编辑中的正文')
 })
 
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {

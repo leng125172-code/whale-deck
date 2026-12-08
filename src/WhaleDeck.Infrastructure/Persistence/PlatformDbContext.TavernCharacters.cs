@@ -22,10 +22,17 @@ public sealed partial class PlatformDbContext
         modelBuilder.Entity<TavernCharacterRecord>(entity =>
         {
             entity.ToTable("tavern_characters", table =>
-                table.HasCheckConstraint("ck_tavern_characters_version", "version > 0"));
+            {
+                table.HasCheckConstraint("ck_tavern_characters_version", "version > 0");
+                table.HasCheckConstraint("ck_tavern_characters_token_counts",
+                    "(cl100k_tokens IS NULL AND o200k_tokens IS NULL) OR " +
+                    "(cl100k_tokens IS NOT NULL AND o200k_tokens IS NOT NULL AND cl100k_tokens >= 0 AND o200k_tokens >= 0)");
+            });
             entity.HasKey(item => new { item.OwnerSubject, item.Id });
             entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.Name, item.Id });
             entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.CreatedAtUtc, item.Id });
+            entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.Cl100kTokens, item.Id });
+            entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.O200kTokens, item.Id });
             entity.Property(item => item.OwnerSubject).HasMaxLength(256);
             entity.Property(item => item.Version).IsConcurrencyToken();
             entity.Property(item => item.Name).HasMaxLength(120);
@@ -74,6 +81,8 @@ internal sealed class TavernCharacterRecord
     public bool Deleted { get; set; }
     public bool Favorite { get; set; }
     public string[] LibraryTags { get; set; } = [];
+    public int? Cl100kTokens { get; set; }
+    public int? O200kTokens { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public string Name { get; set; } = "";

@@ -10275,6 +10275,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("alternate_greetings");
 
+                    b.Property<int?>("Cl100kTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("cl100k_tokens");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -10316,6 +10320,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name");
 
+                    b.Property<int?>("O200kTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("o200k_tokens");
+
                     b.Property<string>("Personality")
                         .IsRequired()
                         .HasMaxLength(8000)
@@ -10343,12 +10351,18 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.HasKey("OwnerSubject", "Id");
 
+                    b.HasIndex("OwnerSubject", "Deleted", "Cl100kTokens", "Id");
+
                     b.HasIndex("OwnerSubject", "Deleted", "CreatedAtUtc", "Id");
 
                     b.HasIndex("OwnerSubject", "Deleted", "Name", "Id");
 
+                    b.HasIndex("OwnerSubject", "Deleted", "O200kTokens", "Id");
+
                     b.ToTable("tavern_characters", null, t =>
                         {
+                            t.HasCheckConstraint("ck_tavern_characters_token_counts", "(cl100k_tokens IS NULL AND o200k_tokens IS NULL) OR (cl100k_tokens IS NOT NULL AND o200k_tokens IS NOT NULL AND cl100k_tokens >= 0 AND o200k_tokens >= 0)");
+
                             t.HasCheckConstraint("ck_tavern_characters_version", "version > 0");
                         });
                 });

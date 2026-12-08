@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
 
@@ -14,14 +15,19 @@ public sealed record TavernCharacterOrganization(bool Favorite, string[] Tags);
 public sealed record TavernCharacter(
     Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc, TavernCharacterOrganization Organization);
 public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc,
-    TavernCharacterOrganization Organization);
+    TavernCharacterOrganization Organization, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TokenCount = null);
 public sealed record TavernCharacterPage(TavernCharacterSummary[] Items, int? NextOffset);
 public sealed record TavernCharacterListQuery(string? Search = null, int Offset = 0, int Take = 30,
     bool FavoritesOnly = false, string? Sort = null, string[]? IncludeTags = null, string[]? ExcludeTags = null,
-    string? Folder = null);
-public enum TavernCharacterSort { Name, NameDescending, Newest, Oldest, RecentlyEdited, Favorites }
+    string? Folder = null, string? Tokenizer = null);
+public enum TavernCharacterSort { Name, NameDescending, Newest, Oldest, RecentlyEdited, Favorites, MostTokens, LeastTokens }
+public enum TavernTokenizer { Cl100kBase, O200kBase }
+public sealed record TavernCharacterTokenStatistics(string Encoding, int Permanent, int Opening, int AlternateGreetings, int ExampleDialogue)
+{
+    public int Total => Permanent + Opening + AlternateGreetings + ExampleDialogue;
+}
 public sealed record TavernCharacterFilter(string Search, int Offset, int Take, bool FavoritesOnly,
-    TavernCharacterSort Sort, string[] IncludeTags, string[] ExcludeTags, string? Folder);
+    TavernCharacterSort Sort, string[] IncludeTags, string[] ExcludeTags, string? Folder, TavernTokenizer Tokenizer);
 public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
 public sealed record TavernCardContent(string? SourceJson, byte[]? Image, byte[]? AssetArchive, bool ReplaceImage);
 public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image, byte[]? AssetArchive);
@@ -48,6 +54,7 @@ public interface ITavernCharacterRepository
     Task<TavernCharacterPage> ListAsync(string owner, TavernCharacterFilter filter, CancellationToken token);
     Task<string[]> ListTagsAsync(string owner, string search, CancellationToken token);
     Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token);
+    Task<TavernCharacterTokenStatistics> TokenStatisticsAsync(string owner, Guid id, TavernTokenizer tokenizer, CancellationToken token);
     Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token);
     Task<byte[]?> FindAvatarAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
@@ -124,6 +131,8 @@ public sealed partial class TavernCharacters(
             "oldest" => TavernCharacterSort.Oldest,
             "recently-edited" => TavernCharacterSort.RecentlyEdited,
             "favorites" => TavernCharacterSort.Favorites,
+            "most-tokens" => TavernCharacterSort.MostTokens,
+            "least-tokens" => TavernCharacterSort.LeastTokens,
             _ => throw new ArgumentException("TAVERN_CHARACTER_SORT_INVALID")
         };
         var include = NormalizeTags(query.IncludeTags);
@@ -132,7 +141,7 @@ public sealed partial class TavernCharacters(
             throw new ArgumentException("TAVERN_CHARACTER_FILTER_TAGS_CONFLICT");
         var folder = query.Folder is null ? null : NormalizeTags([query.Folder])[0];
         return await repository.ListAsync(actor.Subject, new(Text(query.Search?.Trim(), 120), query.Offset,
-            query.Take, query.FavoritesOnly, sort, include, exclude, folder), token);
+            query.Take, query.FavoritesOnly, sort, include, exclude, folder, ParseTokenizer(query.Tokenizer)), token);
     }
 
     public async Task<string[]> ListTagsAsync(TerminalActor actor, string? search, CancellationToken token)
@@ -196,6 +205,20 @@ public sealed partial class TavernCharacters(
         await RequireAccessAsync(actor, token);
         return await FindAsync(actor.Subject, id, token);
     }
+
+    public async Task<TavernCharacterTokenStatistics> TokenStatisticsAsync(TerminalActor actor, Guid id, string? tokenizer,
+        CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        return await repository.TokenStatisticsAsync(actor.Subject, id, ParseTokenizer(tokenizer), token);
+    }
+
+    private static TavernTokenizer ParseTokenizer(string? tokenizer) => tokenizer switch
+    {
+        null or "cl100k_base" => TavernTokenizer.Cl100kBase,
+        "o200k_base" => TavernTokenizer.O200kBase,
+        _ => throw new ArgumentException("TAVERN_CHARACTER_TOKENIZER_INVALID")
+    };
 
     public async Task<byte[]?> GetAvatarAsync(TerminalActor actor, Guid id, bool still, CancellationToken token)
     {

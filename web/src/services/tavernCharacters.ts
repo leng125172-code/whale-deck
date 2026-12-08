@@ -24,6 +24,18 @@ export interface TavernCharacterSummary {
   version: number
   updatedAtUtc: string
   organization?: TavernCharacterOrganization
+  tokenCount?: number
+}
+
+export type TavernTokenizer = 'cl100k_base' | 'o200k_base'
+
+export interface TavernCharacterTokenStatistics {
+  encoding: TavernTokenizer
+  permanent: number
+  opening: number
+  alternateGreetings: number
+  exampleDialogue: number
+  total: number
 }
 
 export interface TavernCharacterOrganization {
@@ -52,6 +64,7 @@ export interface TavernCharacterFilters {
   includeTags: string[]
   excludeTags: string[]
   folder?: string
+  tokenizer?: TavernTokenizer
 }
 
 export interface TavernLibraryTagStyle {
@@ -122,12 +135,18 @@ export const tavernCharacters = {
     const query = new URLSearchParams({ search, offset: String(offset), sort: filters.sort })
     if (filters.favoritesOnly) query.set('favoritesOnly', 'true')
     if (filters.folder) query.set('folder', filters.folder)
+    if (filters.tokenizer) query.set('tokenizer', filters.tokenizer)
     return apiRequest<TavernCharacterPage>(endpoint + '?' + query, { signal })
   },
   tags: (search: string, signal: AbortSignal) =>
     apiRequest<string[]>(endpoint + '/tags?' + new URLSearchParams({ search }), { signal }),
   get: (id: string, signal: AbortSignal) =>
     apiRequest<TavernCharacter>(endpoint + '/' + id, { signal }),
+  tokenStatistics: (id: string, tokenizer: TavernTokenizer, signal: AbortSignal) =>
+    apiRequest<TavernCharacterTokenStatistics>(
+      endpoint + '/' + id + '/token-statistics?' + new URLSearchParams({ tokenizer }),
+      { signal },
+    ),
   organize: (
     id: string,
     expectedVersion: number,

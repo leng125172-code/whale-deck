@@ -9,6 +9,8 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
 {
     public async Task<TavernCharacterPage> ListAsync(string owner, TavernCharacterFilter filter, CancellationToken token)
     {
+        var tokenSort = filter.Sort is TavernCharacterSort.MostTokens or TavernCharacterSort.LeastTokens;
+        if (tokenSort) await BackfillTokenCountsAsync(owner, token);
         var rows = Visible(owner).AsNoTracking();
         rows = ApplyFolder(rows, owner, await ReadLayoutAsync(owner, token), filter);
         if (filter.Search.Length > 0)
@@ -35,9 +37,12 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
             TavernCharacterSort.Oldest => rows.OrderBy(row => row.CreatedAtUtc),
             TavernCharacterSort.RecentlyEdited => rows.OrderByDescending(row => row.UpdatedAtUtc),
             TavernCharacterSort.Favorites => rows.OrderByDescending(row => row.Favorite).ThenBy(row => row.Name),
+            TavernCharacterSort.MostTokens => rows.OrderByDescending(TokenOrder(filter.Tokenizer)).ThenBy(row => row.Name),
+            TavernCharacterSort.LeastTokens => rows.OrderBy(TokenOrder(filter.Tokenizer)).ThenBy(row => row.Name),
             _ => rows.OrderBy(row => row.Name)
         };
-        var page = await Summaries(ordered.ThenBy(row => row.Id).Skip(filter.Offset).Take(filter.Take + 1))
+        var page = await Summaries(ordered.ThenBy(row => row.Id).Skip(filter.Offset).Take(filter.Take + 1),
+                tokenSort ? filter.Tokenizer : null)
             .ToArrayAsync(token);
         return page.Length > filter.Take ? new(page[..filter.Take], filter.Offset + filter.Take) : new(page, null);
     }
@@ -89,6 +94,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
             LibraryTags = organization?.Tags.ToArray() ?? []
         };
         row.SetDraft(draft, now);
+        SetTokenCounts(row, draft);
         if (card is not null) SetCard(row, card);
         else row.SourceCardJson = TavernCharacterCard.UpdateMetadata(null, draft.Metadata);
         db.TavernCharacters.Add(row);
@@ -201,6 +207,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
             row.LibraryTags = organization.Tags.ToArray();
         }
         row.SetDraft(draft, now);
+        SetTokenCounts(row, draft);
         row.Version = checked(row.Version + 1);
         Audit(actor, id, card is null ? "tavern.character.edit" : "tavern.character.replace-card", now);
         try { await db.SaveChangesAsync(token); }
@@ -216,6 +223,8 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
     {
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: true, includeAssets: true, token);
         row.SetDraft(TavernCharacterRecord.Empty, now);
+        row.Cl100kTokens = 0;
+        row.O200kTokens = 0;
         row.SourceCardJson = null;
         row.Favorite = false;
         row.LibraryTags = [];
@@ -230,9 +239,10 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
     private IQueryable<TavernCharacterRecord> Visible(string owner) =>
         db.TavernCharacters.Where(row => row.OwnerSubject == owner && !row.Deleted);
 
-    private static IQueryable<TavernCharacterSummary> Summaries(IQueryable<TavernCharacterRecord> rows) =>
+    private static IQueryable<TavernCharacterSummary> Summaries(IQueryable<TavernCharacterRecord> rows, TavernTokenizer? tokenizer = null) =>
         rows.Select(row => new TavernCharacterSummary(row.Id, row.Name, row.Version, row.UpdatedAtUtc,
-            new TavernCharacterOrganization(row.Favorite, row.LibraryTags)));
+            new TavernCharacterOrganization(row.Favorite, row.LibraryTags),
+            tokenizer == null ? null : tokenizer == TavernTokenizer.Cl100kBase ? row.Cl100kTokens : row.O200kTokens));
 
     private TavernCharacterSummary WriteOrganization(TerminalActor actor, TavernCharacterSummary original,
         TavernCharacterOrganization organization, string action, DateTimeOffset now)

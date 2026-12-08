@@ -137,6 +137,8 @@ public sealed partial class NativeTavernCharacterTests
         secondOwnerSession.DefaultRequestHeaders.Add(CsrfHeader, secondCsrf.Token);
         secondOwnerSession.DefaultRequestHeaders.Add("Origin", origin.GetLeftPart(UriPartial.Authority));
         await VerifyImportPreview(owner, secondOwnerSession, transferPeer, links, directory, previewClock);
+        await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyCharacterTokens(owner, other, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

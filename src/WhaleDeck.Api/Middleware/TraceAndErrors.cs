@@ -59,6 +59,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_PNG_INVALID", "The PNG or APNG image is invalid or exceeds its limits."),
             ArgumentException { Message: "TAVERN_CHARACTER_TAGS_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_TAGS_INVALID", "Use 64 or fewer distinct, nonempty tags."),
+            ArgumentException { Message: "TAVERN_CHARACTER_TOKENIZER_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_TOKENIZER_INVALID", "Choose a supported role card tokenizer."),
             ArgumentException { Message: "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT", "A tag cannot be both included and excluded."),
             ArgumentException { Message: "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT" } =>

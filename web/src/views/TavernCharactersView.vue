@@ -22,8 +22,10 @@ import type {
   TavernCharacterPage,
   TavernCharacterReference,
   TavernCharacterSummary,
+  TavernCharacterTokenStatistics,
   TavernLibraryLayout,
   TavernLibraryTagStyle,
+  TavernTokenizer,
 } from '@/services/tavernCharacters'
 
 const TavernCreatorNotesPreview = defineAsyncComponent(
@@ -66,7 +68,10 @@ const librarySortOptions = [
   { value: 'oldest', label: '最早创建' },
   { value: 'recently-edited', label: '最近编辑' },
   { value: 'favorites', label: '收藏优先' },
+  { value: 'most-tokens', label: '卡片 token 最多' },
+  { value: 'least-tokens', label: '卡片 token 最少' },
 ] as const
+const tokenizers = ['cl100k_base', 'o200k_base'] as const
 const tagFilterFields = [
   { key: 'includeTags', label: '包含标签' },
   { key: 'excludeTags', label: '排除标签' },
@@ -84,6 +89,7 @@ const defaultFilters = (): TavernCharacterFilters => ({
   sort: 'name',
   includeTags: [],
   excludeTags: [],
+  tokenizer: 'cl100k_base',
 })
 const access = ref<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
 const canTransfer = ref(false)
@@ -151,6 +157,8 @@ const tagStyles = computed(
   () => new Map(libraryLayout.value.tags.map((tag) => [tag.name.toLowerCase(), tag])),
 )
 const selected = ref<TavernCharacter | null>(null)
+const tokenStatistics = ref<TavernCharacterTokenStatistics | null>(null)
+const statisticsTokenizer = ref<TavernTokenizer>('cl100k_base')
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
 const cardMetadata = ref(editableMetadata())
@@ -169,6 +177,10 @@ function clearSelection() {
   mode.value = null
   pendingId.value = ''
 }
+
+watch([() => selected.value?.id, () => selected.value?.version, statisticsTokenizer], () => {
+  tokenStatistics.value = null
+})
 
 function showLibraryPanel(panel: typeof libraryPanel.value) {
   libraryPanel.value = panel
@@ -459,6 +471,15 @@ function loadCharacter(id: string) {
   return run(async (signal) => {
     const value = await tavernCharacters.get(id, signal)
     if (!signal.aborted) await useCharacter(value, signal)
+  })
+}
+
+function readTokenStatistics() {
+  const id = selected.value?.id
+  if (!id || mode.value !== 'edit') return
+  return run(async (signal) => {
+    const statistics = await tavernCharacters.tokenStatistics(id, statisticsTokenizer.value, signal)
+    if (!signal.aborted) tokenStatistics.value = statistics
   })
 }
 
@@ -1086,6 +1107,18 @@ function cancelImportPreview() {
               <el-option v-for="option in librarySortOptions" :key="option.value" v-bind="option" />
             </el-select>
             <el-select
+              v-if="filters.sort === 'most-tokens' || filters.sort === 'least-tokens'"
+              v-model="filters.tokenizer"
+              aria-label="角色列表分词方式"
+            >
+              <el-option
+                v-for="encoding in tokenizers"
+                :key="encoding"
+                :label="encoding"
+                :value="encoding"
+              />
+            </el-select>
+            <el-select
               v-for="field in tagFilterFields"
               :key="field.key"
               v-model="filters[field.key]"
@@ -1310,6 +1343,9 @@ function cancelImportPreview() {
             >
               {{ item.name }}
             </el-button>
+            <el-tag v-if="typeof item.tokenCount === 'number'" size="small" type="info"
+              >{{ item.tokenCount }} token</el-tag
+            >
             <div
               v-if="item.organization?.favorite || item.organization?.tags.length"
               class="tavern-characters__card-tags"
@@ -1367,6 +1403,41 @@ function cancelImportPreview() {
               </div>
             </div>
           </el-form-item>
+          <fieldset v-if="mode === 'edit'" class="tavern-characters__metadata">
+            <legend>卡片文本 token</legend>
+            <el-form-item label="分词方式">
+              <el-select v-model="statisticsTokenizer" aria-label="文本统计分词方式">
+                <el-option
+                  v-for="encoding in tokenizers"
+                  :key="encoding"
+                  :label="encoding"
+                  :value="encoding"
+                />
+              </el-select>
+            </el-form-item>
+            <el-button @click="readTokenStatistics">统计已保存文本</el-button>
+            <el-descriptions
+              v-if="tokenStatistics"
+              :column="1"
+              class="tavern-characters__token-statistics"
+            >
+              <el-descriptions-item label="姓名、描述、性格、场景">{{
+                tokenStatistics.permanent
+              }}</el-descriptions-item>
+              <el-descriptions-item label="首条开场白">{{
+                tokenStatistics.opening
+              }}</el-descriptions-item>
+              <el-descriptions-item label="备选开场白合计">{{
+                tokenStatistics.alternateGreetings
+              }}</el-descriptions-item>
+              <el-descriptions-item label="示例对话">{{
+                tokenStatistics.exampleDialogue
+              }}</el-descriptions-item>
+              <el-descriptions-item label="卡片文本合计">{{
+                tokenStatistics.total
+              }}</el-descriptions-item>
+            </el-descriptions>
+          </fieldset>
           <fieldset v-if="mode === 'edit'" class="tavern-characters__metadata">
             <legend>角色库分类</legend>
             <el-form-item label="角色库标签">
@@ -1543,6 +1614,9 @@ function cancelImportPreview() {
 }
 .tavern-characters__library-panel {
   margin-block: 12px;
+}
+.tavern-characters__token-statistics {
+  margin-top: 8px;
 }
 .tavern-characters__import-tag-actions {
   margin-top: 12px;

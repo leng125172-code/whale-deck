@@ -15,6 +15,9 @@
     <PackageReference Include="Grpc.Net.Client" Version="2.84.0" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.8" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.8" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.ML.Tokenizers.Data.Cl100kBase" Version="3.0.0" />
+    <PackageReference Include="Microsoft.ML.Tokenizers.Data.O200kBase" Version="3.0.0" />
     <PackageReference Include="Valkey.Glide" Version="1.1.0" />
     <PackageReference Include="MailKit" Version="4.18.1" />
     <!-- MimeKit's minimum is vulnerable; retain the explicit patched floor for all consumers. -->
@@ -30,6 +33,10 @@
   <ItemGroup>
     <EmbeddedResource Include="Persistence/Sql/MetricPartitions.*.sql" />
     <EmbeddedResource Include="Persistence/Sql/MetricAggregation.*.sql" />
+    <None Include="$(PkgMicrosoft_ML_Tokenizers)/LICENSE" Link="licenses/Microsoft.ML.Tokenizers/LICENSE"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_ML_Tokenizers)/THIRD-PARTY-NOTICES.TXT" Link="licenses/Microsoft.ML.Tokenizers/THIRD-PARTY-NOTICES.TXT"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
