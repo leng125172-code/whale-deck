@@ -110,7 +110,9 @@
 
 同包 HTTPS 新装已完成下载和 732 项归档校验。该来宾接入独立 PCIe NVMe 后继续部署，SQL Server 在启动约 129 秒后被 Compose 判为不健康，安装停在数据库平台部署。诊断来宾以原盘为只读底盘，读取到两次 SQL Server 启动中止。第一次记录 `0xc0070102` 及 `0xC0000001`，第二次记录 SQLPAL 和 `errno 22`。数据库的三个绑定目录均为 `10001:0`、`0770`，日志目录中有中止产物，未生成 SQL Server errorlog。下一轮 HTTPS 新装采用相同归档、锁定镜像、来宾规格和盘布局，在其他验收来宾退出后启动，以核对故障能否复现。证据见 `same-package-online-sql-health-failure.txt`、`same-package-online-sql-diagnostic.txt` 与 `same-package-online-sql-startup-errors.txt`。
 
-断网续装从原失败虚拟盘的独立覆盖层启动，添加同规格 PCIe NVMe 缓存盘。原归档实际导入 Runner 镜像并返回 `ready: true, replayed: false`，同包重跑返回 `ready: true, replayed: true`，PostgreSQL 镜像摘要与锁文件一致。两轮均验证 11 个容器、两处入口及 Authentik 登录页、精确组件版本、持久化样本和无物理网卡条件，分别在启动第 845 秒及第 1090 秒通过。重启及独立无网卡新装另行核验。证据见 `same-package-offline-resume-and-rerun.txt`。
+断网续装从原失败虚拟盘的独立覆盖层启动，添加同规格 PCIe NVMe 缓存盘。原归档实际导入 Runner 镜像并返回 `ready: true, replayed: false`，同包重跑返回 `ready: true, replayed: true`，PostgreSQL 镜像摘要与锁文件一致。两轮均验证 11 个容器、两处入口及 Authentik 登录页、精确组件版本、持久化样本和无物理网卡条件，分别在启动第 845 秒及第 1090 秒通过。此来宾重启后通过双入口 OIDC，随后串口未出现整轮通过标记。等待超过 8 分钟后通过 ACPI 正常关机，保留数据盘和重启日志供诊断。证据见 `same-package-offline-resume-and-rerun.txt`。
+
+另一台全新的 Ubuntu Server 26.04 来宾以相同归档、PCIe NVMe Runner 缓存盘和独立备份盘断网首装。SQL Server 2025 CU9 在两轮均通过健康检查。11 个容器、双入口、OIDC、持久化样本和 Runner 镜像收据在启动第 1697 秒和第 1862 秒通过首装及同包重跑验收。该来宾的首次重启正在核验。证据见 `same-package-clean-offline-first-and-rerun.txt`。
 
 ## 尚待核验
 
