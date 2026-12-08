@@ -20,7 +20,13 @@
 
 在线来宾重启后复验 11 个容器健康、三个 systemd 服务运行和两个 HTTP 入口返回 200。用诊断副本通过本地网关验证了两个图标和品牌资源摘要，并核对应用绑定的整会话退出配置。PostgreSQL 查询返回 128 个应用表，Agent、MaintenanceHost 和三个运行容器的来源均与 `d4cfe570` 一致。诊断中误用 `--version` 启动的临时 Agent 已停止，最终二进制来源由 `--build-info` 读回，诊断来宾已关机。
 
-`f07d5ade` 将首次品牌同步切到本地网关就绪后执行，图标内容由同一个回环端口匿名读回。数据库平台 `120ebcdd` 延长首次 Authentik 迁移的健康窗口。包含这两项修复的完整包仍待在线和无网卡复验。
+`f07d5ade` 将首次品牌同步切到本地网关就绪后执行，图标内容由同一个回环端口匿名读回。数据库平台 `120ebcdd` 延长首次 Authentik 迁移的健康窗口。
+
+### 同包续装
+
+`f07d5ade` 与 `120ebcdd` 的 728 项发布包使用摘要 `153b7fe16731c4fc2e9e0458eb37fcdb4a5766b2c4b4251888095078eb2d466d`。两台干净来宾首次均达到八个数据库平台容器健康。随后 OIDC 初始化因为缺少 Authentik 默认的 `openid`、`profile`、`email` 映射而退出。
+
+保留两台来宾原系统盘和数据盘，从各自原入口重跑同一份发布包。在线和断网两轮均完成迁移、品牌同步和 11 个容器健康检查，校验两个 HTTP 入口、两仓提交与在运组件来源，并正常关机。`dd8e4aa6` 增加首次安装的默认配置补齐及有上限的重试。新的干净来宾首次安装和完成后的重启继续验证。
 
 ## 尚待核验
 
@@ -28,4 +34,4 @@
 - 实际运行的 Agent、MaintenanceHost、网关、API、Worker 和数据库平台就绪，数据库迁移、HTTP 探测和组件来源一致。
 - 使用同一发布包重复安装，重启后从实际运行态复核服务和存储。
 
-无网卡启动、磁盘 UUID、Ubuntu 镜像签名、初次 APT 失败和原生镜像摘要记录位于 `deploy/artifacts/install-headless-qa.mlLVzOIE`。安装入口见 [安装指南](../../deploy/install/README.md#prebuilt-release-archives)。
+无网卡启动、磁盘 UUID、Ubuntu 镜像签名、初次 APT 失败和原生镜像摘要记录位于 `deploy/artifacts/install-headless-qa.mlLVzOIE`。同包续装记录位于本地 `deploy/artifacts/install-headless-readiness.*`。安装入口见 [安装指南](../../deploy/install/README.md#prebuilt-release-archives)。
