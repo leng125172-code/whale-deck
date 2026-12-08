@@ -116,7 +116,7 @@ CHARX 使用根目录的 `card.json` 和相对路径的附加文件。归档上�
 
 角色编辑页可预览、上传和移除私有 PNG/APNG 头像，文件上限为 8 MiB。只有酒馆使用权限的角色所有者可操作头像，完整角色卡导入导出仍要求传输授权。改名保留头像，复制产生独立头像。系统启用减少动态效果时，页面使用 APNG 的默认静帧。原角色卡的内嵌主图在替换或移除后保留为附加图像，CHARX 导出使用当前头像作为主图。
 
-角色所有者可以编辑创作者、角色卡版本、创作者备注和内嵌标签。编辑页以文本显示备注并保留原始换行和标记。普通保存只更新用户改动的资料字段，显式清空会覆盖原值。内嵌标签按原顺序导出，编辑时最多接受 64 个标签，每项最多 80 字符，比较时忽略大小写和首尾空格。JSON、PNG/APNG 和 CHARX 导出使用同一份资料。复制保留资料，替换使用新卡资料。角色卡格式版本与内容版本各自保留。[上游创作者资料说明](https://docs.sillytavern.app/usage/core-concepts/characterdesign/#creators-metadata)
+角色所有者可以编辑创作者、角色卡版本、创作者备注和内嵌标签。备注输入框保留原始换行和标记。按需预览通过 Marked 解析 Markdown，再以 DOMPurify 限定 HTML 元素和属性。预览支持常用文字格式、列表、表格、代码和 HTTP(S) 链接，外部图片与其他自动加载资源会在预览生成时移除。预览最多显示 32000 个字符，并提示已截短的长备注。普通保存只更新用户改动的资料字段，显式清空会覆盖原值。内嵌标签按原顺序导出，编辑时最多接受 64 个标签，每项最多 80 字符，比较时忽略大小写和首尾空格。JSON、PNG/APNG 和 CHARX 导出使用同一份资料。复制保留资料，替换使用新卡资料。角色卡格式版本与内容版本各自保留。[上游创作者资料说明](https://docs.sillytavern.app/usage/core-concepts/characterdesign/#creators-metadata) · [Marked](https://github.com/markedjs/marked/releases/tag/v18.3.0) · [DOMPurify](https://github.com/cure53/DOMPurify/releases/tag/3.5.1)
 
 工作站依赖出站代理时，在部署环境中设置 `WHALEDECK_TAVERN_CARD_EGRESS_PROXY` 为 API 容器可达的受信 HTTP CONNECT 代理地址。服务向代理提交已经校验的公网 IP，并以原卡片域名校验 TLS。该配置接受无凭据的代理地址。
 

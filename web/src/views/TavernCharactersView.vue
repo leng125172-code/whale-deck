@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { ElAvatar, ElInputTag, ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
@@ -7,6 +7,7 @@ import {
   tavernAvatarLimitMiB,
   tavernCardFileFormat,
   tavernCharacters,
+  tavernCreatorNotesLimit,
 } from '@/services/tavernCharacters'
 import type {
   TavernCardFormat,
@@ -15,6 +16,10 @@ import type {
   TavernCharacterDraft,
   TavernCharacterPage,
 } from '@/services/tavernCharacters'
+
+const TavernCreatorNotesPreview = defineAsyncComponent(
+  () => import('@/components/TavernCreatorNotesPreview.vue'),
+)
 
 const emptyDraft = (): TavernCharacterDraft => ({
   name: '',
@@ -28,7 +33,7 @@ const emptyDraft = (): TavernCharacterDraft => ({
 const metadataFields = [
   { key: 'creator', label: '创作者', limit: 512, type: 'text' },
   { key: 'characterVersion', label: '角色卡版本', limit: 128, type: 'text' },
-  { key: 'creatorNotes', label: '创作者备注', limit: 32000, type: 'textarea' },
+  { key: 'creatorNotes', label: '创作者备注', limit: tavernCreatorNotesLimit, type: 'textarea' },
 ] as const
 function editableMetadata(source?: TavernCardMetadata | null) {
   return {
@@ -62,6 +67,7 @@ const selected = ref<TavernCharacter | null>(null)
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
 const cardMetadata = ref(editableMetadata())
+const showNotesPreview = ref(false)
 const pendingId = ref('')
 let controller = new AbortController()
 
@@ -70,6 +76,7 @@ function clearSelection() {
   selected.value = null
   draft.value = emptyDraft()
   cardMetadata.value = editableMetadata()
+  showNotesPreview.value = false
   mode.value = null
   pendingId.value = ''
 }
@@ -208,6 +215,7 @@ async function useCharacter(value: TavernCharacter, signal: AbortSignal) {
   selected.value = value
   draft.value = { ...value.draft, alternateGreetings: [...value.draft.alternateGreetings] }
   cardMetadata.value = editableMetadata(value.draft.metadata)
+  showNotesPreview.value = false
   mode.value = 'edit'
   pendingId.value = ''
   const image = await readAvatar(value.id, signal)
@@ -530,6 +538,19 @@ function importFromLink(replace: boolean) {
                   :maxlength="field.limit"
                   :type="field.type"
                 />
+                <template v-if="field.key === 'creatorNotes' && cardMetadata.creatorNotes">
+                  <el-button
+                    link
+                    :aria-expanded="showNotesPreview"
+                    @click="showNotesPreview = !showNotesPreview"
+                  >
+                    {{ showNotesPreview ? '收起备注预览' : '预览创作者备注' }}
+                  </el-button>
+                  <TavernCreatorNotesPreview
+                    v-if="showNotesPreview"
+                    :source="cardMetadata.creatorNotes"
+                  />
+                </template>
               </el-form-item>
               <el-form-item label="角色卡内嵌标签">
                 <ElInputTag

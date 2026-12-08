@@ -273,6 +273,37 @@ test('card metadata is saved, reopened and copied with its embedded tags', async
   await expect(page.getByText('合成标签', { exact: true })).toBeVisible()
 })
 
+test('creator notes render formatted text without loading embedded resources', async ({ page }) => {
+  let imageRequests = 0
+  await page.route('https://example.invalid/tavern-note.png', (route) => {
+    imageRequests++
+    return route.abort()
+  })
+  await fixture(page)
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色' }).click()
+  const notes = [
+    '**Markdown 备注**',
+    '<em style="display:none">HTML 说明</em>',
+    '<img src="https://example.invalid/tavern-note.png" alt="外部图片">',
+    '<a href="data:text/plain,fixture">其他地址类型</a>',
+    '[公开来源](https://example.invalid/tavern-card)',
+  ].join('\n\n')
+  await page.getByLabel('创作者备注', { exact: true }).fill(notes)
+  await page.getByRole('button', { name: '预览创作者备注' }).click()
+  const preview = page.getByRole('region', { name: '创作者备注预览' })
+  await expect(preview.locator('strong')).toHaveText('Markdown 备注')
+  await expect(preview.locator('em')).toHaveText('HTML 说明')
+  await expect(preview.locator('em')).not.toHaveAttribute('style')
+  await expect(preview.locator('img')).toHaveCount(0)
+  await expect(preview.locator('a', { hasText: '其他地址类型' })).not.toHaveAttribute('href')
+  const published = preview.getByRole('link', { name: '公开来源' })
+  await expect(published).toHaveAttribute('href', 'https://example.invalid/tavern-card')
+  await expect(published).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(imageRequests).toBe(0)
+  await expect(page.getByLabel('创作者备注', { exact: true })).toHaveValue(notes)
+})
+
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const control = await fixture(page)

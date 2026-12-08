@@ -40,6 +40,7 @@ export interface TavernCharacterPage {
 const endpoint = 'tavern/characters'
 export const tavernCharacterPath = '/ai/characters'
 export const tavernAvatarLimitMiB = 8
+export const tavernCreatorNotesLimit = 32000
 const avatarPath = '/avatar.png'
 export type TavernCardFormat = 'json' | 'png' | 'charx'
 
