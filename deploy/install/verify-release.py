@@ -145,6 +145,17 @@ def bundle_header(data, revision, branch):
     return actual
 
 
+def check_staging_space(staging, files, directories, manifest_size):
+    filesystem = os.statvfs(staging)
+    block_size = filesystem.f_frsize
+    sizes = [manifest_size, *(item['bytes'] for item in files.values())]
+    required_blocks = len(directories) + sum((size + block_size - 1) // block_size for size in sizes)
+    if required_blocks > filesystem.f_bavail:
+        required = required_blocks * block_size
+        available = filesystem.f_bavail * block_size
+        raise InvalidRelease(f'Release staging needs {required} bytes but only {available} bytes are available')
+
+
 def check_payload(stream, staging=None, platform=None):
     with tarfile.open(fileobj=stream, mode='r|') as archive:
         entry = archive.next()
@@ -155,12 +166,13 @@ def check_payload(stream, staging=None, platform=None):
             manifest = parse_manifest(metadata)
         if platform is not None and manifest['platform'] != platform:
             raise InvalidRelease('Release platform does not match this host')
+        files = manifest['files']
+        directories = {path.as_posix() for name in files for path in PurePosixPath(name).parents if path.as_posix() != '.'}
         if staging is not None:
+            check_staging_space(staging, files, directories, len(metadata))
             with (staging / MANIFEST).open('xb') as output:
                 output.write(metadata)
-        files = manifest['files']
         runtime_lock = None
-        directories = {path.as_posix() for name in files for path in PurePosixPath(name).parents if path.as_posix() != '.'}
         seen = set()
         while (entry := archive.next()) is not None:
             name = entry.name

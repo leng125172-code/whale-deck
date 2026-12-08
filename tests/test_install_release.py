@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import runpy
 import subprocess
 import sys
@@ -257,6 +258,27 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0o700, prepared.stat().st_mode & 0o777)
         for name, content in FILES.items():
             self.assertEqual(content, (prepared / name).read_bytes())
+
+    def test_stage_checks_available_blocks_before_extracting_any_files(self):
+        module = runpy.run_path(str(ROOT / 'deploy/install/verify-release.py'))
+        directory = self.archive.parent / 'prepared'
+        directory.mkdir()
+        checksum = self.write_archive()
+        observed_entries = []
+
+        def inspect_space(staging):
+            observed_entries.extend(staging.iterdir())
+            return SimpleNamespace(f_frsize=4096, f_bavail=3, f_bfree=1000)
+
+        with patch.object(module['os'], 'statvfs', side_effect=inspect_space) as statvfs:
+            module['verify'](self.archive, checksum)
+            statvfs.assert_not_called()
+            with self.assertRaisesRegex(module['InvalidRelease'], r'Release staging needs \d+ bytes but only 12288 bytes are available'):
+                module['stage_release'](self.archive, checksum, directory)
+
+        statvfs.assert_called_once()
+        self.assertEqual([], observed_entries)
+        self.assertEqual([], list(directory.iterdir()))
 
 
 class ReleaseUpgrade(unittest.TestCase):
