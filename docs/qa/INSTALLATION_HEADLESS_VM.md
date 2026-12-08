@@ -136,7 +136,7 @@
 
 该来宾首次执行和重复执行 HTTPS 手动恢复均成功，分别在启动第 655 秒与第 736 秒通过。两次获取旧归档均返回 HTTP 200。实际运行版本恢复到 `ae606b89`，保留 `f42502d0` 的源码检出。验收核对了恢复记录、数据库平台版本、数据库结构、数据库及 Authentik 容器标识与启动时间、持久化样本和 Runner 缓存。
 
-恢复后的首次重启在第 93 秒被版本探针拒绝，错误为 `PLATFORM_REVISION_UNPROVEN`。该轮验收先执行版本探针，再等待应用容器健康。复测使用原虚拟磁盘的独立写入副本，先检查容器、应用和 Authentik 就绪，再执行同一版本探针，核对数据库及 Authentik 容器标识、恢复记录、结构和持久化样本。重启验收仍待通过。证据见 `release-f42502d0-https-manual-recovery.txt`。
+恢复后的首次重启在第 93 秒被版本探针拒绝，错误为 `PLATFORM_REVISION_UNPROVEN`。该轮验收先执行版本探针，再等待应用容器健康。复测以原虚拟磁盘为只读底盘，先检查容器、应用和 Authentik 就绪，再执行同一版本探针。11 个容器、双入口登录和持久化样本在第 292 秒通过就绪检查。复测确认八个数据库及 Authentik 容器保留了标识，启动时间更新为本次来宾启动后的时间。第 299 秒通过版本探针、恢复记录、数据库结构、持久化样本及 Runner 缓存的最终检查，第 311 秒正常关机。证据见 `release-f42502d0-https-manual-recovery.txt` 与 `release-f42502d0-https-recovery-reboot.txt`。
 
 2026-12-08 只读复核物理工作站，运行目录和暂存目录均落在使用率 97% 的 NVMe 根分区，独立 HDD 备份分区为 9%。按当时 `df` 的已用与可用块计算，根盘至少需释放 112.73 GiB 才能达到低于 85% 的安装门槛。宿主代理与维护服务仍在运行。物理工作站安装、升级和恢复验收继续待条件。证据见 `physical-workstation-install-preflight-20261208.txt`。
 
@@ -152,6 +152,6 @@
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
 - 以同源发布包在物理工作站验收安装、升级以及重启后的状态。
-- 在隔离来宾完成 HTTPS 手动恢复后的重启核对，并在物理工作站复验手动恢复和数据保留。
+- 在物理工作站复验手动恢复和数据保留。
 
 无网卡启动、磁盘 UUID、Ubuntu 镜像签名、初次 APT 失败和原生镜像摘要记录位于 `deploy/artifacts/install-headless-qa.mlLVzOIE`。同包续装记录位于本地 `deploy/artifacts/install-headless-readiness.*`。安装入口见 [安装指南](../../deploy/install/README.md#prebuilt-release-archives)。
