@@ -366,5 +366,85 @@ validate_release_storage /data /dataNvme
         self.assertIn('must use separate filesystems', shared.stderr)
 
 
+class ReleaseRecovery(unittest.TestCase):
+    current = 'a' * 40
+    previous = 'b' * 40
+    new = 'c' * 40
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.helper = self.root / 'installed-revisions.py'
+        self.state = self.root / 'deployment-revisions.json'
+        self.control = ROOT / 'deploy/host/whaledeck-platform-revisions.py'
+
+    def preflight(self, selection, pending=None, last=None, running=None):
+        self.helper.write_text(f"""
+from functools import partial
+from os import geteuid
+from pathlib import Path
+from runpy import run_path
+
+STATE = Path({str(self.root)!r})
+Ledger = partial(run_path({str(self.control)!r})['Ledger'], owner=geteuid())
+def commit_exists(revision):
+    return revision in {tuple([self.current, self.previous, self.new])!r}
+def RunningRevision():
+    return lambda: {running!r}
+""", encoding='utf-8')
+        self.helper.chmod(0o750)
+        receipt = json.dumps(dict(schemaVersion=1, currentRevision=self.current,
+                                  previousRevision=self.previous, pending=pending, lastCompleted=last))
+        self.state.write_text(receipt, encoding='utf-8')
+        self.state.chmod(0o600)
+        result = subprocess.run(
+            ['bash', '-ec', '''
+source "$1"
+fail() { echo "$1" >&2; exit 1; }
+release_source_revision=$3
+check_release_recovery_target "$2"
+''', 'release-recovery', str(ROOT / 'deploy/install/release-install.sh'), str(self.helper), selection],
+            check=False, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(receipt, self.state.read_text(encoding='utf-8'))
+        return result
+
+    @staticmethod
+    def operation(action, revision):
+        return dict(action=action, revision=revision, token='e' * 32)
+
+    def test_only_the_recorded_previous_release_can_recover_a_completed_upgrade(self):
+        self.assertEqual('recover\n', self.preflight(self.previous).stdout)
+        self.assertEqual(1, self.preflight(self.new).returncode)
+
+    def test_interrupted_upgrade_recovers_its_last_successful_release(self):
+        update = self.operation('update', self.new)
+        self.assertEqual('recover\n', self.preflight(self.current, pending=update).stdout)
+        self.assertEqual(1, self.preflight(self.previous, pending=update).returncode)
+
+    def test_retry_honors_pending_recovery_and_replay_requires_live_proof(self):
+        pending = self.operation('rollback', self.previous)
+        self.assertEqual('recover\n', self.preflight(self.previous, pending=pending).stdout)
+        self.assertEqual(1, self.preflight(self.current, pending=pending).returncode)
+        completed = self.operation('rollback', self.current)
+        self.assertEqual('already-running\n',
+                         self.preflight(self.current, last=completed, running=self.current).stdout)
+        self.assertEqual(1, self.preflight(self.current, last=completed, running=self.new).returncode)
+
+    def test_recovery_cli_requires_a_single_full_release_mode(self):
+        launcher = ['bash', str(ROOT / 'install.sh'), '--recover-previous', '--dry-run']
+        package = ['--offline', 'previous.tar', '--release-sha256', '1' * 64]
+        planned = subprocess.run(launcher + package, check=False, text=True, capture_output=True, timeout=10)
+        self.assertEqual(0, planned.returncode, planned.stderr)
+        self.assertIn('complete the rollback ledger', planned.stdout)
+        self.assertNotIn('prerequisite packages', planned.stdout)
+        for arguments in ([], package + ['--upgrade'], package + ['--prepare-only'],
+                          package + ['--dependencies-only'], package + ['--install-root', '/opt/whaledeck']):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(launcher + arguments, check=False, text=True, capture_output=True, timeout=10)
+                self.assertEqual(2, result.returncode)
+
+
 if __name__ == '__main__':
     unittest.main()

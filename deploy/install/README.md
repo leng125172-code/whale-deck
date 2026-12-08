@@ -73,7 +73,21 @@ Include the full Git history bundle for each changed repository as `repositories
 
 The installer checks both existing checkout origins and branches, verifies that each change is a Git fast-forward, and requires the installed database image settings to match the new package's dependency lock. Builds that change the database version must follow the database platform's upgrade procedures before deploying Whale Deck with those pins. The ordinary installer without `--upgrade` continues to require exact revision matches for existing checkouts.
 
-An upgrade uses the platform maintenance lock and revision ledger. Git refuses to replace an ignored local configuration file. After a deployment failure, rerun the same release to resume, or use the established manual recovery procedure. Review the new database migrations before a manual rollback.
+An upgrade uses the platform maintenance lock and revision ledger. Git refuses to replace an ignored local configuration file. After a deployment failure, rerun the same release to resume, or recover the last successful release.
+
+### Manual recovery from a prebuilt release
+
+Keep the archive and checksum of each successfully deployed release. Review the previous application's compatibility with the installed database schema before restoring it. For a completed upgrade, select the package for the preceding successful revision. For an interrupted upgrade, select the package for the last successful revision.
+
+```bash
+sudo bash whaledeck-install.sh --recover-previous --offline /path/to/previous-release.tar \
+  --release-sha256 "$previous_checksum"
+
+sudo bash whaledeck-install.sh --recover-previous --online https://releases.example.com/previous-release.tar \
+  --release-sha256 "$previous_checksum"
+```
+
+The installer verifies the archive, its match to the revision ledger, and the installed database image pins. It redeploys the bundled Whale Deck host services and application images with the existing runtime configuration. The installed Git branch, database services and schema stay in place. The installer verifies the live revision before recording a successful rollback. Rerun with the same package to resume an interrupted recovery or verify a completed one.
 
 For dependency-only installation:
 

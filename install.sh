@@ -19,6 +19,7 @@ online_release=""
 offline_release=""
 release_sha256=""
 upgrade_release=false
+recover_release=false
 install_owner="${SUDO_USER:-root}"
 log_file="/var/log/whaledeck-install.log"
 authentik_state_dir="/var/lib/whaledeck-install"
@@ -37,6 +38,7 @@ Usage: sudo ./install.sh [options]
   --offline FILE          Install a local prebuilt release without downloading.
   --release-sha256 SHA256  Expected complete archive checksum in release modes.
   --upgrade               Fast-forward an installed system from a prebuilt release.
+  --recover-previous      Redeploy the recorded previous version from its prebuilt release.
   --install-root PATH      Repository parent directory (default /data/GitRepos).
   --database-branch NAME   database-platform branch (default main).
   --source-branch NAME     Whale Deck branch (default master).
@@ -57,6 +59,7 @@ while (($#)); do
     --offline) offline_release=${2:?missing value}; shift ;;
     --release-sha256) release_sha256=${2:?missing value}; shift ;;
     --upgrade) upgrade_release=true ;;
+    --recover-previous) recover_release=true ;;
     --install-root) install_root=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
     --source-branch) source_branch=${2:?missing value}; shift ;;
@@ -83,7 +86,7 @@ if (( release_modes == 1 )) && [[ ! $release_sha256 =~ ^[a-f0-9]{64}$ ]]; then
   exit 2
 fi
 if [[ -n $verify_release ]]; then
-  [[ $prepare_only == false && $dependencies_only == false && $upgrade_release == false ]] || {
+  [[ $prepare_only == false && $dependencies_only == false && $upgrade_release == false && $recover_release == false ]] || {
     echo 'Release verification does not take installation stage options.' >&2; exit 2;
   }
   if [[ $dry_run == true ]]; then
@@ -105,10 +108,14 @@ if [[ -n $online_release || -n $offline_release ]]; then
 else
   [[ -z $release_sha256 ]] || { echo '--release-sha256 requires a release mode.' >&2; exit 2; }
 fi
-if [[ $upgrade_release == true ]]; then
+if [[ $upgrade_release == true && $recover_release == true ]]; then
+  echo 'Choose either --upgrade or --recover-previous.' >&2
+  exit 2
+fi
+if [[ $upgrade_release == true || $recover_release == true ]]; then
   [[ $release_mode == true && $prepare_only == false && $dependencies_only == false &&
      $install_root == /data/GitRepos ]] || {
-    echo 'Release upgrades require a full release installation at /data/GitRepos.' >&2
+    echo 'Release maintenance requires a full release installation at /data/GitRepos.' >&2
     exit 2
   }
 fi
@@ -116,6 +123,12 @@ if [[ $dry_run == true ]]; then
   if [[ $release_mode == true ]]; then
     if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
     printf '%s\n' 'Verify and stage the release archive for this platform.'
+    if [[ $recover_release == true ]]; then
+      printf '%s\n' 'Verify the recorded rollback target and installed database image pins.' \
+        'Redeploy the bundled Whale Deck host artifacts and application images.' \
+        'Verify the running revision and complete the rollback ledger.'
+      exit 0
+    fi
     if [[ $upgrade_release == true ]]; then
       printf '%s\n' 'Check both installed checkouts and verify offline fast-forward ancestry.'
     fi
@@ -387,6 +400,10 @@ done
 
 if [[ $release_mode == true ]]; then
   validate_release_storage /data /dataNvme
+  if [[ $recover_release == true ]]; then
+    recover_previous_release
+    exit 0
+  fi
   if [[ $upgrade_release == true ]]; then begin_release_upgrade; fi
   log 'Stages 2–4/7: bundled prerequisites and Docker.'
   install_release_packages
@@ -515,5 +532,5 @@ if [[ -f $provisioned_environment ]]; then
   WHALEDECK_AUTHENTIK_INSTALL_GATEWAY=1 python3 "$source_dir/deploy/install/sync-authentik-branding.py" --env-file "$provisioned_environment" --apply
   unlink "$provisioned_environment"
 fi
-if [[ $upgrade_release == true ]]; then finish_release_upgrade; fi
+if [[ $upgrade_release == true ]]; then finish_release_maintenance update; fi
 log 'Whale Deck deployment completed. Host access remains HTTP/IP-only through the MaintenanceHost entry points.'

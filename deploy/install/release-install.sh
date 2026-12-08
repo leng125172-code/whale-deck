@@ -24,11 +24,11 @@ install_release_runtimes() {
 cleanup_release_install() {
   local result=$?
   trap - EXIT ERR
-  if [[ -n ${release_upgrade_recovery:-} ]]; then
-    if [[ -n ${release_upgrade_capture:-} && $result != 0 ]]; then
-      python3 -I "$release_upgrade_recovery" status-held failed || true
+  if [[ -n ${release_maintenance_controller:-} ]]; then
+    if [[ -n ${release_maintenance_capture:-} && $result != 0 ]]; then
+      python3 -I "$release_maintenance_controller" status-held failed || true
     fi
-    python3 -I "$release_upgrade_recovery" recover-held || result=1
+    python3 -I "$release_maintenance_controller" recover-held || result=1
   fi
   rm -rf -- "$release_work"
   exit "$result"
@@ -36,9 +36,9 @@ cleanup_release_install() {
 
 stage_install_release() {
   command -v python3 >/dev/null || fail 'Python 3 is required to verify the release before installation.'
-  release_upgrade_recovery=
-  release_upgrade_capture=
-  release_upgrade_attempt=
+  release_maintenance_controller=
+  release_maintenance_capture=
+  release_maintenance_attempt=
   release_work=$(mktemp -d /var/tmp/whaledeck-install.XXXXXXXX)
   trap cleanup_release_install EXIT
   local archive=$offline_release receipt
@@ -171,35 +171,125 @@ advance_release_checkout() {
     fail "Release checkout did not reach the pinned revision: $destination"
 }
 
-begin_release_upgrade() {
+lock_release_maintenance() {
   local controller=/usr/local/libexec/whaledeck-platform-control-recovery.py
-  local prepared revision extra
   [[ -f $controller && ! -L $controller && -O $controller &&
      -f $source_dir/.env && -f $source_dir/.images.env && -f $database_dir/.images.env ]] ||
-    fail 'Release upgrade requires an installed system with its existing private configuration.'
+    fail 'Release maintenance requires an installed system with its existing private configuration.'
   python3 -I "$controller" init-lock
   exec 9<>/run/lock/whaledeck-platform-maintenance.lock
   flock -n 9 || fail 'Another platform maintenance operation is active.'
   python3 -I "$controller" verify-lock
-  release_upgrade_recovery=$controller
+  release_maintenance_controller=$controller
   python3 -I "$controller" recover-held
   export GIT_OPTIONAL_LOCKS=0
+}
+
+begin_release_upgrade() {
+  lock_release_maintenance
   prepare_release_upgrade_checkout "$database_repository" main "$database_dir" database-platform-history.bundle "$release_database_revision"
   prepare_release_upgrade_checkout "$source_repository" master "$source_dir" whaledeck-history.bundle "$release_source_revision"
   read_release_database_images "$database_dir/.images.env"
-  prepared=$(python3 -I /usr/local/libexec/whaledeck-platform-revisions.py prepare update "$release_source_revision")
-  read -r revision release_upgrade_attempt extra <<< "$prepared"
-  [[ $revision == "$release_source_revision" && $release_upgrade_attempt =~ ^[a-f0-9]{32}$ && -z $extra ]]
-  release_upgrade_capture=$(python3 -I "$controller" checkpoint-held update "$revision" "$release_upgrade_attempt")
-  [[ $release_upgrade_capture =~ ^[a-f0-9]{32}$ ]]
-  python3 -I "$controller" status-held updating
+  start_release_maintenance update updating "$release_source_revision"
 }
 
-finish_release_upgrade() {
-  local helper="/var/lib/whaledeck-agent/platform-maintenance/control-$release_upgrade_capture/whaledeck-platform-revisions.py"
-  python3 -I "$helper" finish update "$release_source_revision" "$release_upgrade_attempt"
-  python3 -I "$release_upgrade_recovery" complete-held "$release_upgrade_capture" update \
-    "$release_source_revision" "$release_upgrade_attempt"
+start_release_maintenance() {
+  local action=$1 status=$2 prepared revision extra
+  shift 2
+  prepared=$(python3 -I /usr/local/libexec/whaledeck-platform-revisions.py prepare "$action" "$@")
+  read -r revision release_maintenance_attempt extra <<< "$prepared"
+  [[ $revision == "$release_source_revision" && $release_maintenance_attempt =~ ^[a-f0-9]{32}$ && -z $extra ]]
+  release_maintenance_capture=$(python3 -I "$release_maintenance_controller" checkpoint-held "$action" "$revision" "$release_maintenance_attempt")
+  [[ $release_maintenance_capture =~ ^[a-f0-9]{32}$ ]]
+  python3 -I "$release_maintenance_controller" status-held "$status"
+}
+
+finish_release_maintenance() {
+  local action=$1
+  local helper="/var/lib/whaledeck-agent/platform-maintenance/control-$release_maintenance_capture/whaledeck-platform-revisions.py"
+  python3 -I "$helper" finish "$action" "$release_source_revision" "$release_maintenance_attempt"
+  python3 -I "$release_maintenance_controller" complete-held "$release_maintenance_capture" "$action" \
+    "$release_source_revision" "$release_maintenance_attempt"
+}
+
+check_release_recovery_target() {
+  local helper=$1
+  [[ -f $helper && ! -L $helper && -O $helper && $(stat -c '%a' "$helper") == 750 ]] ||
+    fail 'The installed platform revision helper is unavailable.'
+  # Use the installed controller's protected ledger reader. Check the selected
+  # release under its maintenance lock before prepare can write a pending entry.
+  python3 -I - "$helper" "$release_source_revision" <<'PY'
+import runpy
+import sys
+
+control = runpy.run_path(sys.argv[1])
+selected = sys.argv[2]
+try:
+    with control['Ledger'](control['STATE'], control['commit_exists'], control['RunningRevision']()) as ledger:
+        value = ledger.load()
+        if value is None or not ledger.exists(selected):
+            raise ValueError()
+        pending = value['pending']
+        if pending is None:
+            last = value['lastCompleted']
+            if last and last['action'] == 'rollback' and selected == value['currentRevision']:
+                if ledger.inspect() == selected:
+                    print('already-running')
+                    sys.exit(0)
+                raise ValueError()
+            target = value['previousRevision']
+        elif pending['action'] == 'rollback':
+            target = pending['revision']
+        else:
+            target = value['currentRevision']
+        if selected != target:
+            raise ValueError()
+except Exception:
+    sys.exit('The package does not match a provable recovery target in the installed revision ledger.')
+print('recover')
+PY
+}
+
+recover_previous_release() {
+  local selected="$release_work/rollback-source" target
+  local https_env=/etc/whaledeck/https/gateway.env
+  lock_release_maintenance
+  inspect_release_checkout "$source_repository" master "$source_dir" >/dev/null
+  read_release_database_images "$database_dir/.images.env"
+  target=$(check_release_recovery_target /usr/local/libexec/whaledeck-platform-revisions.py)
+  if [[ $target == already-running ]]; then
+    log "The recovered release is already running: $release_source_revision."
+    return
+  fi
+  [[ $target == recover ]]
+  export WHALEDECK_BUILD_REVISION=$release_source_revision
+  mkdir -m 0700 -- "$selected"
+  materialize_release_checkout master "$selected" whaledeck.bundle "$release_source_revision"
+  local compose=(docker compose --project-directory "$source_dir"
+    --env-file "$source_dir/.env" --env-file "$source_dir/.images.env" -f "$selected/compose.yml")
+  if [[ -e $https_env || -L $https_env ]]; then
+    [[ -f $https_env && ! -L $https_env && -O $https_env && $(stat -c '%a' "$https_env") == 600 ]] ||
+      fail 'HTTPS Gateway settings must be a root-owned 0600 regular file.'
+    compose+=(--env-file "$https_env" -f "$selected/compose.workspace-ide.yml")
+  fi
+  "${compose[@]}" --profile tools config --quiet
+  start_release_maintenance rollback rollingBack
+  load_release_images
+  chmod -R u=rwX,go=rX -- "$release_directory/host/agent" "$release_directory/host/maintenance"
+  "$selected/deploy/host/install.sh" "$release_directory/host"
+  "${compose[@]}" up -d --pull never --no-build --force-recreate --wait --wait-timeout 180
+  finish_release_maintenance rollback
+  log "Recovered and verified running Whale Deck release: $release_source_revision."
+}
+
+materialize_release_checkout() {
+  local branch=$1 checkout=$2 bundle=$3 revision=$4
+  git -c init.templateDir= -C "$checkout" init --quiet --initial-branch "$branch"
+  printf '%s\n' "$revision" > "$checkout/.git/shallow"
+  git -C "$checkout" bundle unbundle "$release_directory/repositories/$bundle" >/dev/null
+  git -C "$checkout" update-ref "refs/heads/$branch" "$revision"
+  git -c core.hooksPath=/dev/null -C "$checkout" reset --hard --quiet HEAD
+  git -C "$checkout" fsck --full
 }
 
 restore_release_checkout() {
@@ -213,12 +303,7 @@ restore_release_checkout() {
   (
     temporary_checkout=$(mktemp -d "$install_root/.release-checkout.XXXXXXXX")
     trap 'rm -rf -- "$temporary_checkout"' EXIT
-    git -c init.templateDir= -C "$temporary_checkout" init --quiet --initial-branch "$branch"
-    printf '%s\n' "$revision" > "$temporary_checkout/.git/shallow"
-    git -C "$temporary_checkout" bundle unbundle "$release_directory/repositories/$bundle" >/dev/null
-    git -C "$temporary_checkout" update-ref "refs/heads/$branch" "$revision"
-    git -c core.hooksPath=/dev/null -C "$temporary_checkout" reset --hard --quiet HEAD
-    git -C "$temporary_checkout" fsck --full
+    materialize_release_checkout "$branch" "$temporary_checkout" "$bundle" "$revision"
     git -C "$temporary_checkout" remote add origin "$repository"
     chown -R "$install_owner:$(id -gn "$install_owner")" "$temporary_checkout"
     mv --no-clobber -T "$temporary_checkout" "$destination"
