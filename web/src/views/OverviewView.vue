@@ -19,9 +19,11 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import TelemetryChart from '@/components/overview/TelemetryChart.vue'
+import UsageMetricCard from '@/components/overview/UsageMetricCard.vue'
 import { copyText } from '@/services/clipboard'
 import {
   createEmptyWorkstationOverview,
+  createOverviewUsageHistory,
   fetchWorkstationOverview,
   type ContainerState,
   type RecommendedApplication,
@@ -50,6 +52,7 @@ const monitorWindow = ref<TelemetryWindow>('live')
 const diskMeasure = ref<DiskMeasure>('throughput')
 const telemetryChanging = ref(false)
 const telemetryHistory = new RollingTelemetryHistory()
+const usageHistory = createOverviewUsageHistory()
 let refreshTimer: number | undefined
 let request: AbortController | undefined
 let generation = 0
@@ -105,13 +108,9 @@ const activeFilter = computed(
     activeTelemetry.value.filters.find((item) => item.value === selectedTelemetryFilter.value) ??
     activeTelemetry.value.filters[0]!,
 )
-
-function gaugeColor(percentage: number | null) {
-  if (percentage === null) return 'var(--el-text-color-placeholder)'
-  if (percentage >= 85) return 'var(--el-color-danger)'
-  if (percentage >= 70) return 'var(--el-color-warning)'
-  return 'var(--el-color-primary)'
-}
+const hasLiveUsage = computed(
+  () => !loadError.value && snapshot.value.usage.some((metric) => metric.status === 'live'),
+)
 
 async function loadOverview() {
   if (inFlight) return
@@ -126,12 +125,14 @@ async function loadOverview() {
     const value = await fetchWorkstationOverview(telemetryHistory, controller.signal, {
       window: monitorWindow.value,
       diskMeasure: diskMeasure.value,
+      usageHistory,
     })
     if (current === generation) snapshot.value = value
   } catch (reason) {
     if (current !== generation) return
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
       telemetryHistory.clear()
+      usageHistory.clear()
       snapshot.value = createEmptyWorkstationOverview()
     }
     loadError.value = reason instanceof Error ? reason.message : '读取工作站状态失败'
@@ -162,6 +163,7 @@ watch(
     request?.abort()
     inFlight = false
     telemetryHistory.clear()
+    usageHistory.clear()
     snapshot.value = createEmptyWorkstationOverview()
     networkFilter.value = 'all'
     diskFilter.value = 'all'
@@ -240,6 +242,7 @@ onBeforeUnmount(() => {
   generation++
   request?.abort()
   telemetryHistory.clear()
+  usageHistory.clear()
   window.clearInterval(refreshTimer)
 })
 </script>
@@ -327,8 +330,9 @@ onBeforeUnmount(() => {
               <span class="panel__eyebrow">SYSTEM STATUS</span>
               <h2>主机资源状态</h2>
             </div>
-            <el-tag type="success" effect="light" round>
-              <span class="live-dot" /> 实时采样
+            <el-tag :type="hasLiveUsage ? 'success' : 'info'" effect="light" round>
+              <span v-if="hasLiveUsage" class="live-dot" />
+              {{ hasLiveUsage ? '实时采样' : '暂无实时采样' }}
             </el-tag>
           </header>
 
@@ -344,24 +348,12 @@ onBeforeUnmount(() => {
               </div>
             </article>
 
-            <article v-for="metric in snapshot.usage" :key="metric.key" class="usage-card">
-              <el-progress
-                type="dashboard"
-                :percentage="Math.min(100, metric.percentage ?? 0)"
-                :width="116"
-                :stroke-width="8"
-                :color="gaugeColor(metric.percentage)"
-              >
-                <template #default>
-                  <strong>{{ metric.value }}</strong>
-                </template>
-              </el-progress>
-              <div class="usage-card__copy">
-                <span>{{ metric.label }}</span>
-                <strong>{{ metric.value }}</strong>
-                <small>{{ metric.detail }}</small>
-              </div>
-            </article>
+            <UsageMetricCard
+              v-for="metric in snapshot.usage"
+              :key="metric.key"
+              :metric="metric"
+              :refresh-failed="Boolean(loadError)"
+            />
           </div>
         </section>
 
@@ -830,19 +822,13 @@ onBeforeUnmount(() => {
   padding: 12px;
 }
 
-.health-card,
-.usage-card {
+.health-card {
   display: flex;
   align-items: center;
   min-height: 158px;
   padding: 20px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--whaledeck-soft-bg) 68%, var(--whaledeck-panel-bg));
-}
-
-.usage-card {
-  justify-content: center;
-  gap: 14px;
 }
 
 .health-card__halo {
@@ -865,8 +851,7 @@ onBeforeUnmount(() => {
   margin-left: 22px;
 }
 
-.health-card > div > span,
-.usage-card__copy span {
+.health-card > div > span {
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
@@ -882,30 +867,6 @@ onBeforeUnmount(() => {
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.6;
-}
-
-.usage-card :deep(.el-progress__text) {
-  color: var(--el-text-color-primary);
-}
-
-.usage-card :deep(.el-progress__text strong) {
-  font-size: 17px;
-}
-
-.usage-card__copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.usage-card__copy strong {
-  margin: 5px 0;
-  font-size: 13px;
-}
-
-.usage-card__copy small {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
 }
 
 .monitoring-panel__header {

@@ -5,7 +5,12 @@ import {
   formatDuration as formatSeconds,
   formatQuantity,
 } from '@/services/displayUnits'
-import type { MetricSeriesSnapshot, OverviewResponse, PortalItem } from '@/services/contracts'
+import type {
+  MetricSeriesSnapshot,
+  MetricValue,
+  OverviewResponse,
+  PortalItem,
+} from '@/services/contracts'
 import {
   RollingTelemetryHistory,
   TELEMETRY_INTERVAL_MS,
@@ -38,6 +43,21 @@ export interface UsageMetric {
   percentage: number | null
   value: string
   detail: string
+  status: 'live' | 'stale' | 'offline' | 'missing'
+  trend: Array<number | null>
+  average: number | null
+  peak: number | null
+}
+
+const usageKinds = {
+  cpu: 'cpu.utilization',
+  memory: 'memory.utilization',
+  disk: 'disk.utilization',
+} as const
+const usageKindSet = new Set<string>(Object.values(usageKinds))
+
+export function createOverviewUsageHistory() {
+  return new RollingTelemetryHistory(usageKindSet)
 }
 
 export interface TelemetryStat {
@@ -166,11 +186,17 @@ export function createEmptyWorkstationOverview(): WorkstationOverviewSnapshot {
 export async function fetchWorkstationOverview(
   rollingHistory = new RollingTelemetryHistory(),
   signal?: AbortSignal,
-  options: { window?: TelemetryWindow; diskMeasure?: DiskMeasure } = {},
+  options: {
+    window?: TelemetryWindow
+    diskMeasure?: DiskMeasure
+    usageHistory?: RollingTelemetryHistory
+  } = {},
 ): Promise<WorkstationOverviewSnapshot> {
   const response = await apiRequest<OverviewResponse>('overview', { signal })
+  const usageHistory = options.usageHistory ?? createOverviewUsageHistory()
   if (response.scope === 'Public') {
     rollingHistory.clear()
+    usageHistory.clear()
     return {
       ...createEmptyWorkstationOverview(),
       scope: 'Public',
@@ -186,14 +212,18 @@ export async function fetchWorkstationOverview(
   let history: MetricSeriesSnapshot[] = []
   let telemetryError = ''
   try {
+    const liveUsageKinds =
+      window === 'live' ? Array.from(usageKindSet, (kind) => `&kinds=${kind}`).join('') : ''
     history = await apiRequest<MetricSeriesSnapshot[]>(
       'metrics?kinds=network.receive&kinds=network.send&kinds=disk.read&kinds=disk.write&kinds=disk.read.iops&kinds=disk.write.iops&kinds=disk.read.latency&kinds=disk.write.latency&take=60&window=' +
-        window,
+        window +
+        liveUsageKinds,
       { signal },
     )
   } catch (reason) {
     if (signal?.aborted || (reason instanceof ApiError && [401, 403].includes(reason.status))) {
       rollingHistory.clear()
+      usageHistory.clear()
       throw reason
     }
     telemetryError =
@@ -202,6 +232,11 @@ export async function fetchWorkstationOverview(
         : '历史查询失败，请稍后重试；主机当前状态仍可查看。'
   }
   signal?.throwIfAborted()
+  const usageSeries = usageHistory.update(
+    window === 'live' ? history : [],
+    response.metrics ?? [],
+    response.sampledAtUtc,
+  )
   if (window === 'live')
     history = rollingHistory.update(history, response.metrics ?? [], response.sampledAtUtc)
 
@@ -209,22 +244,6 @@ export async function fetchWorkstationOverview(
   const containers = resources.filter((item) => item.type === 'Container')
   const running = containers.filter((item) => item.state.toLowerCase() === 'running').length
   const metricValues = response.metrics ?? []
-  const metric = (kind: string, aggregate: 'first' | 'max' = 'first') => {
-    const values = metricValues
-      .filter(
-        (item) =>
-          item.kind === kind &&
-          Number.isFinite(item.value) &&
-          item.value >= 0 &&
-          ['Good', 'Idle'].includes(item.quality),
-      )
-      .map((item) => item.value)
-    if (values.length === 0) return null
-    return aggregate === 'max' ? Math.max(...values) : values[0]!
-  }
-  const cpu = metric('cpu.utilization')
-  const memory = metric('memory.utilization')
-  const disk = metric('disk.utilization', 'max')
   const applications = (response.applications ?? []).slice(0, 6).map((app, index) => ({
     id: app.id,
     name: app.name,
@@ -275,31 +294,7 @@ export async function fetchWorkstationOverview(
     healthMessage:
       response.agent?.available && response.agent.dockerAvailable ? '主机资源正常' : '管理服务降级',
     healthDetail: `Agent ${response.agent?.status || '不可用'} · 采样 ${formatSampleTime(response.sampledAtUtc)}`,
-    usage: [
-      {
-        key: 'cpu',
-        label: 'CPU 使用率',
-        percentage: cpu,
-        value: formatQuantity(cpu, '%', 1, '暂无采样'),
-        detail: '6 秒采样',
-      },
-      {
-        key: 'memory',
-        label: '内存使用率',
-        percentage: memory,
-        value: formatQuantity(memory, '%', 1, '暂无采样'),
-        detail: response.host
-          ? `${formatBytes(response.host.totalMemoryBytes)} 总内存`
-          : '无主机数据',
-      },
-      {
-        key: 'disk',
-        label: '硬盘使用率',
-        percentage: disk,
-        value: formatQuantity(disk, '%', 1, '暂无采样'),
-        detail: '当前最高文件系统占用',
-      },
-    ],
+    usage: makeUsageMetrics(response, usageSeries),
     network: makeTelemetry('network', history, metricValues, 'throughput', window),
     diskIo: makeTelemetry(
       'disk',
@@ -338,6 +333,84 @@ function applicationState(installed: boolean, state: string | null): ContainerSt
   if (normalized === 'stopped' || normalized === 'exited') return 'stopped'
   if (normalized === 'restarting') return 'restarting'
   return 'running'
+}
+
+function makeUsageMetrics(
+  response: OverviewResponse,
+  history: MetricSeriesSnapshot[],
+): UsageMetric[] {
+  const definitions = [
+    { key: 'cpu', label: 'CPU 使用率', detail: '每 6 秒采样' },
+    {
+      key: 'memory',
+      label: '内存使用率',
+      detail: response.host
+        ? `${formatBytes(response.host.totalMemoryBytes)} 总内存`
+        : '无主机数据',
+    },
+    { key: 'disk', label: '硬盘使用率', detail: '最高占用文件系统' },
+  ] as const
+  const observedAt = Date.parse(response.sampledAtUtc)
+  const offline = !response.agent?.available
+  return definitions.map(({ key, label, detail }) => {
+    const kind = usageKinds[key]
+    const current = (response.metrics ?? []).filter((item) => item.kind === kind)
+    const usable = current.filter(
+      (item) =>
+        item.unit === 'percent' &&
+        Number.isFinite(Date.parse(item.sampledAtUtc)) &&
+        Number.isFinite(item.value) &&
+        item.value >= 0 &&
+        item.value <= 100 &&
+        ['Good', 'Idle'].includes(item.quality),
+    )
+    const choose = (samples: MetricValue[]) =>
+      key === 'disk'
+        ? samples.reduce<MetricValue | undefined>(
+            (highest, item) => (!highest || item.value > highest.value ? item : highest),
+            undefined,
+          )
+        : samples[0]
+    const live = choose(
+      usable.filter((item) => {
+        const age = observedAt - Date.parse(item.sampledAtUtc)
+        return age >= -TELEMETRY_INTERVAL_MS && age <= 2 * TELEMETRY_INTERVAL_MS
+      }),
+    )
+    const sample = live ?? choose(usable)
+    const deviceId = sample?.deviceId ?? (key === 'disk' ? null : 'host')
+    const trend =
+      history
+        .find(
+          (series) =>
+            series.kind === kind && series.deviceId === deviceId && series.unit === 'percent',
+        )
+        ?.points.map((point) => {
+          const value = metricValue(point)
+          return value !== null && value <= 100 ? value : null
+        }) ?? []
+    const values = trend.filter((value): value is number => value !== null)
+    const percentage = offline ? null : (live?.value ?? null)
+    return {
+      key,
+      label,
+      percentage,
+      value: formatQuantity(percentage, '%', 1, '暂无采样'),
+      detail: key === 'disk' && deviceId ? `${detail} · ${deviceId}` : detail,
+      status: offline
+        ? 'offline'
+        : live
+          ? 'live'
+          : sample || (current.length === 0 && values.length)
+            ? 'stale'
+            : 'missing',
+      trend,
+      average: values.length
+        ? values.reduce((total, value) => total + value, 0) / values.length
+        : null,
+      peak: values.length ? Math.max(...values) : null,
+    }
+  })
 }
 
 export function makeTelemetry(

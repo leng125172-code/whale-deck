@@ -24,6 +24,8 @@ export class RollingTelemetryHistory {
     { kind: string; deviceId: string; unit: string; points: Map<number, Point> }
   >()
 
+  constructor(private readonly kinds: ReadonlySet<string> = supportedKinds) {}
+
   clear() {
     this.series.clear()
   }
@@ -35,7 +37,7 @@ export class RollingTelemetryHistory {
     // but an implausibly future point must not move the whole plot into the future.
     const newestCurrent = current.reduce((newest, item) => {
       const timestamp = Date.parse(item.sampledAtUtc)
-      return supportedKinds.has(item.kind) &&
+      return this.kinds.has(item.kind) &&
         Number.isFinite(timestamp) &&
         timestamp <= observedAt + TELEMETRY_INTERVAL_MS
         ? Math.max(newest, timestamp)
@@ -44,7 +46,7 @@ export class RollingTelemetryHistory {
     const end = Math.floor(newestCurrent / TELEMETRY_INTERVAL_MS) * TELEMETRY_INTERVAL_MS
     const start = end - TELEMETRY_WINDOW_MS
     const add = (kind: string, deviceId: string, unit: string, point: Point) => {
-      if (!supportedKinds.has(kind)) return
+      if (!this.kinds.has(kind)) return
       const timestamp = Date.parse(point.sampledAtUtc)
       if (!Number.isFinite(timestamp)) return
       const slot = Math.floor(timestamp / TELEMETRY_INTERVAL_MS) * TELEMETRY_INTERVAL_MS

@@ -8,7 +8,10 @@ import {
   telemetrySegments,
 } from '@/services/rollingTelemetry'
 import { ApiError } from '@/services/apiClient'
-import { fetchWorkstationOverview } from '@/services/workstationOverview'
+import {
+  createOverviewUsageHistory,
+  fetchWorkstationOverview,
+} from '@/services/workstationOverview'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn<(path: string) => Promise<unknown>>() }))
 vi.mock('@/services/apiClient', async (original) => ({
@@ -105,6 +108,77 @@ describe('Fixed rolling telemetry window', () => {
     const invalid = await fetchWorkstationOverview(new RollingTelemetryHistory())
     expect(invalid.usage[0]!.percentage).toBeNull()
   })
+
+  it('uses the selected filesystem’s six-minute samples and keeps the usage window live', async () => {
+    const agent = {
+      available: true,
+      dockerAvailable: true,
+      systemdAvailable: true,
+      status: 'Ready',
+      observedAtUtc: time(0),
+    }
+    const metrics = [
+      { kind: 'disk.utilization', deviceId: '/', value: 80 },
+      { kind: 'disk.utilization', deviceId: '/data', value: 10 },
+      { kind: 'cpu.utilization', deviceId: 'host', value: 0 },
+    ].map((item) => ({
+      ...item,
+      unit: 'percent',
+      quality: 'Good',
+      sampledAtUtc: time(0),
+    }))
+    const history = [
+      series(
+        '/',
+        [
+          [-18, 40],
+          [-12, null],
+          [-6, 60],
+        ],
+        'disk.utilization',
+      ),
+      series(
+        '/data',
+        [
+          [-18, 99],
+          [-6, 100],
+        ],
+        'disk.utilization',
+      ),
+    ].map((item) => ({ ...item, unit: 'percent' }))
+    const usageHistory = createOverviewUsageHistory()
+    request.mockResolvedValueOnce({ ...overview(), agent, metrics }).mockResolvedValueOnce(history)
+    const live = await fetchWorkstationOverview(undefined, undefined, { usageHistory })
+    const disk = live.usage.find((item) => item.key === 'disk')!
+    expect(disk).toMatchObject({ percentage: 80, status: 'live', average: 60, peak: 80 })
+    expect(disk.trend.slice(-4)).toEqual([40, null, 60, 80])
+    expect(live.usage[0]).toMatchObject({ percentage: 0, status: 'live', average: 0, peak: 0 })
+
+    request.mockResolvedValueOnce({ ...overview(18), agent, metrics }).mockResolvedValueOnce([
+      {
+        ...series('/', [[0, 99]], 'disk.utilization'),
+        unit: 'percent',
+        resolutionSeconds: 30,
+      },
+    ])
+    const historical = await fetchWorkstationOverview(undefined, undefined, {
+      usageHistory,
+      window: '1h',
+    })
+    expect(historical.usage.find((item) => item.key === 'disk')).toMatchObject({
+      percentage: null,
+      status: 'stale',
+      average: 60,
+      peak: 80,
+    })
+
+    request.mockResolvedValueOnce(overview(18, 'Public'))
+    await fetchWorkstationOverview(undefined, undefined, { usageHistory })
+    request.mockResolvedValueOnce({ ...overview(18), agent }).mockResolvedValueOnce([])
+    const afterPublic = await fetchWorkstationOverview(undefined, undefined, { usageHistory })
+    expect(afterPublic.usage[0]).toMatchObject({ percentage: null, status: 'missing', trend: [] })
+  })
+
   it('places short initial history on the right without stretching or invented zeros', () => {
     const history = new RollingTelemetryHistory()
     const points = history.update(

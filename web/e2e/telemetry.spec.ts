@@ -9,6 +9,87 @@ async function choose(page: Page, name: string, label: string) {
   await page.getByRole('option', { name: label, exact: true }).click()
 }
 
+for (const width of [320, 1045, 1440, 1920]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`usage metric cards at ${width}px in ${colorScheme} preserve samples and fit`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 1000 })
+      await page.emulateMedia({ colorScheme })
+      await installTelemetryFixture(page)
+      const now = Math.floor(Date.now() / 6000) * 6000
+      const time = (offset: number) => new Date(now + offset * 1000).toISOString()
+      const metrics = [
+        { kind: 'cpu.utilization', deviceId: 'host', value: 80, offset: 0 },
+        { kind: 'memory.utilization', deviceId: 'host', value: 20, offset: -18 },
+        { kind: 'disk.utilization', deviceId: '/data/nvme', value: 95, offset: 0 },
+      ].map(({ offset, ...sample }) => ({
+        ...sample,
+        quality: 'Good',
+        unit: 'percent',
+        sampledAtUtc: time(offset),
+      }))
+      await page.route('**/api/v1/overview', (route) =>
+        route.fulfill({
+          json: {
+            scope: 'Administrator',
+            sampledAtUtc: time(0),
+            platformStatus: 'Healthy',
+            portals: [],
+            agent: { available: true, dockerAvailable: true, status: 'Ready' },
+            host: null,
+            resources: [],
+            metrics,
+            applications: [],
+            catalogIsStale: false,
+          },
+        }),
+      )
+      await page.route('**/api/v1/metrics?**', (route) =>
+        route.fulfill({
+          json: [
+            {
+              kind: 'cpu.utilization',
+              deviceId: 'host',
+              unit: 'percent',
+              points: [
+                { sampledAtUtc: time(-24), value: 10, quality: 'Good' },
+                { sampledAtUtc: time(-18), value: 20, quality: 'Good' },
+                { sampledAtUtc: time(-12), value: null, quality: 'Missing' },
+                { sampledAtUtc: time(-6), value: 60, quality: 'Good' },
+              ],
+            },
+          ],
+        }),
+      )
+      await page.goto('/')
+      const cpu = page.getByRole('article', { name: 'CPU 使用率', exact: true })
+      await expect(cpu.locator('.usage-card__value')).toHaveText('80.0%')
+      await expect(cpu.getByRole('img')).toHaveAccessibleName(/缺失采样留空/)
+      await expect(cpu.locator('svg path')).toHaveCount(2)
+      await expect(cpu).toContainText('42.5%')
+      await expect(cpu).toContainText('占用较高')
+      const memory = page.getByRole('article', { name: '内存使用率', exact: true })
+      await expect(memory).toContainText('采样已过期')
+      await expect(memory.locator('.usage-card__value')).toHaveText('—')
+      const disk = page.getByRole('article', { name: '硬盘使用率', exact: true })
+      await expect(disk).toContainText('/data/nvme')
+      await expect(disk).toContainText('高占用')
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        )
+        .toBeLessThanOrEqual(1)
+      await page.locator('.status-grid').screenshot({
+        path: `test-results/overview-usage-${width}-${colorScheme}.png`,
+        scale: 'css',
+      })
+    })
+  }
+}
+
 for (const state of ['fresh', 'idle', 'expired'] as const) {
   test(`live disk cards distinguish ${state} samples from a trailing unsampled slot`, async ({
     page,
