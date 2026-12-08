@@ -6,7 +6,7 @@ namespace WhaleDeck.Contracts;
 
 public static class ReleaseAuditScanBinding
 {
-    public const uint ProtocolMinor = 100;
+    public const uint ProtocolMinor = 101;
     public const string Capability = "security.release-audit.scan";
     public const string Service = "/whaledeck.agent.v1.ReleaseAuditScanService/";
     public const string Start = Service + "Start";
@@ -36,7 +36,7 @@ public static class ReleaseAuditScanBinding
             "Succeeded" => receipt.Code == "RELEASE_SCAN_COMPLETED",
             "Failed" => receipt.Code is "RELEASE_SCAN_INPUT_UNAVAILABLE" or "RELEASE_SCAN_INPUT_INVALID" or "RELEASE_SCAN_SPACE_INSUFFICIENT"
                 or "RELEASE_SCAN_EXECUTION_FAILED" or "RELEASE_SCAN_INTERRUPTED"
-                or "RELEASE_SCAN_DATABASE_INVALID" or "RELEASE_SCAN_DATABASE_STALE",
+                or "RELEASE_SCAN_DATABASE_INVALID" or "RELEASE_SCAN_DATABASE_STALE" or "RELEASE_SCAN_EXCEPTION_INVALID",
             _ => false
         };
 

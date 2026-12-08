@@ -36,6 +36,7 @@ GRYPE_ARCHIVES = {
 GRYPE_FEED = 'https://grype.anchore.io/databases'
 GRYPE_DATABASE_INVALID_EXIT = 3
 GRYPE_DATABASE_STALE_EXIT = 4
+EXCEPTION_POLICY_INVALID_EXIT = 5
 IMAGE_PREFIX = 'docker.io/whaledeck-release/'
 APPLICATIONS = ('api', 'worker', 'gateway', 'migrator')
 DEPENDENCIES = ('POSTGRES_IMAGE', 'MARIADB_IMAGE', 'MONGODB_IMAGE', 'MSSQL_IMAGE',
@@ -55,6 +56,10 @@ class GrypeDatabaseFailure(InvalidInventory):
     def __init__(self, reason, exit_status=GRYPE_DATABASE_INVALID_EXIT):
         super().__init__(reason)
         self.exit_status = exit_status
+
+
+class InvalidExceptionPolicy(InvalidInventory):
+    pass
 
 
 def require(condition, reason):
@@ -245,21 +250,29 @@ def exception_key(data):
 
 def read_exceptions(path):
     if path is None:
-        return {}
-    result = {}
-    records = read_metadata(path).get('exceptions')
-    require(isinstance(records, list), 'Expected an exceptions list')
-    for item in records:
-        require(isinstance(item, dict) and set(item) == {'manifestDigest', 'vulnerability', 'packageUrl', 'expires', 'reason'}
-                and all(isinstance(value, str) for value in item.values()) and DIGEST.fullmatch(item['manifestDigest'])
-                and item['vulnerability'] and item['packageUrl'].startswith('pkg:') and item['reason'].strip(),
-                'Invalid vulnerability exception')
-        expiration = date.fromisoformat(item['expires'])
-        require(expiration.isoformat() == item['expires'], 'Invalid vulnerability exception expiration')
-        key = exception_key(item)
-        require(key not in result, 'Duplicate vulnerability exception')
-        result[key] = item
-    return result
+        return {}, None
+    try:
+        with path.open('rb') as source:
+            content = source.read(METADATA_LIMIT + 1)
+        require(len(content) <= METADATA_LIMIT, 'Vulnerability exception policy exceeds the size limit')
+        data = json.loads(content, object_pairs_hook=RELEASE['unique_object'])
+        require(isinstance(data, dict) and isinstance(data.get('exceptions'), list), 'Expected an exceptions list')
+        result = {}
+        for item in data['exceptions']:
+            require(isinstance(item, dict) and set(item) == {'manifestDigest', 'vulnerability', 'packageUrl', 'expires', 'reason'}
+                    and all(isinstance(value, str) for value in item.values()) and DIGEST.fullmatch(item['manifestDigest'])
+                    and item['vulnerability'] and item['packageUrl'].startswith('pkg:') and item['reason'].strip(),
+                    'Invalid vulnerability exception')
+            expiration = date.fromisoformat(item['expires'])
+            require(expiration.isoformat() == item['expires'], 'Invalid vulnerability exception expiration')
+            key = exception_key(item)
+            require(key not in result, 'Duplicate vulnerability exception')
+            result[key] = item
+    except InvalidInventory as error:
+        raise InvalidExceptionPolicy(str(error)) from error
+    except (OSError, ValueError, RELEASE['InvalidRelease']) as error:
+        raise InvalidExceptionPolicy('Could not read the approved vulnerability exception policy') from error
+    return result, hashlib.sha256(content).hexdigest()
 
 
 def remediation_findings(target, matches, exceptions, today):
@@ -322,11 +335,10 @@ def prepare_grype(work, grype_archive, cache):
     return command, environment, database, db_path, original, tool_digest
 
 
-def scan_reports(work, reports, inventory, prepared, exception_path):
+def scan_reports(work, reports, inventory, prepared, exceptions, policy_sha256):
     command, environment, database, db_path, original, tool_digest = prepared
     now = datetime.now(timezone.utc)
     check_database_age(datetime.fromisoformat(database['built']), now)
-    exceptions = read_exceptions(exception_path)
     findings = []
     for target in inventory:
         role = target['target']
@@ -352,10 +364,13 @@ def scan_reports(work, reports, inventory, prepared, exception_path):
         'schemaVersion': 1, 'scannedAt': now.isoformat(), 'findings': findings,
         'exceptions': [{**item, 'expired': date.fromisoformat(item['expires']) < now.date()} for item in exceptions.values()],
     })
-    return {
+    proof = {
         'name': 'grype', 'version': GRYPE_VERSION, 'archiveSha256': tool_digest, 'database': database,
         'remediationSha256': file_digest(remediation),
     }
+    if policy_sha256 is not None:
+        proof['exceptionPolicySha256'] = policy_sha256
+    return proof
 
 
 def extract_oci(source, layout):
@@ -367,6 +382,7 @@ def extract_oci(source, layout):
 
 def generate(archive, expected, syft_archive, output, *, grype_archive=None, grype_db=None, exceptions=None):
     require(not output.exists() and not output.is_symlink(), 'The report destination already exists')
+    approved_exceptions, policy_sha256 = read_exceptions(exceptions)
     with tempfile.TemporaryDirectory(prefix='.whaledeck-sbom-', dir=output.parent) as directory:
         work = Path(directory)
         syft = work / 'syft'
@@ -401,7 +417,7 @@ def generate(archive, expected, syft_archive, output, *, grype_archive=None, gry
             'images': sorted(inventory, key=lambda item: item['target']),
         }
         if grype is not None:
-            receipt['scanner'] = scan_reports(work, reports, inventory, grype, exceptions)
+            receipt['scanner'] = scan_reports(work, reports, inventory, grype, approved_exceptions, policy_sha256)
         write_json(reports / 'inventory.json', receipt)
         bundle = work / 'inventory.zip'
         with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED) as output_archive:
@@ -432,6 +448,8 @@ def main():
         print(f'Whale Deck inventory failed: {error}.', file=sys.stderr)
         if args.host_exit_codes and isinstance(error, GrypeDatabaseFailure):
             return error.exit_status
+        if args.host_exit_codes and isinstance(error, InvalidExceptionPolicy):
+            return EXCEPTION_POLICY_INVALID_EXIT
         return 1
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.TimeoutExpired):
         print('Whale Deck inventory failed: unreadable input, invalid image metadata, or incomplete scanner output.',

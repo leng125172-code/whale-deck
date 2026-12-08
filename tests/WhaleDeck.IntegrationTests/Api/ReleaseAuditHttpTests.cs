@@ -40,6 +40,7 @@ public sealed class ReleaseAuditHttpTests
     private const string CookieScheme = CookieAuthenticationDefaults.AuthenticationScheme;
     private static readonly string[] ExampleFixVersions = ["2.0"];
     private static readonly DateTimeOffset ExampleScanTime = new(2026, 12, 8, 6, 22, 43, TimeSpan.Zero);
+    private static readonly string ExamplePolicySha256 = new('a', 64);
 
     [Fact]
     public async Task AdministratorCanReadAndDownloadPublishedReportWithAudit()
@@ -127,7 +128,10 @@ public sealed class ReleaseAuditHttpTests
         var detail = await admin.GetFromJsonAsync<ReleaseAuditDetail>($"{Route}/{digest}");
         Assert.Equal(digest, Assert.IsType<ReleaseAuditDetail>(detail).Report.ReportSha256);
         if (fixture is null)
+        {
             Assert.Equal(new ReleaseAuditFindings(ExampleScanTime, 1, 1, 0, 1), detail.Findings);
+            Assert.Equal(ExamplePolicySha256, detail.Report.ExceptionPolicySha256);
+        }
         else
             Assert.True(detail.Findings is { Matches: > 0 });
 
@@ -156,6 +160,7 @@ public sealed class ReleaseAuditHttpTests
             using var json = JsonDocument.Parse(Assert.IsType<string>(recorded.DetailJson));
             Assert.Equal(archive.LongLength, json.RootElement.GetProperty("sizeBytes").GetInt64());
             Assert.Equal(detail.Report.ReleaseSha256, json.RootElement.GetProperty("releaseSha256").GetString());
+            Assert.Equal(detail.Report.ExceptionPolicySha256, json.RootElement.GetProperty("exceptionPolicySha256").GetString());
             var job = await VerifyScanSubmissionAsync(database, server, member, admin, detail.Report.ReleaseSha256);
             await VerifyScanDispatchAsync(database, identity, job, detail.Report.ReleaseSha256, digest);
         }
@@ -392,7 +397,8 @@ public sealed class ReleaseAuditHttpTests
                 name = "grype",
                 version = "0.122.1",
                 database = new { built = "2026-12-08T06:21:43Z" },
-                remediationSha256 = Convert.ToHexStringLower(SHA256.HashData(remediation))
+                remediationSha256 = Convert.ToHexStringLower(SHA256.HashData(remediation)),
+                exceptionPolicySha256 = ExamplePolicySha256
             };
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))

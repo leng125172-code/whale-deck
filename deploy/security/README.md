@@ -69,8 +69,9 @@ The host installer provides a separate systemd service for scanning. Prepare the
 | Pinned Syft Linux archive | `syft.tar.gz` |
 | Pinned Grype Linux archive | `grype.tar.gz` |
 | Prepared Grype database | `grype-db/6/vulnerability.db` and `grype-db/6/import.json` |
+| Optional approved exception policy | `exceptions/<release SHA-256>.json` |
 
-Use root ownership and the `whaledeck-release-scan` group, mode `0750` for input directories and `0640` for files. Copy each release archive to a temporary file in the releases directory, verify its SHA-256, and rename it to the digest-based name after the copy finishes. Refresh the database or scanner archives between scans. If automatic policy is needed for findings, the offline CLI above also accepts the exception file.
+Use root ownership and the `whaledeck-release-scan` group, mode `0750` for release and scanner input directories and `0640` for their files. Copy each release archive to a temporary file in the releases directory, verify its SHA-256, and rename it to the digest-based name after the copy finishes. Refresh the database or scanner archives between scans. The exception policy uses the JSON format above and can be installed as a `root:root` file with mode `0600`. The scanner snapshots the file when the host starts the job. The report and download audit carry the policy's SHA-256. Expired rules leave their findings open while keeping the recorded exception and fix versions.
 
 Enter the verified archive digest and select **扫描发布包**. The existing task page follows the job and offers cancellation. A terminal failure can be retried as a new job for the same release digest. The service uses a dedicated account, a private network namespace and a single scan slot. It checks scanner and release digests and requires scratch space of at least four times the archive size plus the database size and 1 GiB. Grype uses a private copy of the prepared database. A successful scan publishes its ZIP by report digest to the administrator catalog and records the result with the job. The job's **下载扫描报告** link returns the published ZIP through the audited download endpoint.
 

@@ -81,7 +81,8 @@ public sealed class ReleaseAuditScanRpcTests
     [Theory]
     [InlineData("RELEASE_SCAN_DATABASE_INVALID")]
     [InlineData("RELEASE_SCAN_DATABASE_STALE")]
-    public void DatabaseFailureRetainsItsSpecificCodeWithoutAReport(string code)
+    [InlineData("RELEASE_SCAN_EXCEPTION_INVALID")]
+    public void ScanInputFailureRetainsItsSpecificCodeWithoutAReport(string code)
     {
         var request = Request();
         var input = new JsonObject

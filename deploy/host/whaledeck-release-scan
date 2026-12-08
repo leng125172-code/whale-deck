@@ -15,9 +15,12 @@ digest=$(<"$state/requests/$operation")
 mkdir -p "$work/grype-db/6"
 cp --reflink=auto --sparse=auto -- "$input/grype-db/6/"{vulnerability.db,import.json} "$work/grype-db/6/"
 
+exception_arguments=()
+policy="$state/requests/$operation.exceptions.json"
+if [[ -e $policy ]]; then exception_arguments=(--exceptions "$policy"); fi
 /usr/bin/python3 -I /opt/whaledeck-release-scan/deploy/security/release-sbom.py \
   "$input/releases/$digest.tar" --release-sha256 "$digest" \
   --syft-archive "$input/syft.tar.gz" --grype-archive "$input/grype.tar.gz" \
-  --grype-db "$work/grype-db" --host-exit-codes --output "$work/.report-pending.zip"
+  --grype-db "$work/grype-db" "${exception_arguments[@]}" --host-exit-codes --output "$work/.report-pending.zip"
 mv --no-clobber -T -- "$work/.report-pending.zip" "$work/report.zip"
 [[ ! -e $work/.report-pending.zip ]]

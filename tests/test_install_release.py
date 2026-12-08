@@ -602,13 +602,17 @@ class ReleaseImageInventory(unittest.TestCase):
                     'packageUrl': 'pkg:npm/fixture@1.0', 'expires': '2026-12-08', 'reason': 'QA exception'}
         path = self.root / 'exceptions.json'
         path.write_text(json.dumps({'exceptions': [approved]}), encoding='utf-8')
-        exceptions = self.inventory['read_exceptions'](path)
+        exceptions, policy = self.inventory['read_exceptions'](path)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), policy)
         report = self.inventory['remediation_findings']
         self.assertEqual('exception', report(target, [match], exceptions, date(2026, 12, 8))[0]['status'])
         expired = report(target, [match], exceptions, date(2026, 12, 9))[0]
         self.assertEqual(('open', ['2.0'], approved), (expired['status'], expired['fixedIn'], expired['exception']))
         another = {**target, 'manifestDigest': 'sha256:' + '2' * 64}
         self.assertEqual('open', report(another, [match], exceptions, date(2026, 12, 8))[0]['status'])
+        path.write_text(json.dumps({'exceptions': [approved, approved]}), encoding='utf-8')
+        with self.assertRaises(self.inventory['InvalidExceptionPolicy']):
+            self.inventory['read_exceptions'](path)
 
 
 if __name__ == '__main__':

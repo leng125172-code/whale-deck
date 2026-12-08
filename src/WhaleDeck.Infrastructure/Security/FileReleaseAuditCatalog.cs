@@ -175,7 +175,7 @@ public sealed class FileReleaseAuditCatalog(string directory, uint trustedOwner)
                 throw new InvalidDataException();
             images.Add(new ReleaseAuditImage(role, manifest, packages));
         }
-        string? scanVersion = null, remediation = null;
+        string? scanVersion = null, remediation = null, exceptionPolicy = null;
         DateTimeOffset? dbBuilt = null;
         if (data.TryGetProperty("scanner", out var scanner))
         {
@@ -183,9 +183,11 @@ public sealed class FileReleaseAuditCatalog(string directory, uint trustedOwner)
             scanVersion = Version(scanner);
             dbBuilt = scanner.GetProperty("database").GetProperty("built").GetDateTimeOffset();
             remediation = Hex(scanner, "remediationSha256", 64);
+            if (scanner.TryGetProperty("exceptionPolicySha256", out _))
+                exceptionPolicy = Hex(scanner, "exceptionPolicySha256", 64);
         }
         return (new ReleaseAuditSummary(digest, Hex(data, "releaseSha256", 64), Hex(data, "sourceRevision", 40),
-            Hex(data, "databaseRevision", 40), architecture, version, scanVersion, dbBuilt, length, images), remediation);
+            Hex(data, "databaseRevision", 40), architecture, version, scanVersion, dbBuilt, length, images, exceptionPolicy), remediation);
     }
 
     private static ReleaseAuditFindings ReadFindings(ZipArchive zip, string digest, IReadOnlyList<ReleaseAuditImage> images)

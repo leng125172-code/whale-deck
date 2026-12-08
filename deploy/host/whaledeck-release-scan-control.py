@@ -28,6 +28,7 @@ SHA = re.compile(r'[a-f0-9]{64}\Z')
 FINAL = ('Succeeded', 'Failed', 'Canceled')
 GIB = 1024 ** 3
 REPORT_LIMIT = 256 * 1024 ** 2
+EXCEPTION_LIMIT = 1024 ** 2
 RENAME_NOREPLACE = 1
 
 
@@ -154,6 +155,7 @@ class Control:
             require(shutil.rmtree.avoids_symlink_attacks, 'RELEASE_SCAN_CLEANUP_UNAVAILABLE')
             shutil.rmtree(work)
         (self.state / 'requests' / job).unlink(missing_ok=True)
+        (self.state / 'requests' / (job + '.exceptions.json')).unlink(missing_ok=True)
         sync_directory(self.state / 'requests')
         sync_directory(self.state / 'work')
 
@@ -221,9 +223,24 @@ class Control:
             return self.finish(job, digest, 'Canceled', 'RELEASE_SCAN_CANCELED')
         code = 'RELEASE_SCAN_EXECUTION_FAILED' if active == 'failed' else 'RELEASE_SCAN_INTERRUPTED'
         if active == 'failed' and status.get('Result') == 'exit-code' and status.get('ExecMainCode') == '1':
-            code = {'3': 'RELEASE_SCAN_DATABASE_INVALID', '4': 'RELEASE_SCAN_DATABASE_STALE'}.get(
+            code = {'3': 'RELEASE_SCAN_DATABASE_INVALID', '4': 'RELEASE_SCAN_DATABASE_STALE',
+                    '5': 'RELEASE_SCAN_EXCEPTION_INVALID'}.get(
                 status.get('ExecMainStatus'), code)
         return self.finish(job, digest, 'Failed', code)
+
+    def approved_exceptions(self, digest):
+        directory = self.inputs / 'exceptions'
+        sealed_directory(directory)
+        try:
+            with regular_file(directory / (digest + '.json'), 0) as (source, before):
+                require(0 < before.st_size <= EXCEPTION_LIMIT, 'RELEASE_SCAN_EXCEPTION_INVALID')
+                content = source.read(EXCEPTION_LIMIT + 1)
+                after = os.fstat(source.fileno())
+                require(len(content) == before.st_size and before.st_ctime_ns == after.st_ctime_ns,
+                        'RELEASE_SCAN_EXCEPTION_INVALID')
+                return content.decode('utf-8')
+        except FileNotFoundError:
+            return None
 
     def start(self, job, digest):
         current = self.active()
@@ -249,6 +266,10 @@ class Control:
             return self.record(job, digest, 'Failed', 'RELEASE_SCAN_INPUT_INVALID')
         if shutil.disk_usage(self.state / 'work').free < 4 * media.st_size + db.st_size + GIB:
             return self.record(job, digest, 'Failed', 'RELEASE_SCAN_SPACE_INSUFFICIENT')
+        try:
+            exceptions = self.approved_exceptions(digest)
+        except (ScanError, OSError, UnicodeDecodeError):
+            return self.record(job, digest, 'Failed', 'RELEASE_SCAN_EXCEPTION_INVALID')
         work = self.state / 'work' / job
         # A crash before reserving the slot can leave an unused job directory.
         # No service can start until both the record and the reservation exist.
@@ -257,6 +278,9 @@ class Control:
         work.mkdir(mode=0o700)
         os.chown(work, self.scan_uid, self.scan_gid)
         atomic_write(self.state / 'requests' / job, digest, group=self.scan_gid, mode=0o640)
+        if exceptions is not None:
+            atomic_write(self.state / 'requests' / (job + '.exceptions.json'),
+                         exceptions, group=self.scan_gid, mode=0o640)
         data = self.record(job, digest, 'Running', 'RELEASE_SCAN_RUNNING')
         atomic_write(self.state / 'active', job)
         systemctl('start', '--no-block', self.unit(job))

@@ -23,6 +23,7 @@ interface AuditReport {
   scannerVersion: string | null
   databaseBuiltAt: string | null
   sizeBytes: number
+  exceptionPolicySha256?: string | null
   images: ReportImage[]
 }
 
@@ -260,6 +261,12 @@ onUnmounted(() => {
           <dd>
             Grype {{ detail.report.scannerVersion }} ·
             {{ formatDate(detail.report.databaseBuiltAt) }}
+          </dd>
+        </template>
+        <template v-if="detail.report.exceptionPolicySha256">
+          <dt>例外规则 SHA-256</dt>
+          <dd>
+            <code>{{ detail.report.exceptionPolicySha256 }}</code>
           </dd>
         </template>
         <template v-if="detail.findings">

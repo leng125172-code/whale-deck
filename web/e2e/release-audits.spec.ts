@@ -15,6 +15,7 @@ const report = {
   scannerVersion: '0.122.1',
   databaseBuiltAt: '2026-12-08T06:21:43Z',
   sizeBytes: 153600,
+  exceptionPolicySha256: 'f'.repeat(64),
   images: [{ target: 'app-api', manifestDigest: `sha256:${'e'.repeat(64)}`, packages: 154 }],
 }
 
@@ -93,6 +94,7 @@ test('the mobile administrator can inspect a report and a refusal clears it', as
     .toBe(true)
   await page.getByRole('button', { name: '查看', exact: true }).click()
   await expect(page.getByText('5 条 · 3 条待处理 · 2 条例外 · 4 条含修复版本')).toBeVisible()
+  await expect(page.getByText(report.exceptionPolicySha256, { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: '下载 ZIP' })).toHaveAttribute(
     'href',
     `/api/v1/security/release-audits/${reportSha256}/download`,

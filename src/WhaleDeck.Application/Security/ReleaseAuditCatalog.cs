@@ -12,7 +12,8 @@ public sealed record ReleaseAuditSummary(
     string? ScannerVersion,
     DateTimeOffset? DatabaseBuiltAt,
     long SizeBytes,
-    IReadOnlyList<ReleaseAuditImage> Images);
+    IReadOnlyList<ReleaseAuditImage> Images,
+    string? ExceptionPolicySha256 = null);
 
 public sealed record ReleaseAuditList(IReadOnlyList<ReleaseAuditSummary> Reports, int UnavailableReports);
 

@@ -22,7 +22,8 @@ public sealed class ReleaseAuditReadAudit(PlatformDbContext db, TimeProvider clo
             {
                 releaseSha256 = report.ReleaseSha256,
                 sourceRevision = report.SourceRevision,
-                sizeBytes = report.SizeBytes
+                sizeBytes = report.SizeBytes,
+                exceptionPolicySha256 = report.ExceptionPolicySha256
             }),
             OccurredAtUtc = clock.GetUtcNow()
         });

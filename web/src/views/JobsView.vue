@@ -177,6 +177,8 @@ const releaseScanFailure = computed(() => {
       return '漏洞库已超过五天。更新宿主机暂存的漏洞库后重试。'
     case 'RELEASE_SCAN_DATABASE_INVALID':
       return '无法验证暂存的漏洞库。检查其来源和格式后重试。'
+    case 'RELEASE_SCAN_EXCEPTION_INVALID':
+      return '发布包的漏洞例外规则无效。检查暂存的规则后重试。'
     default:
       return ''
   }
