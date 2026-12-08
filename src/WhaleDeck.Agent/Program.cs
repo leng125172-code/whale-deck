@@ -38,6 +38,11 @@ builder.Services.AddGrpc(options =>
         options.MaxReceiveMessageSize = DevelopmentRetirementBinding.MaximumRequestBytes;
         options.MaxSendMessageSize = DevelopmentRetirementBinding.MaximumReceiptBytes;
     })
+    .AddServiceOptions<ReleaseAuditScanGrpcService>(options =>
+    {
+        options.MaxReceiveMessageSize = ReleaseAuditScanBinding.MaximumWireBytes;
+        options.MaxSendMessageSize = ReleaseAuditScanBinding.MaximumWireBytes;
+    })
     .AddServiceOptions<DevelopmentArchiveGrpcService>(options =>
     {
         options.MaxReceiveMessageSize = DevelopmentArchiveBinding.MaximumRequestBytes;
@@ -78,6 +83,7 @@ app.MapGrpcService<AgentGrpcService>();
 app.MapGrpcService<DevelopmentStorageGrpcService>();
 app.MapGrpcService<DevelopmentLifecycleGrpcService>();
 app.MapGrpcService<DevelopmentArchiveGrpcService>();
+app.MapGrpcService<ReleaseAuditScanGrpcService>();
 app.MapGrpcService<DevelopmentRetirementGrpcService>();
 app.MapGrpcService<DevelopmentRunnerGrpcService>();
 app.MapGrpcService<DevelopmentSourceGrpcService>();

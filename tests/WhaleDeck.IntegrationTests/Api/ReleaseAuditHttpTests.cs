@@ -8,8 +8,10 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Grpc.Core;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -18,12 +20,15 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using WhaleDeck.Api.Controllers;
+using WhaleDeck.Api.Middleware;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Security;
+using WhaleDeck.Application.Services;
 using WhaleDeck.Infrastructure.Persistence;
 using WhaleDeck.Infrastructure.Security;
 
@@ -68,6 +73,8 @@ public sealed class ReleaseAuditHttpTests
             builder.Services.AddDbContext<PlatformDbContext>(options => options.UseNpgsql(connection));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<IReleaseAuditReadAudit, ReleaseAuditReadAudit>();
+            builder.Services.AddScoped<IJobRepository, JobRepository>();
+            builder.Services.AddScoped<OperationService>();
         }
         builder.Services.AddSingleton<IIdentityDirectory>(identity);
         builder.Services.AddScoped<IAuthorizationHandler, AdministratorAuthorizationHandler>();
@@ -80,10 +87,17 @@ public sealed class ReleaseAuditHttpTests
         });
         builder.Services.AddAuthorization(options => options.AddPolicy("Administrator",
             policy => policy.RequireAuthenticatedUser().AddRequirements(new AdministratorRequirement())));
-        builder.Services.AddControllers().AddApplicationPart(typeof(ReleaseAuditsController).Assembly);
+        builder.Services.AddAntiforgery(options => options.HeaderName = "X-XSRF-TOKEN");
+        builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()))
+            .AddApplicationPart(typeof(ReleaseAuditsController).Assembly);
         await using var app = builder.Build();
+        app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
         app.UseAuthentication();
+        app.Use(SameOriginWriteProtection.InvokeAsync);
         app.UseAuthorization();
+        app.UseAntiforgery();
+        app.MapGet("/test/csrf", (IAntiforgery antiforgery, Microsoft.AspNetCore.Http.HttpContext context) =>
+            antiforgery.GetAndStoreTokens(context).RequestToken).RequireAuthorization();
         app.MapControllers();
         await using var scope = app.Services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetService<PlatformDbContext>();
@@ -142,12 +156,157 @@ public sealed class ReleaseAuditHttpTests
             using var json = JsonDocument.Parse(Assert.IsType<string>(recorded.DetailJson));
             Assert.Equal(archive.LongLength, json.RootElement.GetProperty("sizeBytes").GetInt64());
             Assert.Equal(detail.Report.ReleaseSha256, json.RootElement.GetProperty("releaseSha256").GetString());
+            var job = await VerifyScanSubmissionAsync(database, server, member, admin, detail.Report.ReleaseSha256);
+            await VerifyScanDispatchAsync(database, identity, job, detail.Report.ReleaseSha256, digest);
         }
         identity.Revoked = true;
         using (var response = await admin.GetAsync(download))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         if (database is null) Assert.Single(audit.Events);
-        else Assert.Equal(1, await database.AuditEvents.CountAsync());
+        else Assert.Equal(6, await database.AuditEvents.CountAsync());
+    }
+
+    private static async Task<JobDto> VerifyScanSubmissionAsync(
+        PlatformDbContext database, Uri server, HttpClient member, HttpClient admin, string digest)
+    {
+        var key = Guid.NewGuid().ToString("N");
+        var token = await admin.GetStringAsync("/test/csrf");
+        var origin = server.GetLeftPart(UriPartial.Authority);
+
+        async Task<HttpResponseMessage> SubmitAsync(HttpClient client, string value, string site, string? csrf)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{Route}/scans")
+            {
+                Content = JsonContent.Create(new { releaseSha256 = value, idempotencyKey = key })
+            };
+            request.Headers.Add("Origin", site);
+            if (csrf is not null) request.Headers.Add("X-XSRF-TOKEN", csrf);
+            return await client.SendAsync(request);
+        }
+
+        using (var response = await SubmitAsync(member, digest, origin, token))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using (var response = await SubmitAsync(admin, digest, "https://outside.example", token))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using (var response = await SubmitAsync(admin, digest, origin, null))
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using (var response = await SubmitAsync(admin, "../release.tar", origin, token))
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.False(await database.OperationJobs.AnyAsync());
+
+        using var first = await SubmitAsync(admin, digest, origin, token);
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        var job = Assert.IsType<JobDto>(await first.Content.ReadFromJsonAsync<JobDto>());
+        Assert.Equal(ReleaseAuditScan.JobType, job.JobType);
+        Assert.Equal("Queued", job.State);
+        Assert.EndsWith($"/api/v1/jobs/{job.Id:D}", first.Headers.Location?.ToString());
+        using var replay = await SubmitAsync(admin, digest, origin, token);
+        Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
+        Assert.Equal(job.Id, (await replay.Content.ReadFromJsonAsync<JobDto>())?.Id);
+        var different = (digest[0] == '0' ? "1" : "0") + digest[1..];
+        using var conflict = await SubmitAsync(admin, different, origin, token);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        var stored = await database.OperationJobs.AsNoTracking().SingleAsync();
+        Assert.Equal(job.Id, stored.Id);
+        Assert.Equal(digest, ReleaseAuditScan.ReadDigest(stored.RequestJson));
+        Assert.Equal("OperationRequested", (await database.OutboxMessages.SingleAsync()).MessageType);
+        Assert.Equal("JOB_ACCEPTED", (await database.OperationJobEvents.SingleAsync()).MessageCode);
+        var audit = await database.AuditEvents.SingleAsync(item => item.JobId == job.Id);
+        Assert.Equal((ReleaseAuditScan.JobType, "Accepted", digest), (audit.Action, audit.Result, audit.TargetId));
+        return job;
+    }
+
+    private static async Task VerifyScanDispatchAsync(
+        PlatformDbContext database, DirectoryIdentity identity, JobDto job, string digest, string report)
+    {
+        var gateway = new ScanGateway(job.Id, digest, report);
+        var leases = new ResourceLeaseManager(database);
+        database.ChangeTracker.Clear();
+        await Worker.Worker.DispatchOutbox(database, null!, gateway, null!, identity, null!, leases,
+            "before-restart", NullLogger.Instance, default);
+        var dispatched = await database.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == job.Id);
+        Assert.Equal(job.Id, dispatched.AgentOperationId);
+        Assert.Null(dispatched.CompletedAtUtc);
+        Assert.NotNull((await database.OutboxMessages.AsNoTracking().SingleAsync()).LastErrorCode);
+        Assert.Equal(1, gateway.Starts);
+
+        // Move the lease clock beyond the previous worker's deadline.
+        await database.ResourceOperationLeases.ExecuteUpdateAsync(
+            update => update.SetProperty(lease => lease.LeaseExpiresAtUtc, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        database.ChangeTracker.Clear();
+        await Worker.Worker.ReconcileAgentOperations(database, null!, gateway, leases, "after-restart", default);
+        var completed = await database.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == job.Id);
+        Assert.Equal("Succeeded", completed.State);
+        Assert.Equal(1, gateway.Starts);
+        Assert.Equal(1, gateway.Observations);
+        using var result = JsonDocument.Parse(Assert.IsType<string>(completed.ResultJson));
+        Assert.Equal(report, result.RootElement.GetProperty("reportSha256").GetString());
+        Assert.False(await database.ResourceOperationLeases.AnyAsync());
+        Assert.Equal(1, await database.AuditEvents.CountAsync(item => item.JobId == job.Id && item.Result == "Succeeded"));
+
+        var operations = new OperationService(new JobRepository(database));
+        var next = await operations.EnqueueReleaseAuditScanAsync("administrator", "test", digest, Guid.NewGuid().ToString("N"), default);
+        gateway = new ScanGateway(next.Id, digest, report);
+        database.ChangeTracker.Clear();
+        await Worker.Worker.DispatchOutbox(database, null!, gateway, null!, identity, null!, leases, "after-restart", NullLogger.Instance, default);
+        await operations.CancelAsync(next.Id, "administrator", default);
+        database.ChangeTracker.Clear();
+        await Worker.Worker.DispatchOutbox(database, null!, gateway, null!, identity, null!, leases, "after-restart", NullLogger.Instance, default);
+        var canceled = await database.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == next.Id);
+        Assert.Equal("Canceled", canceled.State);
+        Assert.Equal(next.Id, canceled.AgentOperationId);
+        Assert.Equal(1, gateway.Starts);
+        Assert.Equal(1, gateway.Cancellations);
+        Assert.Null(canceled.ResultJson);
+        Assert.False(await database.ResourceOperationLeases.AnyAsync());
+        Assert.Equal(1, await database.AuditEvents.CountAsync(item => item.JobId == next.Id && item.Result == "Canceled"));
+
+        var retry = new JobRetryService(new JobRepository(database), null!, operations);
+        var plan = await retry.PlanAsync(next.Id, null, default);
+        Assert.Null(plan.Plan);
+        Assert.Equal(digest, plan.Context.ResourceId);
+        var replacement = await retry.RetryAsync(next.Id, "administrator", "test", Guid.NewGuid().ToString("N"),
+            null, null, true, default);
+        Assert.NotEqual(next.Id, replacement.Id);
+        var queued = await database.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == replacement.Id);
+        Assert.Equal("Queued", queued.State);
+        Assert.Equal(digest, ReleaseAuditScan.ReadDigest(queued.RequestJson));
+        Assert.Equal("Canceled", (await database.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == next.Id)).State);
+    }
+
+    // Inject a transport failure after the host accepts Start. The real detached
+    // process and exact cancellation are exercised separately in the offline VM.
+    private sealed class ScanGateway(Guid expectedJob, string digest, string report) : IReleaseAuditScanGateway
+    {
+        public int Starts { get; private set; }
+        public int Observations { get; private set; }
+        public int Cancellations { get; private set; }
+
+        public Task<AgentOperationDto> StartAsync(Guid jobId, string releaseSha256, CancellationToken cancellationToken)
+        {
+            AssertBinding(jobId, releaseSha256);
+            Starts++;
+            throw new RpcException(new Status(StatusCode.Unavailable, "test lost Start reply"));
+        }
+
+        public Task<AgentOperationDto> ObserveAsync(Guid jobId, string releaseSha256, CancellationToken cancellationToken)
+        {
+            AssertBinding(jobId, releaseSha256);
+            Observations++;
+            return Task.FromResult(new AgentOperationDto(jobId.ToString("D"), "Succeeded", "Completed", 100,
+                null, JsonSerializer.Serialize(new { releaseSha256, reportSha256 = report })));
+        }
+
+        public Task<AgentOperationDto> CancelAsync(Guid jobId, string releaseSha256, CancellationToken cancellationToken)
+        {
+            AssertBinding(jobId, releaseSha256);
+            Cancellations++;
+            return Task.FromResult(new AgentOperationDto(jobId.ToString("D"), "Canceled", "Canceled", 0, null));
+        }
+
+        private void AssertBinding(Guid jobId, string releaseSha256) =>
+            Assert.Equal((expectedJob, digest), (jobId, releaseSha256));
     }
 
     [Fact]

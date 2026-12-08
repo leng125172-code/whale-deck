@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Security;
 using WhaleDeck.Application.Services;
 using WhaleDeck.Domain.Entities;
 using WhaleDeck.Infrastructure.Persistence;
@@ -58,6 +60,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
         var agent = scope.ServiceProvider.GetRequiredService<IAgentGateway>();
+        var releaseScans = scope.ServiceProvider.GetRequiredService<IReleaseAuditScanGateway>();
         var secrets = scope.ServiceProvider.GetRequiredService<IOneTimeSecretStore>();
         var identityDirectory = scope.ServiceProvider.GetRequiredService<IIdentityDirectory>();
         var identity = scope.ServiceProvider.GetRequiredService<IIdentityManager>();
@@ -74,8 +77,8 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         await SyncDockerEvents(db, agent, cancellationToken);
         await DispatchScheduledTasks(db, agent, cancellationToken);
         await DispatchBackupPolicies(db, cancellationToken);
-        await DispatchOutbox(db, agent, secrets, identityDirectory, identity, leases, _workerInstanceId, logger, cancellationToken);
-        await ReconcileAgentOperations(db, agent, leases, _workerInstanceId, cancellationToken);
+        await DispatchOutbox(db, agent, releaseScans, secrets, identityDirectory, identity, leases, _workerInstanceId, logger, cancellationToken);
+        await ReconcileAgentOperations(db, agent, releaseScans, leases, _workerInstanceId, cancellationToken);
         await ApplyRollups(db, cancellationToken);
         await BackupCapacityAlerts.EvaluateAsync(db, agent, cancellationToken);
 
@@ -398,9 +401,10 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static async Task DispatchOutbox(
+    internal static async Task DispatchOutbox(
         PlatformDbContext db,
         IAgentGateway agent,
+        IReleaseAuditScanGateway releaseScans,
         IOneTimeSecretStore secrets,
         IIdentityDirectory identityDirectory,
         IIdentityManager identity,
@@ -435,6 +439,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
             .OrderBy(item => item.OccurredAtUtc).Take(10).ToArrayAsync(cancellationToken);
         foreach (var message in messages)
         {
+            OperationJob? scanJob = null;
             try
             {
                 if (message.MessageType == "OperationRequested")
@@ -442,6 +447,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     using var payload = JsonDocument.Parse(message.PayloadJson);
                     var jobId = payload.RootElement.GetProperty("jobId").GetGuid();
                     var job = await db.OperationJobs.SingleAsync(item => item.Id == jobId, cancellationToken);
+                    if (job.JobType == ReleaseAuditScan.JobType) scanJob = job;
                     if (job.CompletedAtUtc is not null)
                     {
                         message.ProcessedAtUtc = DateTimeOffset.UtcNow;
@@ -450,10 +456,18 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     }
                     if (!await HasDispatchPermissionAsync(identityDirectory, job.ActorSubject, cancellationToken))
                     {
-                        await RevokeQueuedJobsAsync(db, job, cancellationToken);
-                        message.ProcessedAtUtc = DateTimeOffset.UtcNow;
-                        await db.SaveChangesAsync(cancellationToken);
-                        continue;
+                        if (scanJob?.AgentOperationId is not null)
+                        {
+                            if (job.CancelRequestedAtUtc is null)
+                                await RevokeQueuedJobsAsync(db, job, cancellationToken, confirmHostCancellation: true);
+                        }
+                        else
+                        {
+                            await RevokeQueuedJobsAsync(db, job, cancellationToken);
+                            message.ProcessedAtUtc = DateTimeOffset.UtcNow;
+                            await db.SaveChangesAsync(cancellationToken);
+                            continue;
+                        }
                     }
                     var lockKey = GetResourceLockKey(job);
                     if (!await leases.TryAcquireAsync(lockKey, job.Id, workerInstanceId, cancellationToken))
@@ -465,7 +479,8 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     if (job.CancelRequestedAtUtc is not null)
                     {
                         if (job.AgentOperationId is { } activeId)
-                            await ApplyAgentState(db, job, await agent.CancelOperationAsync(activeId.ToString("D"), cancellationToken), cancellationToken);
+                            await ApplyAgentState(db, job, await CancelAgentOperationAsync(agent, releaseScans, job, activeId, cancellationToken),
+                                cancellationToken);
                         else
                             await Complete(db, job, "Canceled", "Canceled", null, cancellationToken);
                     }
@@ -515,9 +530,8 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                         job.State = "Running";
                         job.Phase = "DispatchingToAgent";
                         job.StartedAtUtc ??= DateTimeOffset.UtcNow;
-                        // A reply can be lost or SaveChanges can conflict with a concurrent
-                        // cancellation. Keep the original backup handle BEFORE sending RPC.
-                        if (job.JobType is "applications.backup" or "applications.verify-backup" or "applications.cleanup-backups")
+                        // Persist the exact handle before an RPC can reach a durable host operation.
+                        if (scanJob is not null || job.JobType is "applications.backup" or "applications.verify-backup" or "applications.cleanup-backups")
                             job.AgentOperationId = job.Id;
                         job.Version++;
                         await db.SaveChangesAsync(cancellationToken);
@@ -528,7 +542,9 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                         }
                         else
                         {
-                            var operation = await agent.ExecuteAsync(split[0], split[1], resourceId, parameters, planHash, job.Id, job.IdempotencyKey, cancellationToken);
+                            var operation = scanJob is not null
+                                ? await releaseScans.StartAsync(job.Id, ReleaseAuditScan.RequireDigest(resourceId), cancellationToken)
+                                : await agent.ExecuteAsync(split[0], split[1], resourceId, parameters, planHash, job.Id, job.IdempotencyKey, cancellationToken);
                             job.AgentOperationId = Guid.TryParse(operation.OperationId, out var operationId) ? operationId : null;
                             await ApplyAgentState(db, job, operation, cancellationToken);
                         }
@@ -543,6 +559,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     using var payload = JsonDocument.Parse(message.PayloadJson);
                     var jobId = payload.RootElement.GetProperty("jobId").GetGuid();
                     var job = await db.OperationJobs.SingleAsync(item => item.Id == jobId, cancellationToken);
+                    if (job.JobType == ReleaseAuditScan.JobType) scanJob = job;
                     var lockKey = GetResourceLockKey(job);
                     if (!await leases.TryAcquireAsync(lockKey, job.Id, workerInstanceId, cancellationToken))
                     {
@@ -554,7 +571,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     {
                         if (job.AgentOperationId is { } operationId)
                         {
-                            var operation = await agent.CancelOperationAsync(operationId.ToString("D"), cancellationToken);
+                            var operation = await CancelAgentOperationAsync(agent, releaseScans, job, operationId, cancellationToken);
                             await ApplyAgentState(db, job, operation, cancellationToken);
                         }
                         else
@@ -570,10 +587,14 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                 message.ProcessedAtUtc = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(cancellationToken);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                message.Attempts++;
-                var failure = DispatchFailurePolicy.Classify(exception, message.Attempts);
+                if (message.Attempts < int.MaxValue) message.Attempts++;
+                // The detached scan can have started even if the response was lost.
+                // Keep retrying the original binding until the host can prove the outcome.
+                var failure = scanJob?.AgentOperationId is not null
+                    ? new DispatchFailure(false, "RELEASE_SCAN_HOST_UNCONFIRMED", "AwaitingScanHost")
+                    : DispatchFailurePolicy.Classify(exception, message.Attempts);
                 var terminal = failure.Terminal;
                 message.LastErrorCode = failure.ErrorCode;
                 if (terminal)
@@ -589,7 +610,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                 }
                 else
                 {
-                    message.AvailableAtUtc = DateTimeOffset.UtcNow.AddSeconds(Math.Min(300, 5 * Math.Pow(2, message.Attempts)));
+                    message.AvailableAtUtc = DateTimeOffset.UtcNow.AddSeconds(Math.Min(300, 5 * Math.Pow(2, Math.Min(6, message.Attempts))));
                 }
                 await db.SaveChangesAsync(cancellationToken);
                 if (failure.ErrorCode == "IDENTITY_PROVIDER_REJECTED") LogIdentityProviderRejected(logger, message.Id, failure.ErrorCode, null);
@@ -618,7 +639,8 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
     private static async Task RevokeQueuedJobsAsync(
         PlatformDbContext db,
         OperationJob current,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool confirmHostCancellation = false)
     {
         var now = DateTimeOffset.UtcNow;
         var pending = await db.OperationJobs
@@ -641,12 +663,21 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
             TraceId = "worker",
             DetailJson = JsonSerializer.Serialize(new { reason = "administrator-permission-revoked", queuedJobsCanceled = pending.Length })
         });
-        await Complete(db, current, "Canceled", "PermissionRevoked", "PERMISSION_REVOKED", cancellationToken);
+        if (confirmHostCancellation)
+        {
+            current.CancelRequestedAtUtc = now;
+            await Complete(db, current, "Running", "CancellationRequested", "PERMISSION_REVOKED", cancellationToken);
+        }
+        else
+        {
+            await Complete(db, current, "Canceled", "PermissionRevoked", "PERMISSION_REVOKED", cancellationToken);
+        }
     }
 
-    private static async Task ReconcileAgentOperations(
+    internal static async Task ReconcileAgentOperations(
         PlatformDbContext db,
         IAgentGateway agent,
+        IReleaseAuditScanGateway releaseScans,
         ResourceLeaseManager leases,
         string workerInstanceId,
         CancellationToken cancellationToken)
@@ -661,10 +692,23 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         {
             var lockKey = GetResourceLockKey(job);
             if (!await leases.TryAcquireAsync(lockKey, job.Id, workerInstanceId, cancellationToken)) continue;
-            var operationId = job.AgentOperationId!.Value.ToString("D");
-            var operation = job.CancelRequestedAtUtc is not null
-                ? await agent.CancelOperationAsync(operationId, cancellationToken)
-                : await agent.GetOperationAsync(operationId, cancellationToken);
+            var operationId = job.AgentOperationId!.Value;
+            AgentOperationDto operation;
+            try
+            {
+                operation = job.CancelRequestedAtUtc is not null
+                    ? await CancelAgentOperationAsync(agent, releaseScans, job, operationId, cancellationToken)
+                    : job.JobType == ReleaseAuditScan.JobType
+                        ? await releaseScans.ObserveAsync(operationId, ReleaseAuditScan.ReadDigest(job.RequestJson), cancellationToken)
+                        : await agent.GetOperationAsync(operationId.ToString("D"), cancellationToken);
+            }
+            catch (RpcException) when (job.JobType == ReleaseAuditScan.JobType && !cancellationToken.IsCancellationRequested)
+            {
+                // A missing record can mean the durable request hasn't reached Start.
+                // The original outbox entry and lease remain eligible for dispatch.
+                await Complete(db, job, "Running", "AwaitingScanHost", "RELEASE_SCAN_HOST_UNCONFIRMED", cancellationToken);
+                continue;
+            }
             await ApplyAgentState(db, job, operation, cancellationToken);
             if (job.CompletedAtUtc is not null)
             {
@@ -673,9 +717,15 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         }
     }
 
+    private static Task<AgentOperationDto> CancelAgentOperationAsync(
+        IAgentGateway agent, IReleaseAuditScanGateway releaseScans, OperationJob job, Guid operationId, CancellationToken cancellationToken) =>
+        job.JobType == ReleaseAuditScan.JobType
+            ? releaseScans.CancelAsync(operationId, ReleaseAuditScan.ReadDigest(job.RequestJson), cancellationToken)
+            : agent.CancelOperationAsync(operationId.ToString("D"), cancellationToken);
 
     private static string GetResourceLockKey(OperationJob job)
     {
+        if (job.JobType == ReleaseAuditScan.JobType) return ReleaseAuditScan.JobType;
         using var request = JsonDocument.Parse(job.RequestJson);
         var resourceId = request.RootElement.TryGetProperty("resourceId", out var resource) && resource.ValueKind == JsonValueKind.String
             ? resource.GetString()
@@ -702,7 +752,9 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
     {
         var transition = AgentOperationStateMapper.Map(operation);
         if (!string.IsNullOrWhiteSpace(operation.ResultJson)) job.ResultJson = operation.ResultJson;
-        return Complete(db, job, transition.State, transition.Phase, transition.ErrorCode, cancellationToken, transition.ProgressPercent);
+        short? progress = job.JobType == ReleaseAuditScan.JobType && transition.State != "Succeeded"
+            ? null : transition.ProgressPercent;
+        return Complete(db, job, transition.State, transition.Phase, transition.ErrorCode, cancellationToken, progress);
     }
 
     private static async Task Complete(
@@ -726,6 +778,13 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         job.Version++;
         var sequence = await db.OperationJobEvents.Where(item => item.JobId == job.Id).MaxAsync(item => (long?)item.Sequence, cancellationToken) ?? 0;
         db.OperationJobEvents.Add(new OperationJobEvent { JobId = job.Id, Sequence = sequence + 1, State = state, Phase = phase, ProgressPercent = job.ProgressPercent, MessageCode = $"JOB_{state.ToUpperInvariant()}" });
+        if (job.JobType == ReleaseAuditScan.JobType && job.CompletedAtUtc is not null)
+            db.AuditEvents.Add(new AuditEvent
+            {
+                ActorSubject = job.ActorSubject, Action = job.JobType, TargetType = ReleaseAuditScan.Area,
+                TargetId = ReleaseAuditScan.ReadDigest(job.RequestJson), Result = state, JobId = job.Id, TraceId = "worker",
+                DetailJson = state == "Succeeded" ? job.ResultJson ?? "{}" : JsonSerializer.Serialize(new { errorCode })
+            });
         var backup = await db.BackupRecords.SingleOrDefaultAsync(item => item.JobId == job.Id, cancellationToken);
         if (backup is not null && state is "Succeeded" or "Failed" or "Canceled")
         {

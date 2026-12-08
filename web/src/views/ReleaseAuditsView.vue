@@ -2,9 +2,10 @@
 import { onUnmounted, ref, watch } from 'vue'
 import { RefreshRight } from '@element-plus/icons-vue'
 import { ElCard } from 'element-plus'
-import { ApiError, apiRequest, apiUrl } from '@/services/apiClient'
+import { ApiError, apiRequest, apiUrl, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
+import type { Job } from '@/services/contracts'
 
 interface ReportImage {
   target: string
@@ -45,8 +46,59 @@ const detail = ref<AuditDetail | null>(null)
 const loading = ref(false)
 const detailLoading = ref(false)
 const error = ref('')
+const releaseDigest = ref('')
+const scanError = ref('')
+const submitting = ref(false)
+const submittedJob = ref<Job | null>(null)
 let listRequest: AbortController | undefined
 let detailRequest: AbortController | undefined
+let scanRequest: AbortController | undefined
+let scanSubmission: { digest: string; key: string } | undefined
+
+function clearScan() {
+  scanRequest?.abort()
+  releaseDigest.value = ''
+  scanError.value = ''
+  submitting.value = false
+  submittedJob.value = null
+  scanSubmission = undefined
+}
+
+async function submitScan() {
+  const digest = releaseDigest.value.trim()
+  if (submitting.value || !authSession.user.value?.isAdministrator) return
+  if (!/^[a-f0-9]{64}$/.test(digest)) {
+    scanError.value = '请输入 64 位小写十六进制 SHA-256。'
+    return
+  }
+  if (scanSubmission?.digest !== digest) scanSubmission = { digest, key: createIdempotencyKey() }
+  const request = new AbortController()
+  scanRequest = request
+  submitting.value = true
+  scanError.value = ''
+  submittedJob.value = null
+  try {
+    const job = await apiRequest<Job>(`${endpoint}/scans`, {
+      method: 'POST',
+      body: JSON.stringify({ releaseSha256: digest, idempotencyKey: scanSubmission.key }),
+      signal: request.signal,
+    })
+    if (request.signal.aborted) return
+    submittedJob.value = job
+    scanSubmission = undefined
+    releaseDigest.value = ''
+  } catch (reason) {
+    if (request.signal.aborted) return
+    if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+      clearReports()
+      clearScan()
+    }
+    scanError.value =
+      reason instanceof ApiError ? reason.message : '暂未收到任务回执，可以用相同摘要重试。'
+  } finally {
+    if (!request.signal.aborted) submitting.value = false
+  }
+}
 
 function clearReports() {
   listRequest?.abort()
@@ -112,10 +164,18 @@ async function read(report: AuditReport) {
 
 const formatDate = (value: string) => new Date(value).toLocaleString('zh-CN')
 
-watch(() => [authSession.user.value?.subject, authSession.user.value?.isAdministrator], load, {
-  immediate: true,
+watch(
+  () => [authSession.user.value?.subject, authSession.user.value?.isAdministrator],
+  () => {
+    clearScan()
+    void load()
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  clearReports()
+  clearScan()
 })
-onUnmounted(clearReports)
 </script>
 
 <template>
@@ -124,6 +184,22 @@ onUnmounted(clearReports)
       <h2>镜像审计报告</h2>
       <el-button :icon="RefreshRight" :loading="loading" @click="load()">刷新</el-button>
     </header>
+    <el-card v-if="authSession.user.value?.isAdministrator" shadow="never">
+      <el-form class="scan-form" label-position="top" @submit.prevent="submitScan">
+        <el-form-item label="已暂存发布包的 SHA-256" :error="scanError">
+          <el-input
+            v-model="releaseDigest"
+            maxlength="64"
+            :disabled="submitting"
+            spellcheck="false"
+          />
+        </el-form-item>
+        <el-button type="primary" native-type="submit" :loading="submitting">扫描发布包</el-button>
+        <router-link v-if="submittedJob" :to="{ name: 'jobs', query: { jobId: submittedJob.id } }">
+          查看扫描任务
+        </router-link>
+      </el-form>
+    </el-card>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <el-alert
       v-if="unavailable > 0"
@@ -226,6 +302,16 @@ onUnmounted(clearReports)
 .release-audits-header h2,
 .release-audits-header h3 {
   margin: 0;
+}
+.scan-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.scan-form .el-form-item {
+  flex: 1 0 100%;
+  margin-bottom: 12px;
 }
 .release-report-list {
   margin: 0;

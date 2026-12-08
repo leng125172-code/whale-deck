@@ -28,6 +28,8 @@ ProtectSystem=strict
 # fixed-action helper. This mount exception only lets that root helper stage,
 # apply and roll back daemon.json from inside the service sandbox.
 ReadWritePaths=/run/whaledeck /var/lib/whaledeck-agent /data/WhaleDeck/apps /data/DockerData /etc/docker
+# The fixed release scan helper writes the controller receipts and publishes reports.
+ReadWritePaths=/var/lib/whaledeck-release-scan /var/lib/whaledeck-release-audits
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

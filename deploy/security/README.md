@@ -58,3 +58,18 @@ PUBLISH
 ```
 
 Administrators can open **镜像审计报告** from **运行与监控**. The panel shows the newest published reports and verifies the archive digest when opening or downloading one. Downloads record the administrator, report hash, release hash and trace ID before returning the archive. Accepted ZIP files are at most 256 MiB. The scanner runs separately from the panel publication step.
+
+## Queue an offline scan from the administrator panel
+
+The host installer provides a separate systemd service for scanning. Prepare these inputs on the host before opening **镜像审计报告**:
+
+| Input | Location below `/var/lib/whaledeck-release-audit-inputs` |
+| --- | --- |
+| Verified release archive | `releases/<release SHA-256>.tar` |
+| Pinned Syft Linux archive | `syft.tar.gz` |
+| Pinned Grype Linux archive | `grype.tar.gz` |
+| Prepared Grype database | `grype-db/6/vulnerability.db` and `grype-db/6/import.json` |
+
+Use root ownership and the `whaledeck-release-scan` group, mode `0750` for input directories and `0640` for files. Copy each release archive to a temporary file in the releases directory, verify its SHA-256, and rename it to the digest-based name after the copy finishes. Refresh the database or scanner archives between scans. If automatic policy is needed for findings, the offline CLI above also accepts the exception file.
+
+Enter the verified archive digest and select **扫描发布包**. The existing task page follows the job and offers cancellation. A terminal failure can be retried as a new job for the same release digest. The service uses a dedicated account, a private network namespace and a single scan slot. It checks scanner and release digests and requires scratch space of at least four times the archive size plus the database size and 1 GiB. Grype uses a private copy of the prepared database. A successful scan publishes its ZIP by report digest to the administrator catalog and records the result with the job. The job's **下载扫描报告** link returns the published ZIP through the audited download endpoint.

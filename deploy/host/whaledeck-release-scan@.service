@@ -1,0 +1,34 @@
+[Unit]
+Description=Whale Deck offline release audit %i
+
+[Service]
+Type=oneshot
+User=whaledeck-release-scan
+Group=whaledeck-release-scan
+ExecStart=/opt/whaledeck-release-scan/scan %i
+WorkingDirectory=/var/lib/whaledeck-release-scan/work/%i
+Environment=HOME=/var/lib/whaledeck-release-scan/work/%i
+UMask=0077
+TimeoutStartSec=40min
+TimeoutStopSec=15s
+KillMode=control-group
+MemoryMax=3G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=128
+OOMPolicy=stop
+PrivateNetwork=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/whaledeck-release-scan/work/%i
+InaccessiblePaths=-/etc/whaledeck -/run/whaledeck -/run/docker.sock -/var/lib/whaledeck-agent
+InaccessiblePaths=-/data/GitRepos -/var/lib/whaledeck-release-audits

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+
+[[ $# == 1 && $1 =~ ^[a-f0-9]{32}$ ]] || exit 2
+operation=$1
+state=/var/lib/whaledeck-release-scan
+input=/var/lib/whaledeck-release-audit-inputs
+work=$state/work/$operation
+digest=$(<"$state/requests/$operation")
+[[ $digest =~ ^[a-f0-9]{64}$ ]] || exit 2
+# Grype also opens a database lock and SQLite sidecar files. Keep those writes
+# inside this operation's scratch directory alongside the staged database copy.
+mkdir -p "$work/grype-db/6"
+cp --reflink=auto --sparse=auto -- "$input/grype-db/6/"{vulnerability.db,import.json} "$work/grype-db/6/"
+
+exec /usr/bin/python3 -I /opt/whaledeck-release-scan/deploy/security/release-sbom.py \
+  "$input/releases/$digest.tar" --release-sha256 "$digest" \
+  --syft-archive "$input/syft.tar.gz" --grype-archive "$input/grype.tar.gz" \
+  --grype-db "$work/grype-db" --output "$work/report.zip"

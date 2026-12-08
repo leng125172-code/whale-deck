@@ -1,6 +1,7 @@
 using System.Text.Json;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Security;
 using WhaleDeck.Domain.Entities;
 
 namespace WhaleDeck.Application.Services;
@@ -22,8 +23,14 @@ public sealed class OperationService(IJobRepository jobs)
             ["host"] = new(StringComparer.OrdinalIgnoreCase) { "update-check", "update-install", "reboot", "systemd-start", "systemd-stop", "systemd-restart" },
             ["config-repository"] = new(StringComparer.OrdinalIgnoreCase) { "snapshot", "commit-push" },
             ["platform"] = new(StringComparer.OrdinalIgnoreCase) { "diagnose", "plan-update", "apply-update", "rollback", "diagnostic-bundle" },
-            ["identity"] = new(StringComparer.OrdinalIgnoreCase) { "create-user", "update-user", "disable-user", "create-sso", "update-sso" }
+            ["identity"] = new(StringComparer.OrdinalIgnoreCase) { "create-user", "update-user", "disable-user", "create-sso", "update-sso" },
+            [ReleaseAuditScan.Area] = new(StringComparer.OrdinalIgnoreCase) { ReleaseAuditScan.Action }
         };
+
+    public Task<JobDto> EnqueueReleaseAuditScanAsync(string actorSubject, string traceId, string releaseSha256,
+        string idempotencyKey, CancellationToken cancellationToken) =>
+        EnqueueAsync(actorSubject, traceId, new OperationCommand(
+            ReleaseAuditScan.Area, ReleaseAuditScan.Action, releaseSha256, idempotencyKey, "{}", null, false), cancellationToken);
 
     public async Task<JobDto> EnqueueAsync(string actorSubject, string traceId, OperationCommand command, CancellationToken cancellationToken)
     {
@@ -43,6 +50,15 @@ public sealed class OperationService(IJobRepository jobs)
         if (string.IsNullOrWhiteSpace(command.IdempotencyKey) || command.IdempotencyKey.Length > 128)
         {
             throw new ArgumentException("A valid idempotency key is required.");
+        }
+        if (command.Area == ReleaseAuditScan.Area)
+        {
+            var digest = ReleaseAuditScan.RequireDigest(command.ResourceId);
+            command = command with { RequestJson = JsonSerializer.Serialize(new
+            {
+                resourceId = digest, parameters = new Dictionary<string, string>(), planHash = (string?)null,
+                retriedFromJobId = command.RetriedFromJobId
+            }) };
         }
         RejectSensitiveParameters(command.RequestJson);
 

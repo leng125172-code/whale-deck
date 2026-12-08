@@ -154,6 +154,22 @@ const diagnosticBundleId = computed(() => {
     return ''
   }
 })
+const releaseScanReport = computed(() => {
+  if (
+    selected.value?.jobType !== 'release-audit.scan' ||
+    selected.value.state !== 'Succeeded' ||
+    !selected.value.resultJson
+  )
+    return ''
+  try {
+    const result = JSON.parse(selected.value.resultJson) as { reportSha256?: unknown }
+    return typeof result.reportSha256 === 'string' && /^[a-f0-9]{64}$/.test(result.reportSha256)
+      ? result.reportSha256
+      : ''
+  } catch {
+    return ''
+  }
+})
 
 function stateType(state: string) {
   if (state === 'Succeeded') return 'success'
@@ -404,8 +420,14 @@ onBeforeUnmount(() => {
             selected.errorCode || '—'
           }}</el-descriptions-item>
           <el-descriptions-item label="结果">
+            <el-link
+              v-if="releaseScanReport"
+              type="primary"
+              :href="apiUrl(`security/release-audits/${releaseScanReport}/download`)"
+              >下载扫描报告</el-link
+            >
             <ContainerAclJobResult
-              v-if="aclTask"
+              v-else-if="aclTask"
               :job-type="selected.jobType"
               :state="selected.state"
               :result-json="selected.resultJson"

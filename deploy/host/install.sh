@@ -62,6 +62,7 @@ python3 "$(dirname "$0")/configure-file-backups.py"
 install -d -o root -g whaledeck -m 0750 /etc/whaledeck/notifications
 [[ ! -L /var/lib/whaledeck-release-audits ]] || { echo 'Release audit directory must not be a symlink.' >&2; exit 1; }
 install -d -o root -g whaledeck -m 0750 /var/lib/whaledeck-release-audits
+bash "$(dirname "$0")/install-release-scan.sh"
 install -d -o whaledeck-agent -g whaledeck -m 0750 /data/WhaleDeck/apps
 for files_root in /data/WhaleDeck/files /data/WhaleDeck/sites /data/WhaleDeck/workspaces /var/lib/whaledeck-files; do
   [[ ! -L $files_root ]] || { echo 'File transport roots must not be symlinks.' >&2; exit 1; }

@@ -13,7 +13,7 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
         {
             AgentVersion = typeof(AgentGrpcService).Assembly.GetName().Version?.ToString() ?? "0.1.0",
             ProtocolMajor = 1,
-            ProtocolMinor = DevelopmentRunnerBinding.PostgresServiceProtocolMinor,
+            ProtocolMinor = ReleaseAuditScanBinding.ProtocolMinor,
             OperatingSystem = System.Runtime.InteropServices.RuntimeInformation.OSDescription
         };
         response.Capabilities.AddRange([
@@ -43,6 +43,7 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
             DevelopmentRunnerBinding.PostgresServiceCapability,
             DevelopmentLifecycleBinding.Capability,
             DevelopmentArchiveBinding.Capability,
+            ReleaseAuditScanBinding.Capability,
             DevelopmentRetirementBinding.Capability,
             DevelopmentSourceBinding.Capability,
             DevelopmentSourceBinding.UpdateCapability,

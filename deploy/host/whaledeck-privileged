@@ -58,6 +58,10 @@ reserve_workspace_slice() {
 }
 
 case "$action" in
+  release-scan)
+    [[ $# == 4 && $2 =~ ^(start|observe|cancel)$ && $3 =~ ^[a-f0-9]{32}$ && $4 =~ ^[a-f0-9]{64}$ ]] || exit 2
+    exec /usr/bin/python3 -I /usr/local/libexec/whaledeck-release-scan-control.py "$2" "$3" "$4"
+    ;;
   development-retirement-run)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     retirement_task=${2:0:8}-${2:8:4}-${2:12:4}-${2:16:4}-${2:20:12}

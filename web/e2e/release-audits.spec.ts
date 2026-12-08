@@ -4,6 +4,7 @@ const productionPreview = process.env.WHALEDECK_PRODUCTION_PREVIEW_URL
 if (productionPreview) test.use({ baseURL: productionPreview })
 
 const reportSha256 = 'a'.repeat(64)
+const scanJobId = '12345678-1234-4234-9234-123456789abc'
 const report = {
   reportSha256,
   releaseSha256: 'b'.repeat(64),
@@ -18,7 +19,19 @@ const report = {
 }
 
 async function installFixture(page: Page, administrator: boolean) {
-  const state = { calls: 0, denied: false }
+  const state = {
+    calls: 0,
+    denied: false,
+    submissions: [] as Array<{ releaseSha256: string; idempotencyKey: string }>,
+  }
+  const scanJob = {
+    id: scanJobId,
+    jobType: 'release-audit.scan',
+    state: 'Succeeded',
+    phase: 'Completed',
+    progressPercent: 100,
+    resultJson: JSON.stringify({ releaseSha256: report.releaseSha256, reportSha256 }),
+  }
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1/', '')
@@ -37,6 +50,16 @@ async function installFixture(page: Page, administrator: boolean) {
       if (state.denied) return route.fulfill({ status: 403, json: { title: '访问已拒绝' } })
       return route.fulfill({ json: { reports: [report], unavailableReports: 0 } })
     }
+    if (path === 'auth/csrf')
+      return route.fulfill({ json: { headerName: 'X-XSRF-TOKEN', token: 'test-csrf' } })
+    if (path === 'security/release-audits/scans') {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().headers()['x-xsrf-token']).toBe('test-csrf')
+      state.submissions.push(route.request().postDataJSON())
+      if (state.submissions.length === 1) return route.abort('failed')
+      return route.fulfill({ status: 202, json: { ...scanJob, state: 'Queued', resultJson: null } })
+    }
+    if (path === `jobs/${scanJobId}`) return route.fulfill({ json: scanJob })
     if (path === `security/release-audits/${reportSha256}`)
       return route.fulfill({
         json: {
@@ -98,5 +121,38 @@ test.describe('production report navigation', () => {
     await expect(page).toHaveURL(/\/forbidden$/)
     await expect(page.getByRole('heading', { name: '镜像审计报告' })).toHaveCount(0)
     expect(fixture.calls).toBe(0)
+  })
+
+  test('a lost scan acknowledgement reuses the request key and leads to the exact job', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const fixture = await installFixture(page, true)
+    await page.goto('/security/release-audits')
+    const input = page.getByRole('textbox', { name: '已暂存发布包的 SHA-256' })
+    const submit = page.getByRole('button', { name: '扫描发布包' })
+
+    await input.fill('invalid')
+    await submit.click()
+    await expect(page.getByText('请输入 64 位小写十六进制 SHA-256。')).toBeVisible()
+    expect(fixture.submissions).toHaveLength(0)
+
+    await input.fill(report.releaseSha256)
+    await submit.click()
+    await expect(page.getByText('暂未收到任务回执，可以用相同摘要重试。')).toBeVisible()
+    await submit.click()
+    expect(fixture.submissions).toHaveLength(2)
+    expect(fixture.submissions[0]).toMatchObject({
+      releaseSha256: report.releaseSha256,
+      idempotencyKey: expect.any(String),
+    })
+    expect(fixture.submissions[0]).toEqual(fixture.submissions[1])
+
+    await page.getByRole('link', { name: '查看扫描任务' }).click()
+    await expect(page).toHaveURL(new RegExp(`/jobs\\?jobId=${scanJobId}$`))
+    await expect(page.getByRole('link', { name: '下载扫描报告' })).toHaveAttribute(
+      'href',
+      `/api/v1/security/release-audits/${reportSha256}/download`,
+    )
   })
 })

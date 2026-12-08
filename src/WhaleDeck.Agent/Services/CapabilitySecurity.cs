@@ -21,6 +21,7 @@ public sealed class CapabilityValidator(IConfiguration configuration)
         if (method is DevelopmentStorageBinding.Method or DevelopmentStorageBinding.AttestationMethod ||
             method.StartsWith(DevelopmentLifecycleBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentArchiveBinding.Service, StringComparison.Ordinal) ||
+            method.StartsWith(ReleaseAuditScanBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentRetirementBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentRunnerBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentGitBinding.Service, StringComparison.Ordinal) ||
@@ -103,6 +104,10 @@ public sealed class CapabilityValidator(IConfiguration configuration)
     public bool ValidateDevelopmentArchive(string? token, string method, WorkspaceArchiveRequest request) =>
         DevelopmentArchiveBinding.IsMethod(method) && DevelopmentArchiveBinding.IsValid(request) &&
         ValidateContentBound(token, method, DevelopmentArchiveBinding.Hash(request), DevelopmentArchiveBinding.Payload);
+
+    public bool ValidateReleaseAuditScan(string? token, string method, ReleaseAuditScanRequest request) =>
+        ReleaseAuditScanBinding.IsMethod(method) && ReleaseAuditScanBinding.IsValid(request) &&
+        ValidateContentBound(token, method, ReleaseAuditScanBinding.Hash(request), ReleaseAuditScanBinding.Payload);
 
     public bool ValidateDevelopmentRunner(string? token, string method, WorkspaceRunRequest request) =>
         method is DevelopmentRunnerBinding.Start or DevelopmentRunnerBinding.Observe or
@@ -310,6 +315,13 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
             var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
             if (tokens.Length != 1 || request is not WorkspaceArchiveRequest archive ||
                 !validator.ValidateDevelopmentArchive(tokens[0].Value, context.Method, archive)) throw Denied();
+            return continuation(request, context);
+        }
+        if (context.Method.StartsWith(ReleaseAuditScanBinding.Service, StringComparison.Ordinal))
+        {
+            var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
+            if (tokens.Length != 1 || request is not ReleaseAuditScanRequest scan ||
+                !validator.ValidateReleaseAuditScan(tokens[0].Value, context.Method, scan)) throw Denied();
             return continuation(request, context);
         }
         if (context.Method is DevelopmentStorageBinding.Method or DevelopmentStorageBinding.AttestationMethod)
