@@ -411,6 +411,39 @@ public sealed class DevelopmentRunnerRpcTests
     }
 
     [Fact]
+    public void LiveResourcesRequireOptInAndMatchTheExactRunInput()
+    {
+        var request = new WorkspaceRunRequest
+        {
+            RunId = Guid.NewGuid().ToString("N"), Storage = new(), CaptureDiagnostics = true,
+            CaptureResourceTimeline = true
+        };
+        var inputSha256 = DevelopmentRunnerBinding.Digest(DevelopmentRunnerBinding.HostInput(request));
+        var points = new[] { new { elapsedMs = 0, cpuUsageUsec = 42, memoryCurrentBytes = 123456 } };
+        string Reply(object? timeline, string? runId = null, string? input = null) => JsonSerializer.Serialize(new
+        {
+            runId = runId ?? request.RunId, requestSha256 = new string('a', 64), inputSha256 = input ?? inputSha256,
+            resourceTimeline = timeline
+        });
+
+        var live = new { points, limited = false };
+        var received = DevelopmentRunnerGrpcService.ParseLiveResources(request, Reply(live));
+        Assert.Equal(123456ul, Assert.Single(received.ResourceTimeline.Points).MemoryCurrentBytes);
+        Assert.Null(DevelopmentRunnerGrpcService.ParseLiveResources(request, Reply(null)).ResourceTimeline);
+        foreach (var invalid in new[]
+        {
+            Reply(live, runId: Guid.NewGuid().ToString("N")), Reply(live, input: new string('b', 64)),
+            Reply(new { points = Array.Empty<object>(), limited = false }),
+            Reply(new { points = Enumerable.Repeat(points[0], 65), limited = false })
+        })
+            Assert.Equal(StatusCode.DataLoss,
+                Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseLiveResources(request, invalid)).StatusCode);
+
+        request.CaptureResourceTimeline = false;
+        Assert.Throws<RpcException>(() => DevelopmentRunnerGrpcService.ParseLiveResources(request, Reply(live)));
+    }
+
+    [Fact]
     public void DiagnosticLocationsAreBoundToTheRequestAndValidated()
     {
         var request = new WorkspaceRunRequest { RunId = Guid.NewGuid().ToString("N"), Storage = new(), Runtime = "dotnet",

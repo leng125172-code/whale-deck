@@ -297,6 +297,7 @@ public sealed partial class ContainerUploadHttpTests
         runner.SourceEnabled = true;
         runner.DiagnosticsEnabled = true;
         runner.DependencyLocksEnabled = true;
+        runner.SharedBudgetEnabled = true;
         using (var unsupported = await Enqueue(developer, csrf, new WorkspaceRunInput("python", "test"), Guid.NewGuid()))
             Assert.Equal(HttpStatusCode.Conflict, unsupported.StatusCode);
         runner.PythonTestsEnabled = true;
@@ -310,9 +311,41 @@ public sealed partial class ContainerUploadHttpTests
         {
             using var coverageQueued = await Enqueue(developer, csrf, new WorkspaceRunInput(runtime, "test"), Guid.NewGuid());
             var coverageRun = await Accepted(coverageQueued);
+            var resourcesPath = $"{path}/{coverageRun.RunId:D}/resources";
+            if (runtime == "node")
+            {
+                Assert.Equal("Pending", (await developer.GetFromJsonAsync<WorkspaceRunResources>(resourcesPath))?.State);
+                using var foreignResources = await admin.GetAsync(resourcesPath);
+                Assert.Equal(HttpStatusCode.NotFound, foreignResources.StatusCode);
+            }
             await Tick(restarted.CreateAsyncScope());
+            if (runtime == "node")
+            {
+                var live = Assert.IsType<WorkspaceRunResources>(await developer.GetFromJsonAsync<WorkspaceRunResources>(resourcesPath));
+                Assert.Equal("Live", live.State);
+                Assert.Equal(new WorkspaceResourcePoint(220, 50000, 90000), live.Timeline!.Points[^1]);
+                runner.OnResourceRead = () => directory.LiveMembership = false;
+                try
+                {
+                    // Revoke during the host RPC. The fresh authorization
+                    // check must discard samples already returned by the Agent.
+                    using var revokedResources = await developer.GetAsync(resourcesPath);
+                    Assert.Equal(HttpStatusCode.Forbidden, revokedResources.StatusCode);
+                }
+                finally
+                {
+                    directory.LiveMembership = true;
+                    runner.OnResourceRead = null;
+                }
+            }
             clock.Advance(5);
             await Tick(restarted.CreateAsyncScope());
+            if (runtime == "node")
+            {
+                var ended = Assert.IsType<WorkspaceRunResources>(await developer.GetFromJsonAsync<WorkspaceRunResources>(resourcesPath));
+                Assert.Equal("Ended", ended.State);
+                Assert.Null(ended.Timeline);
+            }
             await TickReport(restarted.CreateAsyncScope());
             Assert.Equal("Retire", await Stage(coverageRun.RunId));
             await TickReport(restarted.CreateAsyncScope());
@@ -462,6 +495,7 @@ public sealed partial class ContainerUploadHttpTests
         Console.WriteLine("INBOX_PHASE=workspace-python-pytest-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-python-stack-frames-real-http-postgres-report");
         Console.WriteLine("INBOX_PHASE=workspace-resource-timeline-real-http-postgres-report");
+        Console.WriteLine("INBOX_PHASE=workspace-live-resources-real-http-postgres-rechecked-owner");
 
         Task<string?> Stage(Guid id) => inspection.WorkspaceRunIntents.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.ReportStage).SingleAsync();
@@ -541,6 +575,7 @@ public sealed partial class ContainerUploadHttpTests
         public bool CorruptArtifact { get; set; }
         public bool LoseRetirementReply { get; set; }
         public bool SharedBudgetEnabled { get; set; }
+        public Action? OnResourceRead { get; set; }
         public bool TrxBundleEnabled { get; set; }
         public bool CoverageEnabled { get; set; }
         public bool SourceEnabled { get; set; }
@@ -570,6 +605,16 @@ public sealed partial class ContainerUploadHttpTests
         public Task<bool> SupportsDiagnosticsAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
 
         public Task<bool> SupportsResourceTimelineAsync(CancellationToken token) => Task.FromResult(DiagnosticsEnabled);
+
+        public Task<WorkspaceResourceTimeline?> ReadLiveResourcesAsync(TerminalActor actor, WorkspaceDefinition workspace,
+            WorkspaceRunCommand command, CancellationToken token)
+        {
+            Assert.Equal(actor.Subject, workspace.OwnerSubject);
+            Assert.True(command.CaptureResourceTimeline);
+            Assert.True(command.UseSharedBudget);
+            OnResourceRead?.Invoke();
+            return Task.FromResult<WorkspaceResourceTimeline?>(new([new(0, 0, 40000), new(220, 50000, 90000)], false));
+        }
 
         public Task<bool> SupportsSourceAsync(CancellationToken token) => Task.FromResult(SourceEnabled);
 

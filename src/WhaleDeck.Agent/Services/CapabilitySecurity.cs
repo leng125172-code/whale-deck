@@ -106,7 +106,7 @@ public sealed class CapabilityValidator(IConfiguration configuration)
 
     public bool ValidateDevelopmentRunner(string? token, string method, WorkspaceRunRequest request) =>
         method is DevelopmentRunnerBinding.Start or DevelopmentRunnerBinding.Observe or
-            DevelopmentRunnerBinding.Cancel or DevelopmentRunnerBinding.Reclaim &&
+            DevelopmentRunnerBinding.Cancel or DevelopmentRunnerBinding.Reclaim or DevelopmentRunnerBinding.ReadLiveResources &&
         ValidateContentBound(token, method, DevelopmentRunnerBinding.Hash(request), DevelopmentRunnerBinding.Payload);
 
     public bool ValidateDevelopmentArtifact(string? token, string method, WorkspaceTestArtifactRequest request) =>

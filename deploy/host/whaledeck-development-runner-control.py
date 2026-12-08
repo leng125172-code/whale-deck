@@ -136,7 +136,7 @@ def scope_empty(driver, root, group, relative, identity, refuse):
         return scope_gone(driver, root, relative, identity, refuse)
 
 
-def settle(driver, directory, *, stop, refuse, workspace=None, slot=None):
+def execution_record(driver, directory, *, refuse, workspace=None, slot=None):
     try:
         record = driver.read_json(directory, EXECUTION, 512)
     except FileNotFoundError:
@@ -146,6 +146,28 @@ def settle(driver, directory, *, stop, refuse, workspace=None, slot=None):
             or not valid_scope(record['path'], workspace, slot)
             or any(type(record[key]) is not int or record[key] <= 0 for key in ('device', 'inode'))):
         refuse('EXECUTION_PROOF_INVALID')
+    return record
+
+
+def active_workload(driver, directory, *, refuse, workspace, slot):
+    record = execution_record(driver, directory, refuse=refuse, workspace=workspace, slot=slot)
+    if record['bootId'] != boot_identity() or cancel_state(directory):
+        return False
+    try:
+        with open_scope(driver, record['path'], workspace=workspace, slot=slot) as group:
+            identity = os.fstat(group)
+            if (identity.st_dev, identity.st_ino) != (record['device'], record['inode']):
+                return False
+            with driver.opened(group, 'workload', DIR) as workload:
+                return populate_state(driver, workload)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENODEV):
+            return False
+        raise
+
+
+def settle(driver, directory, *, stop, refuse, workspace=None, slot=None):
+    record = execution_record(driver, directory, refuse=refuse, workspace=workspace, slot=slot)
     cancelled = cancel_state(directory)
     if record['bootId'] != boot_identity():
         return 'Cancelled' if cancelled else 'Interrupted'

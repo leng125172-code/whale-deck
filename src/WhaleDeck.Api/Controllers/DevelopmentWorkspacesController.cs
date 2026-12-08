@@ -62,6 +62,10 @@ public sealed class DevelopmentWorkspacesController(DevelopmentWorkspaces worksp
     public async Task<WorkspaceRunView> GetRun(Guid id, Guid runId, [FromServices] WorkspaceRuns runs, CancellationToken token) =>
         await runs.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, runId, token);
 
+    [HttpGet("{id:guid}/runs/{runId:guid}/resources")]
+    public async Task<WorkspaceRunResources> LiveResources(Guid id, Guid runId, [FromServices] WorkspaceRuns runs, CancellationToken token) =>
+        await runs.ReadLiveResourcesAsync((await identity.ReadAsync(HttpContext)).Actor, id, runId, token);
+
     [HttpGet("{id:guid}/runs")]
     public async Task<WorkspaceRunPage> ListRuns(Guid id, [FromServices] WorkspaceRuns runs,
         [FromQuery] Guid? after = null, [FromQuery] int take = 30, CancellationToken token = default) =>

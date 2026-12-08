@@ -28,6 +28,7 @@ public static partial class DevelopmentRunnerBinding
     public const uint PythonTestsProtocolMinor = 92;
     public const uint PythonStackFramesProtocolMinor = 93;
     public const uint ResourceTimelineProtocolMinor = 94;
+    public const uint LiveResourcesProtocolMinor = 95;
     public const string Capability = "development.run";
     public const string ControlCapability = "development.run.control";
     public const string ReportCapability = "development.run.test-artifact";
@@ -46,10 +47,12 @@ public static partial class DevelopmentRunnerBinding
     public const string PythonTestsCapability = "development.run.python-tests";
     public const string PythonStackFramesCapability = "development.run.python-stack-frames";
     public const string ResourceTimelineCapability = "development.run.resource-timeline";
+    public const string LiveResourcesCapability = "development.run.live-resources";
     public const int MaximumArtifactBytes = 16 * 1024 * 1024;
     public const string Service = "/whaledeck.agent.v1.DevelopmentRunnerService/";
     public const string Start = Service + "Start";
     public const string Observe = Service + "Observe";
+    public const string ReadLiveResources = Service + "ReadLiveResources";
     public const string Cancel = Service + "Cancel";
     public const string Reclaim = Service + "Reclaim";
     public const string ReadTestArtifact = Service + "ReadTestArtifact";
@@ -131,6 +134,9 @@ public static partial class DevelopmentRunnerBinding
 
     public static bool SupportsResourceTimeline(CapabilitiesResponse value) => SupportsDiagnostics(value) &&
         value.ProtocolMinor >= ResourceTimelineProtocolMinor && value.Capabilities.Contains(ResourceTimelineCapability);
+
+    public static bool SupportsLiveResources(CapabilitiesResponse value) => SupportsResourceTimeline(value) &&
+        value.ProtocolMinor >= LiveResourcesProtocolMinor && value.Capabilities.Contains(LiveResourcesCapability);
 
     public static bool SupportsSource(CapabilitiesResponse value) => IsSupported(value, Reclaim) &&
         value.ProtocolMinor >= SourceProtocolMinor && value.Capabilities.Contains(SourceCapability);
@@ -271,6 +277,12 @@ public static partial class DevelopmentRunnerBinding
             "TimedOut" or "Cancelled" or "Interrupted" => !receipt.HasRuntimeExitCode,
             _ => false
         });
+
+    public static bool MatchesLiveResources(WorkspaceRunRequest request, WorkspaceRunLiveResourceReceipt receipt) =>
+        request.CaptureResourceTimeline && receipt.RunId == request.RunId &&
+        receipt.InputSha256 == Digest(HostInput(request)) && IsDigest(receipt.RequestSha256) &&
+        (receipt.ResourceTimeline is not { } timeline ||
+         timeline.Points.Count > 0 && DevelopmentRunDiagnosticsBinding.ValidTimeline(timeline));
 
     private static bool ValidDependencyLocks(WorkspaceRunDependencyLocks locks)
     {

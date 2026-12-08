@@ -42,14 +42,15 @@ public static partial class DevelopmentRunDiagnosticsBinding
         (captureLocations ? value.Locations is { } locations && ValidLocations(locations) : value.Locations is null) &&
         (captureStackFrames ? value.StackFrames is { } frames && ValidStackFrames(frames, value.ScannedBytes, nodeStackFrames, pythonStackFrames)
             : value.StackFrames is null) &&
-        (captureResourceTimeline ? value.ResourceTimeline is { } timeline && ValidTimeline(value, timeline)
+        (captureResourceTimeline ? value.ResourceTimeline is { } timeline && ValidTimeline(timeline, value.ResourceSamples,
+            value.ResourceMaxima.TryGetValue("cpu.stat:usage_usec", out var cpu) ? cpu : null)
             : value.ResourceTimeline is null);
 
-    private static bool ValidTimeline(WorkspaceRunDiagnostics diagnostics, WorkspaceRunResourceTimeline timeline)
+    internal static bool ValidTimeline(WorkspaceRunResourceTimeline timeline, uint samples = MaximumTimelinePoints,
+        ulong? maximumCpu = MaximumExactNumber)
     {
         if (timeline.Points.Count == 0) return !timeline.Limited;
-        if (timeline.Points.Count > MaximumTimelinePoints || timeline.Points.Count > diagnostics.ResourceSamples ||
-            !diagnostics.ResourceMaxima.TryGetValue("cpu.stat:usage_usec", out var maximumCpu))
+        if (timeline.Points.Count > MaximumTimelinePoints || timeline.Points.Count > samples || maximumCpu is null)
             return false;
         WorkspaceRunResourcePoint? previous = null;
         foreach (var point in timeline.Points)

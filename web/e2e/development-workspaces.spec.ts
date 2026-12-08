@@ -69,6 +69,8 @@ async function fixture(page: Page, developer = true) {
     pythonRuntime: false,
     queued: false,
     canceled: false,
+    liveResourceRequests: 0,
+    showLiveResources: false,
     loseQueueReply: true,
     queueKeys: [] as string[],
     allocationBody: null as unknown,
@@ -458,6 +460,20 @@ async function fixture(page: Page, developer = true) {
         return fulfill(run(), 202)
       }
       if (suffix === `/${id}/runs/${runId}`) return fulfill(run())
+      if (suffix === `/${id}/runs/${runId}/resources`) {
+        if (!state.showLiveResources) return fulfill({ state: 'Unavailable' })
+        if (++state.liveResourceRequests === 1) return fulfill({ state: 'Pending' })
+        return fulfill({
+          state: 'Live',
+          timeline: {
+            limited: false,
+            points: [
+              { elapsedMs: 0, cpuUsageUsec: 0, memoryCurrentBytes: 65000000 },
+              { elapsedMs: 2450, cpuUsageUsec: 700000, memoryCurrentBytes: 92000000 },
+            ],
+          },
+        })
+      }
       if (suffix === `/${id}/runs/${runId}/cancel`) {
         state.canceled = true
         return fulfill(run(), 202)
@@ -587,6 +603,22 @@ test('Web IDE keeps the handoff on the workspace page when the destination chang
   await expect(page.getByText('IDE 启动地址已变更或票据已过期，请刷新后重新打开。')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(detail + '$'))
   expect(submissions).toBe(0)
+})
+
+test('polls live resource samples for the selected run and removes them after cancellation', async ({
+  page,
+}, info) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = state.queued = state.showLiveResources = true
+  await page.goto(`${workspacePath}/${id}/runs/${runId}`)
+  await expect(page.getByText('等待任务资源采样。')).toBeVisible()
+  const trend = page.getByRole('region', { name: '运行资源趋势' })
+  await expect(trend.getByRole('img', { name: /2\.45 秒.*毫核/ })).toBeVisible({ timeout: 10_000 })
+  await trend.screenshot({ path: info.outputPath('workspace-live-resources.png') })
+  expect(state.liveResourceRequests).toBeGreaterThan(1)
+  await page.getByRole('button', { name: '取消运行' }).click()
+  await expect(trend).toHaveCount(0)
+  await expect(page.getByText('已取消', { exact: true })).toBeVisible()
 })
 
 test('Web IDE task waits for the registered origin on the run page', async ({ page }) => {

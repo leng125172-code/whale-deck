@@ -224,7 +224,7 @@ case "$action" in
       "${source_access[@]}" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-source.py "service-${action##*-}"
     ;;
-  development-run-start|development-run-observe|development-run-cancel|development-run-reclaim|development-run-readtest|development-run-retiretest)
+  development-run-start|development-run-observe|development-run-cancel|development-run-reclaim|development-run-readtest|development-run-retiretest|development-run-resources)
     [[ ${2:-} =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     runner_mode=service-${action##*-}
     runner_unit="whaledeck-development-run-${action##*-}-$2"
@@ -264,6 +264,10 @@ case "$action" in
         --property="CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_FSETID CAP_MKNOD CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_KILL CAP_SYS_CHROOT")
     else
       [[ $# -eq 2 ]] || exit 2
+      if [[ $action == development-run-resources ]]; then
+        runner_write_paths=''
+        runner_properties+=(--property=CPUQuota=25%)
+      fi
       if [[ $action == development-run-cancel || $action == development-run-reclaim ]]; then
         runner_write_paths+=' -/run/whaledeck/workspace-ide'
         runner_properties=(--property=RuntimeMaxSec=40 --property=TasksMax=4 --property=MemoryMax=96M

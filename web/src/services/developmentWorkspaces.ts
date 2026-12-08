@@ -132,6 +132,10 @@ export interface WorkspaceResourceTimeline {
   points: { elapsedMs: number; cpuUsageUsec: number; memoryCurrentBytes: number }[]
   limited: boolean
 }
+export interface WorkspaceRunResources {
+  state: 'Pending' | 'Live' | 'Ended' | 'Unavailable'
+  timeline?: WorkspaceResourceTimeline | null
+}
 export interface RunReport {
   workspaceId: string
   runId: string
@@ -268,6 +272,8 @@ export const developmentWorkspaces = {
     apiRequest<Page<WorkspaceRun>>(`${scope(id)}/runs` + pageQuery(after), { signal }),
   run: (id: string, runId: string, signal: AbortSignal) =>
     apiRequest<WorkspaceRun>(runScope(id, runId), { signal }),
+  liveResources: (id: string, runId: string, signal: AbortSignal) =>
+    apiRequest<WorkspaceRunResources>(`${runScope(id, runId)}/resources`, { signal }),
   queue: (id: string, input: RunInput, key: string, signal: AbortSignal) =>
     apiRequest<WorkspaceRun>(`${scope(id)}/runs`, post(signal, input, key)),
   cancel: (id: string, runId: string, signal: AbortSignal) =>

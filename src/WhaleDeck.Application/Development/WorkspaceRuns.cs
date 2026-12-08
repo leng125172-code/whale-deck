@@ -9,6 +9,8 @@ public sealed record WorkspaceRunView(Guid RunId, Guid WorkspaceId, string Runti
     DateTimeOffset CreatedAtUtc, DateTimeOffset? CompletedAtUtc, bool CancellationRequested, string? ErrorCode, string? HostStatus,
     string? ReportStatus = null);
 public sealed record WorkspaceRunPage(WorkspaceRunView[] Items, Guid? NextAfter);
+public sealed record WorkspaceRunResources(string State, WorkspaceResourceTimeline? Timeline = null);
+public sealed record WorkspaceRunResourceTarget(WorkspaceRunView Run, WorkspaceDefinition Workspace, WorkspaceRunCommand Command);
 public sealed record WorkspaceDesktopTestSession(WorkspaceSessionTarget Target, Guid SessionId, DateTimeOffset AccessExpiresAtUtc);
 public sealed record WorkspaceRunClaim(WorkspaceRunView Run, WorkspaceDefinition Workspace, TerminalActor Actor, Guid Lease,
     WorkspaceRunCommand Command, DateTimeOffset? DispatchedAtUtc);
@@ -23,6 +25,7 @@ public interface IWorkspaceRunStore
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
         bool captureResourceTimeline = false);
     Task<WorkspaceRunView?> GetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
+    Task<WorkspaceRunResourceTarget?> GetResourceTargetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token);
     Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take, CancellationToken token,
         bool testsOnly = false, bool activeOnly = false);
     Task<WorkspaceRunView> CancelAsync(Guid workspaceId, Guid runId, TerminalActor actor, CancellationToken token);
@@ -103,6 +106,38 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         _ = await RequireAsync(actor, id, token);
         return await queue.ListAsync(id, actor.Subject, after, take, token, testsOnly, activeOnly);
     }
+
+    public async Task<WorkspaceRunResources> ReadLiveResourcesAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token)
+    {
+        var current = await RequireAsync(actor, id, token);
+        var target = await queue.GetResourceTargetAsync(id, runId, actor.Subject, token)
+            ?? throw new KeyNotFoundException("WORKSPACE_RUN_NOT_FOUND");
+        if (target.Run.CompletedAtUtc is not null || target.Run.CancellationRequested || !SameActiveEnvironment(current, target.Workspace))
+            return new("Ended");
+        if (runner is null || !target.Command.CaptureResourceTimeline || !target.Command.UseSharedBudget)
+            return new("Unavailable");
+        if (target.Run.State != "Running") return new("Pending");
+
+        WorkspaceResourceTimeline? timeline;
+        try { timeline = await runner.ReadLiveResourcesAsync(actor, target.Workspace, target.Command, token); }
+        catch (WorkspaceRunnerException error)
+        {
+            return new(error.Failure == WorkspaceRunnerFailure.NotFound ? "Pending" : "Unavailable");
+        }
+        if (timeline is null) return new("Pending");
+        var rechecked = await RequireAsync(actor, id, token);
+        var latest = await queue.GetAsync(id, runId, actor.Subject, token);
+        return latest is { State: "Running", CompletedAtUtc: null, CancellationRequested: false } &&
+               SameActiveEnvironment(rechecked, target.Workspace)
+            ? new("Live", timeline)
+            : new("Ended");
+    }
+
+    internal static bool SameActiveEnvironment(WorkspaceDefinition current, WorkspaceDefinition expected) =>
+        current.LifecycleState == "Active" && current.LifecycleVersion == expected.LifecycleVersion &&
+        current.State == WorkspaceStorageAllocation.Allocated && current.Version == expected.Version &&
+        current.StorageRootId == expected.StorageRootId && current.EnvironmentSha256 == expected.EnvironmentSha256 &&
+        current.Budget == expected.Budget;
 
     public async Task<WorkspaceRunView> CancelAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token)
     {

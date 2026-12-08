@@ -83,6 +83,9 @@ public interface IWorkspaceRunnerGateway
     Task<bool> SupportsPythonTestsAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsCoverageAsync(CancellationToken token) => Task.FromResult(false);
     Task<bool> SupportsTrxBundleAsync(CancellationToken token) => Task.FromResult(false);
+    Task<WorkspaceResourceTimeline?> ReadLiveResourcesAsync(TerminalActor actor, WorkspaceDefinition workspace,
+        WorkspaceRunCommand command, CancellationToken token) =>
+        Task.FromException<WorkspaceResourceTimeline?>(new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported));
     Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token);
     Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,

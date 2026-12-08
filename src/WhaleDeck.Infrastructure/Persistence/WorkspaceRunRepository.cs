@@ -113,6 +113,21 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         return pair is null ? null : View(pair.row, pair.job);
     }
 
+    public async Task<WorkspaceRunResourceTarget?> GetResourceTargetAsync(Guid workspaceId, Guid runId, string owner, CancellationToken token)
+    {
+        var pair = await (from row in db.WorkspaceRunIntents.AsNoTracking()
+                          join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
+                          where row.WorkspaceId == workspaceId && row.Id == runId && job.ResourceId == workspaceId &&
+                                job.ActorSubject == owner && job.JobType == WorkspaceRuns.JobType
+                          select new { row, job }).SingleOrDefaultAsync(token);
+        if (pair is null) return null;
+        var (workspace, command) = SnapshotOf(pair.row);
+        if (workspace.Id != workspaceId || workspace.OwnerSubject != owner || command.RunId != runId ||
+            command.Runtime != pair.row.Runtime || command.UseSharedBudget != pair.row.UseSharedBudget)
+            throw new InvalidDataException("WORKSPACE_RUN_SNAPSHOT_INVALID");
+        return new(View(pair.row, pair.job), workspace, command);
+    }
+
     public async Task<WorkspaceRunPage> ListAsync(Guid workspaceId, string owner, Guid? after, int take,
         CancellationToken token, bool testsOnly = false, bool activeOnly = false)
     {

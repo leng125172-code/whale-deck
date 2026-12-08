@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def load(filename):
@@ -208,6 +208,50 @@ class RunnerTests(unittest.TestCase):
             legacy = runner.ExecutionDiagnostics()
             legacy.sample(group, 0)
             self.assertNotIn('resourceTimeline', legacy.summary())
+
+    def test_live_resource_snapshot_requires_a_fresh_bound_record_and_active_workload(self):
+        request = self.request | {'argv': runner.REPORT_COMMANDS['node'][0],
+                                  'captureDiagnostics': True, 'captureResourceTimeline': True}
+        _, binding = self.binding(request)
+        timeline = {'points': [{'elapsedMs': 0, 'cpuUsageUsec': 43, 'memoryCurrentBytes': 123456}], 'limited': False}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            self.addCleanup(os.close, fd)
+            driver = Mock()
+            driver.attested_payload.side_effect = lambda _: contextlib.nullcontext((fd, object()))
+            driver.read_json.side_effect = lambda _, name, limit: json.loads((path / name).read_bytes()[:limit])
+            workload = Mock()
+            workload.active_workload.return_value = True
+            rootfs.write_metadata(fd, runner.REQUEST, binding)
+            with (patch.object(runner, 'open_run', side_effect=lambda *args: contextlib.nullcontext(fd)),
+                  patch.object(runner, 'terminal_result', return_value=None) as terminal,
+                  patch.object(runner.time, 'monotonic_ns', return_value=10) as clock):
+                def read():
+                    return runner.read_live_resources(driver, isolation, rootfs, workload, request)['resourceTimeline']
+
+                self.assertIsNone(read())
+                runner.publish_live_resources(rootfs, fd, binding, timeline)
+                self.assertEqual(timeline, read())
+                replacement = {'points': timeline['points'] + [
+                    {'elapsedMs': 210, 'cpuUsageUsec': 50, 'memoryCurrentBytes': 120000}], 'limited': False}
+                runner.publish_live_resources(rootfs, fd, binding, replacement)
+                self.assertEqual(replacement, read())
+                self.assertFalse((path / runner.LIVE_RESOURCES_STAGING).exists())
+                clock.return_value += runner.LIVE_RESOURCES_MAX_AGE_NS + 1
+                self.assertIsNone(read())
+                clock.return_value = 10
+                workload.active_workload.return_value = False
+                self.assertIsNone(read())
+                workload.active_workload.return_value = True
+                terminal.return_value = {'status': 'Succeeded'}
+                self.assertIsNone(read())
+                terminal.return_value = None
+                runner.publish_live_resources(rootfs, fd, binding | {'runId': '2' * 32}, replacement)
+                with self.assertRaisesRegex(runner.RunError, 'RECEIPT_INVALID'):
+                    read()
+                runner.clear_live_resources(fd)
+                self.assertIsNone(read())
 
     def test_source_snapshot_tracks_reverted_edits_without_exposing_private_files(self):
         with tempfile.TemporaryDirectory() as parent:

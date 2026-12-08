@@ -13,12 +13,54 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
 {
     private static readonly HashSet<int> HelperExitCodes = [1, 2];
     private static readonly SemaphoreSlim ArtifactReaders = new(2, 2);
+    private static readonly SemaphoreSlim LiveResourceReaders = new(4, 4);
 
     public override Task<WorkspaceRunReceipt> Start(WorkspaceRunRequest request, ServerCallContext context) =>
         ExecuteAsync(request, "start", context.CancellationToken);
 
     public override Task<WorkspaceRunReceipt> Observe(WorkspaceRunRequest request, ServerCallContext context) =>
         ExecuteAsync(request, "observe", context.CancellationToken);
+
+    public override async Task<WorkspaceRunLiveResourceReceipt> ReadLiveResources(WorkspaceRunRequest request, ServerCallContext context)
+    {
+        if (!request.CaptureResourceTimeline || !DevelopmentRunnerBinding.IsValid(request))
+            throw Error(StatusCode.InvalidArgument, "WORKSPACE_RUN_REQUEST_INVALID");
+        if (!await LiveResourceReaders.WaitAsync(0, context.CancellationToken))
+            throw Error(StatusCode.ResourceExhausted, "WORKSPACE_RUN_RESOURCES_BUSY");
+        try
+        {
+            var result = await processes.RunAsync("/usr/bin/sudo", HelperArguments("resources"),
+                DevelopmentRunnerBinding.HostInput(request), TimeSpan.FromSeconds(8), "WORKSPACE_RUN_HELPER_UNAVAILABLE",
+                context.CancellationToken, acceptedExitCodes: HelperExitCodes);
+            return result.ExitCode == 0 ? ParseLiveResources(request, result.StandardOutput) : throw Rejected(result.StandardError);
+        }
+        catch (OperationCanceledException) { throw Error(StatusCode.DeadlineExceeded, "WORKSPACE_RUN_HELPER_TIMEOUT"); }
+        catch (Exception error) when (error is IOException or InvalidOperationException or Win32Exception)
+        { throw Error(StatusCode.Unavailable, "WORKSPACE_RUN_HELPER_UNAVAILABLE"); }
+        finally { LiveResourceReaders.Release(); }
+    }
+
+    internal static WorkspaceRunLiveResourceReceipt ParseLiveResources(WorkspaceRunRequest request, string output)
+    {
+        try
+        {
+            if (output.Length > 8192) throw new JsonException();
+            using var doc = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 5 });
+            var root = doc.RootElement;
+            if (root.EnumerateObject().Count() != 4) throw new JsonException();
+            var receipt = new WorkspaceRunLiveResourceReceipt
+            {
+                RunId = root.GetProperty("runId").GetString()!,
+                RequestSha256 = root.GetProperty("requestSha256").GetString()!,
+                InputSha256 = root.GetProperty("inputSha256").GetString()!
+            };
+            var timeline = root.GetProperty("resourceTimeline");
+            if (timeline.ValueKind != JsonValueKind.Null) receipt.ResourceTimeline = ParseTimeline(timeline);
+            return DevelopmentRunnerBinding.MatchesLiveResources(request, receipt) ? receipt : throw new JsonException();
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException)
+        { throw Error(StatusCode.DataLoss, "WORKSPACE_RUN_RECEIPT_INVALID"); }
+    }
 
     public override Task<WorkspaceRunReceipt> Cancel(WorkspaceRunRequest request, ServerCallContext context) =>
         ExecuteAsync(request, "cancel", context.CancellationToken);
@@ -35,7 +77,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             throw Error(StatusCode.ResourceExhausted, "WORKSPACE_RUN_REPORT_BUSY");
         try
         {
-            var result = await BoundedProcessRunner.RunBinaryAsync("/usr/bin/sudo", ArtifactArguments("readtest"),
+            var result = await BoundedProcessRunner.RunBinaryAsync("/usr/bin/sudo", HelperArguments("readtest"),
                 DevelopmentRunnerBinding.HostInput(request), (int)request.Size, TimeSpan.FromSeconds(20), context.CancellationToken);
             if (result.ExitCode != 0) throw Rejected(result.Error);
             if (Convert.ToHexStringLower(SHA256.HashData(result.Content)) != request.ArtifactSha256)
@@ -63,7 +105,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
         ProcessResult result;
         try
         {
-            result = await processes.RunAsync("/usr/bin/sudo", ArtifactArguments("retiretest"),
+            result = await processes.RunAsync("/usr/bin/sudo", HelperArguments("retiretest"),
                 DevelopmentRunnerBinding.HostInput(request), TimeSpan.FromSeconds(20), "WORKSPACE_RUN_HELPER_UNAVAILABLE",
                 CancellationToken.None, acceptedExitCodes: HelperExitCodes);
         }
@@ -74,7 +116,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
         return ParseRetirement(request, result.StandardOutput);
     }
 
-    private static string[] ArtifactArguments(string action) =>
+    private static string[] HelperArguments(string action) =>
         ["-n", "/usr/local/libexec/whaledeck-privileged", "development-run-" + action, Guid.NewGuid().ToString("N")];
 
     internal static WorkspaceTestArtifactRetirement ParseRetirement(WorkspaceTestArtifactRequest request, string output)
@@ -224,21 +266,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             .Select(item => item.GetString() ?? throw new JsonException()));
         foreach (var item in source.GetProperty("resourceMaxima").EnumerateObject())
             result.ResourceMaxima.Add(item.Name, item.Value.GetUInt64());
-        if (hasTimeline)
-        {
-            if (timeline.EnumerateObject().Count() != 2) throw new JsonException();
-            result.ResourceTimeline = new() { Limited = timeline.GetProperty("limited").GetBoolean() };
-            foreach (var item in timeline.GetProperty("points").EnumerateArray())
-            {
-                if (item.EnumerateObject().Count() != 3) throw new JsonException();
-                result.ResourceTimeline.Points.Add(new WorkspaceRunResourcePoint
-                {
-                    ElapsedMs = item.GetProperty("elapsedMs").GetUInt32(),
-                    CpuUsageUsec = item.GetProperty("cpuUsageUsec").GetUInt64(),
-                    MemoryCurrentBytes = item.GetProperty("memoryCurrentBytes").GetUInt64()
-                });
-            }
-        }
+        if (hasTimeline) result.ResourceTimeline = ParseTimeline(timeline);
         if (hasLocations)
         {
             if (locations.EnumerateObject().Count() != 2) throw new JsonException();
@@ -271,6 +299,23 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
                 if (hasColumn) frame.Column = column.GetUInt32();
                 result.StackFrames.Items.Add(frame);
             }
+        }
+        return result;
+    }
+
+    private static WorkspaceRunResourceTimeline ParseTimeline(JsonElement timeline)
+    {
+        if (timeline.EnumerateObject().Count() != 2) throw new JsonException();
+        var result = new WorkspaceRunResourceTimeline { Limited = timeline.GetProperty("limited").GetBoolean() };
+        foreach (var item in timeline.GetProperty("points").EnumerateArray())
+        {
+            if (item.EnumerateObject().Count() != 3) throw new JsonException();
+            result.Points.Add(new WorkspaceRunResourcePoint
+            {
+                ElapsedMs = item.GetProperty("elapsedMs").GetUInt32(),
+                CpuUsageUsec = item.GetProperty("cpuUsageUsec").GetUInt64(),
+                MemoryCurrentBytes = item.GetProperty("memoryCurrentBytes").GetUInt64()
+            });
         }
         return result;
     }

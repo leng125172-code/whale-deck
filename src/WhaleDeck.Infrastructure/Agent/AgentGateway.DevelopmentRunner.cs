@@ -79,6 +79,37 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
     public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token) => WorkspaceRunAsync(actor, workspace, command, DevelopmentRunnerBinding.Observe, token);
 
+    public async Task<WorkspaceResourceTimeline?> ReadLiveResourcesAsync(TerminalActor actor, WorkspaceDefinition workspace,
+        WorkspaceRunCommand command, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var request = CreateWorkspaceRunRequest(actor, workspace, command);
+        try
+        {
+            if (await GetRunnerCapabilitiesAsync(deadline.Token) is not { } caps || !DevelopmentRunnerBinding.SupportsLiveResources(caps))
+                throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
+            var headers = SignWorkspaceRun(DevelopmentRunnerBinding.ReadLiveResources, DevelopmentRunnerBinding.Hash(request));
+            var client = new DevelopmentRunnerService.DevelopmentRunnerServiceClient(_channel);
+            var receipt = await client.ReadLiveResourcesAsync(request, headers, DateTime.UtcNow.AddSeconds(9), deadline.Token);
+            if (!DevelopmentRunnerBinding.MatchesLiveResources(request, receipt))
+                throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Integrity);
+            return MapResourceTimeline(receipt.ResourceTimeline);
+        }
+        catch (RpcException failure) when (!token.IsCancellationRequested)
+        {
+            throw new WorkspaceRunnerException(failure.StatusCode switch
+            {
+                StatusCode.NotFound or StatusCode.Aborted or StatusCode.ResourceExhausted => WorkspaceRunnerFailure.NotFound,
+                StatusCode.Unimplemented => WorkspaceRunnerFailure.Unsupported,
+                StatusCode.DataLoss => WorkspaceRunnerFailure.Integrity,
+                _ => WorkspaceRunnerFailure.Retryable
+            });
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable); }
+    }
+
     public Task<WorkspaceRunnerReceipt> CancelAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command,
         CancellationToken token) => WorkspaceRunAsync(actor, workspace, command, DevelopmentRunnerBinding.Cancel, token);
 
@@ -167,11 +198,13 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
                     [.. frames.Items.Select(item => new WorkspaceRunnerStackFrame(item.File, (int)item.Line,
                         item.HasColumn ? (int)item.Column : null))],
                     frames.Limited) : null,
-                diagnostics.ResourceTimeline is { } timeline ? new(
-                    [.. timeline.Points.Select(item => new WorkspaceResourcePoint((int)item.ElapsedMs,
-                        (long)item.CpuUsageUsec, (long)item.MemoryCurrentBytes))],
-                    timeline.Limited) : null) : null);
+                MapResourceTimeline(diagnostics.ResourceTimeline)) : null);
     }
+
+    private static WorkspaceResourceTimeline? MapResourceTimeline(WorkspaceRunResourceTimeline? timeline) =>
+        timeline is null ? null : new(
+            [.. timeline.Points.Select(item => new WorkspaceResourcePoint((int)item.ElapsedMs,
+                (long)item.CpuUsageUsec, (long)item.MemoryCurrentBytes))], timeline.Limited);
 
     private static WorkspaceRunRequest CreateWorkspaceRunRequest(TerminalActor actor, WorkspaceDefinition workspace,
         WorkspaceRunCommand command)

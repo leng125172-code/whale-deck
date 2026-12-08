@@ -6,6 +6,7 @@ import WorkspaceSourceImport from '@/components/WorkspaceSourceImport.vue'
 import WorkspaceLifecycle from '@/components/WorkspaceLifecycle.vue'
 import WorkspaceArchive from '@/components/WorkspaceArchive.vue'
 import WorkspaceRetirement from '@/components/WorkspaceRetirement.vue'
+import WorkspaceResourceTrend from '@/components/WorkspaceResourceTrend.vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import {
@@ -19,12 +20,14 @@ import {
   type Workspace,
   type WorkspacePreview,
   type WorkspaceRun,
+  type WorkspaceRunResources,
 } from '@/services/developmentWorkspaces'
 
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => String(route.params.workspaceId ?? ''))
 const runId = computed(() => String(route.params.runId ?? ''))
+const liveResources = ref<WorkspaceRunResources | null>(null)
 const showRuns = computed(() => route.name === 'development-workspace-runs')
 const showSources = computed(() => route.name === 'development-workspace-source')
 const workspace = ref<Workspace | null>(null)
@@ -137,6 +140,7 @@ watch(
     localIdeDialog.value = false
     clearLocalIdePairing()
     selected.value = null
+    liveResources.value = null
     next.value = null
     action.value = ''
     error.value = ''
@@ -156,6 +160,7 @@ function fail(failure: unknown, signal: AbortSignal) {
     runs.value = []
     previews.value = []
     selected.value = null
+    liveResources.value = null
     next.value = null
     pending.value = null
   }
@@ -196,7 +201,7 @@ async function fetchRuns(signal: AbortSignal, after?: string, background = false
   const selectedRun = runId.value
   if (background && selectedRun) {
     const current = await api.run(workspaceId, selectedRun, signal)
-    if (!signal.aborted) selected.value = current
+    await updateSelected(current, signal)
     return
   }
   const page = await api.listRuns(workspaceId, signal, after)
@@ -209,7 +214,31 @@ async function fetchRuns(signal: AbortSignal, after?: string, background = false
   if (!background) next.value = page.nextAfter
   if (selectedRun && !after) {
     const current = await api.run(workspaceId, selectedRun, signal)
-    if (!signal.aborted) selected.value = current
+    await updateSelected(current, signal)
+  }
+}
+
+async function updateSelected(current: WorkspaceRun, signal: AbortSignal) {
+  if (signal.aborted) return
+  if (
+    selected.value?.runId === current.runId &&
+    selected.value.cancellationRequested &&
+    !current.cancellationRequested &&
+    !current.completedAtUtc
+  )
+    return
+  selected.value = current
+  if (current.state !== 'Running' || current.cancellationRequested || current.task === 'ide') {
+    liveResources.value = null
+    return
+  }
+  try {
+    const read = await api.liveResources(current.workspaceId, current.runId, signal)
+    if (!signal.aborted && !selected.value?.cancellationRequested) liveResources.value = read
+  } catch (failure) {
+    if (signal.aborted) return
+    if (failure instanceof ApiError && [401, 403].includes(failure.status)) throw failure
+    liveResources.value = { state: 'Unavailable' }
   }
 }
 
@@ -351,7 +380,10 @@ function cancel(run: WorkspaceRun) {
   void perform('cancel', async (signal) => {
     const result = await api.cancel(id.value, run.runId, signal)
     if (signal.aborted) return
-    if (selected.value?.runId === result.runId) selected.value = result
+    if (selected.value?.runId === result.runId) {
+      selected.value = result
+      liveResources.value = null
+    }
     runs.value = runs.value.map((item) => (item.runId === result.runId ? result : item))
   })
 }
@@ -656,6 +688,14 @@ function cancel(run: WorkspaceRun) {
                 查看运行报告
               </RouterLink>
             </div>
+            <WorkspaceResourceTrend
+              v-if="liveResources?.state === 'Live' && liveResources.timeline"
+              :timeline="liveResources.timeline"
+            />
+            <p v-else-if="liveResources?.state === 'Pending'" role="status">等待任务资源采样。</p>
+            <p v-else-if="liveResources?.state === 'Unavailable'" role="status">
+              暂时无法读取实时资源采样。
+            </p>
           </template>
         </el-card>
 

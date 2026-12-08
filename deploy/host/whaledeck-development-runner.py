@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import functools
 import hashlib
 import importlib.util
 import json
@@ -48,6 +49,10 @@ COVERAGE_DIRECTORY = re.compile(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\Z'
 REPORT_SLOT_MAX_ENTRIES = 1024
 REPORT_SLOT = '/tmp/whaledeck-results'
 DIAGNOSTICS = 'diagnostics.json'
+LIVE_RESOURCES = 'resource-timeline-live.json'
+LIVE_RESOURCES_STAGING = '.resource-timeline-live-staging'
+LIVE_RESOURCES_MAX_AGE_NS = 5_000_000_000
+LIVE_RESOURCES_LIMIT = 8192
 DIAGNOSTIC_SCAN_LIMIT = 1024 * 1024
 RECEIPT_LIMIT = 32768
 RESOURCE_TIMELINE_LIMIT = 64
@@ -789,11 +794,12 @@ def valid_diagnostics_summary(value, *, capture_locations=False, capture_stack_f
         and count(samples, 20000) and isinstance(maxima, dict)
         and bool(samples) == bool(maxima)
         and all(key in DIAGNOSTIC_RESOURCES and count(amount, MAX_EXACT_NUMBER) for key, amount in maxima.items())
-        and (not capture_resource_timeline or valid_resource_timeline(value['resourceTimeline'], samples, maxima))
+        and (not capture_resource_timeline or valid_resource_timeline(
+            value['resourceTimeline'], samples, maxima.get('cpu.stat:usage_usec', -1)))
     )
 
 
-def valid_resource_timeline(value, samples, maxima):
+def valid_resource_timeline(value, samples=RESOURCE_TIMELINE_LIMIT, maximum_cpu=MAX_EXACT_NUMBER):
     if not isinstance(value, dict) or set(value) != {'points', 'limited'} or type(value['limited']) is not bool:
         return False
     points = value['points']
@@ -801,7 +807,6 @@ def valid_resource_timeline(value, samples, maxima):
             or not points and value['limited']):
         return False
     last_ms, last_cpu = -1, 0
-    maximum_cpu = maxima.get('cpu.stat:usage_usec', -1)
     for point in points:
         if (not isinstance(point, dict) or set(point) != {'elapsedMs', 'cpuUsageUsec', 'memoryCurrentBytes'}
                 or any(type(field) is not int for field in point.values())
@@ -854,7 +859,7 @@ def valid_diagnostic_stack_frames(value, scanned, stack_runtime):
     return True
 
 
-def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=None):
+def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=None, publish_resources=None):
     process = subprocess.Popen(argv, **(options | {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT}))
     try:
         os.set_blocking(process.stdout.fileno(), False)
@@ -862,12 +867,19 @@ def monitored_process(argv, deadline, diagnostics, group, options, *, readiness=
             selector.register(process.stdout, selectors.EVENT_READ)
             started = time.monotonic()
             end, next_sample = started + deadline, 0
+            next_publication = started
+            last_published_point = None
             ready_until = min(end, time.monotonic() + 20)
             while selector.get_map() or process.poll() is None:
                 now = time.monotonic()
                 if now >= next_sample:
                     diagnostics.sample(group, int((now - started) * 1000))
                     next_sample = now + 0.2
+                    if publish_resources is not None and now >= next_publication:
+                        if diagnostics.latest_point and diagnostics.latest_point != last_published_point:
+                            publish_resources(diagnostics.summary()['resourceTimeline'])
+                            last_published_point = diagnostics.latest_point
+                        next_publication = now + 1
                     if readiness is not None and process.poll() is None:
                         cgroup = str(group).removeprefix('/sys/fs/cgroup')
                         if readiness.ready:
@@ -910,7 +922,7 @@ def persist_diagnostics(rootfs, directory, binding, status, code, diagnostics):
 
 
 def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_parent=None, readiness=None,
-            control=None, slot=None):
+            control=None, slot=None, publish_resources=None):
     if cgroup_parent is not None and (control is None or not control.valid_scope(cgroup_parent, workspace_id, slot)):
         refuse('DELEGATION_UNAVAILABLE')
     state = bundle / '.runner-state'
@@ -932,7 +944,7 @@ def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_
 
     try:
         job = monitored_process(prefix + ['run', '--bundle', str(bundle), name], deadline, diagnostics, group,
-                                options, readiness=readiness)
+                                options, readiness=readiness, publish_resources=publish_resources)
     except subprocess.TimeoutExpired:
         delete_runtime()
         status, code = 'TimedOut', None
@@ -951,9 +963,9 @@ def execute(bundle, workspace_id, run_id, deadline, *, diagnostics=None, cgroup_
 
 
 @contextlib.contextmanager
-def lock_run(directory, *, wait=False):
+def lock_run(directory, *, wait=False, shared=False):
     try:
-        fcntl.flock(directory, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        fcntl.flock(directory, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | (0 if wait else fcntl.LOCK_NB))
     except BlockingIOError:
         refuse('BUSY')
     try:
@@ -1096,6 +1108,60 @@ def observe(driver, isolation, rootfs, request, *, ide=None):
             return read_result(driver, directory, binding, report_spec(request), **observation_options(request))
 
 
+def publish_live_resources(rootfs, directory, binding, timeline):
+    if not timeline['points']:
+        return
+    try:
+        with lock_run(directory):
+            clear_live_resources(directory, staging_only=True)
+            record = {**binding, 'recordedNs': time.monotonic_ns(), 'resourceTimeline': timeline}
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+            fd = os.open(LIVE_RESOURCES_STAGING, flags, 0o600, dir_fd=directory)
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(rootfs.canonical(record))
+            os.replace(LIVE_RESOURCES_STAGING, LIVE_RESOURCES, src_dir_fd=directory, dst_dir_fd=directory)
+    except (OSError, RunError):
+        # This snapshot is expendable and cannot affect the terminal receipt.
+        pass
+
+
+def clear_live_resources(directory, *, staging_only=False):
+    names = (LIVE_RESOURCES_STAGING,) if staging_only else (LIVE_RESOURCES, LIVE_RESOURCES_STAGING)
+    for name in names:
+        with contextlib.suppress(OSError):
+            os.unlink(name, dir_fd=directory)
+
+
+def read_live_resources(driver, isolation, rootfs, control, request):
+    _, binding = request_binding(driver, isolation, rootfs, request)
+    if not request.get('captureResourceTimeline'):
+        refuse('REQUEST_INVALID')
+    pending = dict(binding, resourceTimeline=None)
+    with driver.attested_payload(request['storage']) as (payload, proof):
+        driver.require_active(request['storage'], proof)
+        try:
+            fcntl.flock(payload, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            refuse('BUSY')
+        with open_run(driver, rootfs, payload, binding) as directory, lock_run(directory, shared=True):
+            require_request(driver, directory, binding)
+            if terminal_result(driver, directory, binding, report_spec(request), **observation_options(request)) is not None:
+                return pending
+            try:
+                recorded = driver.read_json(directory, LIVE_RESOURCES, LIVE_RESOURCES_LIMIT)
+            except FileNotFoundError:
+                return pending
+            if (set(recorded) != set(binding) | {'recordedNs', 'resourceTimeline'}
+                    or any(recorded.get(key) != value for key, value in binding.items())
+                    or type(recorded['recordedNs']) is not int or not valid_resource_timeline(recorded['resourceTimeline'])):
+                refuse('RECEIPT_INVALID')
+            if (not 0 <= time.monotonic_ns() - recorded['recordedNs'] <= LIVE_RESOURCES_MAX_AGE_NS
+                    or not control.active_workload(driver, directory, refuse=refuse,
+                                                   workspace=request['storage']['workspaceId'], slot='task')):
+                return pending
+            return dict(binding, resourceTimeline=recorded['resourceTimeline'])
+
+
 def artifact(driver, isolation, rootfs, request, *, retire):
     if set(request) != {'run', 'requestSha256', 'artifactSha256', 'size'} or not isinstance(request['run'], dict):
         refuse('REQUEST_INVALID')
@@ -1184,6 +1250,7 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
             if ide is not None:
                 ide.withdraw(request['storage']['workspaceId'], binding['runId'])
             discard_bundle(driver, rootfs, directory)
+            clear_live_resources(directory)
             if spec:
                 for name in os.listdir(directory):
                     if name == REPORT or re.fullmatch(r'\.report-[a-f0-9]{32}', name):
@@ -1294,9 +1361,12 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
                         if existing is not None:
                             return existing
                         preserve_source_snapshot(driver, rootfs, directory, before)
+                publish_resources = (functools.partial(publish_live_resources, rootfs, directory, binding)
+                                     if shared and options['capture_resource_timeline'] else None)
                 status, code = execute(Path(os.readlink(f'/proc/self/fd/{bundle}')), proof['workspaceId'],
                                        run_id, request['deadlineSeconds'], diagnostics=diagnostics,
-                                       cgroup_parent=cgroup_parent, readiness=readiness, control=control, slot=slot)
+                                       cgroup_parent=cgroup_parent, readiness=readiness, control=control, slot=slot,
+                                       publish_resources=publish_resources)
                 after = source_snapshot(driver, projected, source_reader) if before is not None else None
                 summary = diagnostics.summary() if capture_diagnostics else None
                 if capture_locations:
@@ -1310,6 +1380,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             report = (seal_report(driver, output, directory, spec) if output is not None and code is not None
                       else report_unavailable(spec))
             discard_bundle(driver, rootfs, directory)
+            clear_live_resources(directory)
             result = persist_result(driver, rootfs, directory, binding, status, code, report=report,
                                     source=source_result(before, after),
                                     diagnostics=summary)
@@ -1344,7 +1415,7 @@ def delegated_parent(control, request):
 def main():
     if os.geteuid() != 0 or sys.argv[1:] not in (
             [], ['observe'], ['service-start'], ['service-observe'], ['service-cancel'], ['service-reclaim'],
-            ['service-readtest'], ['service-retiretest']):
+            ['service-readtest'], ['service-retiretest'], ['service-resources']):
         return 2
     try:
         files = load('whaledeck-files.py')
@@ -1373,6 +1444,8 @@ def main():
                 return 0
         elif mode in ('observe', 'service-observe'):
             result = observe(driver, isolation, rootfs, request, ide=ide)
+        elif mode == 'service-resources':
+            result = read_live_resources(driver, isolation, rootfs, control, request)
         elif mode in ('service-cancel', 'service-reclaim'):
             result = reconcile(driver, isolation, rootfs, control, request, stop=mode == 'service-cancel', ide=ide)
         else:
