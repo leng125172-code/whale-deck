@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Create or verify a prebuilt Whale Deck release without applying any changes."""
+
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import sys
+import tarfile
+import tempfile
+
+
+GIB = 1024**3
+MAX_ARCHIVE_BYTES = 48 * GIB
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_FILES = 4096
+MANIFEST = 'release.json'
+SHA256 = re.compile(r'[a-f0-9]{64}\Z')
+REVISION = re.compile(r'[a-f0-9]{40}\Z')
+SAFE_COMPONENT = r'[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}'
+HOST_FILE = re.compile(r'host/(?:agent|maintenance)/(?:' + SAFE_COMPONENT + r'/){0,4}' + SAFE_COMPONENT + r'\Z')
+PACKAGE_FILE = re.compile(r'packages/' + SAFE_COMPONENT + r'\.deb\Z')
+RUNTIME_FILE = re.compile(r'runtimes/[a-z0-9]+(?:-[a-z0-9]+)*\.oci\.tar\Z')
+REQUIRED = frozenset((
+    'repositories/whaledeck.bundle',
+    'repositories/database-platform.bundle',
+    'images/containers.tar',
+    'host/SHA256SUMS',
+    'host/agent/WhaleDeck.Agent',
+    'host/maintenance/WhaleDeck.MaintenanceHost',
+    'host/runner/umoci',
+))
+REPOSITORIES = {
+    'repositories/whaledeck.bundle': ('source', 'master'),
+    'repositories/database-platform.bundle': ('database', 'main'),
+}
+
+
+class InvalidRelease(Exception):
+    """A public release archive failed validation."""
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise InvalidRelease('Duplicate release manifest key')
+        result[key] = value
+    return result
+
+
+def valid_name(name):
+    return (isinstance(name, str) and
+            (name in REQUIRED or HOST_FILE.fullmatch(name) is not None or
+             PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
+
+
+def parse_manifest(data):
+    try:
+        manifest = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
+    except (ValueError, UnicodeError, RecursionError) as error:
+        raise InvalidRelease('Invalid release manifest') from error
+    if (not isinstance(manifest, dict) or set(manifest) != {'schemaVersion', 'platform', 'source', 'database', 'files'}
+            or type(manifest['schemaVersion']) is not int or manifest['schemaVersion'] != 1):
+        raise InvalidRelease('Unsupported release manifest')
+    target = manifest['platform']
+    if (not isinstance(target, dict) or set(target) != {'distribution', 'version', 'architecture'}
+            or target['distribution'] not in ('ubuntu', 'debian') or target['architecture'] not in ('amd64', 'arm64')
+            or not isinstance(target['version'], str) or not re.fullmatch(r'[0-9]{1,2}(?:\.[0-9]{1,2})?', target['version'])):
+        raise InvalidRelease('Invalid release platform')
+    for key in ('source', 'database'):
+        revision = manifest[key]
+        if not isinstance(revision, str) or not REVISION.fullmatch(revision):
+            raise InvalidRelease('Invalid repository revision')
+    files = manifest['files']
+    if not isinstance(files, dict) or not REQUIRED <= files.keys() or len(files) > MAX_FILES:
+        raise InvalidRelease('Incomplete release file manifest')
+    total = 0
+    for name, item in files.items():
+        if (not valid_name(name) or not isinstance(item, dict) or set(item) != {'bytes', 'sha256'}
+                or type(item['bytes']) is not int or not 0 < item['bytes'] <= MAX_ARCHIVE_BYTES
+                or not isinstance(item['sha256'], str) or not SHA256.fullmatch(item['sha256'])):
+            raise InvalidRelease('Invalid release file metadata')
+        total += item['bytes']
+    if total > MAX_ARCHIVE_BYTES:
+        raise InvalidRelease('Release contents exceed the size limit')
+    return manifest
+
+
+def content(archive, entry):
+    if not entry.isfile() or entry.sparse is not None or entry.pax_headers:
+        raise InvalidRelease('Unsupported tar archive member')
+    data = archive.extractfile(entry)
+    if data is None:
+        raise InvalidRelease('Release archive member is unreadable')
+    return data
+
+
+def digest(stream, initial=b'', destination=None):
+    sha256 = hashlib.sha256(initial)
+    if destination is not None:
+        destination.write(initial)
+    for block in iter(lambda: stream.read(1024 * 1024), b''):
+        sha256.update(block)
+        if destination is not None:
+            destination.write(block)
+    return sha256.hexdigest()
+
+
+def bundle_header(data, revision, branch):
+    expected = f'# v2 git bundle\n{revision} refs/heads/{branch}\n\nPACK'.encode('ascii')
+    actual = data.read(len(expected))
+    if actual != expected:
+        raise InvalidRelease('Repository bundle does not match the declared branch and revision')
+    return actual
+
+
+def check_payload(stream, staging=None):
+    with tarfile.open(fileobj=stream, mode='r|') as archive:
+        entry = archive.next()
+        if entry is None or entry.name != MANIFEST or not 0 < entry.size <= MAX_MANIFEST_BYTES:
+            raise InvalidRelease('The release manifest must be the first archive member')
+        with content(archive, entry) as data:
+            metadata = data.read()
+            manifest = parse_manifest(metadata)
+        if staging is not None:
+            with (staging / MANIFEST).open('xb') as output:
+                output.write(metadata)
+        files = manifest['files']
+        directories = {path.as_posix() for name in files for path in PurePosixPath(name).parents if path.as_posix() != '.'}
+        seen = set()
+        while (entry := archive.next()) is not None:
+            name = entry.name
+            if name in seen:
+                raise InvalidRelease('Duplicate release archive member')
+            seen.add(name)
+            if entry.isdir() and name in directories and entry.size == 0 and not entry.pax_headers:
+                continue
+            item = files.get(name)
+            if item is None or entry.size != item['bytes']:
+                raise InvalidRelease('Unexpected release archive member or size')
+            with content(archive, entry) as data:
+                initial = b''
+                if name in REPOSITORIES:
+                    revision, branch = REPOSITORIES[name]
+                    initial = bundle_header(data, manifest[revision], branch)
+                if staging is None:
+                    actual = digest(data, initial)
+                else:
+                    path = staging / name
+                    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    with path.open('xb') as output:
+                        actual = digest(data, initial, output)
+                if actual != item['sha256']:
+                    raise InvalidRelease('Release file checksum mismatch')
+        if not files.keys() <= seen:
+            raise InvalidRelease('Release archive is missing a declared file')
+        end = archive.offset
+    stream.seek(end)
+    padding = stream.read(tarfile.RECORDSIZE + 1)
+    if (not 2 * tarfile.BLOCKSIZE <= len(padding) <= tarfile.RECORDSIZE
+            or len(padding) % tarfile.BLOCKSIZE or padding.strip(b'\0')):
+        raise InvalidRelease('Invalid release archive terminator')
+    return manifest
+
+
+def file_version(stream):
+    info = os.fstat(stream.fileno())
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_ARCHIVE_BYTES:
+        raise InvalidRelease('Expected a regular release archive within the size limit')
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def verify(path, expected, staging=None):
+    if not SHA256.fullmatch(expected):
+        raise InvalidRelease('Expected a lowercase SHA-256 checksum for the release archive')
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        version = file_version(stream)
+        if digest(stream) != expected or file_version(stream) != version:
+            raise InvalidRelease('Release archive checksum mismatch')
+        stream.seek(0)
+        manifest = check_payload(stream, staging)
+        if file_version(stream) != version:
+            raise InvalidRelease('Release archive changed during verification')
+    return manifest
+
+
+def stage_release(archive, expected, directory):
+    staging = Path(tempfile.mkdtemp(prefix='whaledeck-release-', dir=directory))
+    try:
+        manifest = verify(archive, expected, staging)
+        return staging, manifest
+    except BaseException:
+        shutil.rmtree(staging)
+        raise
+
+
+@contextlib.contextmanager
+def payload_file(root, name):
+    parts = PurePosixPath(name).parts
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    with contextlib.ExitStack() as stack:
+        parent = root
+        for part in parts[:-1]:
+            parent = os.open(part, directory_flags, dir_fd=parent)
+            stack.callback(os.close, parent)
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+        with os.fdopen(fd, 'rb') as data:
+            yield data
+
+
+def create_release(staging, destination, platform, source, database):
+    names = set()
+    for directory, subdirectories, filenames in os.walk(staging):
+        for name in filenames:
+            relative = (Path(directory) / name).relative_to(staging).as_posix()
+            if not valid_name(relative) or len(names) >= MAX_FILES:
+                raise InvalidRelease('Unexpected file in release staging')
+            names.add(relative)
+        for name in subdirectories:
+            if (Path(directory) / name).is_symlink():
+                raise InvalidRelease('Linked directory in release staging')
+    if not REQUIRED <= names:
+        raise InvalidRelease('Incomplete release staging directory')
+
+    root = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        files, versions = {}, {}
+        for name in sorted(names):
+            with payload_file(root, name) as data:
+                version = file_version(data)
+                files[name] = {'bytes': version[2], 'sha256': digest(data)}
+                if file_version(data) != version:
+                    raise InvalidRelease('Release input changed during hashing')
+                versions[name] = version
+
+        manifest = {'schemaVersion': 1, 'platform': platform, 'source': source, 'database': database, 'files': files}
+        metadata = json.dumps(manifest, ensure_ascii=True, separators=(',', ':'), sort_keys=True).encode('utf-8')
+        if len(metadata) > MAX_MANIFEST_BYTES:
+            raise InvalidRelease('Release file manifest exceeds the size limit')
+        parse_manifest(metadata)
+        with tempfile.NamedTemporaryFile(prefix='.whaledeck-release-', dir=destination.parent) as staging_archive:
+            with tarfile.open(fileobj=staging_archive, mode='w', format=tarfile.USTAR_FORMAT) as archive:
+                entry = tarfile.TarInfo(MANIFEST)
+                entry.size = len(metadata)
+                archive.addfile(entry, io.BytesIO(metadata))
+                for name, item in files.items():
+                    with payload_file(root, name) as data:
+                        if file_version(data) != versions[name]:
+                            raise InvalidRelease('Release input changed before packaging')
+                        entry = tarfile.TarInfo(name)
+                        entry.size = item['bytes']
+                        archive.addfile(entry, data)
+                        if file_version(data) != versions[name]:
+                            raise InvalidRelease('Release input changed during packaging')
+            staging_archive.flush()
+            os.fsync(staging_archive.fileno())
+            staging_archive.seek(0)
+            version = file_version(staging_archive)
+            result = digest(staging_archive)
+            staging_archive.seek(0)
+            check_payload(staging_archive)
+            if file_version(staging_archive) != version:
+                raise InvalidRelease('Release archive changed during packaging')
+            try:
+                os.link(staging_archive.name, destination, follow_symlinks=False)
+            except FileExistsError as error:
+                raise InvalidRelease('Release destination already exists') from error
+        return result
+    finally:
+        os.close(root)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    verify_command = commands.add_parser('verify')
+    verify_command.add_argument('archive')
+    verify_command.add_argument('--sha256', required=True, help='SHA-256 of the complete release archive')
+    stage = commands.add_parser('stage', help='Verify and extract a release into a new private directory')
+    stage.add_argument('archive')
+    stage.add_argument('--sha256', required=True)
+    stage.add_argument('--directory', required=True, type=Path)
+    create = commands.add_parser('create', help='Package a prepared release and calculate its complete checksum')
+    create.add_argument('staging', type=Path)
+    create.add_argument('archive', type=Path)
+    create.add_argument('--distribution', choices=('ubuntu', 'debian'), required=True)
+    create.add_argument('--version', required=True)
+    create.add_argument('--architecture', choices=('amd64', 'arm64'), required=True)
+    create.add_argument('--source', required=True)
+    create.add_argument('--database', required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        if args.action == 'create':
+            platform = {'distribution': args.distribution, 'version': args.version, 'architecture': args.architecture}
+            print(create_release(args.staging, args.archive, platform, args.source, args.database))
+            return 0
+        if args.action == 'stage':
+            path, manifest = stage_release(args.archive, args.sha256, args.directory)
+            print(json.dumps({'directory': str(path.resolve()), 'release': manifest}, separators=(',', ':')))
+            return 0
+        manifest = verify(args.archive, args.sha256)
+    except InvalidRelease as error:
+        print(f'Whale Deck release verification failed: {error}.', file=sys.stderr)
+        return 2
+    except (OSError, ValueError, tarfile.TarError):
+        print('Whale Deck release verification failed: archive is unreadable or malformed.', file=sys.stderr)
+        return 2
+    print(json.dumps({'platform': manifest['platform'], 'source': manifest['source'],
+                      'database': manifest['database'], 'verifiedFiles': len(manifest['files'])}, separators=(',', ':')))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

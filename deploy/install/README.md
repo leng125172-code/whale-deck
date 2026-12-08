@@ -19,6 +19,18 @@ bash install.sh --dry-run
 bash install.sh --dry-run --dependencies-only
 ```
 
+### Prebuilt release archives
+
+The installer can verify a release archive before any host changes. Use the complete SHA-256 checksum distributed with that release.
+
+```bash
+bash install.sh --verify-release /path/to/whaledeck-release.tar --release-sha256 "$release_checksum"
+```
+
+The verifier checks the target platform metadata, the pinned `master` and `main` Git bundle references, declared members, and every file checksum. Packaging and private extraction share that verifier. The archive format uses an uncompressed tar file with `release.json` as its first member.
+
+An isolated format check packaged and verified 712 real files across two Git snapshots, the host service publish, and an example PostgreSQL Docker archive. Both Git snapshots were restored without a network fetch, and the 708 host publish files passed their internal checksums. The format fixture contains a single example dependency image. The complete application and dependency payload, online install, and disconnected install remain release acceptance gates.
+
 For dependency-only installation:
 
 ```bash

@@ -17,4 +17,11 @@ fi
 if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --configure-mirror invalid >/dev/null 2>&1; then
   echo 'FAIL: invalid mirror option accepted' >&2; exit 1
 fi
-echo 'Installer CLI: 5 checks passed; no system operations executed.'
+printf -v digest '%064d' 0
+verification=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --verify-release unneeded.tar --release-sha256 "$digest")
+[[ $verification == *'Verify the local release archive checksum'* && $verification != *'Configure'* ]]
+if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --verify-release unneeded.tar >/dev/null 2>&1; then
+  echo 'FAIL: release verification accepted without a checksum' >&2; exit 1
+fi
+python3 -B "$root/tests/test_install_release.py"
+echo 'Installer CLI checks passed; no system operations executed.'

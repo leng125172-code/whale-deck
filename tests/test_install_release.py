@@ -1,0 +1,168 @@
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = {
+    name: name.encode('ascii') + b'\n'
+    for name in (
+        'repositories/whaledeck.bundle', 'repositories/database-platform.bundle', 'images/containers.tar',
+        'host/SHA256SUMS', 'host/agent/WhaleDeck.Agent', 'host/maintenance/WhaleDeck.MaintenanceHost',
+        'host/runner/umoci', 'packages/docker-ce_1.0_amd64.deb', 'runtimes/postgres.oci.tar',
+    )
+}
+FILES['repositories/whaledeck.bundle'] = f'# v2 git bundle\n{"a" * 40} refs/heads/master\n\nPACK'.encode('ascii')
+FILES['repositories/database-platform.bundle'] = f'# v2 git bundle\n{"b" * 40} refs/heads/main\n\nPACK'.encode('ascii')
+
+
+def manifest():
+    return {
+        'schemaVersion': 1,
+        'platform': {'distribution': 'ubuntu', 'version': '24.04', 'architecture': 'amd64'},
+        'source': 'a' * 40,
+        'database': 'b' * 40,
+        'files': {
+            name: {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)}
+            for name, data in FILES.items()
+        },
+    }
+
+
+class ReleaseVerification(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.archive = Path(temporary.name) / 'whaledeck-release.tar'
+
+    def write_archive(self, metadata=None, payload=None, *, append=(), special=None):
+        metadata = manifest() if metadata is None else metadata
+        payload = FILES.items() if payload is None else payload
+        with tarfile.open(self.archive, 'w', format=tarfile.USTAR_FORMAT) as archive:
+            data = json.dumps(metadata).encode('utf-8')
+            self.add_file(archive, 'release.json', data)
+            for name, data in (*payload, *append):
+                self.add_file(archive, name, data)
+            if special is not None:
+                archive.addfile(special)
+        return hashlib.sha256(self.archive.read_bytes()).hexdigest()
+
+    @staticmethod
+    def add_file(archive, name, data):
+        entry = tarfile.TarInfo(name)
+        entry.size = len(data)
+        archive.addfile(entry, io.BytesIO(data))
+
+    def cli(self, checksum):
+        return subprocess.run(
+            ['bash', str(ROOT / 'install.sh'), '--verify-release', str(self.archive), '--release-sha256', checksum],
+            check=False, text=True, capture_output=True, timeout=10,
+        )
+
+    def test_install_entry_verifies_a_release_without_installing(self):
+        outcome = self.cli(self.write_archive())
+        self.assertEqual(0, outcome.returncode, outcome.stderr)
+        self.assertEqual({'source': 'a' * 40, 'database': 'b' * 40, 'platform': manifest()['platform'],
+                          'verifiedFiles': len(FILES)}, json.loads(outcome.stdout))
+
+    def test_missing_and_duplicate_members_are_refused(self):
+        incomplete = [(name, value) for name, value in FILES.items() if name != 'images/containers.tar']
+        self.assertIn('missing a declared file', self.cli(self.write_archive(payload=incomplete)).stderr)
+        duplicate = (('images/containers.tar', FILES['images/containers.tar']),)
+        self.assertIn('Duplicate release archive member', self.cli(self.write_archive(append=duplicate)).stderr)
+
+    def test_both_outer_and_payload_checksums_are_required(self):
+        self.write_archive()
+        self.assertIn('archive checksum mismatch', self.cli('e' * 64).stderr)
+        changed = dict(FILES)
+        changed['images/containers.tar'] = b'x' * len(changed['images/containers.tar'])
+        self.assertIn('file checksum mismatch', self.cli(self.write_archive(payload=changed.items())).stderr)
+
+    def test_manifest_refuses_unknown_file_destinations_and_invalid_versions(self):
+        for invalid in ('../.env', '/private/local.conf', 'repositories/.gitconfig', 'host/agent/../outside'):
+            with self.subTest(name=invalid):
+                metadata = manifest()
+                metadata['files'][invalid] = copy.deepcopy(metadata['files']['host/SHA256SUMS'])
+                self.assertIn('Invalid release file metadata', self.cli(self.write_archive(metadata)).stderr)
+        metadata = manifest()
+        metadata['platform']['distribution'] = 'example'
+        self.assertIn('Invalid release platform', self.cli(self.write_archive(metadata)).stderr)
+
+    def test_links_are_never_read_as_files(self):
+        payload = [(name, data) for name, data in FILES.items() if name != 'images/containers.tar']
+        symlink = tarfile.TarInfo('images/containers.tar')
+        symlink.type = tarfile.SYMTYPE
+        symlink.linkname = '../host/SHA256SUMS'
+        self.assertEqual(2, self.cli(self.write_archive(payload=payload, special=symlink)).returncode)
+
+    def test_trailing_content_is_refused_even_with_an_exact_archive_checksum(self):
+        self.write_archive()
+        with self.archive.open('ab') as output:
+            output.write(b'unexpected extra bytes')
+        checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        self.assertIn('Invalid release archive terminator', self.cli(checksum).stderr)
+
+    def test_manifest_revision_must_match_the_bundle_reference(self):
+        metadata = manifest()
+        metadata['source'] = 'f' * 40
+        outcome = self.cli(self.write_archive(metadata))
+        self.assertEqual(2, outcome.returncode)
+        self.assertIn('Repository bundle does not match', outcome.stderr)
+
+    def test_create_release_is_reproducible_and_does_not_replace_output(self):
+        staging = self.archive.parent / 'staging'
+        for name, content in FILES.items():
+            path = staging / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        arguments = [
+            '--distribution', 'ubuntu', '--version', '24.04', '--architecture', 'amd64',
+            '--source', 'a' * 40, '--database', 'b' * 40,
+        ]
+
+        def create(destination):
+            return subprocess.run(
+                ['python3', '-I', str(ROOT / 'deploy/install/verify-release.py'), 'create', str(staging),
+                 str(destination), *arguments], check=False, text=True, capture_output=True, timeout=10,
+            )
+
+        first = create(self.archive)
+        second = create(self.archive.with_name('same-release.tar'))
+        self.assertEqual(0, first.returncode, first.stderr)
+        self.assertEqual(0, second.returncode, second.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertEqual(0, self.cli(first.stdout.strip()).returncode)
+        self.assertIn('Release destination already exists', create(self.archive).stderr)
+
+    def test_stage_validates_all_files_before_returning_and_cleans_failed_extraction(self):
+        directory = self.archive.parent / 'prepared'
+        directory.mkdir()
+
+        def stage(checksum):
+            return subprocess.run(
+                ['python3', '-I', str(ROOT / 'deploy/install/verify-release.py'), 'stage', str(self.archive),
+                 '--sha256', checksum, '--directory', str(directory)],
+                check=False, text=True, capture_output=True, timeout=10,
+            )
+
+        changed = dict(FILES)
+        changed['images/containers.tar'] = b'x' * len(changed['images/containers.tar'])
+        self.assertEqual(2, stage(self.write_archive(payload=changed.items())).returncode)
+        self.assertEqual([], list(directory.iterdir()))
+        result = stage(self.write_archive())
+        self.assertEqual(0, result.returncode, result.stderr)
+        prepared = Path(json.loads(result.stdout)['directory'])
+        self.assertEqual(directory, prepared.parent)
+        self.assertEqual(0o700, prepared.stat().st_mode & 0o777)
+        for name, content in FILES.items():
+            self.assertEqual(content, (prepared / name).read_bytes())
+
+
+if __name__ == '__main__':
+    unittest.main()

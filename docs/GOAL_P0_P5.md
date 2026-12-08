@@ -36,6 +36,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-08，P0-09 补充预构建发布包的生成、校验与私有暂存。用真实 Whale Deck/数据库平台浅提交、标准宿主包和 PostgreSQL 镜像完成 712 文件的格式复验，在隔离目录离线恢复两个固定提交，并复核宿主包内 708 项校验和。继续完整镜像和系统依赖、在线安装和断网实装。见[发布包校验](../deploy/install/README.md#prebuilt-release-archives)。
+
 2026-12-08，P3-16 的 `2dd96c4e` 与 `d747d1ed` 增加工作空间 PostgreSQL 18 测试服务。登记时冻结镜像，Agent 1.98 为每次构建或测试启动独立数据库，通过私有 Unix 套接字连接。签名 KVM 中两次真实 SQL 都重新建表、写入并读回数据，测试结束后数据库目录与 cgroup 均清理；缺少固定镜像时返回可重读的依赖失败，工作负载未启动。真实 PostgreSQL/HTTP 核对服务摘要变更与旧登记保持，Chrome 核对模板选择与登记详情。继续项目级多服务组合、故障矩阵和工作站安装态验收。见[PostgreSQL 测试服务验收](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#postgresql-测试服务验收)。
 
 2026-12-08，P3-16 的 `32b24d77` 在运行页接入有界实时输出。Agent 1.97 区分 stdout 和 stderr，回传编译码、固定构建阶段及测试计数。真实 PostgreSQL/HTTP 验证所有者范围、读取期间撤权及终态停止返回。签名 KVM 读取实际 pytest 输出并核对敏感正文和绝对路径未进记录，结束后临时快照已清理。Chrome 核对两路输出、截断提示、取消和刷新。继续项目级多服务依赖、诊断保留及工作站安装态验收。见[有界实时输出](qa/DEVELOPMENT_WORKSPACE_RUNNER_DIAGNOSTICS.md#有界实时输出)。

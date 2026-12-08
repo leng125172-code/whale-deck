@@ -14,6 +14,8 @@ non_interactive=false
 prepare_only=false
 dependencies_only=false
 dry_run=false
+verify_release=""
+release_sha256=""
 install_owner="${SUDO_USER:-root}"
 log_file="/var/log/whaledeck-install.log"
 
@@ -26,6 +28,8 @@ Usage: sudo ./install.sh [options]
   --prepare-only           Stop after package and Docker preparation.
   --dependencies-only      Stop after database-platform is healthy.
   --dry-run                Print stages without network, root access or changes.
+  --verify-release FILE    Verify a prebuilt release without installing it.
+  --release-sha256 SHA256  Expected complete archive checksum for --verify-release.
   --install-root PATH      Repository parent directory (default /data/GitRepos).
   --database-branch NAME   database-platform branch (default main).
   --source-branch NAME     Whale Deck branch (default master).
@@ -41,6 +45,8 @@ while (($#)); do
     --prepare-only) prepare_only=true ;;
     --dependencies-only) dependencies_only=true ;;
     --dry-run) dry_run=true ;;
+    --verify-release) verify_release=${2:?missing value}; shift ;;
+    --release-sha256) release_sha256=${2:?missing value}; shift ;;
     --install-root) install_root=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
     --source-branch) source_branch=${2:?missing value}; shift ;;
@@ -54,6 +60,18 @@ done
 
 [[ $install_root == /* && $install_root != / && $install_root != /root && $install_root != /home ]] || { echo 'Use an absolute, dedicated repository parent directory.' >&2; exit 2; }
 [[ -z $configure_mirror || $configure_mirror =~ ^[yYnN]$ ]] || { echo 'Mirror choice must be y or n.' >&2; exit 2; }
+if [[ -n $verify_release ]]; then
+  [[ $release_sha256 =~ ^[a-f0-9]{64}$ && $prepare_only == false && $dependencies_only == false ]] || {
+    echo 'Release verification requires --release-sha256 and does not take installation stage options.' >&2; exit 2;
+  }
+  if [[ $dry_run == true ]]; then
+    printf '%s\n' 'Verify the local release archive checksum, platform, repository revisions and contents.'
+    exit 0
+  fi
+  installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  exec python3 -I "$installer_root/deploy/install/verify-release.py" verify --sha256 "$release_sha256" -- "$verify_release"
+fi
+[[ -z $release_sha256 ]] || { echo '--release-sha256 requires --verify-release.' >&2; exit 2; }
 if [[ $dry_run == true ]]; then
   printf '%s\n' '1. Inspect Linux, systemd, storage and existing tools.' '2. Check package sources; measure HTTP response time.' '3. Install missing CLI tools and Docker plugins.' '4. Optionally merge registry mirrors with validation and rollback.'
   [[ $prepare_only == true ]] && exit 0
