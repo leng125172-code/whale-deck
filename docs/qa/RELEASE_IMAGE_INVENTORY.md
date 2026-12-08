@@ -69,3 +69,9 @@ Grype 提示部分 Go 二进制缺少函数符号，因而采用模块级匹配�
 在已安装 `420d9f75` 和数据库平台 `5b7ffaf3` 的独立无桌面来宾中，加载 `6381e569` 维护宿主与 `e7b5c794` 扫描器后，真实 Authentik 登录建立了 BFF 管理员会话。浏览器两次扫描提交分别在 581 和 60 毫秒获得 202。第一个任务从 `ScanningRelease` 经 `CancellationRequested` 到 `Canceled`。第二个经 `DispatchingToAgent` 和 `ScanningRelease` 到 `Succeeded / Completed`，由原任务详情页下载报告。
 
 下载 ZIP 的 SHA-256 为 `1e7a3e83bc0dae970e445c437813f24eca0453be63425355616d7b9233d88922`。PostgreSQL 中的原任务、接受审计、成功审计和下载各有一条，宿主保存的 ZIP 与下载摘要一致。独立解包验证 12 个镜像、4,875 条匹配、修复报告及 60 个镜像结果的 SHA-256，归档内文件与清单逐项相符。原归档摘要为 `de9460d08feeff3079c47c30e93544eaf63bcc4e88dd7cc677e0206a1d0f02f4`。收据、摘要、ZIP 及浏览器截图位于 `deploy/artifacts/install-authentik-permission.SvxAoHuk/installed-browser-*` 和 `installed-scan-job.png`。
+
+## 同源发布包安装后验收
+
+使用通过离线重启验收的 `f42502d0` 来宾副本，核对已安装的宿主组件、应用构件和扫描器来源。通过浏览器以 Authentik 管理员登录。首个任务进入原生扫描后在页面取消，Worker 记录为 `Canceled`。第二个任务执行成功，浏览器下载的 ZIP、宿主保存的 ZIP 与任务摘要一致。对下载 ZIP 执行完整性检查通过。
+
+归档的 SHA-256 为 `5b4c664d4c850607cfde1da93dc071efb8a3482d885bcca1f59e93f7974ca25c`，下载报告为 `0f4e2ef8a049e7731872d820ad8172c6da0bde00354a908926c7a1d7d55d7a8e`。PostgreSQL 中与报告关联的任务、接受审计、成功审计和下载记录各一条。验收来宾正常关机。收据为 `deploy/artifacts/install-authentik-permission.SvxAoHuk/release-f42502d0-installed-browser-scan.json`。
