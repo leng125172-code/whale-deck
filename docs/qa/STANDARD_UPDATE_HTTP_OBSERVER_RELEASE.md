@@ -35,3 +35,11 @@
 `6e4636f5` 给网关的 `/health/live` GET 和 HEAD 使用两秒上游空闲等待。代理遇到本路径的故障后直接返回维护页，避免等待第二次上游探测。上游健康响应继续由网关转发，8081 身份入口按原路由优先处理。
 
 将该提交的正式 `MaintenanceHost` 发布包放入断网容器，通过真实端口和独立 Kestrel 上游验收。连续三次静默上游分别于 2.024256、2.004189、2.003592 秒返回 HTTP 503 维护页。上游日志核对共收到三次请求。恢复后 GET 返回 `Healthy`、HEAD 返回 200、8081 返回独立身份夹具响应。65 项维护测试、6,292 项 .NET 单测通过，标准宿主两组件同源，707 个文件摘要一致。16 份证据位于 `deploy/artifacts/maintenance-liveness-budget-6e4636f5.aaJrXS2p`，清单 SHA256 为 `6a06262bb95e160afb7673da7bce7ef999cc85a50d1535df80a585814b9f4581`。继续同提交 CI 和工作站真实升级窗口复验。
+
+## 工作站维护窗口复验
+
+2026-12-08，在同提交的 13 项检查全部成功后，用真实 Authentik 管理员发起一次标准更新。更新作业成功，维护入口恢复为 Ready，Agent、MaintenanceHost、API、Worker、Gateway、Migrator 及 HTTP 来源核对为 `6e4636f5`。11 个核心容器健康，两次 Worker 心跳读数递增，待回填分钟数归零，临时维护账号已清理。 [同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/47948938914)
+
+工作站维护窗口共采集 676 次真实 HTTP 响应，其中 492 次 200、164 次预期身份跳转 302、20 次维护页 503。连接错误、429 和超过 3 秒的样本均为 0。169 次 `/health/live` 请求中有 5 次返回维护页，最慢用时 2.026783 秒。本次窗口的三秒门槛通过，前一版慢响应继续保留在原记录。
+
+9 份证据保存在 `deploy/artifacts/maintenance-liveness-workstation-6e4636f5.HM3dF5PQ`。清单 SHA256 为 `b7cd1420948946991ce967177928bb9ae01d2d4cf9c091ad968747dfb2b08343`，逐文件读回通过。P0-05 的其余安装、升级与故障场景继续逐项验收。
