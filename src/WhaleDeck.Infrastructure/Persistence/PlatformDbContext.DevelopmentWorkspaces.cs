@@ -15,6 +15,7 @@ public sealed partial class PlatformDbContext
         modelBuilder.Entity<WorkspacePipelineIntent>(entity =>
         {
             entity.ToTable("development_workspace_pipelines");
+            entity.Property(row => row.IsolatedParallel).HasDefaultValue(false);
             entity.HasKey(row => row.Id);
             entity.Property(row => row.Id).ValueGeneratedNever();
             entity.Property(row => row.WorkspaceJson).HasColumnType("jsonb");
@@ -49,6 +50,10 @@ public sealed partial class PlatformDbContext
             {
                 table.HasCheckConstraint("ck_workspace_run_lease",
                     "(lease IS NULL) = (lease_until_utc IS NULL) AND (finished_at_utc IS NULL OR lease IS NULL OR report_stage IN ('Collect', 'Retire')) IS TRUE");
+                table.HasCheckConstraint("ck_workspace_run_parallel_slot", """
+                    parallel_slot BETWEEN 0 AND 2 AND (parallel_slot = 0 OR (use_shared_budget AND
+                        ((runtime = 'dotnet' AND task IN ('build', 'test')) OR (runtime IN ('node', 'python') AND task = 'test'))))
+                    """);
                 table.HasCheckConstraint("ck_workspace_run_report_stage",
                     "report_stage IS NULL OR (finished_at_utc IS NOT NULL AND report_stage IN ('Collect', 'Retire', 'Complete', 'Attention'))");
             });
@@ -62,11 +67,14 @@ public sealed partial class PlatformDbContext
             entity.HasOne<OperationJob>().WithOne().HasForeignKey<WorkspaceRunIntent>(row => row.Id).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<DevelopmentWorkspaceRecord>().WithMany().HasForeignKey(row => row.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(row => row.UseSharedBudget).HasDefaultValue(false);
-            // An exclusive run is present in both indexes, including rows inserted by an older API.
+            entity.Property(row => row.ParallelSlot).HasDefaultValue(0);
+            // Legacy exclusive runs occupy every slot. An ordinary task occupies both task slots.
             entity.HasIndex(row => row.WorkspaceId, "uq_workspace_run_pending_ide").IsUnique()
                 .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR (runtime = 'code-server' AND task = 'ide'))");
             entity.HasIndex(row => row.WorkspaceId, "uq_workspace_run_pending_task").IsUnique()
-                .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide'))");
+                .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide')) AND parallel_slot IN (0, 1)");
+            entity.HasIndex(row => row.WorkspaceId, "uq_workspace_run_pending_branch2").IsUnique()
+                .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide')) AND parallel_slot IN (0, 2)");
             entity.HasIndex(row => new { row.AvailableAtUtc, row.Id }).HasFilter("finished_at_utc IS NULL");
             entity.HasIndex(row => new { row.ReportStage, row.AvailableAtUtc, row.Id })
                 .HasFilter("report_stage IN ('Collect', 'Retire')");

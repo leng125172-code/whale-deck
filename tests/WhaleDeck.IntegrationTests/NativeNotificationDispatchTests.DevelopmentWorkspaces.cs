@@ -101,6 +101,11 @@ public sealed partial class NativeNotificationDispatchTests
         var pipelineDowngrade = await Assert.ThrowsAsync<PostgresException>(() =>
             migrator.MigrateAsync("20261207230840_DevelopmentWorkspaceTemplates"));
         Assert.Equal("workspace_pipeline_history_present", pipelineDowngrade.MessageText);
+        await db.Database.MigrateAsync();
+        await ContainerUploadHttpTests.RunWorkspacePipelinesInPostgres(options, isolatedParallel: true);
+        var parallelDowngrade = await Assert.ThrowsAsync<PostgresException>(() =>
+            migrator.MigrateAsync("20261208004916_DevelopmentWorkspacePipelines"));
+        Assert.Equal("workspace_parallel_pipeline_history_present", parallelDowngrade.MessageText);
         Assert.False(db.Database.HasPendingModelChanges());
     }
 }

@@ -16,30 +16,30 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
     private sealed record StepRequest(Guid WorkspaceId, Guid PipelineId, string StepKey, string Runtime, string Task);
 
     public async Task<WorkspacePipelineView?> ReplayAsync(Guid workspaceId, string owner, Guid idempotency,
-        WorkspacePipelineStepInput[] steps, CancellationToken token)
+        WorkspacePipelineStepInput[] steps, bool isolatedParallel, CancellationToken token)
     {
         var key = idempotency.ToString("D");
         var job = await db.OperationJobs.AsNoTracking().SingleOrDefaultAsync(row =>
             row.ActorSubject == owner && row.IdempotencyKey == key, token);
         if (job is null) return null;
         if (job.JobType != WorkspacePipelines.JobType || job.ResourceId != workspaceId ||
-            !JobRepository.JsonRequestsEqual(job.RequestJson, Request(workspaceId, steps)))
+            !JobRepository.JsonRequestsEqual(job.RequestJson, Request(workspaceId, steps, isolatedParallel)))
             throw new InvalidOperationException("WORKSPACE_PIPELINE_KEY_CONFLICT");
         return await GetAsync(workspaceId, job.Id, owner, token) ?? throw NotFound();
     }
 
     public Task<WorkspacePipelineView> EnqueueAsync(WorkspaceDefinition workspace, TerminalActor actor, Guid idempotency,
-        WorkspacePipelineStepPlan[] plans, CancellationToken token) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        WorkspacePipelineStepPlan[] plans, bool isolatedParallel, CancellationToken token) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout='3s'", token);
         var steps = plans.Select(plan => plan.Input).ToArray();
-        if (await ReplayAsync(workspace.Id, actor.Subject, idempotency, steps, token) is { } replay) return replay;
+        if (await ReplayAsync(workspace.Id, actor.Subject, idempotency, steps, isolatedParallel, token) is { } replay) return replay;
         await WorkspaceMutationFence.RequireActiveAsync(db, workspace.Id, actor.Subject, token, workspace);
         if (await db.WorkspacePipelineIntents.AnyAsync(row => row.WorkspaceId == workspace.Id && row.FinishedAtUtc == null, token))
         {
-            if (await ReplayAsync(workspace.Id, actor.Subject, idempotency, steps, token) is { } winner) return winner;
+            if (await ReplayAsync(workspace.Id, actor.Subject, idempotency, steps, isolatedParallel, token) is { } winner) return winner;
             throw new InvalidOperationException("WORKSPACE_PIPELINE_ALREADY_PENDING");
         }
 
@@ -47,12 +47,12 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
         var job = new OperationJob
         {
             ActorSubject = actor.Subject, JobType = WorkspacePipelines.JobType, ResourceId = workspace.Id,
-            IdempotencyKey = idempotency.ToString("D"), RequestJson = Request(workspace.Id, steps), CreatedAtUtc = now
+            IdempotencyKey = idempotency.ToString("D"), RequestJson = Request(workspace.Id, steps, isolatedParallel), CreatedAtUtc = now
         };
         var intent = new WorkspacePipelineIntent
         {
             Id = job.Id, WorkspaceId = workspace.Id, WorkspaceJson = JsonSerializer.Serialize(workspace, Json),
-            LoginBinding = actor.LoginBinding, AvailableAtUtc = now
+            LoginBinding = actor.LoginBinding, AvailableAtUtc = now, IsolatedParallel = isolatedParallel
         };
         var rows = plans.Select((plan, position) => new WorkspacePipelineStep
         {
@@ -73,7 +73,7 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
         {
             await transaction.RollbackAsync(token);
             db.ChangeTracker.Clear();
-            if (await ReplayAsync(workspace.Id, actor.Subject, idempotency, steps, token) is { } winner) return winner;
+            if (await ReplayAsync(workspace.Id, actor.Subject, idempotency, steps, isolatedParallel, token) is { } winner) return winner;
             if (postgres.ConstraintName == "uq_workspace_pipeline_pending")
                 throw new InvalidOperationException("WORKSPACE_PIPELINE_ALREADY_PENDING");
             throw;
@@ -154,29 +154,31 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
                 }
 
                 var runs = await StepRunsAsync(pipeline.Intent.WorkspaceId, pipeline.Job.ActorSubject, steps, token);
-                if (runs.Values.Any(run => run.Job.CompletedAtUtc is null)) return false;
+                var active = runs.Values.Any(run => run.Job.CompletedAtUtc is null);
+                if (active && !pipeline.Intent.IsolatedParallel) return false;
 
-                // Positions are normalized topologically at admission. A skipped predecessor
-                // therefore propagates to all dependent steps in one transaction.
+                // Topological positions let a skipped predecessor propagate in this transaction.
                 var byKey = steps.ToDictionary(row => row.Key, StringComparer.Ordinal);
-                WorkspacePipelineStep? next = null;
+                var ready = new List<WorkspacePipelineStep>();
                 foreach (var step in steps)
                 {
                     if (step.RunId is not null || step.SkipReason is not null) continue;
                     if (step.DependsOn.Any(key => byKey[key].SkipReason is not null ||
-                        (byKey[key].RunId is { } id && runs[id].Job.State != "Succeeded")))
+                        (byKey[key].RunId is { } id && runs[id].Job is { CompletedAtUtc: not null, State: not "Succeeded" })))
                     {
                         step.SkipReason = "DependencyFailed";
                         step.SkippedAtUtc = now;
-                        continue;
                     }
-                    if (next is null && step.DependsOn.All(key => byKey[key].RunId is not null)) next = step;
+                    else if (step.DependsOn.All(key => byKey[key].RunId is { } id &&
+                        runs[id].Job is { CompletedAtUtc: not null, State: "Succeeded" }))
+                    {
+                        ready.Add(step);
+                    }
                 }
 
-                if (next is not null)
+                if (ready.Count > 0)
                 {
-                    // The same storage and lifecycle fence as an ordinary run protects
-                    // insertion. No successor can start against a new registration epoch.
+                    // Each child uses the ordinary admission fence and the pipeline's original storage epoch.
                     try { await WorkspaceMutationFence.RequireActiveAsync(db, candidate.Workspace.Id, candidate.Actor.Subject, token, candidate.Workspace); }
                     catch (Exception error) when (error is InvalidOperationException or KeyNotFoundException)
                     {
@@ -185,19 +187,26 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
                         return true;
                     }
 
-                    var features = JsonSerializer.Deserialize<WorkspaceRunnerFeatures>(next.FeaturesJson, Json);
-                    if (await TaskSlotBusyAsync(pipeline.Intent.WorkspaceId, features.SharedBudget, token)) return false;
-                    var input = new WorkspaceRunInput(next.Runtime, next.Task);
-                    var request = JsonSerializer.Serialize(DescribeStep(pipeline.Intent.WorkspaceId, next), Json);
-                    var staged = await WorkspaceRunRepository.StageRunAsync(db, policy, candidate.Workspace, candidate.Actor,
-                        input, features, Guid.NewGuid().ToString("D"), request, now, token);
-                    next.RunId = staged.Job.Id;
-                    pipeline.Job.StartedAtUtc ??= now;
-                    pipeline.Job.State = "Running";
-                    pipeline.Job.Phase = "StepQueued";
-                    Event(pipeline, candidate.Actor, "step-queued", now);
+                    var features = JsonSerializer.Deserialize<WorkspaceRunnerFeatures>(ready[0].FeaturesJson, Json);
+                    var slots = await AvailableSlotsAsync(pipeline.Intent.WorkspaceId, pipeline.Intent.IsolatedParallel,
+                        features.SharedBudget, token);
+                    foreach (var (step, slot) in ready.Zip(slots))
+                    {
+                        var stepFeatures = JsonSerializer.Deserialize<WorkspaceRunnerFeatures>(step.FeaturesJson, Json);
+                        if (slot != 0 && !(stepFeatures.SharedBudget && stepFeatures.IsolatedParallel))
+                            throw new InvalidDataException("WORKSPACE_PIPELINE_SNAPSHOT_INVALID");
+                        var input = new WorkspaceRunInput(step.Runtime, step.Task);
+                        var request = JsonSerializer.Serialize(DescribeStep(pipeline.Intent.WorkspaceId, step), Json);
+                        var staged = await WorkspaceRunRepository.StageRunAsync(db, policy, candidate.Workspace, candidate.Actor,
+                            input, stepFeatures, Guid.NewGuid().ToString("D"), request, now, token, slot);
+                        step.RunId = staged.Job.Id;
+                        pipeline.Job.StartedAtUtc ??= now;
+                        pipeline.Job.State = "Running";
+                        pipeline.Job.Phase = "StepQueued";
+                        Event(pipeline, candidate.Actor, "step-queued", now);
+                    }
                 }
-                else
+                else if (!active)
                 {
                     if (steps.Any(step => step.RunId is null && step.SkipReason is null))
                         throw new InvalidDataException("WORKSPACE_PIPELINE_STEPS_INVALID");
@@ -209,8 +218,8 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
                 return true;
             }, token);
         }
-        catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "uq_workspace_run_pending_ide" or "uq_workspace_run_pending_task" })
+        catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } postgres &&
+            WorkspaceRunRepository.IsPendingSlotIndex(postgres.ConstraintName))
         {
             // A normal task took the slot after the probe. The step remains
             // waiting because its run and link were in the same transaction.
@@ -240,9 +249,15 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
     private Task<WorkspacePipelineStep[]> StepsAsync(Guid pipelineId, CancellationToken token) => db.WorkspacePipelineSteps
         .Where(row => row.PipelineId == pipelineId).OrderBy(row => row.Position).ToArrayAsync(token);
 
-    private Task<bool> TaskSlotBusyAsync(Guid workspaceId, bool shared, CancellationToken token) =>
-        db.WorkspaceRunIntents.AnyAsync(row => row.WorkspaceId == workspaceId && row.FinishedAtUtc == null &&
-            (!shared || !row.UseSharedBudget || row.Runtime != "code-server" || row.Task != "ide"), token);
+    private async Task<int[]> AvailableSlotsAsync(Guid workspaceId, bool isolatedParallel, bool shared, CancellationToken token)
+    {
+        var occupied = await db.WorkspaceRunIntents.Where(row => row.WorkspaceId == workspaceId && row.FinishedAtUtc == null &&
+            (!shared || !row.UseSharedBudget || row.Runtime != "code-server" || row.Task != "ide"))
+            .Select(row => row.ParallelSlot).ToArrayAsync(token);
+        if (!isolatedParallel) return occupied.Length == 0 ? [0] : [];
+        if (occupied.Contains(0)) return [];
+        return Enumerable.Range(1, 2).Except(occupied).ToArray();
+    }
 
     private async Task CancelCoreAsync(Pipeline pipeline, TerminalActor actor, WorkspacePipelineStep[] steps, string reason,
         DateTimeOffset now, CancellationToken token)
@@ -315,7 +330,7 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
                 return new WorkspacePipelineStepView(step.Key, step.Runtime, step.Task, step.DependsOn,
                     run?.Job.State ?? (step.SkipReason is null ? "Waiting" : "Skipped"), step.SkipReason, step.RunId,
                     run?.Job.StartedAtUtc, run?.Job.CompletedAtUtc ?? step.SkippedAtUtc, run?.ExitCode);
-            }).ToArray());
+            }).ToArray(), pipeline.Intent.IsolatedParallel);
 
     private void Finish(Pipeline pipeline, TerminalActor actor, string state, DateTimeOffset now)
     {
@@ -351,7 +366,10 @@ public sealed class WorkspacePipelineRepository(PlatformDbContext db, TimeProvid
             return result;
         });
 
-    private static string Request(Guid workspaceId, WorkspacePipelineStepInput[] steps) => JsonSerializer.Serialize(new { workspaceId, steps }, Json);
+    private static string Request(Guid workspaceId, WorkspacePipelineStepInput[] steps, bool isolatedParallel) =>
+        isolatedParallel
+            ? JsonSerializer.Serialize(new { workspaceId, steps, isolatedParallel }, Json)
+            : JsonSerializer.Serialize(new { workspaceId, steps }, Json);
     private static StepRequest DescribeStep(Guid workspaceId, WorkspacePipelineStep step) =>
         new(workspaceId, step.PipelineId, step.Key, step.Runtime, step.Task);
 

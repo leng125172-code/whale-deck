@@ -170,7 +170,12 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             arguments.Add(request.Storage.WorkspaceId.Replace("-", "", StringComparison.Ordinal));
             arguments.Add(request.CpuMillis.ToString(CultureInfo.InvariantCulture));
             arguments.Add(request.MemoryMib.ToString(CultureInfo.InvariantCulture));
-            arguments.Add(request.Runtime == "code-server" ? "ide" : "task");
+            arguments.Add(request.ParallelSlot switch
+            {
+                1 => "branch1",
+                2 => "branch2",
+                _ => request.Runtime == "code-server" ? "ide" : "task"
+            });
         }
         ProcessResult result;
         try

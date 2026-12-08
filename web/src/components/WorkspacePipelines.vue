@@ -17,7 +17,12 @@ const props = defineProps<{
 const emit = defineEmits<{ denied: [failure: unknown] }>()
 const pipelines = ref<WorkspacePipeline[]>([])
 const steps = ref<Array<{ key: string; taskKey: string; dependsOn: string[] }>>([])
-const pending = ref<{ key: string; steps: WorkspacePipelineStep[] } | null>(null)
+const isolatedParallel = ref(false)
+const pending = ref<{
+  key: string
+  steps: WorkspacePipelineStep[]
+  isolatedParallel: boolean
+} | null>(null)
 const submitting = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -45,6 +50,7 @@ watch(
     pipelines.value = []
     steps.value = []
     pending.value = null
+    isolatedParallel.value = false
     submitting.value = loading.value = false
     error.value = ''
     sequence = 0
@@ -80,7 +86,7 @@ function addStep() {
   steps.value.push({
     key: 'step-' + ++sequence,
     taskKey: props.tasks[0]?.key ?? '',
-    dependsOn: previous ? [previous.key] : [],
+    dependsOn: previous && !isolatedParallel.value ? [previous.key] : [],
   })
 }
 
@@ -127,13 +133,23 @@ async function submit() {
       const task = props.tasks.find((item) => item.key === step.taskKey)!
       return { key: step.key, ...task.input, dependsOn: [...step.dependsOn] }
     })
-    pending.value = { key: createIdempotencyKey(), steps: payload }
+    pending.value = {
+      key: createIdempotencyKey(),
+      steps: payload,
+      isolatedParallel: isolatedParallel.value,
+    }
   }
   const request = pending.value
   submitting.value = true
   error.value = ''
   try {
-    const pipeline = await api.queuePipeline(props.workspaceId, request.steps, request.key, signal)
+    const pipeline = await api.queuePipeline(
+      props.workspaceId,
+      request.steps,
+      request.isolatedParallel,
+      request.key,
+      signal,
+    )
     if (signal.aborted) return
     pipelines.value = [
       pipeline,
@@ -141,11 +157,13 @@ async function submit() {
     ]
     pending.value = null
     steps.value = []
+    isolatedParallel.value = false
   } catch (failure) {
     if (
       !signal.aborted &&
       failure instanceof ApiError &&
-      [400, 401, 403, 404, 409].includes(failure.status)
+      ([400, 401, 403, 404, 409].includes(failure.status) ||
+        failure.problem.code === 'WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE')
     )
       pending.value = null
     fail(failure, signal)
@@ -189,6 +207,16 @@ async function cancel(pipeline: WorkspacePipeline) {
       </header>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <template v-if="enabled && tasks.length">
+        <el-checkbox
+          v-model="isolatedParallel"
+          :disabled="!editable"
+          aria-describedby="pipeline-mode-help"
+        >
+          并行运行独立步骤
+        </el-checkbox>
+        <p v-if="isolatedParallel" id="pipeline-mode-help">
+          同时运行最多两个步骤。每个步骤使用启动时的源码副本，前置依赖只决定执行顺序。
+        </p>
         <ol v-if="steps.length" class="pipeline-steps">
           <li v-for="(step, index) in steps" :key="step.key">
             <span>步骤 {{ step.key.slice(5) }}</span>
@@ -239,6 +267,7 @@ async function cancel(pipeline: WorkspacePipeline) {
       <ul v-if="pipelines.length" class="pipeline-results">
         <li v-for="pipeline in pipelines" :key="pipeline.pipelineId">
           <header class="pipeline-actions">
+            <span v-if="pipeline.isolatedParallel">隔离并行</span>
             <el-tag effect="plain">
               {{
                 !pipeline.completedAtUtc && pipeline.cancellationRequested

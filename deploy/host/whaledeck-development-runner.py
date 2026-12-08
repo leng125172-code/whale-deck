@@ -30,6 +30,7 @@ REQUEST = 'request.json'
 RESULT = 'result.json'
 SOURCE_START = 'source-start.json'
 SOURCE_SCAN_SECONDS = 4
+PARALLEL_SNAPSHOT_SECONDS = 90
 DEPENDENCY_LOCK_LIMIT = 8
 DEPENDENCY_LOCK_PATH_BYTES = 128
 DEPENDENCY_LOCK_NAMES = frozenset((
@@ -169,6 +170,10 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
             expected.add(option)
             if request[option] is not True:
                 refuse('REQUEST_INVALID')
+    if 'parallelSlot' in request:
+        expected.add('parallelSlot')
+        if type(request['parallelSlot']) is not int or request['parallelSlot'] not in (1, 2):
+            refuse('REQUEST_INVALID')
     if set(request) != expected:
         refuse('REQUEST_INVALID')
     run_id = request['runId']
@@ -213,7 +218,8 @@ def request_binding(driver, isolation, rootfs, request, *, ide=None):
         refuse('REQUEST_INVALID')
     if selected == 'python' and report_spec(request) is None:
         refuse('REQUEST_INVALID')
-    if (request.get('captureSource') or request.get('captureDiagnostics')) and report_spec(request) is None and (
+    if (request.get('captureSource') or request.get('captureDiagnostics') or request.get('parallelSlot')) and (
+            report_spec(request) is None) and (
             selected != 'dotnet' or request['argv'] != ['/usr/share/dotnet/dotnet', 'build']):
         refuse('REQUEST_INVALID')
     if selected == 'code-server' and (ide is None or request['argv'] != ide.ARGV or
@@ -246,6 +252,31 @@ def verify_work(driver, payload, proof):
         if info.st_uid != RUN_UID or info.st_gid != RUN_UID or stat.S_IMODE(info.st_mode) != 0o700:
             refuse('WORK_IDENTITY_CHANGED')
         driver.quota.verify(work, proof['projectId'], proof['diskMiB'])
+
+
+def copy_parallel_worktree(driver, source, work, target, proof):
+    deadline = time.monotonic() + PARALLEL_SNAPSHOT_SECONDS
+
+    def check():
+        if time.monotonic() > deadline:
+            refuse('SNAPSHOT_TIMED_OUT')
+
+    try:
+        expected, version, _, rows = source.work_manifest(driver, work, RUN_UID, check, protect_source=True)
+        output = source.SourceTree(driver.files, target, RUN_UID, None,
+                                   min(source.MAX_EXPANDED, proof['diskMiB'] * 1024**2), check)
+        for path, row in sorted(rows.items()):
+            if row == ('Directory',):
+                output.directory(path)
+                continue
+            with output.file({'path': path, 'sizeBytes': row[1], 'mode': 0o700 if row[3] else 0o600}) as write:
+                for block in source.bound_file_blocks(driver, work, path, row, 'WORK_CHANGED'):
+                    write(block)
+        _, current_version, _, _ = source.work_manifest(driver, work, RUN_UID, check, protect_source=True)
+        if current_version != version or output.finish()['contentSha256'] != expected:
+            refuse('SNAPSHOT_CHANGED')
+    except source.SourceError:
+        refuse('SNAPSHOT_UNAVAILABLE')
 
 
 def source_snapshot(driver, payload, source, *, capture_dependency_locks=False):
@@ -1157,7 +1188,7 @@ def read_live_resources(driver, isolation, rootfs, control, request):
                 refuse('RECEIPT_INVALID')
             if (not 0 <= time.monotonic_ns() - recorded['recordedNs'] <= LIVE_RESOURCES_MAX_AGE_NS
                     or not control.active_workload(driver, directory, refuse=refuse,
-                                                   workspace=request['storage']['workspaceId'], slot='task')):
+                                                   workspace=request['storage']['workspaceId'], slot=run_slot(request))):
                 return pending
             return dict(binding, resourceTimeline=recorded['resourceTimeline'])
 
@@ -1262,6 +1293,9 @@ def reconcile(driver, isolation, rootfs, control, request, *, stop, ide=None):
 
 
 def run_slot(request):
+    parallel = request.get('parallelSlot')
+    if type(parallel) is int and parallel in (1, 2):
+        return f'branch{parallel}'
     return 'ide' if request['runtime'] == 'code-server' else 'task'
 
 
@@ -1272,13 +1306,17 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         refuse('DELEGATION_UNAVAILABLE')
     slot = run_slot(request)
     shared = cgroup_parent is not None and control.shared_budget(driver, cgroup_parent, request, slot=slot, refuse=refuse)
+    parallel = 'parallelSlot' in request
+    if parallel and not shared:
+        refuse('DELEGATION_UNAVAILABLE')
     spec = report_spec(request)
     capture_source = request.get('captureSource', False)
     capture_diagnostics = request.get('captureDiagnostics', False)
     capture_locations = request.get('captureDiagnosticLocations', False)
     capture_stack_frames = request.get('captureStackFrames', False)
     options = observation_options(request)
-    source_reader = load('whaledeck-development-source.py') if capture_source or capture_locations or capture_stack_frames else None
+    source_reader = (load('whaledeck-development-source.py')
+                     if parallel or capture_source or capture_locations or capture_stack_frames else None)
     run_id = binding['runId']
     enforce_staging_quota()
     namespace = isolation.RunnerMountNamespace()
@@ -1286,9 +1324,13 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
     with driver.attested_payload(request['storage']) as (payload, proof), contextlib.ExitStack() as stack:
         driver.require_active(request['storage'], proof)
         try:
-            # The delegated units reserve one IDE and one task for this workspace.
-            # An exclusive payload lock still fences publishers and legacy runners.
+            # The payload lock fences publishers and legacy runners.
             fcntl.flock(payload, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+            if ide is None:
+                # Shared-budget ordinary tasks write the original tree. Hold a
+                # read lock for branch runs and a write lock for ordinary tasks.
+                work = stack.enter_context(driver.opened(payload, 'work', DIRECTORY))
+                fcntl.flock(work, (fcntl.LOCK_SH if parallel else fcntl.LOCK_EX) | fcntl.LOCK_NB)
         except BlockingIOError:
             refuse('BUSY')
         runs = workspace_directory(driver, rootfs, payload, RUNS, proof)
@@ -1315,15 +1357,23 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
         bundle = workspace_directory(driver, rootfs, directory, 'bundle', proof)
         stack.callback(os.close, bundle)
         output = None
+        projection, projection_inode = payload, proof['payloadInode']
         try:
             rootfs.materialize(files, source, bundle, image, lambda fd, staged, output:
                 unpacker.unpack(files, rootfs, isolation, fd, staged, output, cgroup_parent=cgroup_parent))
-        except (OSError, files.Rejected, rootfs.RootfsError, unpacker.UnpackError) as error:
+            if parallel:
+                projection = workspace_directory(driver, rootfs, bundle, 'snapshot', proof)
+                stack.callback(os.close, projection)
+                target = workspace_directory(driver, rootfs, projection, 'work', proof)
+                stack.callback(os.close, target)
+                copy_parallel_worktree(driver, source_reader, work, target, proof)
+                projection_inode = os.fstat(projection).st_ino
+        except (OSError, files.Rejected, RunError, rootfs.RootfsError, unpacker.UnpackError) as error:
             if str(error) != 'WORKSPACE_UNPACK_CLEANUP_UNCONFIRMED':
                 shutil.rmtree('bundle', dir_fd=directory)
                 os.fsync(directory)
             raise
-        with namespace.project(payload, bundle, proof['payloadInode']) as projected:
+        with namespace.project(projection, bundle, projection_inode) as projected:
             verify_work(driver, projected, proof)
             config = isolation.oci_config(files, bundle, projected, request['argv'], RUN_UID, request['cpuMillis'],
                                           request['memoryMiB'], rootfs_policy=rootfs, runtime_image=image,

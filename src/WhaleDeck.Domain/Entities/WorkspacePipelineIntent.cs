@@ -4,6 +4,7 @@ public sealed class WorkspacePipelineIntent
 {
     public Guid Id { get; init; }
     public Guid WorkspaceId { get; init; }
+    public bool IsolatedParallel { get; init; }
     public required string WorkspaceJson { get; init; }
     public required string LoginBinding { get; init; }
     public DateTimeOffset AvailableAtUtc { get; set; }

@@ -9223,6 +9223,12 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at_utc");
 
+                    b.Property<bool>("IsolatedParallel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("isolated_parallel");
+
                     b.Property<string>("LoginBinding")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -9745,6 +9751,12 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("login_binding");
 
+                    b.Property<int>("ParallelSlot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("parallel_slot");
+
                     b.Property<string>("ReportStage")
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)")
@@ -9785,17 +9797,23 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasIndex("ReportStage", "AvailableAtUtc", "Id")
                         .HasFilter("report_stage IN ('Collect', 'Retire')");
 
+                    b.HasIndex(new[] { "WorkspaceId" }, "uq_workspace_run_pending_branch2")
+                        .IsUnique()
+                        .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide')) AND parallel_slot IN (0, 2)");
+
                     b.HasIndex(new[] { "WorkspaceId" }, "uq_workspace_run_pending_ide")
                         .IsUnique()
                         .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR (runtime = 'code-server' AND task = 'ide'))");
 
                     b.HasIndex(new[] { "WorkspaceId" }, "uq_workspace_run_pending_task")
                         .IsUnique()
-                        .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide'))");
+                        .HasFilter("finished_at_utc IS NULL AND (NOT use_shared_budget OR NOT (runtime = 'code-server' AND task = 'ide')) AND parallel_slot IN (0, 1)");
 
                     b.ToTable("development_workspace_runs", null, t =>
                         {
                             t.HasCheckConstraint("ck_workspace_run_lease", "(lease IS NULL) = (lease_until_utc IS NULL) AND (finished_at_utc IS NULL OR lease IS NULL OR report_stage IN ('Collect', 'Retire')) IS TRUE");
+
+                            t.HasCheckConstraint("ck_workspace_run_parallel_slot", "parallel_slot BETWEEN 0 AND 2 AND (parallel_slot = 0 OR (use_shared_budget AND\n    ((runtime = 'dotnet' AND task IN ('build', 'test')) OR (runtime IN ('node', 'python') AND task = 'test'))))");
 
                             t.HasCheckConstraint("ck_workspace_run_report_stage", "report_stage IS NULL OR (finished_at_utc IS NOT NULL AND report_stage IN ('Collect', 'Retire', 'Complete', 'Attention'))");
                         });

@@ -9,6 +9,7 @@ public sealed class WorkspaceRunIntent
     public required string SnapshotJson { get; init; }
     public required string LoginBinding { get; init; }
     public bool UseSharedBudget { get; init; }
+    public int ParallelSlot { get; init; }
     public DateTimeOffset AvailableAtUtc { get; set; }
     public DateTimeOffset? FinishedAtUtc { get; set; }
     public Guid? Lease { get; set; }

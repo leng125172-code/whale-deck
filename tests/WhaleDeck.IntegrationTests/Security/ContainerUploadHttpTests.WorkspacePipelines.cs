@@ -15,7 +15,7 @@ namespace WhaleDeck.IntegrationTests.Security;
 
 public sealed partial class ContainerUploadHttpTests
 {
-    internal static async Task RunWorkspacePipelinesInPostgres(DbContextOptions<PlatformDbContext> options)
+    internal static async Task RunWorkspacePipelinesInPostgres(DbContextOptions<PlatformDbContext> options, bool isolatedParallel = false)
     {
         var clock = new WorkspaceRunClock();
         var directory = new WorkspaceReportHttpFixture();
@@ -29,7 +29,7 @@ public sealed partial class ContainerUploadHttpTests
         var now = clock.GetUtcNow();
         db.DevelopmentWorkspaces.Add(new DevelopmentWorkspaceRecord
         {
-            Id = workspaceId, Slug = "pipeline-qa", OwnerSubject = "developer-subject", StorageRootId = root,
+            Id = workspaceId, Slug = isolatedParallel ? "pipeline-parallel-qa" : "pipeline-qa", OwnerSubject = "developer-subject", StorageRootId = root,
             State = WorkspaceStorageAllocation.Allocated, Version = 3, CpuMillis = 300, MemoryMiB = 512, DiskMiB = 512,
             EnvironmentJson = environment,
             EnvironmentSha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(environment))),
@@ -66,6 +66,12 @@ public sealed partial class ContainerUploadHttpTests
             new("node-tests", "node", "test", ["build"]),
             new("build", "dotnet", "build", []),
         ]);
+
+        if (isolatedParallel)
+        {
+            await RunParallelScenario();
+            return;
+        }
 
         using (var cyclic = await Post(developer, csrf, new WorkspacePipelineInput([
             new("a", "dotnet", "build", ["b"]), new("b", "node", "test", ["a"])
@@ -176,6 +182,81 @@ public sealed partial class ContainerUploadHttpTests
         Assert.Equal(6, await db.WorkspacePipelineSteps.CountAsync(step => step.RunId != null));
         Console.WriteLine("INBOX_PHASE=workspace-pipeline-postgres-idempotency-dependencies-restart-cancel-and-revocation");
 
+        async Task RunParallelScenario()
+        {
+            var parallelGraph = new WorkspacePipelineInput([
+                new("node-tests", "node", "test", []),
+                new("build", "dotnet", "build", []),
+                new("after-build", "dotnet", "build", ["build"]),
+                new("after-both", "dotnet", "build", ["build", "node-tests"])
+            ], true);
+            var key = Guid.NewGuid();
+            using (var unavailable = await Post(developer, csrf, parallelGraph, key))
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+            runner.IsolatedParallel = true;
+            using var queued = await Post(developer, csrf, parallelGraph, key);
+            var pipeline = await Accepted(queued);
+            Assert.True(pipeline.IsolatedParallel);
+            using (var conflict = await Post(developer, csrf, parallelGraph with { IsolatedParallel = false }, key))
+                Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+            await Task.WhenAll(PipelineTick(app.Scope()), PipelineTick(app.Scope()));
+            var running = await Read(pipeline.PipelineId);
+            var node = Assert.IsType<Guid>(running.Steps[0].RunId);
+            var build = Assert.IsType<Guid>(running.Steps[1].RunId);
+            Assert.All(running.Steps.Skip(2), step => Assert.Null(step.RunId));
+            var assignedSlots = await db.WorkspaceRunIntents.AsNoTracking()
+                .Where(run => run.Id == node || run.Id == build).OrderBy(run => run.ParallelSlot)
+                .Select(run => run.ParallelSlot).ToArrayAsync();
+            Assert.Equal([1, 2], assignedSlots);
+            var runsPath = $"/api/v1/development/workspaces/{workspaceId:D}/runs";
+            using (var occupied = await developer.SendAsync(Write(developer, HttpMethod.Post, runsPath, csrf,
+                       JsonContent.Create(new WorkspaceRunInput("dotnet", "build")), Guid.NewGuid().ToString("D"))))
+                Assert.Equal(HttpStatusCode.Conflict, occupied.StatusCode);
+
+            runner.PendingObservations.TryAdd(node, 0);
+            await Task.WhenAll(RunTick(app.Scope()), RunTick(app.Scope()));
+            Assert.Equal(1, runner.StartCounts[node]);
+            Assert.Equal(1, runner.StartCounts[build]);
+            clock.Advance(5);
+            await PipelineTick(app.Scope());
+            Assert.All((await Read(pipeline.PipelineId)).Steps.Skip(2), step =>
+            {
+                Assert.Equal("Waiting", step.State);
+                Assert.Null(step.SkipReason);
+            });
+
+            await RunTick(app.Scope());
+            await RunTick(app.Scope());
+            clock.Advance(5);
+            await PipelineTick(app.Scope());
+            var advanced = await Read(pipeline.PipelineId);
+            Assert.Equal("Running", advanced.Steps[0].State);
+            Assert.Equal("Succeeded", advanced.Steps[1].State);
+            var successor = Assert.IsType<Guid>(advanced.Steps[2].RunId);
+            Assert.Null(advanced.Steps[3].RunId);
+            Assert.Equal(2, await db.WorkspaceRunIntents.AsNoTracking().Where(run => run.Id == successor)
+                .Select(run => run.ParallelSlot).SingleAsync());
+            await RunTick(app.Scope());
+            await RunTick(app.Scope());
+            Assert.Equal(1, runner.StartCounts[successor]);
+
+            using var stop = await developer.SendAsync(Write(developer, HttpMethod.Post,
+                $"{path}/{pipeline.PipelineId:D}/cancel", csrf, null));
+            Assert.True((await Accepted(stop)).CancellationRequested);
+            await RunTick(app.Scope());
+            await RunTick(app.Scope());
+            clock.Advance(5);
+            await PipelineTick(app.Scope());
+            var canceled = await Read(pipeline.PipelineId);
+            Assert.Equal("Canceled", canceled.State);
+            Assert.Equal("Canceled", canceled.Steps[3].SkipReason);
+            Assert.Contains(node, runner.CanceledRuns);
+            Assert.Contains(successor, runner.CanceledRuns);
+            Assert.False(await db.WorkspaceRunIntents.AnyAsync(run => run.WorkspaceId == workspaceId && run.FinishedAtUtc == null));
+            Console.WriteLine("INBOX_PHASE=workspace-pipeline-real-postgres-parallel-two-slots-dependency-mutable-exclusion-cancel");
+        }
+
         Task<HttpResponseMessage> Post(HttpClient client, string? token, WorkspacePipelineInput input, Guid idempotency) =>
             client.SendAsync(Write(client, HttpMethod.Post, path, token, JsonContent.Create(input), idempotency.ToString("D")));
 
@@ -221,6 +302,12 @@ public sealed partial class ContainerUploadHttpTests
         public ConcurrentDictionary<Guid, int> StartCounts { get; } = [];
         public ConcurrentBag<Guid> CanceledRuns { get; } = [];
         public bool FailNode { get; set; }
+        public bool IsolatedParallel { get; set; }
+        public ConcurrentDictionary<Guid, byte> PendingObservations { get; } = [];
+
+        public Task<WorkspaceRunnerFeatures> GetFeaturesAsync(WorkspaceRunInput input, CancellationToken token) =>
+            Task.FromResult(new WorkspaceRunnerFeatures(IsolatedParallel, false, false, false, false, false,
+                IsolatedParallel: IsolatedParallel));
 
         public Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {
@@ -233,6 +320,8 @@ public sealed partial class ContainerUploadHttpTests
 
         public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
         {
+            if (PendingObservations.ContainsKey(command.RunId))
+                throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable);
             var failed = FailNode && command.Runtime == "node";
             return Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('d', 64),
                 failed ? "Failed" : "Succeeded", failed ? 1 : 0));

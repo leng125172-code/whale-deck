@@ -13,7 +13,7 @@ BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
 UNIT_PATH = re.compile(r'/system\.slice/whaledeck-development-run-start-[a-f0-9]{32}\.service\Z')
 WORKSPACE_UNIT_PATH = re.compile(
     r'(/whaledeck\.slice/whaledeck-workspace\.slice/whaledeck-workspace-(?P<workspace>[a-f0-9]{32})\.slice)'
-    r'/whaledeck-development-run-start-(?P=workspace)-(?P<slot>ide|task)\.service\Z')
+    r'/whaledeck-development-run-start-(?P=workspace)-(?P<slot>ide|task|branch[12])\.service\Z')
 UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z')
 EXECUTION = 'execution.json'
 CANCEL = 'cancel'
@@ -28,7 +28,7 @@ def valid_scope(path, workspace=None, slot=None):
     if not isinstance(path, str):
         return False
     if UNIT_PATH.fullmatch(path):
-        return True
+        return slot not in ('branch1', 'branch2')
     match = WORKSPACE_UNIT_PATH.fullmatch(path)
     return (match is not None and workspace is not None and match['workspace'] == workspace.replace('-', '')
             and match['slot'] == slot)

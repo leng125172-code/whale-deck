@@ -495,6 +495,32 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertNotEqual(binding, self.binding(self.request | change)[1])
 
+    def test_parallel_slot_is_bound_to_approved_task_and_delegated_scope(self):
+        report = self.request | {'argv': runner.REPORT_COMMANDS['node'][0]}
+        workspace = report['storage']['workspaceId']
+        compact = workspace.replace('-', '')
+        shared = (f'/whaledeck.slice/whaledeck-workspace.slice/whaledeck-workspace-{compact}.slice/'
+                  f'whaledeck-development-run-start-{compact}-')
+        legacy = f'/system.slice/whaledeck-development-run-start-{compact}.service'
+        bindings = [self.binding(report)[1]]
+        for position in (1, 2):
+            request = report | {'parallelSlot': position}
+            bindings.append(self.binding(request)[1])
+            slot = f'branch{position}'
+            self.assertEqual(slot, runner.run_slot(request))
+            self.assertTrue(control.valid_scope(f'{shared}{slot}.service', workspace, slot))
+            self.assertFalse(control.valid_scope(f'{shared}branch{3 - position}.service', workspace, slot))
+            self.assertFalse(control.valid_scope(f'{shared}{slot}.service', '0' * 32, slot))
+            self.assertFalse(control.valid_scope(legacy, workspace, slot))
+        self.assertEqual(3, len({binding['requestSha256'] for binding in bindings}))
+        for value in (0, 3, True, '1'):
+            with self.assertRaisesRegex(runner.RunError, 'REQUEST_INVALID'):
+                self.binding(report | {'parallelSlot': value})
+        with self.assertRaisesRegex(runner.RunError, 'REQUEST_INVALID'):
+            self.binding(self.request | {'parallelSlot': 1})
+        with self.assertRaisesRegex(runner.RunError, 'DELEGATION_UNAVAILABLE'):
+            runner.start(self.driver, isolation, rootfs, None, report | {'parallelSlot': 1})
+
     def test_environment_and_process_rejections(self):
         with self.assertRaisesRegex(runner.RunError, 'ENVIRONMENT_CHANGED'):
             self.binding(self.request | {'environment': self.request['environment'] + ' '})

@@ -531,6 +531,7 @@ message WorkspaceRunRequest {
   bool capture_stack_frames = 12;
   bool capture_dependency_locks = 13;
   bool capture_resource_timeline = 14;
+  uint32 parallel_slot = 15;
 }
 
 message WorkspaceRunReceipt {

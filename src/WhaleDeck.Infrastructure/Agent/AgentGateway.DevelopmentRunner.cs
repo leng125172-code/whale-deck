@@ -28,7 +28,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
                 DevelopmentRunnerBinding.SupportsStackFrames(caps, input.Runtime),
             reports && DevelopmentRunnerBinding.SupportsDependencyLocks(caps),
             input is { Runtime: "python", Task: "test" } && DevelopmentRunnerBinding.SupportsPythonTests(caps),
-            reports && DevelopmentRunnerBinding.SupportsResourceTimeline(caps));
+            reports && DevelopmentRunnerBinding.SupportsResourceTimeline(caps),
+            reports && DevelopmentRunnerBinding.SupportsIsolatedParallel(caps));
     }
 
     public Task<bool> SupportsSharedBudgetAsync(CancellationToken token) =>
@@ -87,7 +88,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         var request = CreateWorkspaceRunRequest(actor, workspace, command);
         try
         {
-            if (await GetRunnerCapabilitiesAsync(deadline.Token) is not { } caps || !DevelopmentRunnerBinding.SupportsLiveResources(caps))
+            if (await GetRunnerCapabilitiesAsync(deadline.Token) is not { } caps || !DevelopmentRunnerBinding.SupportsLiveResources(caps) ||
+                request.ParallelSlot != 0 && !DevelopmentRunnerBinding.SupportsIsolatedParallel(caps))
                 throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Unsupported);
             var headers = SignWorkspaceRun(DevelopmentRunnerBinding.ReadLiveResources, DevelopmentRunnerBinding.Hash(request));
             var client = new DevelopmentRunnerService.DevelopmentRunnerServiceClient(_channel);
@@ -143,6 +145,7 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
         if (DevelopmentRunnerBinding.RequiresRestoreSupport(request) && !DevelopmentRunnerBinding.SupportsRestore(caps))
             throw new WorkspaceRunnerException(WorkspaceRunnerFailure.RestoreRequired);
         if (!DevelopmentRunnerBinding.IsSupported(caps, method) ||
+            request.ParallelSlot != 0 && !DevelopmentRunnerBinding.SupportsIsolatedParallel(caps) ||
             DevelopmentRunnerBinding.IsTrxBundle(request) && !DevelopmentRunnerBinding.SupportsTrxBundle(caps) ||
             DevelopmentRunnerBinding.IsCoverage(request) && !DevelopmentRunnerBinding.SupportsCoverage(caps) ||
             request.CaptureSource && !DevelopmentRunnerBinding.SupportsSource(caps) ||
@@ -214,7 +217,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             command.Arguments is not { Length: > 0 and <= 64 } || command.Arguments.Any(arg => arg is null) ||
             command.CpuMillis < 100 || command.CpuMillis > workspace.Budget.CpuMillis ||
             command.MemoryMiB < 128 || command.MemoryMiB > workspace.Budget.MemoryMiB ||
-            command.DeadlineSeconds is < 1 or > 3600 || !workspace.Environment.Runtimes.Any(pin => pin.Key == command.Runtime))
+            command.DeadlineSeconds is < 1 or > 3600 || !workspace.Environment.Runtimes.Any(pin => pin.Key == command.Runtime) ||
+            command.ParallelSlot is < 0 or > 2 || command.ParallelSlot != 0 && (!command.UseSharedBudget || !command.RequireControl))
             throw new ArgumentException("WORKSPACE_RUN_BINDING_INVALID");
 
         var request = new WorkspaceRunRequest
@@ -232,7 +236,8 @@ public sealed partial class AgentGateway : IWorkspaceRunnerGateway, IWorkspaceTe
             CaptureDiagnosticLocations = command.CaptureDiagnosticLocations,
             CaptureStackFrames = command.CaptureStackFrames,
             CaptureDependencyLocks = command.CaptureDependencyLocks,
-            CaptureResourceTimeline = command.CaptureResourceTimeline
+            CaptureResourceTimeline = command.CaptureResourceTimeline,
+            ParallelSlot = (uint)command.ParallelSlot
         };
         request.Argv.AddRange(command.Arguments);
         if (!DevelopmentRunnerBinding.IsValid(request) || command.UseCoverage != DevelopmentRunnerBinding.IsCoverage(request))

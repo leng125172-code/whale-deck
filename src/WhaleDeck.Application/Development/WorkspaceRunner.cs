@@ -13,7 +13,8 @@ public sealed record WorkspaceRunCommand(Guid RunId, string Runtime, string[] Ar
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDiagnosticLocations = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureStackFrames = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureDependencyLocks = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureResourceTimeline = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CaptureResourceTimeline = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ParallelSlot = 0);
 public sealed record WorkspaceRunSourceBaseline(string Fingerprint, string? GitCommit);
 public sealed record WorkspaceRunnerSourceSnapshot(string Fingerprint, bool? ChangedDuringRun,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceDependencyLocks? DependencyLocks = null);
@@ -45,7 +46,7 @@ public sealed class WorkspaceRunnerException(WorkspaceRunnerFailure failure) : E
 
 public readonly record struct WorkspaceRunnerFeatures(bool SharedBudget, bool TrxBundle, bool Coverage, bool Source,
     bool Diagnostics, bool DiagnosticLocations, bool StackFrames = false, bool DependencyLocks = false, bool PythonTests = false,
-    bool ResourceTimeline = false);
+    bool ResourceTimeline = false, bool IsolatedParallel = false);
 
 public interface IWorkspaceRunnerGateway
 {

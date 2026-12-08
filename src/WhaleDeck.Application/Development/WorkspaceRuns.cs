@@ -184,7 +184,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         bool useSharedBudget = false, bool useTrxBundle = false, bool useCoverage = false, bool captureSource = false,
         WorkspaceRunSourceBaseline? sourceBaseline = null, bool captureDiagnostics = false,
         bool captureDiagnosticLocations = false, bool captureStackFrames = false, bool captureDependencyLocks = false,
-        bool captureResourceTimeline = false)
+        bool captureResourceTimeline = false, int parallelSlot = 0)
     {
         var testStackFrames = input is { Runtime: "node" or "python", Task: "test" } && captureDiagnostics && captureStackFrames;
         return new(runId, input.Runtime, Arguments(input, useTrxBundle, useCoverage, testStackFrames),
@@ -199,7 +199,8 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             CaptureStackFrames: testStackFrames ||
                 input.Runtime == "dotnet" && captureDiagnostics && captureDiagnosticLocations && captureStackFrames,
             CaptureDependencyLocks: input.Task != "ide" && captureSource && captureDependencyLocks,
-            CaptureResourceTimeline: input.Task != "ide" && captureDiagnostics && captureResourceTimeline);
+            CaptureResourceTimeline: input.Task != "ide" && captureDiagnostics && captureResourceTimeline,
+            ParallelSlot: parallelSlot);
     }
 
     private static string[] Arguments(WorkspaceRunInput input, bool useTrxBundle = false, bool useCoverage = false,

@@ -79,7 +79,7 @@ async function fixture(page: Page, developer = true) {
     activityStep: '' as '' | 'Dispatch' | 'ReportStored' | 'Retired',
     pipeline: null as WorkspacePipeline | null,
     pipelineKeys: [] as string[],
-    pipelineRequests: [] as Array<{ steps: WorkspacePipelineStep[] }>,
+    pipelineRequests: [] as Array<{ steps: WorkspacePipelineStep[]; isolatedParallel?: boolean }>,
     losePipelineReply: false,
     loseQueueReply: true,
     queueKeys: [] as string[],
@@ -479,7 +479,10 @@ async function fixture(page: Page, developer = true) {
         })
       if (suffix === `/${id}/pipelines`) {
         if (request.method() === 'GET') return fulfill(state.pipeline ? [state.pipeline] : [])
-        const input = request.postDataJSON() as { steps: WorkspacePipelineStep[] }
+        const input = request.postDataJSON() as {
+          steps: WorkspacePipelineStep[]
+          isolatedParallel?: boolean
+        }
         state.pipelineKeys.push(request.headers()['idempotency-key'] ?? '')
         state.pipelineRequests.push(input)
         state.pipeline ??= {
@@ -489,6 +492,7 @@ async function fixture(page: Page, developer = true) {
           cancellationRequested: false,
           createdAtUtc: '2026-11-09T13:00:00Z',
           completedAtUtc: null,
+          isolatedParallel: input.isolatedParallel,
           steps: input.steps.map((step) => ({
             ...step,
             state: 'Waiting',
@@ -753,6 +757,47 @@ test('submits and resumes a workspace pipeline and cancels its pending steps', a
   await expect(editor.getByText('已取消', { exact: true })).toBeVisible()
   await expect(editor.getByText('已跳过', { exact: true })).toHaveCount(2)
   await editor.screenshot({ path: info.outputPath('workspace-pipeline.png') })
+})
+
+test('submits independent workspace steps and shows them running together', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.templateVersion = digest
+  await page.setViewportSize({ width: 390, height: 960 })
+  await page.goto(`${workspacePath}/${id}/runs`)
+  const editor = page.getByRole('region', { name: '开发流水线' })
+  await editor.getByRole('checkbox', { name: '并行运行独立步骤' }).check()
+  await expect(editor.getByText(/每个步骤使用启动时的源码副本/)).toBeVisible()
+  await editor.getByRole('button', { name: '添加步骤' }).click()
+  await editor.getByRole('button', { name: '添加步骤' }).click()
+  const second = editor.getByRole('listitem').filter({ hasText: '步骤 2' })
+  await second.getByText('.NET 构建', { exact: true }).click()
+  await page.getByRole('option', { name: 'Node 测试' }).click()
+  await editor.getByRole('button', { name: '提交流水线' }).click()
+  await expect(editor.getByText('隔离并行', { exact: true })).toBeVisible()
+  expect(state.pipelineRequests).toEqual([
+    {
+      isolatedParallel: true,
+      steps: [
+        { key: 'step-1', runtime: 'dotnet', task: 'build', dependsOn: [] },
+        { key: 'step-2', runtime: 'node', task: 'test', dependsOn: [] },
+      ],
+    },
+  ])
+  state.pipeline = {
+    ...state.pipeline!,
+    state: 'Running',
+    steps: state.pipeline!.steps.map((step, index) => ({
+      ...step,
+      state: 'Running',
+      runId: index ? '6737635a-79c0-46aa-96b5-72d109f6fd3e' : runId,
+    })),
+  }
+  await editor.getByRole('button', { name: '刷新流水线' }).click()
+  await expect(editor.locator('.pipeline-steps').getByText('运行中', { exact: true })).toHaveCount(
+    2,
+  )
+  await expect(editor.getByRole('link', { name: 'node · test' })).toBeVisible()
 })
 
 test('Web IDE task waits for the registered origin on the run page', async ({ page }) => {

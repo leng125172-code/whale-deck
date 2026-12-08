@@ -55,6 +55,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "WORKSPACE_PIPELINE_GRAPH_INVALID", "The pipeline steps or dependencies are invalid."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_ALREADY_PENDING" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_ALREADY_PENDING", "A pipeline for this workspace is already pending."),
+            InvalidOperationException { Message: "WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE" } =>
+                (StatusCodes.Status503ServiceUnavailable, "WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE", "The workspace Agent does not support isolated parallel steps."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_KEY_CONFLICT" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_KEY_CONFLICT", "The submission key is already bound to another request."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),

@@ -158,6 +158,7 @@ export interface WorkspacePipeline {
   cancellationRequested: boolean
   createdAtUtc: string
   completedAtUtc: string | null
+  isolatedParallel?: boolean
   steps: Array<
     WorkspacePipelineStep & {
       state: string
@@ -309,8 +310,17 @@ export const developmentWorkspaces = {
     apiRequest<WorkspaceRunResources>(`${runScope(id, runId)}/resources`, { signal }),
   listPipelines: (id: string, signal: AbortSignal) =>
     apiRequest<WorkspacePipeline[]>(`${scope(id)}/pipelines`, { signal }),
-  queuePipeline: (id: string, steps: WorkspacePipelineStep[], key: string, signal: AbortSignal) =>
-    apiRequest<WorkspacePipeline>(`${scope(id)}/pipelines`, post(signal, { steps }, key)),
+  queuePipeline: (
+    id: string,
+    steps: WorkspacePipelineStep[],
+    isolatedParallel: boolean,
+    key: string,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<WorkspacePipeline>(
+      `${scope(id)}/pipelines`,
+      post(signal, isolatedParallel ? { steps, isolatedParallel } : { steps }, key),
+    ),
   cancelPipeline: (id: string, pipelineId: string, signal: AbortSignal) =>
     apiRequest<WorkspacePipeline>(
       `${scope(id)}/pipelines/${encodeURIComponent(pipelineId)}/cancel`,
@@ -413,6 +423,8 @@ export function workspaceError(error: unknown) {
       return '步骤或前置依赖无效。请检查循环依赖、重复步骤和缺失的步骤。'
     if (error.problem.code === 'WORKSPACE_PIPELINE_ALREADY_PENDING')
       return '这个空间已有流水线在执行，请等待完成或取消后再提交。'
+    if (error.problem.code === 'WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE')
+      return '当前 Agent 暂不支持隔离并行，可取消勾选后提交串行流水线。'
     if (error.problem.code === 'WORKSPACE_PIPELINE_KEY_CONFLICT')
       return '这个提交键已关联另一份请求。请刷新流水线列表后重新提交。'
     if (error.problem.code === 'WORKSPACE_TEMPLATE_CHANGED')

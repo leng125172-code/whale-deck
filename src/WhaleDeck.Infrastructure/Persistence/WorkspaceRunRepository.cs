@@ -61,7 +61,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             db.ChangeTracker.Clear();
             var winner = await ReplayAsync(actor.Subject, idempotency, request, token);
             if (winner is not null) return winner;
-            if (postgres.ConstraintName is "uq_workspace_run_pending_ide" or "uq_workspace_run_pending_task")
+            if (IsPendingSlotIndex(postgres.ConstraintName))
                 throw new InvalidOperationException("WORKSPACE_RUN_ALREADY_PENDING");
             throw;
         }
@@ -70,7 +70,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
 
     internal static async Task<(WorkspaceRunIntent Row, OperationJob Job)> StageRunAsync(PlatformDbContext db,
         WorkspaceRegistrationPolicy policy, WorkspaceDefinition workspace, TerminalActor actor, WorkspaceRunInput input,
-        WorkspaceRunnerFeatures features, string idempotency, string request, DateTimeOffset now, CancellationToken token)
+        WorkspaceRunnerFeatures features, string idempotency, string request, DateTimeOffset now, CancellationToken token,
+        int parallelSlot = 0)
     {
         var sourceBaseline = features.Source
             ? await WorkspaceSourceRepository.PublishedHeads(db, workspace.Id, actor.Subject)
@@ -85,11 +86,12 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         var row = new WorkspaceRunIntent
         {
             Id = job.Id, WorkspaceId = workspace.Id, Runtime = input.Runtime, Task = input.Task,
-            UseSharedBudget = features.SharedBudget,
+            UseSharedBudget = features.SharedBudget, ParallelSlot = parallelSlot,
             SnapshotJson = JsonSerializer.Serialize(new Snapshot(workspace,
                 WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays,
                     features.SharedBudget, features.TrxBundle, features.Coverage, features.Source, sourceBaseline,
-                    features.Diagnostics, features.DiagnosticLocations, features.StackFrames, features.DependencyLocks, features.ResourceTimeline)), Json),
+                    features.Diagnostics, features.DiagnosticLocations, features.StackFrames, features.DependencyLocks, features.ResourceTimeline,
+                    parallelSlot)), Json),
             LoginBinding = actor.LoginBinding, AvailableAtUtc = now
         };
         db.OperationJobs.Add(job);
@@ -98,6 +100,9 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         Audit(db, actor, row, "development.workspace.run.enqueue", "Accepted", now);
         return (row, job);
     }
+
+    internal static bool IsPendingSlotIndex(string? name) =>
+        name is "uq_workspace_run_pending_ide" or "uq_workspace_run_pending_task" or "uq_workspace_run_pending_branch2";
 
     private async Task<WorkspaceRunView?> ReplayAsync(string subject, string key, string request, CancellationToken token)
     {
@@ -176,7 +181,8 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         if (pair is null) return null;
         var (workspace, command) = SnapshotOf(pair.row);
         if (workspace.Id != workspaceId || workspace.OwnerSubject != owner || command.RunId != runId ||
-            command.Runtime != pair.row.Runtime || command.UseSharedBudget != pair.row.UseSharedBudget)
+            command.Runtime != pair.row.Runtime || command.UseSharedBudget != pair.row.UseSharedBudget ||
+            command.ParallelSlot != pair.row.ParallelSlot)
             throw new InvalidDataException("WORKSPACE_RUN_SNAPSHOT_INVALID");
         return new(View(pair.row, pair.job), workspace, command);
     }
@@ -296,7 +302,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             var (workspace, command) = snapshot;
             if (workspace.Id != row.WorkspaceId || workspace.OwnerSubject != job.ActorSubject || job.ResourceId != row.WorkspaceId ||
                 command.RunId != job.Id || command.Runtime != row.Runtime || !command.RequireControl ||
-                command.UseSharedBudget != row.UseSharedBudget ||
+                command.UseSharedBudget != row.UseSharedBudget || command.ParallelSlot != row.ParallelSlot ||
                 command.CpuMillis != workspace.Budget.CpuMillis || command.MemoryMiB != workspace.Budget.MemoryMiB ||
                 command.DeadlineSeconds is < 1 or > 3600 || command.ReportRetentionDays is < 1 or > 365 ||
                 (report && command.ReportRetentionDays is null))
