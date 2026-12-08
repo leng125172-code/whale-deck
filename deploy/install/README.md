@@ -49,7 +49,7 @@ bash deploy/install/prepare-release-images.sh "$payload/images" "$database_check
 
 The generated lock records the registry digest and native image manifest for each dependency. The installer checks both against the archive and the pinned database configuration, then starts services with pulls and builds disabled. Only the registry digest references and manifest identities belong in the archive. Package files come from the target distribution's verified package sources. Keep credentials, application data and workstation configuration outside the archive.
 
-To include development Runner images, place the native OCI archives under `runtimes/` in the payload. Add `runtimes/references.lock` as a JSON object mapping every archive path to its approved image reference, for example:
+To include development Runner images, place the native OCI archives under `runtimes/` in the payload. Add `runtimes/references.lock` as a JSON object mapping every archive path to its approved image reference. This example pins the PostgreSQL archive.
 
 ```json
 {
@@ -59,7 +59,7 @@ To include development Runner images, place the native OCI archives under `runti
 
 Both installation modes import these archives into the private Runner image cache after installing the host service files. The cache validates the pinned manifest and its blobs for the host architecture and checks that its NVMe storage has enough free space. If an import fails, rerun the same release after correcting the cause. Previously imported images are reverified. Assign the images to workspace templates through the existing runtime policy.
 
-An isolated format check packaged and verified 712 real files across two Git snapshots, the host service publish, and an example PostgreSQL Docker archive. Both Git snapshots were restored without a network fetch, and the 708 host publish files passed their internal checksums. The format fixture contains a single example dependency image. The complete application and dependency payload, online install, and disconnected install remain release acceptance gates.
+The `39ae1289` prebuilt application and database package passed clean installation and same-package reruns in Ubuntu Server 26.04 amd64 guests, both over HTTPS and with the virtual network adapter removed. The installed services and sample data passed post-reboot checks, including a recovery boot for the disconnected guest. Workstation and cross-version release acceptance are still pending. See the [headless VM evidence](../../docs/qa/INSTALLATION_HEADLESS_VM.md).
 
 For dependency-only installation:
 
