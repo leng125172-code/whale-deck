@@ -34,6 +34,8 @@ GRYPE_ARCHIVES = {
     'aarch64': '819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da',
 }
 GRYPE_FEED = 'https://grype.anchore.io/databases'
+GRYPE_DATABASE_INVALID_EXIT = 3
+GRYPE_DATABASE_STALE_EXIT = 4
 IMAGE_PREFIX = 'docker.io/whaledeck-release/'
 APPLICATIONS = ('api', 'worker', 'gateway', 'migrator')
 DEPENDENCIES = ('POSTGRES_IMAGE', 'MARIADB_IMAGE', 'MONGODB_IMAGE', 'MSSQL_IMAGE',
@@ -47,6 +49,12 @@ METADATA_LIMIT = 1024 * 1024
 
 class InvalidInventory(Exception):
     pass
+
+
+class GrypeDatabaseFailure(InvalidInventory):
+    def __init__(self, reason, exit_status=GRYPE_DATABASE_INVALID_EXIT):
+        super().__init__(reason)
+        self.exit_status = exit_status
 
 
 def require(condition, reason):
@@ -207,16 +215,28 @@ def catalog_image(syft, work, layout, name, descriptor, reports):
 
 
 def scanner_database(status, now):
-    source = urlsplit(status['from'])
-    checksums = parse_qs(source.query).get('checksum', [])
-    require(status.get('valid') is True and status['schemaVersion'].startswith('v6.') and
+    if not isinstance(status, dict) or not all(isinstance(status.get(field), str)
+                                               for field in ('from', 'schemaVersion', 'built')):
+        raise GrypeDatabaseFailure('Grype returned incomplete database metadata')
+    try:
+        source = urlsplit(status['from'])
+        checksums = parse_qs(source.query).get('checksum', [])
+        built = datetime.fromisoformat(status['built'])
+    except ValueError as error:
+        raise GrypeDatabaseFailure('Grype returned invalid database metadata') from error
+    if not (status.get('valid') is True and status['schemaVersion'].startswith('v6.') and
             source.scheme == 'https' and source.netloc == 'grype.anchore.io' and
-            source.path.startswith('/databases/v6/') and len(checksums) == 1 and DIGEST.fullmatch(checksums[0]),
-            'Grype requires a valid schema v6 database from the approved feed')
-    built = datetime.fromisoformat(status['built'])
-    require(built.tzinfo is not None and now - timedelta(days=5) <= built <= now + timedelta(minutes=5),
-            'The Grype vulnerability database must be current')
+            source.path.startswith('/databases/v6/') and len(checksums) == 1 and DIGEST.fullmatch(checksums[0])):
+        raise GrypeDatabaseFailure('Grype requires a valid schema v6 database from the approved feed')
+    check_database_age(built, now)
     return {'schemaVersion': status['schemaVersion'], 'built': status['built'], 'archiveSha256': checksums[0][7:]}
+
+
+def check_database_age(built, now):
+    if built.tzinfo is None or built > now + timedelta(minutes=5):
+        raise GrypeDatabaseFailure('Grype returned an invalid database build time')
+    if built < now - timedelta(days=5):
+        raise GrypeDatabaseFailure('The Grype vulnerability database must be current', GRYPE_DATABASE_STALE_EXIT)
 
 
 def exception_key(data):
@@ -269,7 +289,7 @@ def remediation_findings(target, matches, exceptions, today):
     return findings
 
 
-def scan_reports(work, reports, inventory, grype_archive, cache, exception_path):
+def prepare_grype(work, grype_archive, cache):
     grype = work / 'grype'
     tool_digest = install_scanner(grype_archive, grype, GRYPE_ARCHIVES)
     config = work / 'grype.yaml'
@@ -281,16 +301,31 @@ def scan_reports(work, reports, inventory, grype_archive, cache, exception_path)
         'GRYPE_DB_CACHE_DIR': str(cache.resolve(strict=True)), 'GRYPE_EXTERNAL_SOURCES_ENABLE': 'false',
     }
     command = [str(grype), '--config', str(config)]
-    status = subprocess.run(command + ['db', 'status', '-o', 'json'],
-                            cwd=work, env=environment, capture_output=True, check=False, timeout=180)
-    require(status.returncode == 0, 'The local Grype database could not be validated')
-    data = json.loads(status.stdout)
+    # Read provenance independently of Grype's age check so a stale, otherwise
+    # valid cache can be reported explicitly. Actual scans still validate age.
+    try:
+        status = subprocess.run(command + ['db', 'status', '-o', 'json'], cwd=work,
+                                env={**environment, 'GRYPE_DB_VALIDATE_AGE': 'false'},
+                                capture_output=True, check=False, timeout=180)
+        if status.returncode != 0:
+            raise GrypeDatabaseFailure('The local Grype database could not be validated')
+        data = json.loads(status.stdout)
+        now = datetime.now(timezone.utc)
+        database = scanner_database(data, now)
+        db_path = Path(data['path']).resolve(strict=True)
+        if not db_path.is_relative_to(cache.resolve(strict=True)):
+            raise GrypeDatabaseFailure('Unexpected Grype database path')
+        original = db_path.stat()
+        database['fileSha256'] = file_digest(db_path)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+        raise GrypeDatabaseFailure('The local Grype database could not be read') from error
+    return command, environment, database, db_path, original, tool_digest
+
+
+def scan_reports(work, reports, inventory, prepared, exception_path):
+    command, environment, database, db_path, original, tool_digest = prepared
     now = datetime.now(timezone.utc)
-    database = scanner_database(data, now)
-    db_path = Path(data['path'])
-    require(db_path.resolve(strict=True).is_relative_to(cache.resolve(strict=True)), 'Unexpected Grype database path')
-    original = db_path.stat()
-    database['fileSha256'] = file_digest(db_path)
+    check_database_age(datetime.fromisoformat(database['built']), now)
     exceptions = read_exceptions(exception_path)
     findings = []
     for target in inventory:
@@ -337,6 +372,7 @@ def generate(archive, expected, syft_archive, output, *, grype_archive=None, gry
         syft = work / 'syft'
         tool_digest = install_scanner(syft_archive, syft, SYFT_ARCHIVES)
         (work / 'syft.yaml').write_text('{}\n', encoding='utf-8')
+        grype = prepare_grype(work, grype_archive, grype_db) if grype_archive is not None else None
         release_dir, release = RELEASE['stage_release'](archive, expected, work)
         reports = work / 'reports'
         reports.mkdir()
@@ -364,8 +400,8 @@ def generate(archive, expected, syft_archive, output, *, grype_archive=None, gry
             'generator': {'name': 'syft', 'version': SYFT_VERSION, 'archiveSha256': tool_digest},
             'images': sorted(inventory, key=lambda item: item['target']),
         }
-        if grype_archive is not None:
-            receipt['scanner'] = scan_reports(work, reports, inventory, grype_archive, grype_db, exceptions)
+        if grype is not None:
+            receipt['scanner'] = scan_reports(work, reports, inventory, grype, exceptions)
         write_json(reports / 'inventory.json', receipt)
         bundle = work / 'inventory.zip'
         with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED) as output_archive:
@@ -383,6 +419,7 @@ def main():
     parser.add_argument('--grype-archive', type=Path, help='The pinned Linux Grype release tar.gz')
     parser.add_argument('--grype-db', type=Path, help='The local cache of the approved Grype database')
     parser.add_argument('--exceptions', type=Path, help='Optional JSON file with scoped and dated vulnerability exceptions')
+    parser.add_argument('--host-exit-codes', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--output', type=Path, required=True, help='New ZIP file for the image inventories')
     args = parser.parse_args()
     if (args.grype_archive is None) != (args.grype_db is None) or (args.exceptions and args.grype_archive is None):
@@ -393,6 +430,8 @@ def main():
                          grype_archive=args.grype_archive, grype_db=args.grype_db, exceptions=args.exceptions)
     except (InvalidInventory, RELEASE['InvalidRelease'], OCI['ImageError']) as error:
         print(f'Whale Deck inventory failed: {error}.', file=sys.stderr)
+        if args.host_exit_codes and isinstance(error, GrypeDatabaseFailure):
+            return error.exit_status
         return 1
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.TimeoutExpired):
         print('Whale Deck inventory failed: unreadable input, invalid image metadata, or incomplete scanner output.',

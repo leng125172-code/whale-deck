@@ -170,6 +170,17 @@ const releaseScanReport = computed(() => {
     return ''
   }
 })
+const releaseScanFailure = computed(() => {
+  if (selected.value?.jobType !== 'release-audit.scan') return ''
+  switch (selected.value.errorCode) {
+    case 'RELEASE_SCAN_DATABASE_STALE':
+      return '漏洞库已超过五天。更新宿主机暂存的漏洞库后重试。'
+    case 'RELEASE_SCAN_DATABASE_INVALID':
+      return '无法验证暂存的漏洞库。检查其来源和格式后重试。'
+    default:
+      return ''
+  }
+})
 
 function stateType(state: string) {
   if (state === 'Succeeded') return 'success'
@@ -404,6 +415,13 @@ onBeforeUnmount(() => {
           v-if="selected.jobType === 'development.workspace.lifecycle'"
           title="请在开发空间页面查看启停状态或重新授权继续，原任务记录在此保留。"
           type="info"
+          :closable="false"
+          show-icon
+        />
+        <el-alert
+          v-if="releaseScanFailure"
+          :title="releaseScanFailure"
+          type="warning"
           :closable="false"
           show-icon
         />

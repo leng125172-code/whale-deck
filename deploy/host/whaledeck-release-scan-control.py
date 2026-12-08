@@ -205,7 +205,8 @@ class Control:
             self.remove_scratch(job)
             return self.record(job, data['releaseSha256'], 'Failed', 'RELEASE_SCAN_INTERRUPTED')
         status = dict(line.split('=', 1) for line in systemctl(
-            'show', '--property=ActiveState,SubState,Result,Job', self.unit(job)).splitlines() if '=' in line)
+            'show', '--property=ActiveState,SubState,Result,Job,ExecMainCode,ExecMainStatus',
+            self.unit(job)).splitlines() if '=' in line)
         active = status.get('ActiveState')
         if active in ('activating', 'reloading', 'deactivating') or status.get('SubState') == 'running' or status.get('Job', '') not in ('', '0'):
             if data['state'] == 'Canceling' and active != 'deactivating':
@@ -219,6 +220,9 @@ class Control:
         if data['state'] == 'Canceling':
             return self.finish(job, digest, 'Canceled', 'RELEASE_SCAN_CANCELED')
         code = 'RELEASE_SCAN_EXECUTION_FAILED' if active == 'failed' else 'RELEASE_SCAN_INTERRUPTED'
+        if active == 'failed' and status.get('Result') == 'exit-code' and status.get('ExecMainCode') == '1':
+            code = {'3': 'RELEASE_SCAN_DATABASE_INVALID', '4': 'RELEASE_SCAN_DATABASE_STALE'}.get(
+                status.get('ExecMainStatus'), code)
         return self.finish(job, digest, 'Failed', code)
 
     def start(self, job, digest):

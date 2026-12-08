@@ -580,13 +580,18 @@ class ReleaseImageInventory(unittest.TestCase):
         }
         now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
         self.assertEqual('e' * 64, self.inventory['scanner_database'](status, now)['archiveSha256'])
-        for field, value, reason in (
-            ('built', '2026-11-30T06:00:00Z', 'current'),
-            ('from', status['from'].replace('grype.anchore.io', 'unapproved.example'), 'approved feed'),
-            ('valid', False, 'approved feed'),
+        for field, value, reason, exit_status in (
+            ('built', '2026-11-30T06:00:00Z', 'current', 4),
+            ('built', '2026-12-08T06:00:00', 'build time', 3),
+            ('built', '2026-12-08T10:05:01Z', 'build time', 3),
+            ('from', status['from'].replace('grype.anchore.io', 'unapproved.example'), 'approved feed', 3),
+            ('valid', False, 'approved feed', 3),
+            ('schemaVersion', None, 'incomplete database metadata', 3),
         ):
-            with self.subTest(field=field), self.assertRaisesRegex(self.inventory['InvalidInventory'], reason):
-                self.inventory['scanner_database']({**status, field: value}, now)
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(self.inventory['GrypeDatabaseFailure'], reason) as failure:
+                    self.inventory['scanner_database']({**status, field: value}, now)
+                self.assertEqual(exit_status, failure.exception.exit_status)
 
     def test_vulnerability_exception_is_limited_to_the_exact_image_and_expires(self):
         target = {'target': 'app-api', 'manifestDigest': 'sha256:' + '1' * 64}

@@ -77,4 +77,20 @@ public sealed class ReleaseAuditScanRpcTests
         Assert.Equal(StatusCode.DataLoss,
             Assert.Throws<RpcException>(() => ReleaseAuditScanGrpcService.Parse(request, duplicate)).StatusCode);
     }
+
+    [Theory]
+    [InlineData("RELEASE_SCAN_DATABASE_INVALID")]
+    [InlineData("RELEASE_SCAN_DATABASE_STALE")]
+    public void DatabaseFailureRetainsItsSpecificCodeWithoutAReport(string code)
+    {
+        var request = Request();
+        var input = new JsonObject
+        {
+            ["jobId"] = request.JobId, ["releaseSha256"] = request.ReleaseSha256,
+            ["state"] = "Failed", ["code"] = code
+        };
+        var receipt = ReleaseAuditScanGrpcService.Parse(request, input.ToJsonString());
+        Assert.Equal(code, receipt.Code);
+        Assert.Equal("", receipt.ReportSha256);
+    }
 }
