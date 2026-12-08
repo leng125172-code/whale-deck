@@ -29,6 +29,7 @@ public sealed partial class NativeTavernCharacterTests
     private const string CookieScheme = CookieAuthenticationDefaults.AuthenticationScheme;
     private const string CookieName = "tavern-test-session";
     private const string CsrfHeader = "X-XSRF-TOKEN";
+    private static readonly string[] EditedCardTags = ["新标签", "同伴"];
 
     [NativeTavernPostgresFact]
     public async Task HttpUsesBffSessionSameOriginCsrfAndCurrentOwnership()
@@ -136,7 +137,8 @@ public sealed partial class NativeTavernCharacterTests
         using var source = new StringContent("""
             {"spec":"chara_card_v2","spec_version":"2.0","outer":17,"data":{
               "name":"导入角色","description":"私有内容","personality":"","scenario":"","first_mes":"你好","mes_example":"",
-              "alternate_greetings":["请坐"],"creator":"本地夹具","extensions":{"fixture":{"nested":[true,1]}},"unknown_field":"保留"
+              "alternate_greetings":["请坐"],"creator":"本地夹具","character_version":"1.0","creator_notes":"**初始备注**",
+              "tags":["原始标签"],"extensions":{"fixture":{"nested":[true,1]}},"unknown_field":"保留"
             }}
             """, Encoding.UTF8, "application/json");
         using (var response = await owner.PutAsync(path + "/card?expectedVersion=2", source))
@@ -145,6 +147,10 @@ public sealed partial class NativeTavernCharacterTests
             var saved = Assert.IsType<TavernCharacter>(await response.Content.ReadFromJsonAsync<TavernCharacter>());
             Assert.Equal(3L, saved.Version);
             Assert.Equal("导入角色", saved.Draft.Name);
+            Assert.Equal("本地夹具", saved.Draft.Metadata!.Creator);
+            Assert.Equal("1.0", saved.Draft.Metadata.CharacterVersion);
+            Assert.Equal("**初始备注**", saved.Draft.Metadata.CreatorNotes);
+            Assert.Equal("原始标签", Assert.Single(saved.Draft.Metadata.EmbeddedTags!));
         }
         using (var response = await owner.PutAsJsonAsync(path, new SaveTavernCharacter(3,
             new("改名后", "私有内容", "", "", "你好", ["请坐"], ""))))
@@ -156,6 +162,8 @@ public sealed partial class NativeTavernCharacterTests
         var data = card.RootElement.GetProperty("data");
         Assert.Equal(17, card.RootElement.GetProperty("outer").GetInt32());
         Assert.Equal("改名后", data.GetProperty("name").GetString());
+        Assert.Equal("本地夹具", data.GetProperty("creator").GetString());
+        Assert.Equal("**初始备注**", data.GetProperty("creator_notes").GetString());
         Assert.Equal("保留", data.GetProperty("unknown_field").GetString());
         Assert.True(data.GetProperty("extensions").GetProperty("fixture").GetProperty("nested")[0].GetBoolean());
         using var invalid = new StringContent("""
@@ -163,7 +171,45 @@ public sealed partial class NativeTavernCharacterTests
             """, Encoding.UTF8, "application/json");
         using (var response = await owner.PutAsync(path + "/card?expectedVersion=4", invalid))
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(4L, (await owner.GetFromJsonAsync<TavernCharacter>(path))!.Version);
+        var current = (await owner.GetFromJsonAsync<TavernCharacter>(path))!;
+        Assert.Equal(4L, current.Version);
+        var updatedDraft = current.Draft with
+        {
+            Metadata = new(CharacterVersion: "2.1", CreatorNotes: "", EmbeddedTags: [" 新标签 ", "同伴"])
+        };
+        using (var response = await owner.PutAsJsonAsync(path, new SaveTavernCharacter(4, updatedDraft)))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var duplicate = updatedDraft with { Metadata = new(EmbeddedTags: ["Cozy", " cozy "]) };
+        using (var response = await owner.PutAsJsonAsync(path, new SaveTavernCharacter(5, duplicate)))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("TAVERN_CHARACTER_TAGS_INVALID", problem.RootElement.GetProperty("code").GetString());
+        }
+        Assert.Equal(5L, (await owner.GetFromJsonAsync<TavernCharacter>(path))!.Version);
+
+        var png = PngChunks(await owner.GetByteArrayAsync(path + "/card.png"));
+        var text = Encoding.ASCII.GetString(png.Single(chunk => chunk.Type == "tEXt").Payload);
+        Assert.StartsWith("chara\0", text);
+        var charx = ReadCharx(await owner.GetByteArrayAsync(path + "/card.charx"));
+        foreach (var payload in new[] { await owner.GetByteArrayAsync(path + "/card"), Convert.FromBase64String(text[6..]), charx["card.json"] })
+        {
+            using var revised = JsonDocument.Parse(payload);
+            var fields = revised.RootElement.GetProperty("data");
+            Assert.Equal("本地夹具", fields.GetProperty("creator").GetString());
+            Assert.Equal("2.1", fields.GetProperty("character_version").GetString());
+            Assert.Equal("", fields.GetProperty("creator_notes").GetString());
+            Assert.Equal(EditedCardTags, fields.GetProperty("tags").EnumerateArray().Select(tag => tag.GetString()));
+            Assert.Equal("保留", fields.GetProperty("unknown_field").GetString());
+        }
+
+        var copyId = Guid.NewGuid();
+        using (var response = await owner.PostAsJsonAsync(path + "/copies", new CopyTavernCharacter(copyId, 5, "资料副本")))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var copied = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(copyId)))!.Draft.Metadata!;
+        Assert.Equal("本地夹具", copied.Creator);
+        Assert.Equal("2.1", copied.CharacterVersion);
+        Assert.Equal(EditedCardTags, copied.EmbeddedTags);
     }
 
     [Fact]
@@ -181,6 +227,20 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal("值", data.GetProperty("custom_data").GetProperty("array")[1].GetString());
         Assert.Empty(data.GetProperty("extensions").EnumerateObject());
         Assert.Empty(data.GetProperty("alternate_greetings").EnumerateArray());
+    }
+
+    [Fact]
+    public void MetadataEditPreservesLegacyFieldsWithinTheRetainedCardBudget()
+    {
+        var oldNotes = new string('x', 40000);
+        var source = JsonSerializer.Serialize(new { creator_notes = oldNotes, custom = 1 });
+        var edited = TavernCharacterCard.UpdateMetadata(source, new(Creator: "作者"));
+        Assert.Equal(oldNotes, TavernCharacterCard.ReadMetadata(edited)!.CreatorNotes);
+        Assert.Equal("作者", TavernCharacterCard.ReadMetadata(edited)!.Creator);
+        using var document = JsonDocument.Parse(edited!);
+        Assert.Equal(1, document.RootElement.GetProperty("custom").GetInt32());
+        var nearLimit = JsonSerializer.Serialize(new { custom = new string('z', 510 * 1024) });
+        Assert.Throws<ArgumentException>(() => TavernCharacterCard.UpdateMetadata(nearLimit, new(CreatorNotes: new string('y', 4000))));
     }
 
     [Fact]

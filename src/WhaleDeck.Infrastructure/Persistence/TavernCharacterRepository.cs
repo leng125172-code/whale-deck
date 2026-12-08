@@ -48,6 +48,7 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
         var row = new TavernCharacterRecord { OwnerSubject = actor.Subject, Id = id };
         row.SetDraft(draft, now);
         if (card is not null) SetCard(row, card);
+        else row.SourceCardJson = TavernCharacterCard.UpdateMetadata(null, draft.Metadata);
         db.TavernCharacters.Add(row);
         Audit(actor, id, action, now);
         try { await db.SaveChangesAsync(token); }
@@ -83,8 +84,9 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     {
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: card?.ReplaceImage == true,
             includeAssets: card is not null, token);
-        row.SetDraft(draft, now);
         if (card is not null) SetCard(row, card);
+        else row.SourceCardJson = TavernCharacterCard.UpdateMetadata(row.SourceCardJson, draft.Metadata);
+        row.SetDraft(draft, now);
         row.Version = checked(row.Version + 1);
         Audit(actor, id, card is null ? "tavern.character.edit" : "tavern.character.replace-card", now);
         try { await db.SaveChangesAsync(token); }

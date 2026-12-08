@@ -20,6 +20,25 @@ public static class TavernCharacterCard
 
     public static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card) => Read(card, null);
 
+    public static TavernCardMetadata? ReadMetadata(string? source)
+    {
+        if (source is null) return null;
+        using var document = JsonDocument.Parse(source);
+        var card = document.RootElement;
+        return ReadMetadata(card.TryGetProperty("spec", out _) ? card.GetProperty("data") : card);
+    }
+
+    public static string? UpdateMetadata(string? source, TavernCardMetadata? metadata)
+    {
+        if (metadata is null or { Creator: null, CharacterVersion: null, CreatorNotes: null, EmbeddedTags: null })
+            return source;
+        var card = source is null ? new JsonObject() : JsonNode.Parse(source)!.AsObject();
+        var versioned = card.ContainsKey("spec");
+        var data = versioned ? card["data"]!.AsObject() : card;
+        ApplyMetadata(data, metadata);
+        return Retain(card, versioned);
+    }
+
     public static string? PreserveFormerAvatar(string? sourceJson)
     {
         if (sourceJson is null) return null;
@@ -78,22 +97,15 @@ public static class TavernCharacterCard
             throw Invalid();
         if (data.TryGetProperty("character_book", out var book) && book.ValueKind != JsonValueKind.Object)
             throw Invalid();
-        _ = Strings(data, "tags");
         if (version3) _ = Strings(data, "group_only_greetings");
         var draft = new TavernCharacterDraft(String(data, "name"), String(data, "description"), String(data, "personality"),
-            String(data, "scenario"), String(data, "first_mes"), Strings(data, "alternate_greetings"), String(data, "mes_example"));
+            String(data, "scenario"), String(data, "first_mes"), Strings(data, "alternate_greetings"), String(data, "mes_example"),
+            ReadMetadata(data));
         var source = JsonNode.Parse(raw)!.AsObject();
         var metadata = versioned ? source["data"]!.AsObject() : source;
         if (version3 && assets is not null) assets.NormalizeManifest(metadata);
         foreach (var key in EditableKeys) metadata.Remove(key);
-        var retained = source.ToJsonString(Json);
-        if (Encoding.UTF8.GetByteCount(retained) > MaximumMetadataBytes)
-            throw new ArgumentException("TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE");
-        // Leave room for the current editable fields and V2 defaults on export.
-        remaining = 19900;
-        using var retainedDocument = JsonDocument.Parse(retained);
-        ValidateTree(retainedDocument.RootElement, envelopeDepth, ref remaining);
-        return (draft, retained, version3);
+        return (draft, Retain(source, versioned), version3);
     }
 
     public static byte[] Write(TavernCharacterDraft draft, string? source) => Write(draft, source, out _);
@@ -118,6 +130,7 @@ public static class TavernCharacterCard
         data["mes_example"] = draft.ExampleDialogue;
         data["alternate_greetings"] = new JsonArray((draft.AlternateGreetings ?? [])
             .Select(greeting => (JsonNode?)JsonValue.Create(greeting)).ToArray());
+        if (draft.Metadata is not null) ApplyMetadata(data, draft.Metadata);
         foreach (var key in AdditionalText)
             if (!data.ContainsKey(key)) data[key] = "";
         if (!data.ContainsKey("tags")) data["tags"] = new JsonArray();
@@ -128,6 +141,34 @@ public static class TavernCharacterCard
             throw new ArgumentException("TAVERN_CHARACTER_CARD_EXPORT_TOO_LARGE");
         return export;
     }
+
+    private static string Retain(JsonObject source, bool versioned)
+    {
+        var retained = source.ToJsonString(Json);
+        if (Encoding.UTF8.GetByteCount(retained) > MaximumMetadataBytes)
+            throw new ArgumentException("TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE");
+        // Leave room for the current editable fields and V2 defaults on export.
+        var remaining = 19900;
+        using var retainedDocument = JsonDocument.Parse(retained);
+        ValidateTree(retainedDocument.RootElement, versioned ? 0 : 1, ref remaining);
+        return retained;
+    }
+
+    private static TavernCardMetadata ReadMetadata(JsonElement data) => new(
+        OptionalString(data, "creator"), OptionalString(data, "character_version"), OptionalString(data, "creator_notes"),
+        data.TryGetProperty("tags", out _) ? Strings(data, "tags") : null);
+
+    private static void ApplyMetadata(JsonObject data, TavernCardMetadata metadata)
+    {
+        if (metadata.Creator is not null) data["creator"] = metadata.Creator;
+        if (metadata.CharacterVersion is not null) data["character_version"] = metadata.CharacterVersion;
+        if (metadata.CreatorNotes is not null) data["creator_notes"] = metadata.CreatorNotes;
+        if (metadata.EmbeddedTags is { } tags)
+            data["tags"] = new JsonArray(tags.Select(tag => (JsonNode?)JsonValue.Create(tag)).ToArray());
+    }
+
+    private static string? OptionalString(JsonElement owner, string key) =>
+        owner.TryGetProperty(key, out var value) ? value.GetString() : null;
 
     private static string String(JsonElement owner, string key) =>
         owner.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String

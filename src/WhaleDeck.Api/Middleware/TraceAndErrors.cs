@@ -57,6 +57,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CARD_LINK_NOT_APPROVED", "Enter an approved HTTPS character card link."),
             ArgumentException { Message: "TAVERN_CHARACTER_PNG_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_PNG_INVALID", "The PNG or APNG image is invalid or exceeds its limits."),
+            ArgumentException { Message: "TAVERN_CHARACTER_TAGS_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_TAGS_INVALID", "Use 64 or fewer distinct, nonempty tags."),
+            ArgumentException { Message: "TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE", "The retained character card metadata exceeds its size limit."),
             ArgumentException { Message: "TAVERN_CARD_EXPORT_REQUIRES_CHARX" } =>
                 (StatusCodes.Status422UnprocessableEntity, "TAVERN_CARD_EXPORT_REQUIRES_CHARX", "Download the CHARX archive to retain the embedded files."),
             InvalidOperationException { Message: "TAVERN_CARD_LINK_UNAVAILABLE" } =>

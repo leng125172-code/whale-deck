@@ -168,7 +168,9 @@
 
 Whale Deck `5b581470` 和数据库平台 `5b7ffaf3` 的归档独立校验 732 个文件。Ubuntu 26.04 amd64 来宾完成离线升级，核对 11 个容器和宿主 Agent，真实 Authentik 账号登录后进入角色页。首条 Chub 下载在来宾中返回暂不可用，社区来源的安装态浏览器验收未通过。来宾正常关机，初次结果记录为 `release-5b581470-installed-community-first-attempt`。
 
-宿主的受限代理独立连接该公开来源的 IP 时收到 `200 Connection established`。从已安装磁盘启动的独立诊断来宾到达 Linux 登录，但未在限时内到达应用与转发探测步骤。后续在停用应用服务的诊断来宾内，通过同一个受限转发收到 CONNECT 200 和 Chub 下载 HTTP 200，并正常关机。安装态 API 容器的出站路径仍待核对。其他来源的原生产品实测和 AI Character Cards 上游限流记录见[酒馆逐项验收](../AI_TAVERN_ACCEPTANCE.md)。
+宿主的受限代理独立连接该公开来源的 IP 时收到 `200 Connection established`。从已安装磁盘启动的独立诊断来宾到达 Linux 登录，但未在限时内到达应用与转发探测步骤。后续在停用应用服务的诊断来宾内，通过同一个受限转发收到 CONNECT 200 和 Chub 下载 HTTP 200，并正常关机。其他来源的原生产品实测和 AI Character Cards 上游限流记录见[酒馆逐项验收](../AI_TAVERN_ACCEPTANCE.md)。
+
+修正诊断用控制面服务的单元名称后，已安装磁盘恢复的独立来宾核对 11 个容器和宿主 Agent，来宾及已安装 API 容器分别通过受限代理得到 Chub 下载 HTTP 200。该次浏览器登录在 Authentik 密码流程下一跳收到 503，下载导入操作尚未执行。来宾正常关机，保留连续的串口和浏览器回执。
 
 ### 私有角色头像上传
 

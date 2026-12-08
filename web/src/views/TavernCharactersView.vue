@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { ElAvatar, ElMessageBox } from 'element-plus'
+import { ElAvatar, ElInputTag, ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/services/tavernCharacters'
 import type {
   TavernCardFormat,
+  TavernCardMetadata,
   TavernCharacter,
   TavernCharacterDraft,
   TavernCharacterPage,
@@ -24,6 +25,19 @@ const emptyDraft = (): TavernCharacterDraft => ({
   alternateGreetings: [],
   exampleDialogue: '',
 })
+const metadataFields = [
+  { key: 'creator', label: '创作者', limit: 512, type: 'text' },
+  { key: 'characterVersion', label: '角色卡版本', limit: 128, type: 'text' },
+  { key: 'creatorNotes', label: '创作者备注', limit: 32000, type: 'textarea' },
+] as const
+function editableMetadata(source?: TavernCardMetadata | null) {
+  return {
+    creator: source?.creator ?? '',
+    characterVersion: source?.characterVersion ?? '',
+    creatorNotes: source?.creatorNotes ?? '',
+    embeddedTags: [...(source?.embeddedTags ?? [])],
+  }
+}
 const fields = [
   { key: 'description', label: '人物描述', limit: 16000 },
   { key: 'personality', label: '性格摘要', limit: 8000 },
@@ -47,6 +61,7 @@ const page = ref<TavernCharacterPage>({ items: [], nextOffset: null })
 const selected = ref<TavernCharacter | null>(null)
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
+const cardMetadata = ref(editableMetadata())
 const pendingId = ref('')
 let controller = new AbortController()
 
@@ -54,6 +69,7 @@ function clearSelection() {
   showAvatar()
   selected.value = null
   draft.value = emptyDraft()
+  cardMetadata.value = editableMetadata()
   mode.value = null
   pendingId.value = ''
 }
@@ -86,6 +102,16 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
       if (access.value === 'checking') access.value = 'unavailable'
       if (reason instanceof ApiError && reason.problem.code === 'TAVERN_CARD_LINK_NOT_APPROVED') {
         error.value = '请使用受支持的角色页面链接或 HTTPS 卡片直链。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CHARACTER_TAGS_INVALID'
+      ) {
+        error.value = '内嵌标签最多 64 个，每个标签不超过 80 个字符，并且不能重复或留空。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE'
+      ) {
+        error.value = '角色卡资料超过大小限制，请缩短备注或减少内嵌标签。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CARD_LINK_UNAVAILABLE'
@@ -181,6 +207,7 @@ async function useCharacter(value: TavernCharacter, signal: AbortSignal) {
   showAvatar()
   selected.value = value
   draft.value = { ...value.draft, alternateGreetings: [...value.draft.alternateGreetings] }
+  cardMetadata.value = editableMetadata(value.draft.metadata)
   mode.value = 'edit'
   pendingId.value = ''
   const image = await readAvatar(value.id, signal)
@@ -244,13 +271,25 @@ function save() {
     const id = pendingId.value
     const name = draft.value.name.trim()
     if (!name || !mode.value) return
+    const previousMetadata = editableMetadata(original?.draft.metadata)
+    const nextMetadata: TavernCardMetadata = {}
+    for (const { key } of metadataFields) {
+      if (cardMetadata.value[key] !== previousMetadata[key])
+        nextMetadata[key] = cardMetadata.value[key]
+    }
+    const tags = cardMetadata.value.embeddedTags
+    if (
+      tags.length !== previousMetadata.embeddedTags.length ||
+      tags.some((tag, index) => tag !== previousMetadata.embeddedTags[index])
+    )
+      nextMetadata.embeddedTags = tags
     const value =
       mode.value === 'copy' && original
         ? await tavernCharacters.copy(original.id, id, original.version, name, signal)
         : await tavernCharacters.save(
             original?.id ?? id,
             original?.version ?? 0,
-            draft.value,
+            { ...draft.value, metadata: nextMetadata },
             signal,
           )
     if (signal.aborted) return
@@ -482,6 +521,26 @@ function importFromLink(replace: boolean) {
             </div>
           </el-form-item>
           <template v-if="mode !== 'copy'">
+            <fieldset class="tavern-characters__metadata">
+              <legend>角色卡资料</legend>
+              <el-form-item v-for="field in metadataFields" :key="field.key" :label="field.label">
+                <el-input
+                  v-model="cardMetadata[field.key]"
+                  :aria-label="field.label"
+                  :maxlength="field.limit"
+                  :type="field.type"
+                />
+              </el-form-item>
+              <el-form-item label="角色卡内嵌标签">
+                <ElInputTag
+                  v-model="cardMetadata.embeddedTags"
+                  aria-label="角色卡内嵌标签"
+                  placeholder="输入标签后按回车"
+                  :max="64"
+                  :maxlength="80"
+                />
+              </el-form-item>
+            </fieldset>
             <el-form-item v-for="field in fields" :key="field.key" :label="field.label">
               <el-input
                 v-model="draft[field.key]"
@@ -612,7 +671,8 @@ function importFromLink(replace: boolean) {
   flex-wrap: wrap;
   gap: 12px;
 }
-.tavern-characters__greetings {
+.tavern-characters__greetings,
+.tavern-characters__metadata {
   min-width: 0;
   margin: 0 0 16px;
   border: 1px solid var(--el-border-color);

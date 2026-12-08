@@ -176,7 +176,10 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         return save(body.id, 1, { ...row.draft, name: body.name })
       }
       if (method === 'PUT' && (row?.version ?? 0) === body.expectedVersion)
-        return save(id, body.expectedVersion + 1, body.draft)
+        return save(id, body.expectedVersion + 1, {
+          ...body.draft,
+          metadata: { ...row?.draft.metadata, ...body.draft.metadata },
+        })
       return respond({ status: 409 }, 409)
     }
     return respond(path.startsWith('notifications') ? { items: [], unreadCount: 0 } : [])
@@ -234,6 +237,40 @@ test('a denied deep link does not read or write any characters', async ({ page }
   await expect(page.getByRole('button', { name: '新建角色' })).toHaveCount(0)
   expect(control.listReads()).toBe(0)
   expect(control.writes).toEqual([])
+})
+
+test('card metadata is saved, reopened and copied with its embedded tags', async ({ page }) => {
+  const control = await fixture(page)
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色' }).click()
+  await page.getByLabel('名称', { exact: true }).fill('作品角色')
+  await page.getByLabel('创作者', { exact: true }).fill('测试作者')
+  await page.getByLabel('角色卡版本', { exact: true }).fill('1.1')
+  await page.getByLabel('创作者备注', { exact: true }).fill('**保留格式**\n详细说明')
+  const tag = page.getByRole('textbox', { name: '角色卡内嵌标签' })
+  await tag.fill('合成标签')
+  await tag.press('Enter')
+  await page.getByRole('button', { name: '保存角色' }).click()
+  await expect(page.getByText('角色已保存。')).toBeVisible()
+  expect(control.rows.get(control.writes[0]!.id)?.draft.metadata).toEqual({
+    creator: '测试作者',
+    characterVersion: '1.1',
+    creatorNotes: '**保留格式**\n详细说明',
+    embeddedTags: ['合成标签'],
+  })
+  await page.getByRole('button', { name: '关闭编辑' }).click()
+  await page.getByRole('button', { name: '作品角色', exact: true }).click()
+  await expect(page.getByLabel('创作者', { exact: true })).toHaveValue('测试作者')
+  await page.getByLabel('创作者备注', { exact: true }).fill('')
+  await page.getByRole('button', { name: '保存角色' }).click()
+  await expect(page.getByText('角色已保存。')).toBeVisible()
+  expect(control.writes[1]?.body).toMatchObject({ draft: { metadata: { creatorNotes: '' } } })
+  await page.getByRole('button', { name: '复制角色' }).click()
+  await page.getByLabel('名称', { exact: true }).fill('作品副本')
+  await page.getByRole('button', { name: '保存角色' }).click()
+  await expect(page.getByRole('button', { name: '作品副本', exact: true })).toBeVisible()
+  await expect(page.getByLabel('角色卡版本', { exact: true })).toHaveValue('1.1')
+  await expect(page.getByText('合成标签', { exact: true })).toBeVisible()
 })
 
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {

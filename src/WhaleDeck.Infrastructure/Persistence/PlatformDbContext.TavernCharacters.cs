@@ -78,7 +78,8 @@ internal sealed class TavernCharacterRecord
     }
 
     internal TavernCharacter View() => new(Id, Version,
-        new(Name, Description, Personality, Scenario, Greeting, AlternateGreetings.ToArray(), ExampleDialogue), UpdatedAtUtc);
+        new(Name, Description, Personality, Scenario, Greeting, AlternateGreetings.ToArray(), ExampleDialogue,
+            TavernCharacterCard.ReadMetadata(SourceCardJson)), UpdatedAtUtc);
 }
 
 internal sealed class TavernCharacterImageRecord

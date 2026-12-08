@@ -7,7 +7,9 @@ namespace WhaleDeck.Application.Services;
 
 public sealed record TavernCharacterDraft(
     string? Name, string? Description, string? Personality, string? Scenario,
-    string? Greeting, string[]? AlternateGreetings, string? ExampleDialogue);
+    string? Greeting, string[]? AlternateGreetings, string? ExampleDialogue, TavernCardMetadata? Metadata = null);
+public sealed record TavernCardMetadata(
+    string? Creator = null, string? CharacterVersion = null, string? CreatorNotes = null, string[]? EmbeddedTags = null);
 public sealed record TavernCharacter(
     Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc);
 public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc);
@@ -122,7 +124,7 @@ public sealed class TavernCharacters(
         await RequireAccessAsync(actor, token);
         if (id == Guid.Empty || command.ExpectedVersion < 0 || command.Draft is null)
             throw new ArgumentException("TAVERN_CHARACTER_SAVE_INVALID");
-        var draft = Normalize(command.Draft);
+        var draft = Normalize(command.Draft) with { Metadata = NormalizeMetadata(command.Draft.Metadata) };
         var now = clock.GetUtcNow();
         return command.ExpectedVersion == 0
             ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.create", token)
@@ -325,6 +327,19 @@ public sealed class TavernCharacters(
         return new(Name(draft.Name), Text(draft.Description, 16000, true), Text(draft.Personality, 8000, true),
             Text(draft.Scenario, 8000, true), Text(draft.Greeting, 8000, true),
             [.. alternate.Select(value => Text(value, 8000, true))], Text(draft.ExampleDialogue, 16000, true));
+    }
+
+    private static TavernCardMetadata? NormalizeMetadata(TavernCardMetadata? metadata)
+    {
+        if (metadata is null) return null;
+        var tags = metadata.EmbeddedTags?.Select(value => value?.Trim() ?? "").ToArray();
+        if (tags is not null && (tags.Length > 64 ||
+            tags.Any(tag => tag.Length is < 1 or > 80 || tag.Any(char.IsControl)) ||
+            tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != tags.Length))
+            throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
+        return new(metadata.Creator is null ? null : Text(metadata.Creator, 512),
+            metadata.CharacterVersion is null ? null : Text(metadata.CharacterVersion, 128),
+            metadata.CreatorNotes is null ? null : Text(metadata.CreatorNotes, 32000, true), tags);
     }
 
     private static string Name(string? value)

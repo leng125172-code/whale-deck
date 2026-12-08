@@ -1,5 +1,12 @@
 import { apiRequest } from '@/services/apiClient'
 
+export interface TavernCardMetadata {
+  creator?: string | null
+  characterVersion?: string | null
+  creatorNotes?: string | null
+  embeddedTags?: string[] | null
+}
+
 export interface TavernCharacterDraft {
   name: string
   description: string
@@ -8,6 +15,7 @@ export interface TavernCharacterDraft {
   greeting: string
   alternateGreetings: string[]
   exampleDialogue: string
+  metadata?: TavernCardMetadata | null
 }
 
 interface TavernCharacterSummary {
