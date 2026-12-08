@@ -20,6 +20,7 @@ offline_release=""
 release_sha256=""
 install_owner="${SUDO_USER:-root}"
 log_file="/var/log/whaledeck-install.log"
+authentik_state_dir="/var/lib/whaledeck-install"
 
 usage() {
   cat <<'EOF'
@@ -169,7 +170,7 @@ install_base_tools() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   local missing=() package
-  for package in ca-certificates curl git gnupg jq openssl python3 rsync tar xz-utils sudo; do
+  for package in ca-certificates curl git gnupg jq openssl python3 python3-requests rsync tar xz-utils sudo; do
     if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then missing+=("$package"); fi
   done
   ((${#missing[@]} == 0)) || apt-get install -y --no-install-recommends "${missing[@]}"
@@ -291,7 +292,10 @@ clone_or_update() {
 deploy_dependencies() {
   local repository=$1
   if [[ $release_mode == true ]]; then
-    env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh"
+    (
+      prepare_release_authentik "$repository"
+      env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh"
+    )
   else
     "$repository/bootstrap/install-dependencies.sh"
     "$repository/bootstrap/install-workstation-update-systemd.sh"
@@ -419,10 +423,13 @@ for key in DOTNET_SDK_IMAGE ASPNET_IMAGE DOTNET_RUNTIME_IMAGE NODE_IMAGE NGINX_I
   [[ $image_reference =~ @sha256:[a-f0-9]{64}$ ]] || fail "$key must use an immutable sha256 digest in .images.env."
 done
 # Validate prerequisites before installing or restarting host services.
+provisioned_environment="$authentik_state_dir/authentik-provision.env"
 if [[ ! -r $source_dir/.env ]]; then
-  provisioned_environment="$source_dir/.authentik-provision.env"
   if [[ -z ${WHALEDECK_OIDC_INTERNAL_CLIENT_ID:-} || -z ${WHALEDECK_OIDC_EXTERNAL_CLIENT_ID:-} || -z ${WHALEDECK_AUTHENTIK_API_TOKEN:-} ]]; then
-    "$source_dir/deploy/install/provision-authentik.sh" "$provisioned_environment"
+    [[ ! -L ${provisioned_environment%/*} && ! -L $provisioned_environment ]] ||
+      fail 'Authenticator provisioning state must use root-owned files.'
+    install -d -o root -g root -m 0700 "${provisioned_environment%/*}"
+    "$source_dir/deploy/install/provision-authentik.sh" --defer-presentation "$provisioned_environment"
     set -a
     # shellcheck disable=SC1090
     source "$provisioned_environment"
@@ -446,7 +453,6 @@ else
   "$source_dir/deploy/host/publish-and-install.sh"
 fi
 write_runtime_environment "$source_dir" "$database_dir"
-rm -f -- "${provisioned_environment:-}"
 compose=(docker compose --project-directory "$source_dir" --env-file "$source_dir/.env" --env-file "$source_dir/.images.env" -f "$source_dir/compose.yml")
 https_gateway_env=/etc/whaledeck/https/gateway.env
 if [[ -e $https_gateway_env || -L $https_gateway_env ]]; then
@@ -465,5 +471,13 @@ else
   bash "$source_dir/deploy/build-images.sh"
   "${compose[@]}" --profile tools run --rm --no-deps migrator
   "${compose[@]}" up -d --wait --wait-timeout 180
+fi
+if [[ -f $provisioned_environment ]]; then
+  [[ ! -L ${provisioned_environment%/*} && ! -L $provisioned_environment && -O $provisioned_environment &&
+     $(stat -c '%a' "$provisioned_environment") == 600 ]] ||
+    fail 'Authentik provisioning state must be a root-owned 0600 regular file.'
+  python3 "$source_dir/deploy/install/sync-authentik-presentation.py" --env-file "$provisioned_environment"
+  python3 "$source_dir/deploy/install/sync-authentik-branding.py" --env-file "$provisioned_environment" --apply
+  unlink "$provisioned_environment"
 fi
 log 'Whale Deck deployment completed. Host access remains HTTP/IP-only through the MaintenanceHost entry points.'

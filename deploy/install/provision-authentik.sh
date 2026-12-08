@@ -4,10 +4,15 @@ umask 077
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 rotate=false
-if [[ ${1:-} == --rotate-token ]]; then
-  rotate=true
+defer_presentation=false
+while [[ ${1:-} == --* ]]; do
+  case "$1" in
+    --rotate-token) rotate=true ;;
+    --defer-presentation) defer_presentation=true ;;
+    *) echo 'Unknown Authentik provisioning option.' >&2; exit 2 ;;
+  esac
   shift
-fi
+done
 output=${1:-}
 [[ -n $output && $output == /* ]] || { echo 'Usage: provision-authentik.sh /absolute/private-output.env' >&2; exit 2; }
 docker inspect database-platform-authentik-server >/dev/null 2>&1 || { echo 'Authentik server is not running.' >&2; exit 1; }
@@ -30,6 +35,8 @@ docker exec -e WHALEDECK_COMPLETE_SETUP=true -i database-platform-authentik-serv
 chmod 0600 "$temporary"
 mv -T "$temporary" "$output"
 trap - EXIT
-python3 "$script_dir/sync-authentik-presentation.py" --env-file "$output"
-python3 "$script_dir/sync-authentik-branding.py" --env-file "$output" --apply
+if [[ $defer_presentation == false ]]; then
+  python3 "$script_dir/sync-authentik-presentation.py" --env-file "$output"
+  python3 "$script_dir/sync-authentik-branding.py" --env-file "$output" --apply
+fi
 echo "Whale Deck Authentik applications and API token are ready; private values were written to $output."

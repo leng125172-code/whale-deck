@@ -52,9 +52,48 @@ install_release_packages() {
   for tool in docker git jq openssl rsync sudo; do
     command -v "$tool" >/dev/null || fail "Missing installer prerequisite: $tool. Use the complete release for this distribution."
   done
+  python3 -I -c 'import requests' || fail 'Missing prerequisite: python3-requests.'
   docker compose version >/dev/null
   systemctl enable --now docker
   wait_for_docker || fail 'Docker failed to start.'
+}
+
+prepare_release_authentik() {
+  local database_checkout=$1 password_file="$authentik_state_dir/initial-authentik-password"
+  local hash_file="$authentik_state_dir/initial-authentik-password.hash" image="" entry password_hash
+  if [[ -e $database_checkout/authentik/.env && ! -e $password_file && ! -L $password_file ]]; then return; fi
+  [[ ! -L $authentik_state_dir && ! -L $password_file && ! -L $hash_file ]] ||
+    fail 'Initial Authentik credential paths must be root-owned regular files.'
+  install -d -o root -g root -m 0700 "$authentik_state_dir"
+  if [[ ! -e $password_file ]]; then
+    (set -o noclobber; openssl rand -hex 32 > "$password_file")
+  fi
+  [[ -f $password_file && -O $password_file && $(stat -c '%a:%s' "$password_file") == 600:65 ]] &&
+    grep -Eq '^[a-f0-9]{64}$' "$password_file" ||
+    fail 'The initial Authentik credential must be a root-owned 0600 file.'
+  if [[ ! -e $hash_file ]]; then
+    for entry in "${release_database_images[@]}"; do
+      if [[ $entry == AUTHENTIK_IMAGE=* ]]; then image=${entry#*=}; fi
+    done
+    password_hash=$(docker run --rm --interactive --pull never --network none --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --entrypoint /ak-root/.venv/bin/python "${image:?missing Authentik image}" -I -B -c '
+from django.conf import settings
+from django.contrib.auth.hashers import PBKDF2PasswordHasher
+settings.configure()
+hasher = PBKDF2PasswordHasher()
+print(hasher.encode(input(), hasher.salt()))
+' < "$password_file")
+    (set -o noclobber; printf '%s\n' "$password_hash" > "$hash_file")
+  fi
+  [[ -f $hash_file && -O $hash_file && $(stat -c '%a' "$hash_file") == 600 &&
+     $(stat -c '%s' "$hash_file") -le 256 ]] ||
+    fail 'The initial Authentik hash must be a root-owned 0600 file.'
+  password_hash=$(< "$hash_file")
+  [[ $password_hash =~ ^pbkdf2_sha256\$[0-9]+\$[a-zA-Z0-9]+\$[a-zA-Z0-9+/]{43}=$ ]] ||
+    fail 'Invalid initial Authentik password hash.'
+  export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_ORIGIN=http://192.168.22.19:8081
+  export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_HASH="$password_hash"
+  log "Initial Authentik credential available to root at $password_file."
 }
 
 restore_release_checkout() {
