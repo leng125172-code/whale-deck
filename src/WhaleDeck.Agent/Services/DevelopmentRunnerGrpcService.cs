@@ -32,7 +32,7 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
         {
             var input = Encoding.UTF8.GetBytes(DevelopmentRunnerBinding.HostInput(request));
             var result = await BoundedProcessRunner.RunWithInputAsync("/usr/bin/sudo", HelperArguments("resources"),
-                async stream => await stream.WriteAsync(input, context.CancellationToken), TimeSpan.FromSeconds(8),
+                (stream, cancellation) => stream.WriteAsync(input, cancellation).AsTask(), TimeSpan.FromSeconds(8),
                 context.CancellationToken);
             if (result.ExitCode == 0) return ParseLiveResources(request, result.StandardOutput);
             var rejected = Rejected(result.StandardError);
