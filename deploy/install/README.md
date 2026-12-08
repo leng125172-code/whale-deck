@@ -61,6 +61,20 @@ Both installation modes import these archives into the private Runner image cach
 
 The `39ae1289` prebuilt application and database package passed clean installation and same-package reruns in Ubuntu Server 26.04 amd64 guests, both over HTTPS and with the virtual network adapter removed. The installed services and sample data passed post-reboot checks, including a recovery boot for the disconnected guest. Workstation and cross-version release acceptance are still pending. See the [headless VM evidence](../../docs/qa/INSTALLATION_HEADLESS_VM.md).
 
+### Upgrade an installed release
+
+An installation at `/data/GitRepos` can upgrade with the standalone installer and the new release checksum. The same upgrade option works with an HTTPS URL or a local archive.
+
+```bash
+sudo bash whaledeck-install.sh --upgrade --offline /path/to/new-release.tar --release-sha256 "$release_checksum"
+```
+
+Include the full Git history bundle for each changed repository as `repositories/whaledeck-history.bundle` or `repositories/database-platform-history.bundle`. From a complete build checkout on the release branch, create the bundle with `git bundle create --version=2 "$bundle_path" master` for Whale Deck, or use `main` for database-platform. The branches and tip commits must agree with the ordinary release snapshots. Publish these bundles only from release branches whose history is suitable for distribution.
+
+The installer checks both existing checkout origins and branches, verifies that each change is a Git fast-forward, and requires the installed database image settings to match the new package's dependency lock. Builds that change the database version must follow the database platform's upgrade procedures before deploying Whale Deck with those pins. The ordinary installer without `--upgrade` continues to require exact revision matches for existing checkouts.
+
+An upgrade uses the platform maintenance lock and revision ledger. Git refuses to replace an ignored local configuration file. After a deployment failure, rerun the same release to resume, or use the established manual recovery procedure. Review the new database migrations before a manual rollback.
+
 For dependency-only installation:
 
 ```bash

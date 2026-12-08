@@ -27,6 +27,14 @@ offline=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline 
 online=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --online https://example.test/release.tar --release-sha256 "$digest")
 [[ $offline == *'start the bundled images.' && $offline != *'Download'* ]]
 [[ $online == $'Download the HTTPS release archive.\n'"$offline" ]]
+upgrade=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest" --upgrade)
+[[ $upgrade == *'verify offline fast-forward ancestry'* ]]
+if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --upgrade >/dev/null 2>&1; then
+  echo 'FAIL: release upgrade accepted without release media' >&2; exit 1
+fi
+if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest" --upgrade --dependencies-only >/dev/null 2>&1; then
+  echo 'FAIL: release upgrade accepted as a dependency-only operation' >&2; exit 1
+fi
 release_prepare=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --offline unneeded.tar --release-sha256 "$digest" --prepare-only)
 [[ $release_prepare == *'Install prerequisite packages'* && $release_prepare != *'Restore'* ]]
 for url in http://example.test/release.tar https://user@example.test/release.tar; do

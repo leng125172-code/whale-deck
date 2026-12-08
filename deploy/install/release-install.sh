@@ -21,10 +21,23 @@ install_release_runtimes() {
   done <<< "$entries"
 }
 
+cleanup_release_install() {
+  local result=$?
+  trap - EXIT ERR
+  if [[ -n ${release_upgrade_recovery:-} ]]; then
+    if [[ -n ${release_upgrade_capture:-} && $result != 0 ]]; then
+      python3 -I "$release_upgrade_recovery" status-held failed || true
+    fi
+    python3 -I "$release_upgrade_recovery" recover-held || result=1
+  fi
+  rm -rf -- "$release_work"
+  exit "$result"
+}
+
 stage_install_release() {
   command -v python3 >/dev/null || fail 'Python 3 is required to verify the release before installation.'
   release_work=$(mktemp -d /var/tmp/whaledeck-install.XXXXXXXX)
-  trap 'rm -rf -- "$release_work"' EXIT
+  trap cleanup_release_install EXIT
   local archive=$offline_release receipt
   local target=()
   if [[ -n $online_release ]]; then
@@ -117,18 +130,79 @@ print(hasher.encode(input(), hasher.salt()))
   log "Initial Authentik credential available to root at $password_file."
 }
 
+inspect_release_checkout() {
+  local repository=$1 branch=$2 destination=$3 origin installed_branch changes
+  [[ ! -L $destination && -d $destination/.git && ! -L $destination/.git ]] ||
+    fail "Expected an existing regular Git checkout: $destination" >&2
+  origin=$(as_owner git -C "$destination" remote get-url origin) || return
+  [[ $(canonical_repository "$origin") == $(canonical_repository "$repository") ]] ||
+    fail "Repository origin does not match the configured source: $destination" >&2
+  installed_branch=$(as_owner git -C "$destination" branch --show-current) || return
+  changes=$(as_owner git -C "$destination" status --porcelain) || return
+  [[ $installed_branch == "$branch" && -z $changes ]] ||
+    fail "Release requires a clean checkout of $branch: $destination" >&2
+  as_owner git -C "$destination" rev-parse --verify HEAD
+}
+
+prepare_release_upgrade_checkout() {
+  local repository=$1 branch=$2 destination=$3 history=$4 revision=$5 current
+  current=$(inspect_release_checkout "$repository" "$branch" "$destination")
+  if [[ $current == "$revision" ]]; then return; fi
+  [[ -f $release_directory/repositories/$history ]] ||
+    fail "The release is missing the Git history needed to upgrade $destination."
+  # Open the verified root-private bundle before dropping to the checkout owner.
+  as_owner git -C "$destination" -c transfer.fsckObjects=true bundle unbundle - \
+    < "$release_directory/repositories/$history" >/dev/null
+  as_owner git -C "$destination" merge-base --is-ancestor "$current" "$revision" ||
+    fail "The installed $branch revision is not an ancestor of the release: $destination"
+}
+
+advance_release_checkout() {
+  local repository=$1 branch=$2 destination=$3 revision=$4 current
+  current=$(inspect_release_checkout "$repository" "$branch" "$destination")
+  if [[ $current != "$revision" ]]; then
+    as_owner git -C "$destination" -c core.hooksPath=/dev/null merge \
+      --ff-only --no-overwrite-ignore "$revision"
+  fi
+  [[ $(inspect_release_checkout "$repository" "$branch" "$destination") == "$revision" ]] ||
+    fail "Release checkout did not reach the pinned revision: $destination"
+}
+
+begin_release_upgrade() {
+  local controller=/usr/local/libexec/whaledeck-platform-control-recovery.py
+  local prepared revision extra
+  [[ -f $controller && ! -L $controller && -O $controller &&
+     -f $source_dir/.env && -f $source_dir/.images.env && -f $database_dir/.images.env ]] ||
+    fail 'Release upgrade requires an installed system with its existing private configuration.'
+  python3 -I "$controller" init-lock
+  exec 9<>/run/lock/whaledeck-platform-maintenance.lock
+  flock -n 9 || fail 'Another platform maintenance operation is active.'
+  python3 -I "$controller" verify-lock
+  release_upgrade_recovery=$controller
+  python3 -I "$controller" recover-held
+  export GIT_OPTIONAL_LOCKS=0
+  prepare_release_upgrade_checkout "$database_repository" main "$database_dir" database-platform-history.bundle "$release_database_revision"
+  prepare_release_upgrade_checkout "$source_repository" master "$source_dir" whaledeck-history.bundle "$release_source_revision"
+  read_release_database_images "$database_dir/.images.env"
+  prepared=$(python3 -I /usr/local/libexec/whaledeck-platform-revisions.py prepare update "$release_source_revision")
+  read -r revision release_upgrade_attempt extra <<< "$prepared"
+  [[ $revision == "$release_source_revision" && $release_upgrade_attempt =~ ^[a-f0-9]{32}$ && -z $extra ]]
+  release_upgrade_capture=$(python3 -I "$controller" checkpoint-held update "$revision" "$release_upgrade_attempt")
+  [[ $release_upgrade_capture =~ ^[a-f0-9]{32}$ ]]
+  python3 -I "$controller" status-held updating
+}
+
+finish_release_upgrade() {
+  local helper="/var/lib/whaledeck-agent/platform-maintenance/control-$release_upgrade_capture/whaledeck-platform-revisions.py"
+  python3 -I "$helper" finish update "$release_source_revision" "$release_upgrade_attempt"
+  python3 -I "$release_upgrade_recovery" complete-held "$release_upgrade_capture" update \
+    "$release_source_revision" "$release_upgrade_attempt"
+}
+
 restore_release_checkout() {
   local repository=$1 branch=$2 destination=$3 bundle=$4 revision=$5
   if [[ -e $destination || -L $destination ]]; then
-    [[ ! -L $destination && -d $destination/.git && ! -L $destination/.git ]] ||
-      fail "Destination already exists without a regular Git checkout: $destination"
-    local origin
-    origin=$(as_owner git -C "$destination" remote get-url origin)
-    [[ $(canonical_repository "$origin") == $(canonical_repository "$repository") ]] ||
-      fail "Repository origin does not match the configured source: $destination"
-    [[ $(as_owner git -C "$destination" branch --show-current) == "$branch" &&
-       $(as_owner git -C "$destination" rev-parse --verify HEAD) == "$revision" &&
-       -z $(as_owner git -C "$destination" status --porcelain) ]] ||
+    [[ $(inspect_release_checkout "$repository" "$branch" "$destination") == "$revision" ]] ||
       fail "Release requires a clean checkout of the exact pinned revision: $destination"
     return
   fi
@@ -149,18 +223,15 @@ restore_release_checkout() {
   )
 }
 
-load_release_images() {
-  local image key image_file source_revision lock_key locked_image manifest extra identity
+read_release_database_images() {
+  local image_file=$1 image key lock_key locked_image manifest extra
   local keys=(POSTGRES_IMAGE MARIADB_IMAGE MONGODB_IMAGE MSSQL_IMAGE VALKEY_IMAGE VALKEY72_IMAGE AUTHENTIK_IMAGE)
-  local services=(gateway api worker migrator)
   local lock_file="$release_directory/images/dependencies.lock"
   local lock=()
   [[ -f $lock_file ]] || fail 'Release is missing its database image lock.'
   mapfile -t lock < "$lock_file"
   [[ ${#lock[@]} == "${#keys[@]}" ]] || fail 'Release database image lock is incomplete.'
 
-  image_file="$database_dir/.images.env"
-  if [[ ! -e $image_file && ! -L $image_file ]]; then image_file="$database_dir/.images.env.example"; fi
   [[ -f $image_file && ! -L $image_file ]] || fail 'The database-platform image settings must be a regular file.'
   release_database_images=()
   for key in "${keys[@]}"; do
@@ -171,6 +242,14 @@ load_release_images() {
       fail "$key differs from the verified release database image lock."
     release_database_images+=("$key=whaledeck-release/${key,,}:$manifest")
   done
+}
+
+load_release_images() {
+  local image key image_file source_revision manifest identity
+  local services=(gateway api worker migrator)
+  image_file="$database_dir/.images.env"
+  if [[ ! -e $image_file && ! -L $image_file ]]; then image_file="$database_dir/.images.env.example"; fi
+  read_release_database_images "$image_file"
 
   docker image load --input "$release_directory/images/containers.tar"
   for image in "${release_database_images[@]}"; do

@@ -42,6 +42,8 @@ REQUIRED = frozenset((
 REPOSITORIES = {
     'repositories/whaledeck.bundle': ('source', 'master'),
     'repositories/database-platform.bundle': ('database', 'main'),
+    'repositories/whaledeck-history.bundle': ('source', 'master'),
+    'repositories/database-platform-history.bundle': ('database', 'main'),
 }
 
 
@@ -60,7 +62,8 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK) or HOST_FILE.fullmatch(name) is not None or
+            (name in REQUIRED or name in REPOSITORIES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK) or
+             HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
 

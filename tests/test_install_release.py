@@ -184,6 +184,18 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(2, outcome.returncode)
         self.assertIn('Repository bundle does not match', outcome.stderr)
 
+    def test_upgrade_history_is_bound_to_the_target_revision(self):
+        path = 'repositories/whaledeck-history.bundle'
+        metadata = manifest()
+        payload = dict(FILES)
+        for revision, count in (('a' * 40, 0), ('f' * 40, 2)):
+            with self.subTest(revision=revision):
+                value = f'# v2 git bundle\n{revision} refs/heads/master\n\nPACK'.encode('ascii')
+                metadata['files'][path] = {'bytes': len(value), 'sha256': hashlib.sha256(value).hexdigest()}
+                payload[path] = value
+                outcome = self.cli(self.write_archive(metadata, payload=payload.items()))
+                self.assertEqual(count, outcome.returncode, outcome.stderr)
+
     def test_create_release_is_reproducible_and_does_not_replace_output(self):
         staging = self.archive.parent / 'staging'
         for name, content in FILES.items():
@@ -240,6 +252,84 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0o700, prepared.stat().st_mode & 0o777)
         for name, content in FILES.items():
             self.assertEqual(content, (prepared / name).read_bytes())
+
+
+class ReleaseUpgrade(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.source = self.root / 'source'
+        self.checkout = self.root / 'checkout'
+        self.history = self.root / 'repositories' / 'whaledeck-history.bundle'
+        self.history.parent.mkdir()
+        self.source.mkdir()
+        self.git(self.source, 'init', '--quiet', '--initial-branch=master')
+        self.git(self.source, 'config', 'user.name', 'Installer QA')
+        self.git(self.source, 'config', 'user.email', 'qa@example.test')
+        (self.source / '.gitignore').write_text('.env\n', encoding='utf-8')
+        self.commit('first revision')
+        self.previous = self.git(self.source, 'rev-parse', 'HEAD')
+        self.git(self.root, 'clone', '--quiet', '--depth=1', self.source.as_uri(), str(self.checkout))
+        (self.checkout / '.env').write_bytes(b'private runtime config\n')
+
+    @staticmethod
+    def git(path, *arguments):
+        return subprocess.run(['git', '-C', str(path), *arguments], check=True,
+                              text=True, capture_output=True, timeout=10).stdout.strip()
+
+    def commit(self, message):
+        self.git(self.source, 'add', '--all')
+        self.git(self.source, 'commit', '--quiet', '--allow-empty', '-m', message)
+
+    def pack(self):
+        self.git(self.source, 'bundle', 'create', '--version=2', str(self.history), 'master')
+        return self.git(self.source, 'rev-parse', 'HEAD')
+
+    def execute(self, target):
+        return subprocess.run(
+            ['bash', '-ec', r'''
+source "$1"
+as_owner() { "$@"; }
+fail() { echo "$1" >&2; exit 1; }
+canonical_repository() { printf '%s\n' "$1"; }
+release_directory=$2
+prepare_release_upgrade_checkout "$3" master "$4" whaledeck-history.bundle "$5"
+advance_release_checkout "$3" master "$4" "$5"
+''', 'release-upgrade', str(ROOT / 'deploy/install/release-install.sh'), str(self.root),
+             self.source.as_uri(), str(self.checkout), target],
+            check=False, text=True, capture_output=True, timeout=10,
+        )
+
+    def test_offline_fast_forward_preserves_configuration_and_can_be_replayed(self):
+        (self.source / 'revision.txt').write_text('updated\n', encoding='utf-8')
+        self.commit('next revision')
+        target = self.pack()
+        for _ in range(2):
+            result = self.execute(target)
+            self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(target, self.git(self.checkout, 'rev-parse', 'HEAD'))
+        self.assertEqual('updated\n', (self.checkout / 'revision.txt').read_text(encoding='utf-8'))
+        self.assertEqual(b'private runtime config\n', (self.checkout / '.env').read_bytes())
+
+    def test_non_ancestor_release_is_rejected_without_moving_the_checkout(self):
+        self.git(self.source, 'switch', '--quiet', '--orphan', 'divergent')
+        self.commit('unrelated version')
+        self.git(self.source, 'branch', '--force', 'master', 'HEAD')
+        result = self.execute(self.pack())
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('is not an ancestor', result.stderr)
+        self.assertEqual(self.previous, self.git(self.checkout, 'rev-parse', 'HEAD'))
+        self.assertEqual(b'private runtime config\n', (self.checkout / '.env').read_bytes())
+
+    def test_upgrade_cannot_overwrite_ignored_private_configuration(self):
+        (self.source / '.gitignore').write_text('', encoding='utf-8')
+        (self.source / '.env').write_text('tracked fixture\n', encoding='utf-8')
+        self.commit('track a conflicting file')
+        result = self.execute(self.pack())
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual(self.previous, self.git(self.checkout, 'rev-parse', 'HEAD'))
+        self.assertEqual(b'private runtime config\n', (self.checkout / '.env').read_bytes())
 
 
 class ReleaseStorage(unittest.TestCase):

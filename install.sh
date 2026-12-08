@@ -18,6 +18,7 @@ verify_release=""
 online_release=""
 offline_release=""
 release_sha256=""
+upgrade_release=false
 install_owner="${SUDO_USER:-root}"
 log_file="/var/log/whaledeck-install.log"
 authentik_state_dir="/var/lib/whaledeck-install"
@@ -35,6 +36,7 @@ Usage: sudo ./install.sh [options]
   --online URL            Download the prebuilt release over HTTPS and install it.
   --offline FILE          Install a local prebuilt release without downloading.
   --release-sha256 SHA256  Expected complete archive checksum in release modes.
+  --upgrade               Fast-forward an installed system from a prebuilt release.
   --install-root PATH      Repository parent directory (default /data/GitRepos).
   --database-branch NAME   database-platform branch (default main).
   --source-branch NAME     Whale Deck branch (default master).
@@ -54,6 +56,7 @@ while (($#)); do
     --online) online_release=${2:?missing value}; shift ;;
     --offline) offline_release=${2:?missing value}; shift ;;
     --release-sha256) release_sha256=${2:?missing value}; shift ;;
+    --upgrade) upgrade_release=true ;;
     --install-root) install_root=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
     --source-branch) source_branch=${2:?missing value}; shift ;;
@@ -80,7 +83,7 @@ if (( release_modes == 1 )) && [[ ! $release_sha256 =~ ^[a-f0-9]{64}$ ]]; then
   exit 2
 fi
 if [[ -n $verify_release ]]; then
-  [[ $prepare_only == false && $dependencies_only == false ]] || {
+  [[ $prepare_only == false && $dependencies_only == false && $upgrade_release == false ]] || {
     echo 'Release verification does not take installation stage options.' >&2; exit 2;
   }
   if [[ $dry_run == true ]]; then
@@ -102,10 +105,21 @@ if [[ -n $online_release || -n $offline_release ]]; then
 else
   [[ -z $release_sha256 ]] || { echo '--release-sha256 requires a release mode.' >&2; exit 2; }
 fi
+if [[ $upgrade_release == true ]]; then
+  [[ $release_mode == true && $prepare_only == false && $dependencies_only == false &&
+     $install_root == /data/GitRepos ]] || {
+    echo 'Release upgrades require a full release installation at /data/GitRepos.' >&2
+    exit 2
+  }
+fi
 if [[ $dry_run == true ]]; then
   if [[ $release_mode == true ]]; then
     if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
-    printf '%s\n' 'Verify and stage the release archive for this platform.' 'Install prerequisite packages from the release archive.'
+    printf '%s\n' 'Verify and stage the release archive for this platform.'
+    if [[ $upgrade_release == true ]]; then
+      printf '%s\n' 'Check both installed checkouts and verify offline fast-forward ancestry.'
+    fi
+    printf '%s\n' 'Install prerequisite packages from the release archive.'
     [[ $prepare_only == true ]] && exit 0
     printf '%s\n' 'Restore the pinned database-platform checkout and start its bundled images.'
     [[ $dependencies_only == true ]] && exit 0
@@ -363,6 +377,8 @@ write_runtime_environment() {
 }
 
 log 'Stage 1/7: system preflight.'
+database_dir="$install_root/database-platform"
+source_dir="$install_root/whale-deck"
 for mount in /data /dataNvme; do
   [[ -d $mount ]] || fail "Required storage path is missing: $mount"
   used=$(df -P "$mount" | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
@@ -371,6 +387,7 @@ done
 
 if [[ $release_mode == true ]]; then
   validate_release_storage /data /dataNvme
+  if [[ $upgrade_release == true ]]; then begin_release_upgrade; fi
   log 'Stages 2–4/7: bundled prerequisites and Docker.'
   install_release_packages
 else
@@ -388,14 +405,17 @@ fi
 [[ $prepare_only == true ]] && { log 'Preparation completed.'; exit 0; }
 
 install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
-database_dir="$install_root/database-platform"
-source_dir="$install_root/whale-deck"
 
 log 'Stage 5/7: database-platform repository checkout.'
 if [[ $release_mode == true ]]; then
-  restore_release_checkout "$database_repository" main "$database_dir" database-platform.bundle "$release_database_revision"
-  if [[ $dependencies_only == false ]]; then
-    restore_release_checkout "$source_repository" master "$source_dir" whaledeck.bundle "$release_source_revision"
+  if [[ $upgrade_release == true ]]; then
+    advance_release_checkout "$database_repository" main "$database_dir" "$release_database_revision"
+    advance_release_checkout "$source_repository" master "$source_dir" "$release_source_revision"
+  else
+    restore_release_checkout "$database_repository" main "$database_dir" database-platform.bundle "$release_database_revision"
+    if [[ $dependencies_only == false ]]; then
+      restore_release_checkout "$source_repository" master "$source_dir" whaledeck.bundle "$release_source_revision"
+    fi
   fi
   load_release_images
 else
@@ -495,4 +515,5 @@ if [[ -f $provisioned_environment ]]; then
   WHALEDECK_AUTHENTIK_INSTALL_GATEWAY=1 python3 "$source_dir/deploy/install/sync-authentik-branding.py" --env-file "$provisioned_environment" --apply
   unlink "$provisioned_environment"
 fi
+if [[ $upgrade_release == true ]]; then finish_release_upgrade; fi
 log 'Whale Deck deployment completed. Host access remains HTTP/IP-only through the MaintenanceHost entry points.'
