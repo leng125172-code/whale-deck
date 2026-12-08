@@ -77,10 +77,10 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
 
     [HttpPut("{id:guid}/card"), Consumes("application/json"), RequestSizeLimit(TavernCharacterCard.MaximumBytes)]
     public async Task<ActionResult<TavernCharacter>> Import(
-        Guid id, [FromQuery] long expectedVersion, [FromBody] JsonElement card, CancellationToken token)
+        Guid id, [FromQuery] long expectedVersion, [FromQuery] bool preview, [FromBody] JsonElement card, CancellationToken token)
     {
-        var saved = await characters.ImportAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, card, token);
-        return expectedVersion == 0 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+        var result = await characters.ImportAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, card, preview, token);
+        return ImportResponse(id, result);
     }
 
     [HttpGet("{id:guid}/card")]
@@ -90,18 +90,20 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
 
     [HttpPut("{id:guid}/card-link"), Consumes("application/json"), RequestSizeLimit(8192)]
     public async Task<ActionResult<TavernCharacter>> ImportLink(Guid id, [FromQuery] long expectedVersion,
-        ImportTavernCharacterLink command, [FromServices] ITavernCardLinkSource source, CancellationToken token)
+        [FromQuery] bool preview, ImportTavernCharacterLink command, [FromServices] ITavernCardLinkSource source, CancellationToken token)
     {
-        var saved = await characters.ImportLinkAsync((await identity.ReadAsync(HttpContext)).Actor, id,
-            expectedVersion, command, source, token);
-        return expectedVersion == 0 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+        var result = await characters.ImportLinkAsync((await identity.ReadAsync(HttpContext)).Actor, id,
+            expectedVersion, command, source, preview, token);
+        return ImportResponse(id, result);
     }
 
     [HttpPut("{id:guid}/card.png"), Consumes("image/png", "image/apng"), RequestSizeLimit(TavernPngCard.MaximumBytes)]
-    public async Task<ActionResult<TavernCharacter>> ImportPng(Guid id, [FromQuery] long expectedVersion, CancellationToken token)
+    public async Task<ActionResult<TavernCharacter>> ImportPng(Guid id, [FromQuery] long expectedVersion,
+        [FromQuery] bool preview, CancellationToken token)
     {
-        var saved = await characters.ImportPngAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, Request.Body, token);
-        return expectedVersion == 0 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+        var result = await characters.ImportPngAsync((await identity.ReadAsync(HttpContext)).Actor, id,
+            expectedVersion, Request.Body, preview, token);
+        return ImportResponse(id, result);
     }
 
     [HttpGet("{id:guid}/card.png")]
@@ -111,11 +113,32 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
 
     [HttpPut("{id:guid}/card.charx"), Consumes("application/zip", "application/x-zip-compressed", "application/octet-stream"),
      RequestSizeLimit(TavernCharxCard.MaximumBytes)]
-    public async Task<ActionResult<TavernCharacter>> ImportCharx(Guid id, [FromQuery] long expectedVersion, CancellationToken token)
+    public async Task<ActionResult<TavernCharacter>> ImportCharx(Guid id, [FromQuery] long expectedVersion,
+        [FromQuery] bool preview, CancellationToken token)
     {
-        var saved = await characters.ImportCharxAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, Request.Body, token);
-        return expectedVersion == 0 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+        var result = await characters.ImportCharxAsync((await identity.ReadAsync(HttpContext)).Actor, id,
+            expectedVersion, Request.Body, preview, token);
+        return ImportResponse(id, result);
     }
+
+    [HttpPut("{id:guid}/card-preview/{previewId:guid}"), Consumes("application/json"), RequestSizeLimit(65536)]
+    public async Task<ActionResult<TavernCharacter>> ConfirmImport(Guid id, Guid previewId, ConfirmTavernCardImport command,
+        CancellationToken token)
+    {
+        var saved = await characters.ConfirmImportAsync((await identity.ReadAsync(HttpContext)).Actor, id, previewId, command, token);
+        return saved.Version == 1 ? CreatedAtAction(nameof(Get), new { id }, saved) : Ok(saved);
+    }
+
+    [HttpDelete("{id:guid}/card-preview/{previewId:guid}")]
+    public async Task<IActionResult> DiscardImport(Guid id, Guid previewId, CancellationToken token)
+    {
+        await characters.DiscardImportAsync((await identity.ReadAsync(HttpContext)).Actor, id, previewId, token);
+        return NoContent();
+    }
+
+    private ActionResult<TavernCharacter> ImportResponse(Guid id, TavernCardImportResult result) =>
+        result.Preview is not null ? Accepted(result.Preview) :
+        result.Character?.Version == 1 ? CreatedAtAction(nameof(Get), new { id }, result.Character) : Ok(result.Character);
 
     [HttpGet("{id:guid}/card.charx")]
     public async Task<FileContentResult> ExportCharx(Guid id, CancellationToken token) =>

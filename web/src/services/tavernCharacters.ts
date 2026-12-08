@@ -80,6 +80,14 @@ export interface TavernCharacterPage {
   nextOffset: number | null
 }
 
+export interface TavernCardImportPreview {
+  previewId: string
+  name: string
+  expiresAtUtc: string
+  replacesExisting: boolean
+  tags: { name: string; exists: boolean }[]
+}
+
 const endpoint = 'tavern/characters'
 export const tavernCharacterPath = '/ai/characters'
 export const tavernAvatarLimitMiB = 8
@@ -218,10 +226,17 @@ export const tavernCharacters = {
     expectedVersion: number,
     file: File,
     format: TavernCardFormat,
+    preview: boolean,
     signal: AbortSignal,
   ) =>
-    apiRequest<TavernCharacter>(
-      endpoint + '/' + id + formats[format].path + '?expectedVersion=' + expectedVersion,
+    apiRequest<TavernCharacter | TavernCardImportPreview>(
+      endpoint +
+        '/' +
+        id +
+        formats[format].path +
+        '?expectedVersion=' +
+        expectedVersion +
+        (preview ? '&preview=true' : ''),
       {
         method: 'PUT',
         headers: { 'Content-Type': formats[format].contentType },
@@ -230,9 +245,20 @@ export const tavernCharacters = {
         timeoutMs: format === 'charx' ? 45_000 : undefined,
       },
     ),
-  importLink: (id: string, expectedVersion: number, url: string, signal: AbortSignal) =>
-    apiRequest<TavernCharacter>(
-      endpoint + '/' + id + '/card-link?expectedVersion=' + expectedVersion,
+  importLink: (
+    id: string,
+    expectedVersion: number,
+    url: string,
+    preview: boolean,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<TavernCharacter | TavernCardImportPreview>(
+      endpoint +
+        '/' +
+        id +
+        '/card-link?expectedVersion=' +
+        expectedVersion +
+        (preview ? '&preview=true' : ''),
       {
         method: 'PUT',
         body: JSON.stringify({ url }),
@@ -240,6 +266,17 @@ export const tavernCharacters = {
         timeoutMs: 55_000,
       },
     ),
+  confirmImport: (id: string, previewId: string, tags: string[], signal: AbortSignal) =>
+    apiRequest<TavernCharacter>(endpoint + '/' + id + '/card-preview/' + previewId, {
+      method: 'PUT',
+      body: JSON.stringify({ tags }),
+      signal,
+    }),
+  discardImport: (id: string, previewId: string, signal: AbortSignal) =>
+    apiRequest<void>(endpoint + '/' + id + '/card-preview/' + previewId, {
+      method: 'DELETE',
+      signal,
+    }),
   export: (id: string, format: TavernCardFormat, signal: AbortSignal) =>
     apiRequest<Blob>(
       endpoint + '/' + id + formats[format].path,

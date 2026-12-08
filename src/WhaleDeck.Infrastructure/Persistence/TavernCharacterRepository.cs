@@ -188,12 +188,18 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
     }
 
     public async Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion,
-        TavernCharacterDraft draft, DateTimeOffset now, CancellationToken token, TavernCardContent? card = null)
+        TavernCharacterDraft draft, DateTimeOffset now, CancellationToken token, TavernCardContent? card = null,
+        TavernCharacterOrganization? organization = null)
     {
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: card?.ReplaceImage == true,
             includeAssets: card is not null, token);
         if (card is not null) SetCard(row, card);
         else row.SourceCardJson = TavernCharacterCard.UpdateMetadata(row.SourceCardJson, draft.Metadata);
+        if (organization is not null)
+        {
+            row.Favorite = organization.Favorite;
+            row.LibraryTags = organization.Tags.ToArray();
+        }
         row.SetDraft(draft, now);
         row.Version = checked(row.Version + 1);
         Audit(actor, id, card is null ? "tavern.character.edit" : "tavern.character.replace-card", now);

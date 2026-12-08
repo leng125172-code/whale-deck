@@ -36,6 +36,7 @@ public sealed partial class NativeTavernCharacterTests
     {
         var directory = new Directory();
         var links = new CardLinkFixture();
+        var previewClock = new ImportPreviewClock();
         var protection = new EphemeralDataProtectionProvider();
         var storage = new MemoryBffSessionStorage(TimeProvider.System);
         var tickets = new ServerSideTicketStore(storage, protection, TimeProvider.System);
@@ -51,6 +52,7 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddSingleton<ITavernCardLinkSource>(links);
         builder.Services.AddScoped<ITavernCharacterRepository, TavernCharacterRepository>();
         builder.Services.AddScoped<TavernCharacters>();
+        builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
         builder.Services.AddScoped<TerminalCookieIdentity>();
         builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
         {
@@ -130,6 +132,11 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyAvatar(owner, other, anonymous, denied, directory);
         await VerifyCardLink(owner, other, transferPeer, directory, links);
         await VerifyCharxRoundTrip(owner, other, transferPeer, links);
+        using var secondOwnerSession = await TavernClient(origin, "tavern-http-owner", tickets, format);
+        var secondCsrf = Assert.IsType<CsrfToken>(await secondOwnerSession.GetFromJsonAsync<CsrfToken>("/test/csrf"));
+        secondOwnerSession.DefaultRequestHeaders.Add(CsrfHeader, secondCsrf.Token);
+        secondOwnerSession.DefaultRequestHeaders.Add("Origin", origin.GetLeftPart(UriPartial.Authority));
+        await VerifyImportPreview(owner, secondOwnerSession, transferPeer, links, directory, previewClock);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

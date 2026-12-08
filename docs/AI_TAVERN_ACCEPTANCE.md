@@ -47,7 +47,7 @@
 | ST ID | 原清单能力 | 主要批次 / 用例组 | 当前结果 / 证据 |
 | --- | --- | --- | --- |
 | ST-CHAR-01 | 创建、编辑、删除、复制、重命名角色。 | DEV-AI-002 / C-CHAR | `64c95e15` 已通过隔离来宾安装态验收，覆盖真实 Authentik、两用户私有角色隔离、组外拒绝和现有会话的授权撤销。物理工作站复验仍待进行。[来宾证据](qa/INSTALLATION_HEADLESS_VM.md#酒馆角色与-authentik-组授权) |
-| ST-CHAR-02 | 角色卡文件导入、导出、替换更新，以及支持来源的链接导入。 | DEV-AI-002 / C-CHAR | JSON V1/V2/V3.0、PNG/APNG 与 CHARX 已接通导入、明确替换及下载。原生 HTTP/PostgreSQL 验证双帧 APNG、交错 PNG、内嵌文件往返、换卡失败保留旧版本、复制和删除后的私有访问。GitHub Raw、Catbox 和 Discord CDN 直链使用同一流程，原生 HTTP 验证了下载中撤权，实际 GitHub Raw 官方样例经出站代理通过格式校验。原生产品实测从 Chub、RisuRealm、Pygmalion 和 Perchance 下载并重导出角色。AI Character Cards 的实际 PNG 样例通过解析和重导出，应用出站请求收到 429。`032f68ec` 的真实 Authentik 来宾通过约 13 MiB CHARX 上传、附件摘要、损坏替换拒绝和撤权。`5b581470` 的首条安装态下载失败，后续 `4504e17f` 的真实 Authentik 来宾验证五个社区来源均可下载、导入并重新导出，覆盖账号隔离和已登录会话撤权。物理工作站复验仍待进行。[CHARX 回执](qa/INSTALLATION_HEADLESS_VM.md#charx-大文件与角色卡权限) · [社区来宾记录](qa/INSTALLATION_HEADLESS_VM.md#角色社区来源导入) |
+| ST-CHAR-02 | 角色卡文件导入、导出、替换更新，以及支持来源的链接导入。 | DEV-AI-002 / C-CHAR | JSON V1/V2/V3.0、PNG/APNG 与 CHARX 已接通导入、明确替换及下载。原生 HTTP/PostgreSQL 验证双帧 APNG、交错 PNG、内嵌文件往返、换卡失败保留旧版本、复制和删除后的私有访问。GitHub Raw、Catbox 和 Discord CDN 直链使用同一流程，原生 HTTP 验证了下载中撤权，实际 GitHub Raw 官方样例经出站代理通过格式校验。原生产品实测从 Chub、RisuRealm、Pygmalion 和 Perchance 下载并重导出角色。AI Character Cards 的实际 PNG 样例通过解析和重导出，应用出站请求收到 429。`032f68ec` 的真实 Authentik 来宾通过约 13 MiB CHARX 上传、附件摘要、损坏替换拒绝和撤权。`5b581470` 的首条安装态下载失败，后续 `4504e17f` 的真实 Authentik 来宾验证五个社区来源均可下载、导入并重新导出，覆盖账号隔离和已登录会话撤权。原生 HTTP 验证可选标签预览、选定导入、取消及按会话隔离，链接确认使用一次下载。该改动的安装态及物理工作站验收继续进行。[CHARX 回执](qa/INSTALLATION_HEADLESS_VM.md#charx-大文件与角色卡权限) · [社区来宾记录](qa/INSTALLATION_HEADLESS_VM.md#角色社区来源导入) |
 | ST-CHAR-03 | 角色头像与名称管理。 | DEV-AI-002 / C-CHAR | 私有角色支持改名、复制和 PNG/APNG 头像预览、上传及移除。头像使用独立于角色卡传输的使用权限和同一角色版本。原生测试覆盖减弱动态效果的静帧。`f96f8d15` 的真实 Authentik 来宾通过大头像上传、损坏拒绝与原版本保留、复制和移除、账号隔离及会话撤权。物理工作站安装态待验收。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#私有角色头像上传) |
 | ST-CHAR-04 | 人物描述、性格摘要、场景设定。 | DEV-AI-002 / C-CHAR | 字段编辑及持久化已实现。生成上下文和安装态待验收。 |
 | ST-CHAR-05 | 开场白及多条备选开场白。 | DEV-AI-002 / C-CHAR | 字段编辑、有序持久化和复制已验证。对话初始化和安装态待验收。 |
@@ -55,7 +55,7 @@
 | ST-CHAR-07 | 角色备注及其插入深度、消息角色。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-08 | 角色级主提示词、历史后指令覆盖。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-09 | 创作者、版本、备注等卡片元数据。 | DEV-AI-002 / C-CHAR | Vue 和私有角色 API 已接通创作者、卡片版本、创作者备注和内嵌标签。原生 HTTP/PostgreSQL 验证旧客户端编辑保留资料、显式清空、标签校验、复制及 JSON/PNG/CHARX 导出。生产构建浏览器验证编辑、重开、复制和按需格式化预览，并确认外部图片发起的请求为 0。`b963cf47` 的真实 Authentik 来宾已验证格式化预览、原始备注持久化、复制和 JSON 导出。物理工作站复验待完成。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#创作者备注格式预览) |
-| ST-CHAR-10 | 角色收藏、标签、筛选、搜索与排序。 | DEV-AI-002 / C-CHAR | 私有角色库已支持收藏、标签、按名称或标签搜索、组合筛选和六种排序。批量分类支持跨页选择、清除全部或共有标签、采纳全部或已存在的内嵌标签。标签支持全库重命名、合并、移除、自定义颜色、顺序和两种文件夹。获传输权限的用户可备份并恢复分类。原生 HTTP/PostgreSQL 验证账号隔离、并发、批量超限整批拒绝、文件夹符号匹配、过期恢复拒绝和异主角色跳过。浏览器验证跨页选择、草稿保留、筛选更新及备份往返。`69f1f183` 的真实 Authentik 来宾验证收藏、标签、筛选、排序和便携 JSON 导出。批量分类、布局和备份的安装态验收继续进行。角色卡导入时的标签选择流程、聊天和 token 排序及物理工作站验收待完成。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#私有角色库分类) |
+| ST-CHAR-10 | 角色收藏、标签、筛选、搜索与排序。 | DEV-AI-002 / C-CHAR | 私有角色库已支持收藏、标签、按名称或标签搜索、组合筛选和六种排序。批量分类支持跨页选择、清除全部或共有标签、采纳全部或已存在的内嵌标签。标签支持全库重命名、合并、移除、自定义颜色、顺序和两种文件夹。获传输权限的用户可备份并恢复分类。原生 HTTP/PostgreSQL 验证账号隔离、并发、批量超限整批拒绝、文件夹符号匹配、过期恢复拒绝和异主角色跳过。浏览器验证跨页选择、草稿保留、筛选更新及备份往返。`69f1f183` 的真实 Authentik 来宾验证收藏、标签、筛选、排序和便携 JSON 导出。批量分类、布局和备份的安装态验收继续进行。角色卡导入时的标签选择已通过真实 PostgreSQL/HTTP 和浏览器测试。聊天和 token 排序及物理工作站验收待完成。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#私有角色库分类) |
 | ST-CHAR-11 | 角色与世界书绑定、角色卡内嵌主世界书。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-12 | 角色 token 占用和使用统计查看。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-13 | 角色转换为用户 Persona。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |

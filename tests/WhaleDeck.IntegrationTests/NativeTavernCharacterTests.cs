@@ -23,7 +23,8 @@ public sealed partial class NativeTavernCharacterTests
         var identities = new Directory();
         var sessions = new Sessions();
         var policy = new TavernAccessPolicy(UseGroup.ToString("D"));
-        var application = new TavernCharacters(policy, identities, sessions, new TavernCharacterRepository(db), TimeProvider.System);
+        using var previews = new TavernCardImportPreviews(TimeProvider.System);
+        var application = new TavernCharacters(policy, identities, sessions, new TavernCharacterRepository(db), TimeProvider.System, previews);
         var owner = Actor("tavern-a");
         var other = Actor("tavern-b");
         var denied = Actor("tavern-c");
@@ -43,7 +44,7 @@ public sealed partial class NativeTavernCharacterTests
 
         await using var secondConnection = new PlatformDbContext(options);
         var reopened = new TavernCharacters(policy, identities, sessions,
-            new TavernCharacterRepository(secondConnection), TimeProvider.System);
+            new TavernCharacterRepository(secondConnection), TimeProvider.System, previews);
         Assert.Equal(draft.ExampleDialogue, (await reopened.GetAsync(owner, id, token)).Draft.ExampleDialogue);
         await reopened.SaveAsync(owner, Guid.NewGuid(), new(0, draft with { Name = "角色 100XZ甲" }), token);
         Assert.Equal(id, Assert.Single((await reopened.ListAsync(owner, new(Search: "%_", Take: 10), token)).Items).Id);
@@ -76,7 +77,7 @@ public sealed partial class NativeTavernCharacterTests
         Assert.All(audit, row => { Assert.Equal(owner.Subject, row.ActorSubject); Assert.Null(row.DetailJson); });
         await using var afterDeletion = new PlatformDbContext(options);
         var verified = new TavernCharacters(policy, identities, sessions,
-            new TavernCharacterRepository(afterDeletion), TimeProvider.System);
+            new TavernCharacterRepository(afterDeletion), TimeProvider.System, previews);
         var conflict = await Assert.ThrowsAsync<InvalidOperationException>(() => verified.SaveAsync(owner, id, new(0, draft), token));
         Assert.Equal("TAVERN_CHARACTER_ID_ALREADY_USED", conflict.Message);
     }

@@ -48,16 +48,16 @@ public sealed partial class TavernCharacterRepository
                 throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
             // Older imported cards may contain duplicates or labels outside the library's limits.
             var tags = TavernCharacterCard.ReadMetadata(source.SourceCardJson)?.EmbeddedTags ?? [];
-            result.Add(source.Id, tags.Select(value => value.Trim()).Where(TavernCharacters.IsLibraryTag)
+            result.Add(source.Id, TavernCharacters.EligibleLibraryTags(tags)
                 .Select(tag => existing is null ? tag : existing.GetValueOrDefault(tag)).OfType<string>()
-                .Distinct(StringComparer.OrdinalIgnoreCase).Take(TavernCharacters.MaximumTags + 1).ToArray());
+                .Take(TavernCharacters.MaximumTags + 1).ToArray());
         }
         if (result.Count != rows.Length)
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
         return result;
     }
 
-    private async Task<Dictionary<string, string>> ReadExistingTagsAsync(string owner, CancellationToken token)
+    public async Task<Dictionary<string, string>> ReadExistingTagsAsync(string owner, CancellationToken token)
     {
         var comparer = StringComparer.OrdinalIgnoreCase;
         var assigned = await db.Database.SqlQuery<string>($"""

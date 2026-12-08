@@ -54,7 +54,7 @@ public interface ITavernCharacterRepository
         DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null,
         TavernCharacterOrganization? organization = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
-        DateTimeOffset now, CancellationToken token, TavernCardContent? card = null);
+        DateTimeOffset now, CancellationToken token, TavernCardContent? card = null, TavernCharacterOrganization? organization = null);
     Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion, byte[]? image,
         DateTimeOffset now, CancellationToken token);
     Task<TavernCharacter> UpdateOrganizationAsync(TerminalActor actor, Guid id, long expectedVersion,
@@ -64,6 +64,7 @@ public interface ITavernCharacterRepository
     Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
         TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token);
     Task<TavernLibraryLayout> ReadLayoutAsync(string owner, CancellationToken token);
+    Task<Dictionary<string, string>> ReadExistingTagsAsync(string owner, CancellationToken token);
     Task<TavernLibraryLayout> SaveLayoutAsync(TerminalActor actor, TavernLibraryLayout layout, DateTimeOffset now, CancellationToken token);
     Task<TavernLibraryBackup> ReadLibraryBackupAsync(string owner, CancellationToken token);
     Task<TavernLibraryRestoreResult> RestoreLibraryAsync(TerminalActor actor, RestoreTavernLibrary command, DateTimeOffset now,
@@ -92,7 +93,7 @@ public sealed class TavernAccessPolicy(string? groupIds, string? transferGroupId
 
 public sealed partial class TavernCharacters(
     TavernAccessPolicy policy, IPrivilegedIdentityDirectory identities, ILoginSessionRegistry sessions,
-    ITavernCharacterRepository repository, TimeProvider clock)
+    ITavernCharacterRepository repository, TimeProvider clock, TavernCardImportPreviews previews)
 {
     public const int MaximumTags = 64;
     public async Task<bool> CanUseAsync(TerminalActor actor, CancellationToken token) =>
@@ -247,15 +248,15 @@ public sealed partial class TavernCharacters(
             new(original.SourceJson, original.Image, original.AssetArchive, ReplaceImage: true), original.Character.Organization);
     }
 
-    public async Task<TavernCharacter> ImportAsync(
-        TerminalActor actor, Guid id, long expectedVersion, JsonElement card, CancellationToken token)
+    public async Task<TavernCardImportResult> ImportAsync(
+        TerminalActor actor, Guid id, long expectedVersion, JsonElement card, bool preview, CancellationToken token)
     {
         await RequireTransferAsync(actor, token);
-        return await SaveImportAsync(actor, id, expectedVersion, card, new TavernCardAssets(), token);
+        return await PrepareImportAsync(actor, id, expectedVersion, card, new TavernCardAssets(), preview, token);
     }
 
-    public async Task<TavernCharacter> ImportLinkAsync(TerminalActor actor, Guid id, long expectedVersion,
-        ImportTavernCharacterLink command, ITavernCardLinkSource source, CancellationToken token)
+    public async Task<TavernCardImportResult> ImportLinkAsync(TerminalActor actor, Guid id, long expectedVersion,
+        ImportTavernCharacterLink command, ITavernCardLinkSource source, bool preview, CancellationToken token)
     {
         await RequireTransferAsync(actor, token);
         ValidateImport(id, expectedVersion);
@@ -266,9 +267,9 @@ public sealed partial class TavernCharacters(
         var bytes = download.Card;
         await RequireTransferAsync(actor, token);
         if (TavernPngCard.HasSignature(bytes))
-            return await SavePngAsync(actor, id, expectedVersion, bytes, token);
+            return await PreparePngAsync(actor, id, expectedVersion, bytes, preview, token);
         if (TavernCharxCard.HasSignature(bytes))
-            return await SaveCharxAsync(actor, id, expectedVersion, bytes, token);
+            return await PrepareCharxAsync(actor, id, expectedVersion, bytes, preview, token);
 
         if (bytes.Length is 0 or > TavernCharacterCard.MaximumBytes)
             throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
@@ -278,23 +279,23 @@ public sealed partial class TavernCharacters(
             if (utf8.Span.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) utf8 = utf8[3..];
             using var json = JsonDocument.Parse(utf8);
             var portrait = download.Portrait is not null ? TavernPngCard.ReadImage(download.Portrait, token) : null;
-            return await SaveImportAsync(actor, id, expectedVersion, json.RootElement, new TavernCardAssets(), token, portrait);
+            return await PrepareImportAsync(actor, id, expectedVersion, json.RootElement, new TavernCardAssets(), preview, token, portrait);
         }
         catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
 
-    public async Task<TavernCharacter> ImportPngAsync(TerminalActor actor, Guid id, long expectedVersion,
-        Stream input, CancellationToken token)
+    public async Task<TavernCardImportResult> ImportPngAsync(TerminalActor actor, Guid id, long expectedVersion,
+        Stream input, bool preview, CancellationToken token)
     {
         await RequireTransferAsync(actor, token);
-        return await SavePngAsync(actor, id, expectedVersion, await ReadUploadAsync(input, TavernPngCard.MaximumBytes, token), token);
+        return await PreparePngAsync(actor, id, expectedVersion, await ReadUploadAsync(input, TavernPngCard.MaximumBytes, token), preview, token);
     }
 
-    public async Task<TavernCharacter> ImportCharxAsync(TerminalActor actor, Guid id, long expectedVersion,
-        Stream input, CancellationToken token)
+    public async Task<TavernCardImportResult> ImportCharxAsync(TerminalActor actor, Guid id, long expectedVersion,
+        Stream input, bool preview, CancellationToken token)
     {
         await RequireTransferAsync(actor, token);
-        return await SaveCharxAsync(actor, id, expectedVersion, await ReadUploadAsync(input, TavernCharxCard.MaximumBytes, token), token);
+        return await PrepareCharxAsync(actor, id, expectedVersion, await ReadUploadAsync(input, TavernCharxCard.MaximumBytes, token), preview, token);
     }
 
     private static async Task<byte[]> ReadUploadAsync(Stream input, int limit, CancellationToken token)
@@ -311,22 +312,22 @@ public sealed partial class TavernCharacters(
         return buffer.ToArray();
     }
 
-    private async Task<TavernCharacter> SavePngAsync(TerminalActor actor, Guid id, long expectedVersion,
-        ReadOnlyMemory<byte> bytes, CancellationToken token)
+    private async Task<TavernCardImportResult> PreparePngAsync(TerminalActor actor, Guid id, long expectedVersion,
+        ReadOnlyMemory<byte> bytes, bool preview, CancellationToken token)
     {
         var file = TavernPngCard.Read(bytes.Span, token);
         try
         {
             using var json = JsonDocument.Parse(file.Metadata);
             // Some community exports carry V3 data under the legacy chara keyword.
-            return await SaveImportAsync(actor, id, expectedVersion, json.RootElement, file.Assets,
-                token, file.Image, requiredVersion3: file.UsesV3Keyword);
+            return await PrepareImportAsync(actor, id, expectedVersion, json.RootElement, file.Assets,
+                preview, token, file.Image, requiredVersion3: file.UsesV3Keyword);
         }
         catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
 
-    private async Task<TavernCharacter> SaveCharxAsync(TerminalActor actor, Guid id, long expectedVersion,
-        byte[] bytes, CancellationToken token)
+    private async Task<TavernCardImportResult> PrepareCharxAsync(TerminalActor actor, Guid id, long expectedVersion,
+        byte[] bytes, bool preview, CancellationToken token)
     {
         var file = TavernCharxCard.Read(bytes, requireCard: true, token);
         try
@@ -334,8 +335,8 @@ public sealed partial class TavernCharacters(
             var utf8 = file.Json!.AsMemory();
             if (utf8.Span.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) utf8 = utf8[3..];
             using var json = JsonDocument.Parse(utf8);
-            return await SaveImportAsync(actor, id, expectedVersion, json.RootElement, file.Assets,
-                token, requiredVersion3: true, fromCharx: true);
+            return await PrepareImportAsync(actor, id, expectedVersion, json.RootElement, file.Assets,
+                preview, token, requiredVersion3: true, fromCharx: true);
         }
         catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
@@ -370,8 +371,8 @@ public sealed partial class TavernCharacters(
     private static TavernCardAssets ReadAssets(TavernStoredCard stored, CancellationToken token) =>
         stored.AssetArchive is null ? new() : TavernCharxCard.Read(stored.AssetArchive, requireCard: false, token).Assets;
 
-    private async Task<TavernCharacter> SaveImportAsync(TerminalActor actor, Guid id, long expectedVersion,
-        JsonElement input, TavernCardAssets assets, CancellationToken token, byte[]? image = null,
+    private async Task<TavernCardImportResult> PrepareImportAsync(TerminalActor actor, Guid id, long expectedVersion,
+        JsonElement input, TavernCardAssets assets, bool preview, CancellationToken token, byte[]? image = null,
         bool requiredVersion3 = false, bool fromCharx = false)
     {
         ValidateImport(id, expectedVersion);
@@ -383,10 +384,69 @@ public sealed partial class TavernCharacters(
         var draft = Normalize(parsed.Draft);
         var card = new TavernCardContent(parsed.SourceJson, image,
             assets.Files.Count == 0 ? null : TavernCharxCard.Write(assets), fromCharx || image is not null);
+        var prepared = new PreparedTavernCard(id, expectedVersion, draft, card, preview
+            ? EligibleLibraryTags(parsed.Draft.Metadata?.EmbeddedTags ?? []).ToArray() : []);
+        await RequireTransferAsync(actor, token);
+        if (!preview)
+            return new(await SavePreparedImportAsync(actor, prepared, null, token), null);
+
+        if (expectedVersion > 0 && (await FindAsync(actor.Subject, id, token)).Version != expectedVersion)
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
+        TavernPreviewTag[] tags = [];
+        if (prepared.EligibleTags.Length > 0)
+        {
+            var existing = await repository.ReadExistingTagsAsync(actor.Subject, token);
+            tags = prepared.EligibleTags.Select(tag => new TavernPreviewTag(tag, existing.ContainsKey(tag))).ToArray();
+        }
+        await RequireTransferAsync(actor, token);
+        var staged = previews.Add(actor, prepared);
+        return new(null, new(staged.Id, draft.Name!, staged.Expires, expectedVersion > 0, tags));
+    }
+
+    public async Task<TavernCharacter> ConfirmImportAsync(TerminalActor actor, Guid id, Guid previewId,
+        ConfirmTavernCardImport command, CancellationToken token)
+    {
+        await RequireTransferAsync(actor, token);
+        var prepared = previews.Read(actor, id, previewId);
+        if (command.Tags is null) throw new ArgumentException("TAVERN_CHARACTER_PREVIEW_TAGS_INVALID");
+        var selected = NormalizeTags(command.Tags);
+        var allowed = prepared.EligibleTags.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (selected.Any(tag => !allowed.Contains(tag)))
+            throw new ArgumentException("TAVERN_CHARACTER_PREVIEW_TAGS_INVALID");
+        var saved = await SavePreparedImportAsync(actor, prepared, selected, token);
+        previews.Remove(actor, id, previewId);
+        return saved;
+    }
+
+    public async Task DiscardImportAsync(TerminalActor actor, Guid id, Guid previewId, CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        previews.Remove(actor, id, previewId);
+    }
+
+    private async Task<TavernCharacter> SavePreparedImportAsync(TerminalActor actor, PreparedTavernCard prepared,
+        string[]? selected, CancellationToken token)
+    {
+        var (id, expectedVersion, draft, card, eligible) = prepared;
+        TavernCharacterOrganization? organization = null;
+        if (selected is { Length: > 0 })
+        {
+            var current = expectedVersion > 0 ? await FindAsync(actor.Subject, id, token) : null;
+            if (current is not null && current.Version != expectedVersion)
+                throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
+            var comparer = StringComparer.OrdinalIgnoreCase;
+            var selection = selected.ToHashSet(comparer);
+            var names = await repository.ReadExistingTagsAsync(actor.Subject, token);
+            var additions = eligible.Where(selection.Contains).Select(tag => names.GetValueOrDefault(tag, tag));
+            var tags = (current?.Organization.Tags ?? []).Union(additions, comparer).ToArray();
+            if (tags.Length > MaximumTags) throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
+            organization = new(current?.Organization.Favorite ?? false, tags);
+        }
+        if (selected is not null) await RequireTransferAsync(actor, token);
         var now = clock.GetUtcNow();
         return expectedVersion == 0
-            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, card)
-            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, card);
+            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, card, organization)
+            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, card, organization);
     }
 
     private static void ValidateImport(Guid id, long expectedVersion)
@@ -452,6 +512,8 @@ public sealed partial class TavernCharacters(
     }
 
     public static bool IsLibraryTag(string tag) => tag.Length is >= 1 and <= 80 && !tag.Any(char.IsControl);
+    public static IEnumerable<string> EligibleLibraryTags(IEnumerable<string> tags) =>
+        tags.Select(tag => tag.Trim()).Where(IsLibraryTag).Distinct(StringComparer.OrdinalIgnoreCase);
 
     private static string Name(string? value)
     {

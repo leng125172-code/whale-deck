@@ -22,6 +22,15 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   const portable = new Map<string, unknown>()
   const images = new Map<string, Buffer>()
   const archives = new Map<string, Buffer>()
+  const previews = new Map<
+    string,
+    {
+      previewId: string
+      version: number
+      draft: TavernCharacterDraft
+      source?: unknown
+    }
+  >()
   const writes: { method: string; body: unknown; id: string }[] = []
   let listReads = 0
   let layout: TavernLibraryLayout = { version: 0, foldersEnabled: false, tags: [] }
@@ -233,6 +242,45 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         rows.set(savedId, value)
         return respond(value, version === 1 ? 201 : 200)
       }
+      const importCard = (version: number, draft: TavernCharacterDraft, source?: unknown) => {
+        if (url.searchParams.get('preview') !== 'true') {
+          if (source) portable.set(id, source)
+          return save(id, version + 1, draft)
+        }
+        const previewId = crypto.randomUUID()
+        previews.set(id, { previewId, version, draft, source })
+        const known = new Set([...rows.values()].flatMap((item) => item.organization?.tags ?? []))
+        return respond(
+          {
+            previewId,
+            name: draft.name,
+            replacesExisting: version !== 0,
+            expiresAtUtc: new Date(Date.now() + 600000).toISOString(),
+            tags: (draft.metadata?.embeddedTags ?? []).map((name) => ({
+              name,
+              exists: known.has(name),
+            })),
+          },
+          202,
+        )
+      }
+      if (path.includes('/card-preview/')) {
+        const review = previews.get(id)
+        if (method === 'DELETE') {
+          if (review && path.endsWith('/' + review.previewId)) previews.delete(id)
+          return route.fulfill({ status: 204 })
+        }
+        if (!review || !path.endsWith('/' + review.previewId)) return respond({ status: 404 }, 404)
+        if ((row?.version ?? 0) !== review.version) return respond({ status: 409 }, 409)
+        const { tags } = request.postDataJSON() as { tags: string[] }
+        const organization = row?.organization ?? { favorite: false, tags: [] }
+        if (review.source) portable.set(id, review.source)
+        previews.delete(id)
+        return save(id, review.version + 1, review.draft, {
+          ...organization,
+          tags: [...new Set([...organization.tags, ...tags])],
+        })
+      }
       if (path.endsWith('/organization')) {
         const command = request.postDataJSON() as TavernCharacterOrganization & {
           expectedVersion: number
@@ -269,7 +317,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         if (version !== (row?.version ?? 0)) return respond({ status: 409 }, 409)
         if (source.endsWith('/missing.json'))
           return respond({ code: 'TAVERN_CARD_LINK_UNAVAILABLE' }, 502)
-        return save(id, version + 1, {
+        return importCard(version, {
           name: version ? '链接替换角色' : '链接导入角色',
           description: '',
           personality: '',
@@ -277,6 +325,8 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
           greeting: '',
           alternateGreetings: [],
           exampleDialogue: '',
+          metadata:
+            url.searchParams.get('preview') === 'true' ? { embeddedTags: ['链接标签'] } : undefined,
         })
       }
       if (path.endsWith('/card.charx')) {
@@ -334,16 +384,20 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         writes.push({ method, id, body: version })
         if (version !== (row?.version ?? 0)) return respond({ status: 409 }, 409)
         const data = body.data
-        portable.set(id, body)
-        return save(id, version + 1, {
-          name: data.name,
-          description: data.description,
-          personality: data.personality,
-          scenario: data.scenario,
-          greeting: data.first_mes,
-          alternateGreetings: data.alternate_greetings,
-          exampleDialogue: data.mes_example,
-        })
+        return importCard(
+          version,
+          {
+            name: data.name,
+            description: data.description,
+            personality: data.personality,
+            scenario: data.scenario,
+            greeting: data.first_mes,
+            alternateGreetings: data.alternate_greetings,
+            exampleDialogue: data.mes_example,
+            metadata: Array.isArray(data.tags) ? { embeddedTags: data.tags } : undefined,
+          },
+          body,
+        )
       }
       if (method === 'GET') return row ? respond(row) : respond({ status: 404 }, 404)
       if (method === 'DELETE') {
@@ -821,6 +875,84 @@ test('JSON import, explicit replacement and export through the canonical charact
   const saved = await download
   expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.json`)
   expect(JSON.parse(await readFile(await saved.path(), 'utf8'))).toEqual(card('替换角色'))
+})
+
+test('import preview keeps the old role until the user selects and confirms card tags', async ({
+  page,
+}) => {
+  const control = await fixture(page, true, true)
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('名称', { exact: true }).fill('原有资料')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await list.getByRole('button', { name: '原有资料', exact: true }).click()
+  const tagInput = page.getByRole('textbox', { name: '角色库标签', exact: true })
+  await tagInput.fill('已有分类')
+  await tagInput.press('Enter')
+  await page.getByRole('button', { name: '保存标签', exact: true }).click()
+  await expect(page.getByText('角色库标签已保存。', { exact: true })).toBeVisible()
+
+  await page.getByText('导入前选择内嵌标签', { exact: true }).click()
+  const picker = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '替换角色卡', exact: true }).click()
+  await (
+    await picker
+  ).setFiles({
+    name: 'replace.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        spec: 'chara_card_v2',
+        spec_version: '2.0',
+        data: {
+          name: '预览替换后的资料',
+          description: '',
+          personality: '',
+          scenario: '',
+          first_mes: '',
+          mes_example: '',
+          alternate_greetings: [],
+          tags: ['已有分类', '采纳此项', '保留在原卡'],
+        },
+      }),
+    ),
+  })
+  const dialog = page.getByRole('dialog', { name: '选择角色卡标签', exact: true })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('预览替换后的资料', { exact: true })).toBeVisible()
+  await expect(list.getByRole('button', { name: '原有资料', exact: true })).toBeVisible()
+  expect([...control.rows.values()][0]?.draft.name).toBe('原有资料')
+  await dialog.getByRole('button', { name: '选择已有标签', exact: true }).click()
+  await dialog.getByText('已有分类', { exact: true }).first().waitFor()
+  const tagPicker = dialog.getByRole('combobox', { name: '导入到角色库的标签', exact: true })
+  await tagPicker.press('ArrowDown')
+  await page.getByRole('option', { name: '采纳此项', exact: true }).click()
+  await tagPicker.press('Escape')
+  await dialog.getByRole('button', { name: '确认替换角色卡', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(list.getByRole('button', { name: '预览替换后的资料', exact: true })).toBeVisible()
+  expect([...control.rows.values()][0]?.organization?.tags).toEqual(['已有分类', '采纳此项'])
+  expect([...control.rows.values()][0]?.draft.metadata?.embeddedTags).toEqual([
+    '已有分类',
+    '采纳此项',
+    '保留在原卡',
+  ])
+
+  await page.getByRole('button', { name: '从链接导入', exact: true }).click()
+  const linkPrompt = page.getByRole('dialog', { name: '从链接导入角色卡', exact: true })
+  await linkPrompt
+    .getByRole('textbox')
+    .fill('https://raw.githubusercontent.com/example/cards/role.json')
+  await linkPrompt.getByRole('button', { name: '预览标签', exact: true }).click()
+  await expect(dialog).toBeVisible()
+  const discarded = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'DELETE' && response.url().includes('/card-preview/'),
+  )
+  await dialog.getByRole('button', { name: '取消导入', exact: true }).click()
+  expect((await discarded).status()).toBe(204)
+  expect([...control.rows.values()]).toHaveLength(1)
 })
 
 test('PNG role-card upload and download use the private binary endpoints', async ({ page }) => {

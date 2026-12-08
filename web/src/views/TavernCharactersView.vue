@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
-import { ElAvatar, ElInputTag, ElMessageBox } from 'element-plus'
+import { ElAvatar, ElInputTag, ElMessageBox, ElSelectV2 } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import {
@@ -13,6 +13,7 @@ import {
 import type {
   TavernBatchTagOperation,
   TavernCardFormat,
+  TavernCardImportPreview,
   TavernCardMetadata,
   TavernCharacter,
   TavernCharacterDraft,
@@ -87,6 +88,28 @@ const defaultFilters = (): TavernCharacterFilters => ({
 const access = ref<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
 const canTransfer = ref(false)
 const cardInput = ref<HTMLInputElement | null>(null)
+const reviewImportTags = ref(false)
+const pendingImport = ref<{ id: string; preview: TavernCardImportPreview } | null>(null)
+const importTags = ref<string[]>([])
+const newPreviewTags = computed(
+  () =>
+    pendingImport.value?.preview.tags.filter(({ exists }) => !exists).map(({ name }) => name) ?? [],
+)
+const existingPreviewTags = computed(
+  () =>
+    pendingImport.value?.preview.tags.filter(({ exists }) => exists).map(({ name }) => name) ?? [],
+)
+const previewTagGroups = computed(() =>
+  [
+    { label: '角色库已有', tags: existingPreviewTags.value },
+    { label: '新标签', tags: newPreviewTags.value },
+  ]
+    .filter(({ tags }) => tags.length)
+    .map(({ label, tags }) => ({
+      label,
+      options: tags.map((name) => ({ label: name, value: name })),
+    })),
+)
 const avatarInput = ref<HTMLInputElement | null>(null)
 const avatarUrl = ref('')
 let replaceCard = false
@@ -250,6 +273,18 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         error.value = '角色库备份超过大小上限。'
       } else if (
         reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CARD_PREVIEW_NOT_FOUND'
+      ) {
+        pendingImport.value = null
+        importTags.value = []
+        error.value = '角色卡预览已失效，请重新选择文件或链接。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CARD_PREVIEW_CAPACITY'
+      ) {
+        error.value = '角色卡预览暂时繁忙，请稍后重试。'
+      } else if (
+        reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE'
       ) {
         error.value = '角色卡资料超过大小限制，请缩短备注或减少内嵌标签。'
@@ -370,6 +405,9 @@ watch(
     controller = new AbortController()
     busy.value = false
     canTransfer.value = false
+    reviewImportTags.value = false
+    pendingImport.value = null
+    importTags.value = []
     searchInput.value = ''
     filters.value = defaultFilters()
     appliedFilters.value = defaultFilters()
@@ -814,6 +852,7 @@ function uploadCard(event: Event) {
   if (!file || !canTransfer.value) return
   const format = tavernCardFileFormat(file)
   const original = replaceCard ? selected.value : null
+  const preview = reviewImportTags.value
   if (replaceCard && !original) return
   return run(async (signal) => {
     const maximumMiB = tavernCharacters.limitMiB(format)
@@ -821,7 +860,7 @@ function uploadCard(event: Event) {
       error.value = `角色卡大小须在 ${maximumMiB} MiB 以内。`
       return
     }
-    if (original) {
+    if (original && !preview) {
       try {
         await ElMessageBox.confirm('导入后将以角色卡内容替换已保存角色。', '替换角色卡', {
           confirmButtonText: '确认替换',
@@ -831,22 +870,20 @@ function uploadCard(event: Event) {
       } catch {
         return
       }
-    } else {
+    } else if (!original && !preview) {
       startNew()
     }
     if (signal.aborted) return
-    const saved = await tavernCharacters.import(
-      original?.id ?? pendingId.value,
+    const id = original?.id ?? (preview ? createIdempotencyKey() : pendingId.value)
+    const result = await tavernCharacters.import(
+      id,
       original?.version ?? 0,
       file,
       format,
+      preview,
       signal,
     )
-    if (signal.aborted) return
-    await useCharacter(saved, signal)
-    if (signal.aborted) return
-    notice.value = '角色卡已导入。'
-    await readList(0, search.value, signal)
+    await receiveImport(id, result, signal)
   }, true)
 }
 
@@ -872,15 +909,16 @@ function downloadBlob(file: Blob, name: string) {
 function importFromLink(replace: boolean) {
   if (!canTransfer.value) return
   const original = replace ? selected.value : null
+  const preview = reviewImportTags.value
   if (replace && !original) return
   return run(async (signal) => {
     const sources =
       '支持 Chub、RisuRealm、Pygmalion、AI Character Cards 和 Perchance 的角色链接，以及 GitHub Raw、Catbox、Discord CDN 的卡片直链。'
     const result = await ElMessageBox.prompt(
-      original ? `链接里的卡片将替换当前角色。${sources}` : sources,
+      original && !preview ? `链接里的卡片将替换当前角色。${sources}` : sources,
       original ? '用链接替换角色卡' : '从链接导入角色卡',
       {
-        confirmButtonText: original ? '确认替换' : '导入',
+        confirmButtonText: preview ? '预览标签' : original ? '确认替换' : '导入',
         cancelButtonText: '取消',
         inputPattern: /^https:\/\/[^\s]{1,2039}$/i,
         inputErrorMessage: '请输入完整的 HTTPS 角色页面或卡片链接。',
@@ -888,24 +926,60 @@ function importFromLink(replace: boolean) {
       },
     ).catch(() => null)
     if (!result || signal.aborted) return
-    if (!original) startNew()
+    if (!original && !preview) startNew()
+    const id = original?.id ?? (preview ? createIdempotencyKey() : pendingId.value)
     notice.value = '正在下载角色卡…'
-    const saved = await tavernCharacters
-      .importLink(
-        original?.id ?? pendingId.value,
-        original?.version ?? 0,
-        result.value.trim(),
-        signal,
-      )
+    const received = await tavernCharacters
+      .importLink(id, original?.version ?? 0, result.value.trim(), preview, signal)
       .finally(() => {
         if (!signal.aborted) notice.value = ''
       })
-    if (signal.aborted) return
-    await useCharacter(saved, signal)
-    if (signal.aborted) return
-    notice.value = '角色卡已导入。'
-    await readList(0, search.value, signal)
+    await receiveImport(id, received, signal)
   }, true)
+}
+
+async function receiveImport(
+  id: string,
+  result: TavernCharacter | TavernCardImportPreview,
+  signal: AbortSignal,
+) {
+  if (signal.aborted) return
+  if ('previewId' in result) {
+    pendingImport.value = { id, preview: result }
+    importTags.value = []
+    return
+  }
+  pendingImport.value = null
+  importTags.value = []
+  await useCharacter(result, signal)
+  if (signal.aborted) return
+  notice.value = '角色卡已导入。'
+  await readList(0, search.value, signal)
+}
+
+function confirmImportPreview() {
+  const pending = pendingImport.value
+  if (!pending || !canTransfer.value) return
+  return run(async (signal) => {
+    const result = await tavernCharacters.confirmImport(
+      pending.id,
+      pending.preview.previewId,
+      importTags.value,
+      signal,
+    )
+    await receiveImport(pending.id, result, signal)
+  }, true)
+}
+
+function cancelImportPreview() {
+  const pending = pendingImport.value
+  if (!pending || busy.value) return
+  pendingImport.value = null
+  importTags.value = []
+  error.value = ''
+  void tavernCharacters
+    .discardImport(pending.id, pending.preview.previewId, controller.signal)
+    .catch(() => {})
 }
 </script>
 
@@ -914,6 +988,9 @@ function importFromLink(replace: boolean) {
     <header class="page-heading">
       <h1>酒馆角色</h1>
       <div v-if="access === 'allowed'" class="tavern-characters__actions">
+        <el-checkbox v-if="canTransfer" v-model="reviewImportTags" :disabled="busy">
+          导入前选择内嵌标签
+        </el-checkbox>
         <el-button v-if="canTransfer" :disabled="busy" @click="chooseCard(false)"
           >导入角色卡</el-button
         >
@@ -932,7 +1009,64 @@ function importFromLink(replace: boolean) {
       hidden
       @change="uploadCard"
     />
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <el-dialog
+      :model-value="pendingImport !== null"
+      title="选择角色卡标签"
+      width="min(480px, calc(100vw - 24px))"
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
+      :close-on-click-modal="false"
+      @close="cancelImportPreview"
+    >
+      <template v-if="pendingImport">
+        <el-alert v-if="error" :title="error" type="error" :closable="false" />
+        <p>{{ pendingImport.preview.name }}</p>
+        <p v-if="pendingImport.preview.replacesExisting">
+          确认后会用这张角色卡替换已保存的角色内容。
+        </p>
+        <template v-if="previewTagGroups.length">
+          <ElSelectV2
+            v-model="importTags"
+            :options="previewTagGroups"
+            aria-label="导入到角色库的标签"
+            placeholder="搜索并选择标签"
+            multiple
+            filterable
+            collapse-tags
+            :multiple-limit="64"
+            :disabled="busy"
+          />
+          <div class="tavern-characters__import-tag-actions tavern-characters__actions">
+            <el-button
+              :disabled="busy || !existingPreviewTags.length || existingPreviewTags.length > 64"
+              @click="importTags = [...existingPreviewTags]"
+              >选择已有标签</el-button
+            >
+            <el-button
+              :disabled="busy || pendingImport.preview.tags.length > 64"
+              @click="importTags = pendingImport.preview.tags.map(({ name }) => name)"
+              >选择全部标签</el-button
+            >
+            <el-button :disabled="busy || !importTags.length" @click="importTags = []"
+              >清空标签选择</el-button
+            >
+          </div>
+        </template>
+        <p v-else>这张角色卡没有可采纳的内嵌标签。</p>
+      </template>
+      <template #footer>
+        <el-button :disabled="busy" @click="cancelImportPreview">取消导入</el-button>
+        <el-button
+          type="primary"
+          :loading="busy"
+          :disabled="!canTransfer"
+          @click="confirmImportPreview"
+        >
+          {{ pendingImport?.preview.replacesExisting ? '确认替换角色卡' : '确认导入角色卡' }}
+        </el-button>
+      </template>
+    </el-dialog>
+    <el-alert v-if="error && !pendingImport" :title="error" type="error" :closable="false" />
     <p v-if="notice" class="tavern-characters__notice" role="status">{{ notice }}</p>
     <p v-if="access === 'checking'" role="status">正在核验酒馆权限</p>
     <el-empty v-else-if="access === 'denied'" description="当前账号没有酒馆使用权限" />
@@ -1409,6 +1543,9 @@ function importFromLink(replace: boolean) {
 }
 .tavern-characters__library-panel {
   margin-block: 12px;
+}
+.tavern-characters__import-tag-actions {
+  margin-top: 12px;
 }
 .tavern-characters__items .el-button {
   max-width: 100%;
