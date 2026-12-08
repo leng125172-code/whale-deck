@@ -78,12 +78,17 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
     } else {
       if (access.value === 'checking') access.value = 'unavailable'
       if (reason instanceof ApiError && reason.problem.code === 'TAVERN_CARD_LINK_NOT_APPROVED') {
-        error.value = '请使用受支持来源的 HTTPS 卡片直链。'
+        error.value = '请使用受支持的角色页面链接或 HTTPS 卡片直链。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CARD_LINK_UNAVAILABLE'
       ) {
         error.value = '暂时无法下载角色卡，请确认原链接仍可访问。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CARD_LINK_RATE_LIMITED'
+      ) {
+        error.value = '角色卡来源正在限流，请稍后重试。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CARD_EXPORT_REQUIRES_CHARX'
@@ -286,7 +291,8 @@ function importFromLink(replace: boolean) {
   const original = replace ? selected.value : null
   if (replace && !original) return
   return run(async (signal) => {
-    const sources = '支持 GitHub Raw、Catbox 和 Discord CDN 的 HTTPS 卡片直链。'
+    const sources =
+      '支持 Chub、RisuRealm、Pygmalion、AI Character Cards 和 Perchance 的角色链接，以及 GitHub Raw、Catbox、Discord CDN 的卡片直链。'
     const result = await ElMessageBox.prompt(
       original ? `链接里的卡片将替换当前角色。${sources}` : sources,
       original ? '用链接替换角色卡' : '从链接导入角色卡',
@@ -294,7 +300,7 @@ function importFromLink(replace: boolean) {
         confirmButtonText: original ? '确认替换' : '导入',
         cancelButtonText: '取消',
         inputPattern: /^https:\/\/[^\s]{1,2039}$/i,
-        inputErrorMessage: '请输入完整的 HTTPS 卡片直链。',
+        inputErrorMessage: '请输入完整的 HTTPS 角色页面或卡片链接。',
         inputPlaceholder: 'https://',
       },
     ).catch(() => null)

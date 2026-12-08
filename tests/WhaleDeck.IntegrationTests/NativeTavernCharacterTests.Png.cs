@@ -70,6 +70,13 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(["IHDR", "IDAT", "tEXt", "IEND"], interlaced.Select(chunk => chunk.Type));
         Assert.Equal<byte>([0, 10, 0, 20, 0, 30, 40], Inflate(interlaced[1].Payload));
         Assert.True(interlaced[2].Payload.AsSpan().StartsWith("chara\0"u8));
+
+        var legacyKeyword = $"/api/v1/tavern/characters/{Guid.NewGuid():D}/card.png";
+        using (var content = PngContent(AnimatedCardFixture(legacyKeyword: true)))
+        using (var accepted = await owner.PutAsync(legacyKeyword + "?expectedVersion=0", content))
+            Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        var normalized = PngChunks(await owner.GetByteArrayAsync(legacyKeyword));
+        Assert.True(normalized.Single(chunk => chunk.Type == "tEXt").Payload.AsSpan().StartsWith("ccv3\0"u8));
     }
 
     private static ByteArrayContent PngContent(byte[] bytes)
@@ -79,7 +86,7 @@ public sealed partial class NativeTavernCharacterTests
         return content;
     }
 
-    private static byte[] AnimatedCardFixture(bool shortFrame = false)
+    private static byte[] AnimatedCardFixture(bool shortFrame = false, bool legacyKeyword = false)
     {
         using var stream = new MemoryStream();
         stream.Write([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -90,13 +97,14 @@ public sealed partial class NativeTavernCharacterTests
         PngChunk(stream, "fcTL"u8, [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5, 0, 0]);
         PngChunk(stream, "fdAT"u8, [0, 0, 0, 2, .. Deflate(shortFrame ? [0, 90] : [0, 0, 0, 90, 255])]);
         PngChunk(stream, "tEXt"u8, "comment\0fixture metadata"u8);
-        PngChunk(stream, "tEXt"u8, "chara\0not the selected payload"u8);
+        if (!legacyKeyword) PngChunk(stream, "tEXt"u8, "chara\0not the selected payload"u8);
         var json = """
             {"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"动画角色","description":"肖像测试","personality":"",
             "scenario":"","first_mes":"你好","mes_example":"","alternate_greetings":[],"group_only_greetings":[],
             "extensions":{"fixture":"保留"}}}
             """;
-        PngChunk(stream, "tEXt"u8, Encoding.ASCII.GetBytes("ccv3\0" + Convert.ToBase64String(Encoding.UTF8.GetBytes(json))));
+        var keyword = legacyKeyword ? "chara\0" : "ccv3\0";
+        PngChunk(stream, "tEXt"u8, Encoding.ASCII.GetBytes(keyword + Convert.ToBase64String(Encoding.UTF8.GetBytes(json))));
         PngChunk(stream, "IEND"u8, []);
         return stream.ToArray();
     }

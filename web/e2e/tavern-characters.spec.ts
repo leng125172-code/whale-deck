@@ -309,10 +309,11 @@ test('link import and explicit replacement keep the saved role after a download 
 }) => {
   const control = await fixture(page, true, true)
   const source = 'https://raw.githubusercontent.com/example/card/main/'
+  const communityPage = 'https://chub.ai/characters/example/role'
   await page.goto(routePath)
   await page.getByRole('button', { name: '从链接导入', exact: true }).click()
   const create = page.getByRole('dialog', { name: '从链接导入角色卡' })
-  await create.getByRole('textbox').fill(source + 'role.json')
+  await create.getByRole('textbox').fill(communityPage)
   await create.getByRole('button', { name: '导入', exact: true }).click()
   await expect(page.getByLabel('名称', { exact: true })).toHaveValue('链接导入角色')
   await page.getByRole('button', { name: '用链接替换', exact: true }).click()
@@ -329,7 +330,7 @@ test('link import and explicit replacement keep the saved role after a download 
   await replace.getByRole('button', { name: '确认替换', exact: true }).click()
   await expect(page.getByLabel('名称', { exact: true })).toHaveValue('链接替换角色')
   expect(control.writes.map(({ body }) => body)).toEqual([
-    { version: 0, source: source + 'role.json' },
+    { version: 0, source: communityPage },
     { version: 1, source: source + 'missing.json' },
     { version: 1, source: source + 'updated.json' },
   ])

@@ -1,13 +1,14 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Catalog;
 
 public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
 {
-    private static readonly HashSet<string> AllowedHosts = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> DirectHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "raw.githubusercontent.com", "files.catbox.moe", "cdn.discordapp.com"
     };
@@ -33,12 +34,15 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
     internal TavernCardLinkSource(HttpMessageHandler handler) =>
         _client = new(handler) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public async Task<byte[]> DownloadAsync(string? url, CancellationToken token)
+    public async Task<TavernCardDownload> DownloadAsync(string? url, CancellationToken token)
     {
         if (url is null || url.Length > 2048 || url.Any(value => char.IsControl(value) || char.IsWhiteSpace(value) || value == '\\') ||
             !Uri.TryCreate(url, UriKind.Absolute, out var uri))
             throw new ArgumentException("TAVERN_CARD_LINK_INVALID");
-        RequireApproved(uri);
+        RequireHttps(uri);
+        var community = TavernCommunityCardUrls.Resolve(uri);
+        if (community is null && !DirectHosts.Contains(uri.IdnHost))
+            throw new ArgumentException("TAVERN_CARD_LINK_SOURCE_NOT_APPROVED");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var acquired = false;
@@ -46,7 +50,14 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
         {
             await _downloads.WaitAsync(deadline.Token);
             acquired = true;
-            return await DownloadCoreAsync(uri, deadline.Token);
+            var bytes = await DownloadCoreAsync(community ?? uri, fixedHost: community is not null, deadline.Token);
+            return community?.IdnHost switch
+            {
+                TavernCommunityCardUrls.PygmalionExport => await ReadPygmalionAsync(bytes, deadline.Token),
+                TavernCommunityCardUrls.PerchanceFiles => new(await TavernPerchanceCard.ReadAsync(bytes, community, deadline.Token)),
+                TavernCommunityCardUrls.Risu => new(NormalizeRisuTrailer(bytes)),
+                _ => new(bytes)
+            };
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         { throw new InvalidOperationException("TAVERN_CARD_LINK_UNAVAILABLE"); }
@@ -60,11 +71,51 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
         }
     }
 
-    private async Task<byte[]> DownloadCoreAsync(Uri uri, CancellationToken token)
+    private static byte[] NormalizeRisuTrailer(byte[] bytes)
     {
+        // Some public RisuRealm cards use a zero CRC on the final empty IEND.
+        ReadOnlySpan<byte> zeroTrailer = [0, 0, 0, 0, 73, 69, 78, 68, 0, 0, 0, 0];
+        if (TavernPngCard.HasSignature(bytes) && bytes.AsSpan().EndsWith(zeroTrailer))
+        {
+            ReadOnlySpan<byte> endCrc = [0xAE, 0x42, 0x60, 0x82];
+            endCrc.CopyTo(bytes.AsSpan(^4));
+        }
+        return bytes;
+    }
+
+    private async Task<TavernCardDownload> ReadPygmalionAsync(byte[] bytes, CancellationToken token)
+    {
+        if (bytes.Length > TavernCharacterCard.MaximumBytes)
+            throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+        try
+        {
+            using var parsed = JsonDocument.Parse(bytes);
+            if (parsed.RootElement.ValueKind != JsonValueKind.Object ||
+                !parsed.RootElement.TryGetProperty("character", out var card) || card.ValueKind != JsonValueKind.Object ||
+                !card.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+            if (!data.TryGetProperty("avatar", out var avatar) || avatar.ValueKind == JsonValueKind.Null)
+                return new(Encoding.UTF8.GetBytes(card.GetRawText()));
+            var address = avatar.ValueKind == JsonValueKind.String ? avatar.GetString() : null;
+            if (address is null) throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+            var image = address.Length > 0
+                ? await DownloadCoreAsync(TavernCommunityCardUrls.PygmalionPortrait(address), fixedHost: true, token)
+                : null;
+            if (image is not null && !TavernPngCard.HasSignature(image))
+                throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID");
+            return new(Encoding.UTF8.GetBytes(card.GetRawText()), image);
+        }
+        catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
+    }
+
+    private async Task<byte[]> DownloadCoreAsync(Uri uri, bool fixedHost, CancellationToken token)
+    {
+        var authority = uri.IdnHost;
         for (var redirects = 0; redirects <= 3; redirects++)
         {
-            RequireApproved(uri);
+            RequireHttps(uri);
+            if (fixedHost ? !uri.IdnHost.Equals(authority, StringComparison.OrdinalIgnoreCase) : !DirectHosts.Contains(uri.IdnHost))
+                throw new ArgumentException("TAVERN_CARD_LINK_SOURCE_NOT_APPROVED");
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             using var reply = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (reply.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect or HttpStatusCode.SeeOther or
@@ -75,21 +126,24 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
                 uri = next;
                 continue;
             }
+            if (reply.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new InvalidOperationException("TAVERN_CARD_LINK_RATE_LIMITED");
             if (reply.StatusCode != HttpStatusCode.OK)
                 throw new InvalidOperationException("TAVERN_CARD_LINK_UNAVAILABLE");
-            return await ReadAsync(reply.Content, token);
+            return await ReadAsync(reply.Content, authority == TavernCommunityCardUrls.PerchanceFiles, token);
         }
         throw new ArgumentException("TAVERN_CARD_LINK_INVALID");
     }
 
-    private static async Task<byte[]> ReadAsync(HttpContent content, CancellationToken token)
+    private static async Task<byte[]> ReadAsync(HttpContent content, bool gzip, CancellationToken token)
     {
         var type = content.Headers.ContentType?.MediaType?.ToLowerInvariant();
-        var limit = type switch
+        var limit = (gzip, type) switch
         {
-            "application/json" => TavernCharacterCard.MaximumBytes,
-            "image/png" or "image/apng" => TavernPngCard.MaximumBytes,
-            null or "application/octet-stream" or "text/plain" or "application/zip" or "application/x-zip-compressed" => TavernCharxCard.MaximumBytes,
+            (true, null or "application/gzip" or "application/x-gzip" or "application/octet-stream") => TavernCharacterCard.MaximumBytes,
+            (false, "application/json") => TavernCharacterCard.MaximumBytes,
+            (false, "image/png" or "image/apng") => TavernPngCard.MaximumBytes,
+            (false, null or "application/octet-stream" or "text/plain" or "application/zip" or "application/x-zip-compressed") => TavernCharxCard.MaximumBytes,
             _ => throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID")
         };
         if (content.Headers.ContentEncoding.Count != 0 || content.Headers.ContentLength > limit)
@@ -114,11 +168,10 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
         return buffer.ToArray();
     }
 
-    private static void RequireApproved(Uri uri)
+    private static void RequireHttps(Uri uri)
     {
         if (!uri.IsAbsoluteUri || uri.AbsoluteUri.Length > 2048 || uri.Scheme != Uri.UriSchemeHttps || uri.Port != 443 ||
-            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.HostNameType != UriHostNameType.Dns ||
-            !AllowedHosts.Contains(uri.IdnHost))
+            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.HostNameType != UriHostNameType.Dns)
             throw new ArgumentException("TAVERN_CARD_LINK_SOURCE_NOT_APPROVED");
     }
 
@@ -134,7 +187,11 @@ public sealed class TavernCardLinkSource : ITavernCardLinkSource, IDisposable
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, DnsEndPoint? proxy, CancellationToken token)
     {
         var target = context.DnsEndPoint;
-        if (target.Port != 443 || !AllowedHosts.Contains(target.Host)) throw new IOException();
+        if (target.Port != 443 || !(DirectHosts.Contains(target.Host) ||
+            target.Host is TavernCommunityCardUrls.ChubFiles or TavernCommunityCardUrls.Risu or
+                TavernCommunityCardUrls.PygmalionExport or TavernCommunityCardUrls.PygmalionAssets or TavernCommunityCardUrls.AiccFiles or
+                TavernCommunityCardUrls.PerchanceFiles))
+            throw new IOException();
         var addresses = await Dns.GetHostAddressesAsync(target.Host, token);
         foreach (var address in addresses.Where(IsPublicAddress).OrderBy(address => address.AddressFamily).Take(8))
         {

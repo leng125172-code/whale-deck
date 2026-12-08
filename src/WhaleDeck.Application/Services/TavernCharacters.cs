@@ -18,10 +18,11 @@ public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJ
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
 public sealed record ImportTavernCharacterLink(string? Url);
+public sealed record TavernCardDownload(byte[] Card, byte[]? Portrait = null);
 
 public interface ITavernCardLinkSource
 {
-    Task<byte[]> DownloadAsync(string? url, CancellationToken token);
+    Task<TavernCardDownload> DownloadAsync(string? url, CancellationToken token);
 }
 
 public interface ITavernCharacterRepository
@@ -130,7 +131,8 @@ public sealed class TavernCharacters(
         if (expectedVersion > 0 && (await FindAsync(actor.Subject, id, token)).Version != expectedVersion)
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
 
-        var bytes = await source.DownloadAsync(command.Url, token);
+        var download = await source.DownloadAsync(command.Url, token);
+        var bytes = download.Card;
         await RequireTransferAsync(actor, token);
         if (TavernPngCard.HasSignature(bytes))
             return await SavePngAsync(actor, id, expectedVersion, bytes, token);
@@ -144,7 +146,8 @@ public sealed class TavernCharacters(
             var utf8 = bytes.AsMemory();
             if (utf8.Span.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) utf8 = utf8[3..];
             using var json = JsonDocument.Parse(utf8);
-            return await SaveImportAsync(actor, id, expectedVersion, json.RootElement, new TavernCardAssets(), token);
+            var portrait = download.Portrait is not null ? TavernPngCard.ReadImage(download.Portrait, token) : null;
+            return await SaveImportAsync(actor, id, expectedVersion, json.RootElement, new TavernCardAssets(), token, portrait);
         }
         catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
@@ -184,8 +187,9 @@ public sealed class TavernCharacters(
         try
         {
             using var json = JsonDocument.Parse(file.Metadata);
+            // Some community exports carry V3 data under the legacy chara keyword.
             return await SaveImportAsync(actor, id, expectedVersion, json.RootElement, file.Assets,
-                token, file.Image, requiredVersion3: file.Version3);
+                token, file.Image, requiredVersion3: file.UsesV3Keyword);
         }
         catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
@@ -237,12 +241,11 @@ public sealed class TavernCharacters(
 
     private async Task<TavernCharacter> SaveImportAsync(TerminalActor actor, Guid id, long expectedVersion,
         JsonElement input, TavernCardAssets assets, CancellationToken token, byte[]? image = null,
-        bool? requiredVersion3 = null, bool fromCharx = false)
+        bool requiredVersion3 = false, bool fromCharx = false)
     {
         ValidateImport(id, expectedVersion);
         var parsed = TavernCharacterCard.Read(input, assets);
-        if ((requiredVersion3.HasValue && parsed.Version3 != requiredVersion3.Value) ||
-            (!parsed.Version3 && assets.Files.Count != 0))
+        if (!parsed.Version3 && (requiredVersion3 || assets.Files.Count != 0))
             throw new ArgumentException("TAVERN_CHARACTER_CARD_VERSION_MISMATCH");
         if (image is null && parsed.Version3 && assets.Files.Count > 0)
             image = assets.CoverFromIcon(JsonNode.Parse(parsed.SourceJson)!["data"]!.AsObject(), token);

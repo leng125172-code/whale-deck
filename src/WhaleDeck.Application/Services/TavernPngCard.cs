@@ -25,12 +25,12 @@ public static class TavernPngCard
             new(0, 2, 2, 4), new(1, 0, 2, 2), new(0, 1, 1, 2)];
     private static readonly Pass[] Linear = [new(0, 0, 1, 1)];
 
-    internal static (byte[] Metadata, byte[] Image, bool Version3, TavernCardAssets Assets) Read(ReadOnlySpan<byte> bytes, CancellationToken token) =>
+    internal static (byte[] Metadata, byte[] Image, bool UsesV3Keyword, TavernCardAssets Assets) Read(ReadOnlySpan<byte> bytes, CancellationToken token) =>
         Read(bytes, readCard: true, token);
 
     internal static byte[] ReadImage(ReadOnlySpan<byte> bytes, CancellationToken token) => Read(bytes, readCard: false, token).Image;
 
-    private static (byte[] Metadata, byte[] Image, bool Version3, TavernCardAssets Assets) Read(
+    private static (byte[] Metadata, byte[] Image, bool UsesV3Keyword, TavernCardAssets Assets) Read(
         ReadOnlySpan<byte> bytes, bool readCard, CancellationToken token)
     {
         if (bytes.Length > MaximumBytes || !HasSignature(bytes))
@@ -232,7 +232,7 @@ public static class TavernPngCard
             else _v2 = encoded;
         }
 
-        public (byte[] Metadata, byte[] Image, bool Version3, TavernCardAssets Assets) Finish(CancellationToken token)
+        public (byte[] Metadata, byte[] Image, bool UsesV3Keyword, TavernCardAssets Assets) Finish(CancellationToken token)
         {
             var json = readCard ? ReadMetadata() : [];
             return (json, FinishImage(token), _v3 is not null, _assets);

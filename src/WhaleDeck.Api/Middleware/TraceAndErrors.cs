@@ -59,6 +59,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status422UnprocessableEntity, "TAVERN_CARD_EXPORT_REQUIRES_CHARX", "Download the CHARX archive to retain the embedded files."),
             InvalidOperationException { Message: "TAVERN_CARD_LINK_UNAVAILABLE" } =>
                 (StatusCodes.Status502BadGateway, "TAVERN_CARD_LINK_UNAVAILABLE", "The approved card source could not be reached."),
+            InvalidOperationException { Message: "TAVERN_CARD_LINK_RATE_LIMITED" } =>
+                (StatusCodes.Status429TooManyRequests, "TAVERN_CARD_LINK_RATE_LIMITED", "The card source is limiting requests. Try again later."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_ALREADY_PENDING" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_ALREADY_PENDING", "A pipeline for this workspace is already pending."),
             InvalidOperationException { Message: "WORKSPACE_RUN_AGENT_POSTGRES_REQUIRED" } =>
