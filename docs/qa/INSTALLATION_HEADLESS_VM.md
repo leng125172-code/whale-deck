@@ -108,6 +108,8 @@
 
 安装态扫描复测中，BFF 授权挑战已返回 302，但 Authentik 的 `GET /application/o/authorize/` 连续四次在约 5–6 秒返回维护页。`6381e569` 在 8081 身份入口仅对这一 GET 设置独立的 30 秒等待。断网回归使用同一个 6.5 秒上游响应，旧版本于 5.046 秒返回 503，新版本于 6.509 秒收到 302。身份 POST、其他身份 GET、8080 网关路由保留原路径，存活检查在 2.022 秒返回维护页。维护宿主 68 项、全量 .NET 6,308 项单测通过。回归数据见 `authorization-proxy-transport/http-times.tsv`，真实登录及扫描重跑仍在进行。
 
+同包 HTTPS 新装已完成下载和 732 项归档校验。该来宾接入独立 PCIe NVMe 后继续部署，SQL Server 在启动约 129 秒后被 Compose 判为不健康，安装停在数据库平台部署。断网续装则从原失败虚拟盘的独立覆盖层启动，添加同规格 PCIe NVMe 缓存盘。相同归档下真实 Runner 导入返回 `ready: true`、`replayed: false`，PostgreSQL 镜像摘要与锁文件一致。该续装已越过原拒绝点，应用健康、重复执行和重启仍在核验。证据分别见 `same-package-online-sql-health-failure.txt` 与 `same-package-offline-resume-nvme-cache.txt`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
