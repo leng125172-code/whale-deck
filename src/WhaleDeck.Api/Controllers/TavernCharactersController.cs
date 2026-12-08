@@ -26,6 +26,14 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     public async Task<string[]> ListTags([FromQuery] string? search, CancellationToken token) =>
         await characters.ListTagsAsync((await identity.ReadAsync(HttpContext)).Actor, search, token);
 
+    [HttpPost("organization"), Consumes("application/json"), RequestSizeLimit(65536)]
+    public async Task<TavernCharacterSummary[]> Organize(OrganizeTavernCharacters command, CancellationToken token) =>
+        await characters.OrganizeAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
+
+    [HttpPost("tags/change"), Consumes("application/json"), RequestSizeLimit(2048)]
+    public async Task<TavernLibraryTagResult> ChangeTag(ChangeTavernLibraryTag command, CancellationToken token) =>
+        await characters.ChangeTagAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
+
     [HttpGet("{id:guid}")]
     public async Task<TavernCharacter> Get(Guid id, CancellationToken token) =>
         await characters.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);

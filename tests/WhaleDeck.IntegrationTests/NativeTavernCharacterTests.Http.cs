@@ -214,6 +214,113 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(warm, Assert.Single((await Read("search=Library&favoritesOnly=true")).Items).Id);
         using var exported = JsonDocument.Parse(await owner.GetStringAsync(PathFor(warm) + "/card"));
         Assert.Equal("shared", Assert.Single(exported.RootElement.GetProperty("data").GetProperty("tags").EnumerateArray()).GetString());
+        await VerifyLibraryManagement(owner, other, warm, quiet, draft);
+    }
+
+    private static async Task VerifyLibraryManagement(HttpClient owner, HttpClient other, Guid warm, Guid quiet,
+        TavernCharacterDraft draft)
+    {
+        const string list = "/api/v1/tavern/characters";
+        const string batch = list + "/organization";
+        const string change = list + "/tags/change";
+        var originalWarm = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(warm)))!;
+        var originalQuiet = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(quiet)))!;
+        var peerToken = Assert.IsType<CsrfToken>(await other.GetFromJsonAsync<CsrfToken>("/test/csrf"));
+        async Task<HttpResponseMessage> WritePeer(string path, object body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) };
+            request.Headers.Add("Origin", other.BaseAddress!.GetLeftPart(UriPartial.Authority));
+            request.Headers.Add(CsrfHeader, peerToken.Token);
+            return await other.SendAsync(request);
+        }
+        var otherId = Guid.NewGuid();
+        using (var created = await WritePeer(PathFor(otherId), new SaveTavernCharacter(0, draft)))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using (var tagged = await WritePeer(PathFor(otherId) + "/organization",
+            new SaveTavernCharacterOrganization(1, false, ["COZY"])))
+            Assert.Equal(HttpStatusCode.OK, tagged.StatusCode);
+        TavernCharacterReference[] references = [new(warm, originalWarm.Version), new(quiet, originalQuiet.Version)];
+        var command = new OrganizeTavernCharacters(references, true, ["Grouped"], ["100%_tag"]);
+        using (var stale = await owner.PostAsJsonAsync(batch, command with { Characters = [references[0], new(quiet, 1)] }))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using (var foreign = await owner.PostAsJsonAsync(batch, command with { Characters = [references[0], new(otherId, 2)] }))
+            Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using (var duplicate = await owner.PostAsJsonAsync(batch, command with { Characters = [references[0], references[0]] }))
+            Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        using (var overlap = await owner.PostAsJsonAsync(batch, command with { AddTags = ["GROUPED"], RemoveTags = ["grouped"] }))
+            Assert.Equal(HttpStatusCode.BadRequest, overlap.StatusCode);
+        using (var overflow = await owner.PostAsJsonAsync(batch, command with
+        {
+            AddTags = Enumerable.Range(1, 64).Select(index => $"extra-{index}").ToArray()
+        }))
+            Assert.Equal(HttpStatusCode.BadRequest, overflow.StatusCode);
+        Assert.Equal(originalWarm.Version, (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(warm)))!.Version);
+        Assert.Equal(originalQuiet.Version, (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(quiet)))!.Version);
+
+        using var response = await owner.PostAsJsonAsync(batch, command);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = (await response.Content.ReadFromJsonAsync<TavernCharacterSummary[]>())!;
+        Assert.Equal(2, saved.Length);
+        Assert.All(saved, row => Assert.True(row.Organization.Favorite));
+        var savedWarm = Assert.Single(saved, row => row.Id == warm);
+        Assert.Equal(originalWarm.Version + 1, savedWarm.Version);
+        Assert.Equal(originalWarm.UpdatedAtUtc, savedWarm.UpdatedAtUtc);
+        string[] expectedTags = ["Cozy", "Grouped"];
+        Assert.Equal(expectedTags, savedWarm.Organization.Tags);
+        var updatedVersions = saved.Select(row => new TavernCharacterReference(row.Id, row.Version)).ToArray();
+        using (var noOp = await owner.PostAsJsonAsync(batch, command with { Characters = updatedVersions }))
+        {
+            Assert.Equal(HttpStatusCode.OK, noOp.StatusCode);
+            Assert.Equal(savedWarm.Version, Assert.Single((await noOp.Content.ReadFromJsonAsync<TavernCharacterSummary[]>())!,
+                row => row.Id == warm).Version);
+        }
+
+        using (var renamed = await owner.PostAsJsonAsync(change,
+            new ChangeTavernLibraryTag("coZY", "quiet", new(warm, savedWarm.Version))))
+        {
+            Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+            var result = (await renamed.Content.ReadFromJsonAsync<TavernLibraryTagResult>())!;
+            Assert.Equal(2, result.Affected);
+            Assert.Equal(warm, result.UpdatedCharacter!.Id);
+            Assert.Equal(savedWarm.Version + 1, result.UpdatedCharacter.Version);
+            expectedTags = ["quiet", "Grouped"];
+            Assert.Equal(expectedTags, result.UpdatedCharacter.Organization.Tags);
+        }
+        var quietAfterRename = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(quiet)))!;
+        Assert.Equal(expectedTags, quietAfterRename.Organization.Tags);
+        Assert.Equal("COZY", Assert.Single((await other.GetFromJsonAsync<TavernCharacter>(PathFor(otherId)))!.Organization.Tags));
+        using (var removed = await owner.PostAsJsonAsync(change, new ChangeTavernLibraryTag("Grouped", null, new(warm, 1))))
+        {
+            Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+            var result = (await removed.Content.ReadFromJsonAsync<TavernLibraryTagResult>())!;
+            Assert.Equal(2, result.Affected);
+            Assert.Null(result.UpdatedCharacter);
+        }
+        var after = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(warm)))!;
+        Assert.Equal("quiet", Assert.Single(after.Organization.Tags));
+        Assert.Equal("shared", Assert.Single(after.Draft.Metadata!.EmbeddedTags!));
+        Assert.Equal(originalWarm.Draft.Name, after.Draft.Name);
+        Assert.Equal(originalWarm.UpdatedAtUtc, after.UpdatedAtUtc);
+
+        references = [new(warm, after.Version), new(quiet, quietAfterRename.Version + 1)];
+        var competing = await Task.WhenAll(
+            owner.PostAsJsonAsync(batch, new OrganizeTavernCharacters(references, false, ["Evening"], null)),
+            owner.PostAsJsonAsync(batch, new OrganizeTavernCharacters(references, false, ["Morning"], null)));
+        try
+        {
+            Assert.Single(competing, update => update.StatusCode == HttpStatusCode.OK);
+            Assert.Single(competing, update => update.StatusCode == HttpStatusCode.Conflict);
+            var left = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(warm)))!;
+            var right = (await owner.GetFromJsonAsync<TavernCharacter>(PathFor(quiet)))!;
+            Assert.Equal(left.Organization.Tags, right.Organization.Tags);
+            Assert.Equal(2, left.Organization.Tags.Length);
+            Assert.False(left.Organization.Favorite);
+            Assert.False(right.Organization.Favorite);
+        }
+        finally
+        {
+            foreach (var update in competing) update.Dispose();
+        }
     }
 
     private static async Task VerifyCardRoundTrip(HttpClient owner, string path)

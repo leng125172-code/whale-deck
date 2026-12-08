@@ -61,6 +61,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_TAGS_INVALID", "Use 64 or fewer distinct, nonempty tags."),
             ArgumentException { Message: "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT", "A tag cannot be both included and excluded."),
+            ArgumentException { Message: "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT", "Use distinct tags for additions and removals."),
+            ArgumentException { Message: "TAVERN_CHARACTER_SELECTION_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_SELECTION_INVALID", "Choose a change and 1–100 distinct current characters."),
             ArgumentException { Message: "TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE", "The retained character card metadata exceeds its size limit."),
             ArgumentException { Message: "TAVERN_CARD_EXPORT_REQUIRES_CHARX" } =>

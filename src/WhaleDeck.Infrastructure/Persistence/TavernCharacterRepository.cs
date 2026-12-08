@@ -36,9 +36,7 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
             TavernCharacterSort.Favorites => rows.OrderByDescending(row => row.Favorite).ThenBy(row => row.Name),
             _ => rows.OrderBy(row => row.Name)
         };
-        var page = await ordered.ThenBy(row => row.Id).Skip(filter.Offset).Take(filter.Take + 1)
-            .Select(row => new TavernCharacterSummary(row.Id, row.Name, row.Version, row.UpdatedAtUtc,
-                new TavernCharacterOrganization(row.Favorite, row.LibraryTags)))
+        var page = await Summaries(ordered.ThenBy(row => row.Id).Skip(filter.Offset).Take(filter.Take + 1))
             .ToArrayAsync(token);
         return page.Length > filter.Take ? new(page[..filter.Take], filter.Offset + filter.Take) : new(page, null);
     }
@@ -113,6 +111,57 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
         return row.View();
     }
 
+    public async Task<TavernCharacterSummary[]> OrganizeAsync(TerminalActor actor, TavernCharacterReference[] characters,
+        bool? favorite, string[] addTags, string[] removeTags, DateTimeOffset now, CancellationToken token)
+    {
+        var versions = characters.ToDictionary(reference => reference.Id, reference => reference.ExpectedVersion);
+        var ids = versions.Keys.ToArray();
+        var rows = await Summaries(Visible(actor.Subject).AsNoTracking().Where(row => ids.Contains(row.Id)))
+            .ToArrayAsync(token);
+        if (rows.Length != characters.Length)
+            throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
+        if (rows.Any(row => row.Version != versions[row.Id]))
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
+
+        var updates = rows.Select(row => new TavernCharacterOrganization(favorite ?? row.Organization.Favorite,
+            row.Organization.Tags.Except(removeTags, StringComparer.OrdinalIgnoreCase)
+                .Union(addTags, StringComparer.OrdinalIgnoreCase).ToArray())).ToArray();
+        if (updates.Any(update => update.Tags.Length > TavernCharacters.MaximumTags))
+            throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
+
+        var saved = rows.Select((row, index) =>
+            WriteOrganization(actor, row, updates[index], "tavern.character.organize-batch", now)).ToArray();
+        await db.SaveChangesAsync(token);
+        return saved;
+    }
+
+    public async Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
+        TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token)
+    {
+        var pattern = LikeLiteral(tag);
+        var candidates = Visible(actor.Subject).AsNoTracking()
+            .Where(row => row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
+        var rows = await Summaries(candidates).ToArrayAsync(token);
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var affected = 0;
+        TavernCharacterSummary? updatedCharacter = null;
+        foreach (var row in rows)
+        {
+            var tags = replacement is null
+                ? row.Organization.Tags.Where(value => !comparer.Equals(value, tag)).ToArray()
+                : row.Organization.Tags.Select(value => comparer.Equals(value, tag) ? replacement : value)
+                    .Distinct(comparer).ToArray();
+            if (tags.SequenceEqual(row.Organization.Tags)) continue;
+            var saved = WriteOrganization(actor, row, row.Organization with { Tags = tags },
+                replacement is null ? "tavern.character.remove-library-tag" : "tavern.character.rename-library-tag", now);
+            affected++;
+            if (openCharacter?.Id == row.Id && openCharacter.ExpectedVersion == row.Version)
+                updatedCharacter = saved;
+        }
+        await db.SaveChangesAsync(token);
+        return new(affected, updatedCharacter);
+    }
+
     public async Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion,
         byte[]? image, DateTimeOffset now, CancellationToken token)
     {
@@ -168,6 +217,29 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
 
     private IQueryable<TavernCharacterRecord> Visible(string owner) =>
         db.TavernCharacters.Where(row => row.OwnerSubject == owner && !row.Deleted);
+
+    private static IQueryable<TavernCharacterSummary> Summaries(IQueryable<TavernCharacterRecord> rows) =>
+        rows.Select(row => new TavernCharacterSummary(row.Id, row.Name, row.Version, row.UpdatedAtUtc,
+            new TavernCharacterOrganization(row.Favorite, row.LibraryTags)));
+
+    private TavernCharacterSummary WriteOrganization(TerminalActor actor, TavernCharacterSummary original,
+        TavernCharacterOrganization organization, string action, DateTimeOffset now)
+    {
+        if (original.Organization.Favorite == organization.Favorite && original.Organization.Tags.SequenceEqual(organization.Tags))
+            return original;
+        // Attach only the organization columns so bulk changes do not load card bodies or archives.
+        var record = new TavernCharacterRecord
+        {
+            OwnerSubject = actor.Subject, Id = original.Id, Version = original.Version,
+            Favorite = original.Organization.Favorite, LibraryTags = original.Organization.Tags
+        };
+        db.TavernCharacters.Attach(record);
+        record.Favorite = organization.Favorite;
+        record.LibraryTags = organization.Tags;
+        record.Version = checked(record.Version + 1);
+        Audit(actor, record.Id, action, now);
+        return original with { Version = record.Version, Organization = organization };
+    }
 
     private static string LikeLiteral(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal)
         .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);

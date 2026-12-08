@@ -18,7 +18,7 @@ export interface TavernCharacterDraft {
   metadata?: TavernCardMetadata | null
 }
 
-interface TavernCharacterSummary {
+export interface TavernCharacterSummary {
   id: string
   name: string
   version: number
@@ -29,6 +29,11 @@ interface TavernCharacterSummary {
 export interface TavernCharacterOrganization {
   favorite: boolean
   tags: string[]
+}
+
+export interface TavernCharacterReference {
+  id: string
+  expectedVersion: number
 }
 
 export interface TavernCharacterFilters {
@@ -100,6 +105,28 @@ export const tavernCharacters = {
       body: JSON.stringify({ expectedVersion, ...organization }),
       signal,
     }),
+  organizeBatch: (
+    characters: TavernCharacterReference[],
+    favorite: boolean | null,
+    addTags: string[],
+    removeTags: string[],
+    signal: AbortSignal,
+  ) =>
+    apiRequest<TavernCharacterSummary[]>(endpoint + '/organization', {
+      method: 'POST',
+      body: JSON.stringify({ characters, favorite, addTags, removeTags }),
+      signal,
+    }),
+  changeTag: (
+    tag: string,
+    replacement: string | null,
+    openCharacter: TavernCharacterReference | null,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<{ affected: number; updatedCharacter: TavernCharacterSummary | null }>(
+      endpoint + '/tags/change',
+      { method: 'POST', body: JSON.stringify({ tag, replacement, openCharacter }), signal },
+    ),
   avatar: (id: string, still: boolean, signal: AbortSignal) =>
     apiRequest<Blob | undefined>(
       endpoint + '/' + id + avatarPath + '?still=' + still,

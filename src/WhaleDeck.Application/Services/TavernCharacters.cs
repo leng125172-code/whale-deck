@@ -26,6 +26,11 @@ public sealed record TavernCardContent(string? SourceJson, byte[]? Image, byte[]
 public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image, byte[]? AssetArchive);
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
 public sealed record SaveTavernCharacterOrganization(long ExpectedVersion, bool Favorite, string[]? Tags);
+public sealed record TavernCharacterReference(Guid Id, long ExpectedVersion);
+public sealed record OrganizeTavernCharacters(TavernCharacterReference[]? Characters, bool? Favorite,
+    string[]? AddTags, string[]? RemoveTags);
+public sealed record ChangeTavernLibraryTag(string? Tag, string? Replacement, TavernCharacterReference? OpenCharacter);
+public sealed record TavernLibraryTagResult(int Affected, TavernCharacterSummary? UpdatedCharacter);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
 public sealed record ImportTavernCharacterLink(string? Url);
 public sealed record TavernCardDownload(byte[] Card, byte[]? Portrait = null);
@@ -51,6 +56,10 @@ public interface ITavernCharacterRepository
         DateTimeOffset now, CancellationToken token);
     Task<TavernCharacter> UpdateOrganizationAsync(TerminalActor actor, Guid id, long expectedVersion,
         TavernCharacterOrganization organization, DateTimeOffset now, CancellationToken token);
+    Task<TavernCharacterSummary[]> OrganizeAsync(TerminalActor actor, TavernCharacterReference[] characters,
+        bool? favorite, string[] addTags, string[] removeTags, DateTimeOffset now, CancellationToken token);
+    Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
+        TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token);
 }
 
@@ -77,6 +86,7 @@ public sealed class TavernCharacters(
     TavernAccessPolicy policy, IPrivilegedIdentityDirectory identities, ILoginSessionRegistry sessions,
     ITavernCharacterRepository repository, TimeProvider clock)
 {
+    public const int MaximumTags = 64;
     public async Task<bool> CanUseAsync(TerminalActor actor, CancellationToken token) =>
         (await AccessAsync(actor, token)).Allowed;
 
@@ -129,6 +139,35 @@ public sealed class TavernCharacters(
             throw new ArgumentException("TAVERN_CHARACTER_SAVE_INVALID");
         return await repository.UpdateOrganizationAsync(actor, id, command.ExpectedVersion,
             new(command.Favorite, NormalizeTags(command.Tags)), clock.GetUtcNow(), token);
+    }
+
+    public async Task<TavernCharacterSummary[]> OrganizeAsync(TerminalActor actor, OrganizeTavernCharacters command,
+        CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        if (command.Characters is not { Length: >= 1 and <= 100 } characters ||
+            characters.Any(reference => reference is null || reference.Id == Guid.Empty || reference.ExpectedVersion < 1) ||
+            characters.Select(reference => reference.Id).Distinct().Count() != characters.Length)
+            throw new ArgumentException("TAVERN_CHARACTER_SELECTION_INVALID");
+
+        var add = NormalizeTags(command.AddTags);
+        var remove = NormalizeTags(command.RemoveTags);
+        if (add.Intersect(remove, StringComparer.OrdinalIgnoreCase).Any())
+            throw new ArgumentException("TAVERN_CHARACTER_BATCH_TAGS_CONFLICT");
+        if (command.Favorite is null && add.Length == 0 && remove.Length == 0)
+            throw new ArgumentException("TAVERN_CHARACTER_SELECTION_INVALID");
+        return await repository.OrganizeAsync(actor, characters, command.Favorite, add, remove, clock.GetUtcNow(), token);
+    }
+
+    public async Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, ChangeTavernLibraryTag command,
+        CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        if (command.OpenCharacter is { } open && (open.Id == Guid.Empty || open.ExpectedVersion < 1))
+            throw new ArgumentException("TAVERN_CHARACTER_SELECTION_INVALID");
+        var tag = NormalizeTags([command.Tag ?? ""])[0];
+        var replacement = command.Replacement is null ? null : NormalizeTags([command.Replacement])[0];
+        return await repository.ChangeTagAsync(actor, tag, replacement, command.OpenCharacter, clock.GetUtcNow(), token);
     }
 
     public async Task<TavernCharacter> GetAsync(TerminalActor actor, Guid id, CancellationToken token)
@@ -384,7 +423,7 @@ public sealed class TavernCharacters(
     private static string[] NormalizeTags(string[]? values)
     {
         if (values is null) return [];
-        if (values.Length > 64) throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
+        if (values.Length > MaximumTags) throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
         var tags = values.Select(value => value?.Trim() ?? "").ToArray();
         if (tags.Any(tag => tag.Length is < 1 or > 80 || tag.Any(char.IsControl)) ||
             tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != tags.Length)

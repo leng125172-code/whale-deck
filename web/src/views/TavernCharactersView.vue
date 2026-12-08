@@ -17,6 +17,7 @@ import type {
   TavernCharacterFilters,
   TavernCharacterOrganization,
   TavernCharacterPage,
+  TavernCharacterSummary,
 } from '@/services/tavernCharacters'
 
 const TavernCreatorNotesPreview = defineAsyncComponent(
@@ -88,6 +89,13 @@ const tagLoading = ref(false)
 let tagRequest = 0
 const offset = ref(0)
 const page = ref<TavernCharacterPage>({ items: [], nextOffset: null })
+const libraryPanel = ref<'batch' | 'tags' | null>(null)
+const batchIds = ref<string[]>([])
+const batchFavorite = ref<'keep' | 'add' | 'remove'>('keep')
+const batchAddTags = ref<string[]>([])
+const batchRemoveTags = ref<string[]>([])
+const managedTag = ref('')
+const tagReplacement = ref('')
 const selected = ref<TavernCharacter | null>(null)
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
@@ -106,6 +114,16 @@ function clearSelection() {
   showNotesPreview.value = false
   mode.value = null
   pendingId.value = ''
+}
+
+function showLibraryPanel(panel: typeof libraryPanel.value) {
+  libraryPanel.value = panel
+  batchIds.value = []
+  batchFavorite.value = 'keep'
+  batchAddTags.value = []
+  batchRemoveTags.value = []
+  managedTag.value = ''
+  tagReplacement.value = ''
 }
 
 async function run(action: (signal: AbortSignal) => Promise<void>, transfer = false) {
@@ -132,6 +150,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
       canTransfer.value = false
       page.value = { items: [], nextOffset: null }
       tagOptions.value = []
+      showLibraryPanel(null)
       clearSelection()
     } else {
       if (access.value === 'checking') access.value = 'unavailable'
@@ -147,6 +166,11 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         reason.problem.code === 'TAVERN_CHARACTER_FILTER_TAGS_CONFLICT'
       ) {
         error.value = '请从包含或排除条件中移除重复的标签。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CHARACTER_BATCH_TAGS_CONFLICT'
+      ) {
+        error.value = '同一标签只能在添加或移除中选择一项。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE'
@@ -193,6 +217,7 @@ async function readList(
   const value = await tavernCharacters.list(query, targetOffset, filter, signal)
   if (signal.aborted) return
   page.value = value
+  batchIds.value = []
   offset.value = targetOffset
   search.value = query
   appliedFilters.value = filter
@@ -228,6 +253,7 @@ async function searchTags(term: string) {
       canTransfer.value = false
       page.value = { items: [], nextOffset: null }
       tagOptions.value = []
+      showLibraryPanel(null)
       clearSelection()
     } else error.value = '暂时无法查找角色库标签。'
   } finally {
@@ -267,6 +293,7 @@ watch(
     tagRequest++
     notice.value = ''
     page.value = { items: [], nextOffset: null }
+    showLibraryPanel(null)
     clearSelection()
     if (subject) void refreshAccess()
     else access.value = 'denied'
@@ -358,6 +385,97 @@ function saveOrganization(organization: TavernCharacterOrganization, tagsChanged
         : '已取消收藏。'
     await readList(0, search.value, signal)
   })
+}
+
+function reconcileOpenOrganization(summary: TavernCharacterSummary | null | undefined) {
+  const open = selected.value
+  if (!open || open.id !== summary?.id || !summary.organization) return
+  const previous = open.organization?.tags ?? []
+  if (
+    libraryTags.value.length === previous.length &&
+    libraryTags.value.every((tag, index) => tag === previous[index])
+  )
+    libraryTags.value = [...summary.organization.tags]
+  selected.value = { ...open, version: summary.version, organization: summary.organization }
+}
+
+function saveBatchOrganization() {
+  const characters = page.value.items
+    .filter((item) => batchIds.value.includes(item.id))
+    .map(({ id, version }) => ({ id, expectedVersion: version }))
+  const current = selected.value
+  const open = characters.find(
+    ({ id, expectedVersion }) => id === current?.id && expectedVersion === current.version,
+  )
+  const favorite = batchFavorite.value === 'keep' ? null : batchFavorite.value === 'add'
+  return run(async (signal) => {
+    const saved = await tavernCharacters.organizeBatch(
+      characters,
+      favorite,
+      batchAddTags.value,
+      batchRemoveTags.value,
+      signal,
+    )
+    if (signal.aborted) return
+    reconcileOpenOrganization(saved.find(({ id }) => id === open?.id))
+    notice.value = `已处理 ${saved.length} 个角色的分类。`
+    showLibraryPanel('batch')
+    await readList(0, search.value, signal)
+  })
+}
+
+async function removeManagedTag() {
+  const tag = managedTag.value
+  const signal = controller.signal
+  if (!tag || busy.value) return
+  try {
+    await ElMessageBox.confirm(`从所有使用该标签的私有角色中移除「${tag}」？`, '移除角色库标签', {
+      type: 'warning',
+      confirmButtonText: '移除标签',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  if (!signal.aborted && managedTag.value === tag) await changeManagedTag(null)
+}
+
+function changeManagedTag(replacement: string | null) {
+  const tag = managedTag.value
+  if (!tag || replacement === '') return
+  const open = selected.value
+  return run(async (signal) => {
+    const result = await tavernCharacters.changeTag(
+      tag,
+      replacement,
+      open ? { id: open.id, expectedVersion: open.version } : null,
+      signal,
+    )
+    if (signal.aborted) return
+    reconcileOpenOrganization(result.updatedCharacter)
+    if (result.affected) {
+      for (const filter of [filters.value, appliedFilters.value]) {
+        const { includeTags, excludeTags } = filter
+        filter.includeTags = relabelFilter(includeTags, excludeTags, tag, replacement)
+        filter.excludeTags = relabelFilter(excludeTags, includeTags, tag, replacement)
+      }
+    }
+    notice.value = `已更新 ${result.affected} 个角色的库标签。`
+    showLibraryPanel('tags')
+    tagRequest++
+    tagLoading.value = false
+    tagOptions.value = []
+    await readList(0, search.value, signal)
+  })
+}
+
+function relabelFilter(tags: string[], opposite: string[], before: string, after: string | null) {
+  const equals = (value: string, other: string) => value.toLowerCase() === other.toLowerCase()
+  const targetInUse =
+    after && [...tags, ...opposite].some((value) => equals(value, after) && !equals(value, before))
+  return tags.flatMap((value) =>
+    !equals(value, before) ? [value] : after && !targetInUse ? [after] : [],
+  )
 }
 
 function toggleFavorite() {
@@ -623,9 +741,117 @@ function importFromLink(replace: boolean) {
             </div>
           </div>
         </el-form>
+        <div class="tavern-characters__actions">
+          <el-button
+            :disabled="busy || !page.items.length"
+            :aria-expanded="libraryPanel === 'batch'"
+            @click="showLibraryPanel(libraryPanel === 'batch' ? null : 'batch')"
+          >
+            批量分类
+          </el-button>
+          <el-button
+            :disabled="busy"
+            :aria-expanded="libraryPanel === 'tags'"
+            @click="showLibraryPanel(libraryPanel === 'tags' ? null : 'tags')"
+          >
+            管理标签
+          </el-button>
+        </div>
+        <el-form
+          v-if="libraryPanel === 'batch'"
+          aria-label="批量分类设置"
+          class="tavern-characters__library-panel"
+          label-position="top"
+          :disabled="busy"
+          @submit.prevent="saveBatchOrganization"
+        >
+          <div class="tavern-characters__actions">
+            <el-button
+              :disabled="!page.items.length"
+              @click="batchIds = page.items.map((item) => item.id)"
+            >
+              选中本页
+            </el-button>
+            <el-button :disabled="!batchIds.length" @click="batchIds = []">清空选择</el-button>
+            <span>已选 {{ batchIds.length }} 个角色</span>
+          </div>
+          <el-form-item label="批量收藏">
+            <el-select v-model="batchFavorite" aria-label="批量收藏">
+              <el-option label="保留收藏状态" value="keep" />
+              <el-option label="收藏选中角色" value="add" />
+              <el-option label="取消选中角色收藏" value="remove" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="批量添加标签">
+            <ElInputTag v-model="batchAddTags" aria-label="批量添加标签" :max="64" maxlength="80" />
+          </el-form-item>
+          <el-form-item label="批量移除标签">
+            <ElInputTag
+              v-model="batchRemoveTags"
+              aria-label="批量移除标签"
+              :max="64"
+              maxlength="80"
+            />
+          </el-form-item>
+          <el-button
+            native-type="submit"
+            :disabled="
+              !batchIds.length ||
+              (batchFavorite === 'keep' && !batchAddTags.length && !batchRemoveTags.length)
+            "
+          >
+            应用批量分类
+          </el-button>
+        </el-form>
+        <el-form
+          v-else-if="libraryPanel === 'tags'"
+          aria-label="角色库标签管理"
+          class="tavern-characters__library-panel"
+          label-position="top"
+          :disabled="busy"
+          @submit.prevent="changeManagedTag(tagReplacement.trim())"
+        >
+          <el-form-item label="当前标签">
+            <el-select
+              v-model="managedTag"
+              aria-label="当前标签"
+              placeholder="查找当前标签"
+              filterable
+              remote
+              :loading="tagLoading"
+              :remote-method="searchTags"
+              @visible-change="(open: boolean) => open && searchTags('')"
+            >
+              <el-option v-for="tag in tagOptions" :key="tag" :label="tag" :value="tag" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="新标签名称">
+            <el-input v-model="tagReplacement" aria-label="新标签名称" maxlength="80" />
+          </el-form-item>
+          <div class="tavern-characters__actions">
+            <el-button native-type="submit" :disabled="!managedTag || !tagReplacement.trim()"
+              >重命名标签</el-button
+            >
+            <el-button type="danger" text :disabled="!managedTag" @click="removeManagedTag"
+              >从角色库移除</el-button
+            >
+          </div>
+        </el-form>
         <p v-if="!page.items.length">暂无匹配角色</p>
         <ul v-else class="tavern-characters__items">
           <li v-for="item in page.items" :key="item.id">
+            <el-checkbox
+              v-if="libraryPanel === 'batch'"
+              :model-value="batchIds.includes(item.id)"
+              :aria-label="`选择 ${item.name}`"
+              :disabled="busy"
+              @change="
+                (checked: unknown) =>
+                  (batchIds = checked
+                    ? [...batchIds, item.id]
+                    : batchIds.filter((id) => id !== item.id))
+              "
+            />
             <el-button
               link
               :disabled="busy"
@@ -858,6 +1084,9 @@ function importFromLink(replace: boolean) {
   gap: 8px;
   padding: 0;
   list-style: none;
+}
+.tavern-characters__library-panel {
+  margin-block: 12px;
 }
 .tavern-characters__items .el-button {
   max-width: 100%;

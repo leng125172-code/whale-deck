@@ -4,6 +4,7 @@ import type {
   TavernCharacter,
   TavernCharacterDraft,
   TavernCharacterOrganization,
+  TavernCharacterReference,
 } from '../src/services/tavernCharacters'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
@@ -21,6 +22,13 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   const archives = new Map<string, Buffer>()
   const writes: { method: string; body: unknown; id: string }[] = []
   let listReads = 0
+  const summary = (row: TavernCharacter) => ({
+    id: row.id,
+    name: row.draft.name,
+    version: row.version,
+    updatedAtUtc: row.updatedAtUtc,
+    organization: row.organization,
+  })
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -43,6 +51,58 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
       const query = url.searchParams.get('search')?.toLowerCase() ?? ''
       const tags = [...rows.values()].flatMap((row) => row.organization?.tags ?? [])
       return respond([...new Set(tags)].filter((tag) => tag.toLowerCase().includes(query)))
+    }
+    if (path === 'tavern/characters/organization') {
+      const body = request.postDataJSON() as {
+        characters: TavernCharacterReference[]
+        favorite: boolean | null
+        addTags: string[]
+        removeTags: string[]
+      }
+      const selected = body.characters.map(({ id, expectedVersion }) => {
+        const row = rows.get(id)
+        return row?.version === expectedVersion ? row : undefined
+      })
+      if (selected.some((row) => !row)) return respond({ status: 409 }, 409)
+      return respond(
+        selected.map((row) => {
+          const saved = row!
+          const organization = saved.organization!
+          organization.favorite = body.favorite ?? organization.favorite
+          organization.tags = [
+            ...new Set([
+              ...organization.tags.filter((tag) => !body.removeTags.includes(tag)),
+              ...body.addTags,
+            ]),
+          ]
+          saved.version++
+          return summary(saved)
+        }),
+      )
+    }
+    if (path === 'tavern/characters/tags/change') {
+      const { tag, replacement, openCharacter } = request.postDataJSON() as {
+        tag: string
+        replacement: string | null
+        openCharacter: TavernCharacterReference | null
+      }
+      const changed = [...rows.values()].filter((row) => row.organization?.tags.includes(tag))
+      return respond({
+        affected: changed.length,
+        updatedCharacter: changed
+          .map((row) => {
+            row.organization!.tags = [
+              ...new Set(
+                row.organization!.tags.flatMap((value) =>
+                  value !== tag ? [value] : replacement ? [replacement] : [],
+                ),
+              ),
+            ]
+            row.version++
+            return summary(row)
+          })
+          .find((row) => row.id === openCharacter?.id),
+      })
     }
     if (path === 'tavern/characters' || path === 'tavern/characters/search') {
       listReads++
@@ -72,13 +132,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
             )
           })
           .sort((left, right) => direction * left.draft.name.localeCompare(right.draft.name))
-          .map((row) => ({
-            id: row.id,
-            name: row.draft.name,
-            version: row.version,
-            updatedAtUtc: row.updatedAtUtc,
-            organization: row.organization,
-          })),
+          .map(summary),
         nextOffset: null,
       })
     }
@@ -406,6 +460,64 @@ test('role library filters, sorts and preserves an unsaved draft during organiza
   await page.getByRole('option', { name: '剧情', exact: true }).click()
   await list.getByRole('button', { name: '搜索', exact: true }).click()
   await expect(list.locator('.tavern-characters__items li button')).toHaveText(['Zeta'])
+})
+
+test('bulk classification and private tag management preserve the open editor', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  for (const name of ['Aria', 'Zeta']) {
+    await page.getByRole('button', { name: '新建角色' }).click()
+    await page.getByLabel('名称', { exact: true }).fill(name)
+    await page.getByRole('button', { name: '保存角色', exact: true }).click()
+    await expect(list.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+  await page.getByLabel('人物描述', { exact: true }).fill('编辑草稿')
+  await list.getByRole('button', { name: '批量分类', exact: true }).click()
+  await list.getByRole('button', { name: '选中本页', exact: true }).click()
+  await expect(list.getByText('已选 2 个角色', { exact: true })).toBeVisible()
+  const input = list.getByRole('textbox', { name: '批量添加标签', exact: true })
+  await input.fill('旅人')
+  await input.press('Enter')
+  await list.getByRole('combobox', { name: '批量收藏', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '收藏选中角色', exact: true }).click()
+  await list.getByRole('button', { name: '应用批量分类', exact: true }).click()
+  await expect(page.getByText('已处理 2 个角色的分类。', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '取消收藏', exact: true })).toBeVisible()
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('编辑草稿')
+  expect([...control.rows.values()].map((row) => row.organization)).toEqual([
+    { favorite: true, tags: ['旅人'] },
+    { favorite: true, tags: ['旅人'] },
+  ])
+
+  await list.getByText('包含标签', { exact: true }).click()
+  await page.getByRole('option', { name: '旅人', exact: true }).click()
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  const roleItems = list.locator('.tavern-characters__items')
+  await list.getByRole('button', { name: '管理标签', exact: true }).click()
+  await list.getByRole('combobox', { name: '当前标签', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '旅人', exact: true }).click()
+  await list.getByLabel('新标签名称', { exact: true }).fill('对话成员')
+  await list.getByRole('button', { name: '重命名标签', exact: true }).click()
+  await expect(page.getByText('已更新 2 个角色的库标签。', { exact: true })).toBeVisible()
+  await expect(roleItems.getByText('对话成员', { exact: true })).toHaveCount(2)
+
+  await list.getByRole('combobox', { name: '当前标签', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '对话成员', exact: true }).click()
+  await list.getByRole('button', { name: '从角色库移除', exact: true }).click()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(roleItems.getByText('对话成员', { exact: true })).toHaveCount(2)
+  await list.getByRole('button', { name: '从角色库移除', exact: true }).click()
+  await page.getByRole('button', { name: '移除标签', exact: true }).click()
+  await expect(list.getByText('对话成员', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('编辑草稿')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await expect(page.getByText('角色已保存。', { exact: true })).toBeVisible()
+  expect(
+    [...control.rows.values()].find((row) => row.draft.name === 'Zeta')?.draft.description,
+  ).toBe('编辑草稿')
 })
 
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {
