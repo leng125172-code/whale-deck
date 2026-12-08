@@ -15,7 +15,9 @@ using WhaleDeck.Api.Development;
 using WhaleDeck.Api.Middleware;
 using WhaleDeck.Api.Options;
 using WhaleDeck.Api.Security;
+using WhaleDeck.Application.Security;
 using WhaleDeck.Infrastructure;
+using WhaleDeck.Infrastructure.Security;
 
 if (WhaleDeck.Contracts.BuildIdentity.TryPrint(args, typeof(Program).Assembly)) return;
 
@@ -59,6 +61,8 @@ try
     }
 
     builder.Services.AddInfrastructure(builder.Configuration);
+    builder.Services.AddSingleton<IReleaseAuditCatalog>(_ =>
+        new FileReleaseAuditCatalog(FileReleaseAuditCatalog.DefaultDirectory, trustedOwner: 0));
     var dataProtection = builder.Services.AddDataProtection().SetApplicationName("WhaleDeck.Api");
     var dataProtectionDirectory = builder.Configuration["DataProtection:KeyDirectory"];
     if (!string.IsNullOrWhiteSpace(dataProtectionDirectory))

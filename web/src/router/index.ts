@@ -123,6 +123,12 @@ const router = createRouter({
           meta: { administratorOnly: true, title: '镜像', endpoint: 'images' },
         },
         {
+          path: 'security/release-audits',
+          name: 'release-audits',
+          component: () => import('@/views/ReleaseAuditsView.vue'),
+          meta: { administratorOnly: true, title: '镜像审计报告' },
+        },
+        {
           path: 'docker/networks',
           name: 'networks',
           component: ResourceListView,

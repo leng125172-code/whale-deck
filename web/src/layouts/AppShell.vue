@@ -88,6 +88,12 @@ const navigationGroups = [
       { index: '/containers', label: '容器', icon: DataAnalysis, administratorOnly: true },
       { index: '/docker/images', label: '镜像', icon: Box, administratorOnly: true },
       {
+        index: '/security/release-audits',
+        label: '镜像审计报告',
+        icon: Document,
+        administratorOnly: true,
+      },
+      {
         index: '/docker/networks',
         label: 'Docker 网络',
         icon: Connection,

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Development;
+using WhaleDeck.Application.Security;
 using WhaleDeck.Application.Services;
 using WhaleDeck.Infrastructure.Agent;
 using WhaleDeck.Infrastructure.Catalog;
@@ -243,6 +244,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkspaceRunReportStore, WorkspaceRunReportRepository>();
         services.AddScoped<IWorkspaceCollectedReportStore, WorkspaceRunReportRepository>();
         services.AddScoped<IWorkspaceRunReportReadAudit, WorkspaceRunReportReadAudit>();
+        services.AddScoped<IReleaseAuditReadAudit, ReleaseAuditReadAudit>();
         services.AddScoped<WorkspaceRunReportDownloads>();
         services.AddScoped<IWorkspaceReportAccess, WorkspaceReportAccessRepository>();
         services.AddScoped<WorkspaceReportAuthorization>();

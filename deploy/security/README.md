@@ -36,3 +36,25 @@ python3 -I deploy/security/release-sbom.py /path/to/release.tar \
 ```
 
 The remediation report records installed and fixed versions when the advisory supplies them. An optional `--exceptions` JSON document contains an `exceptions` array. Each exception has `manifestDigest`, `vulnerability`, `packageUrl`, `expires` (UTC date in YYYY-MM-DD), and `reason`. An applicable exception marks the finding and preserves it in both reports. Expired exceptions leave the finding open.
+
+## Publish a completed report to the administrator panel
+
+The host installer creates the root-owned catalog at `/var/lib/whaledeck-release-audits`. Compose mounts only that directory into the API in read-only mode. Publish a verified ZIP under its full SHA-256 so the panel can identify the exact bytes. The command below publishes an independent copy without replacing an existing report.
+
+```bash
+report=/path/to/release-image-audit.zip
+report_sha256=$(sha256sum -- "$report" | awk '{print $1}')
+sudo bash -s -- "$report" "$report_sha256" <<'PUBLISH'
+set -Eeuo pipefail
+catalog=/var/lib/whaledeck-release-audits
+[[ $2 =~ ^[a-f0-9]{64}$ ]]
+temporary=$(mktemp "$catalog/.pending.XXXXXXXX")
+trap 'if [[ -e $temporary ]]; then unlink -- "$temporary"; fi' EXIT
+install -T -o root -g whaledeck -m 0640 -- "$1" "$temporary"
+printf '%s  %s\n' "$2" "$temporary" | sha256sum -c -
+mv -T --no-clobber -- "$temporary" "$catalog/$2.zip"
+[[ ! -e $temporary ]]
+PUBLISH
+```
+
+Administrators can open **镜像审计报告** from **运行与监控**. The panel shows the newest published reports and verifies the archive digest when opening or downloading one. Downloads record the administrator, report hash, release hash and trace ID before returning the archive. Accepted ZIP files are at most 256 MiB. The scanner runs separately from the panel publication step.

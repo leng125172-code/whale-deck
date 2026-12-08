@@ -109,6 +109,12 @@ services:
       - /run/whaledeck:/run/whaledeck:ro
       - /etc/whaledeck/agent-capability.key:/run/secrets/agent-capability.key:ro
       - whaledeck_api_data_protection:/var/lib/whaledeck/data-protection
+      - type: bind
+        source: /var/lib/whaledeck-release-audits
+        target: /run/whaledeck-release-audits
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
