@@ -86,7 +86,7 @@ P4-09 仍不恢复独立商业 AI 网关/计费/Skills 市场。此次允许为�
 
 ## 6. 数据、权限与安全契约
 
-设计实体（均未建生产表）；新增统一供应商/用途绑定/Live2D动作目录及cue的完整字段、用例和权限见[后续契约](AI_PROVIDERS_LIVE2D.md)：
+角色管理已接入 `tavern_characters` 和 EF 迁移，现有其余实体仍按设计逐项落地。统一供应商、用途绑定、Live2D 动作目录及 cue 的完整字段、用例和权限见[后续契约](AI_PROVIDERS_LIVE2D.md)。
 
 | 标识 | 关键持久事实与约束 |
 | --- | --- |
@@ -101,6 +101,10 @@ P4-09 仍不恢复独立商业 AI 网关/计费/Skills 市场。此次允许为�
 | DM-AI-BALANCE-SNAPSHOT | owner、连接/账户引用、money/points/window-quota类型、精确数值/单位、可空总额、窗口/重置/采样时间、Supported/Unknown/Stale/Error；不存账户凭据 |
 
 Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不代表生成或付费请求未发生。所有稳定模型用EF migration与真实PG约束，不能用缓存、前端localStorage或一个大JSONB取代关系与归属；聊天正文/提示词/附件/密钥不放localStorage。
+
+角色列表和编辑器位于 `/tavern/characters`。配置项 `WHALEDECK_TAVERN_USE_GROUP_IDS` 接受以逗号分隔的 Authentik 组 UUID，空值时酒馆不开放。请求经现有 BFF 会话、实时身份和组授权检查，按照本人身份查找角色。创建和复制使用客户端固定 UUID，修改、复制及删除核对版本。删除清除正文，保留编号墓碑以拒绝迟到的创建。操作审计仅记录资源标识等操作事实。
+
+两项原生验收在无网络 PostgreSQL 容器内应用了迁移。持久化用例涵盖跨用户拒绝、版本冲突、会话撤销、改名、复制、删除和审计脱敏。HTTP 用例接通真实 ASP.NET Core 控制器、BFF 服务端 Cookie、Origin、CSRF 与 PostgreSQL，身份目录由测试夹具提供。生产构建浏览器用例使用本地 API 夹具覆盖窄屏和桌面的编辑流程及拒绝态。真实 Authentik 组授权、安装态和对话生成仍分别待验收。
 
 权限设计：`PERM-AI-USE`为显式授权能力，`PERM-AI-READ-OWN/EDIT-OWN/GENERATE/IMPORT-EXPORT`验证资源与允许的模型；`PERM-AI-CONFIGURE-SERVICE/EXTENSION-MANAGE/SHARE`为独立管理动作；`PERM-PET-CONFIGURE-OWN/STATE-OWN`与`PERM-AI-BALANCE-READ-OWN`仅本人绑定资源。管理员通过独立已审计的恢复流程管理孤儿数据，不能冒充原用户继续调用其私有连接。授权/停用/撤权复用Authentik+BFF，流式期间和Worker发起前复核，过期/退出清空页内私有状态。
 

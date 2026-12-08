@@ -339,6 +339,9 @@ public static class DependencyInjection
         services.AddSingleton<INotificationPrivateGateway>(provider => provider.GetRequiredService<AgentGateway>());
         services.AddSingleton<IManagementQuery>(provider => provider.GetRequiredService<AgentGateway>());
         services.AddScoped<PortalService>();
+        services.AddSingleton(new TavernAccessPolicy(configuration["Tavern:UseGroupIds"]));
+        services.AddScoped<ITavernCharacterRepository, TavernCharacterRepository>();
+        services.AddScoped<TavernCharacters>();
         services.AddScoped<OverviewService>();
         services.AddScoped<OperationService>();
         services.AddScoped<JobRetryService>();

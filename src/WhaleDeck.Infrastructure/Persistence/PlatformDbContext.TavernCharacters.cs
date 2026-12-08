@@ -1,0 +1,60 @@
+using Microsoft.EntityFrameworkCore;
+using WhaleDeck.Application.Services;
+
+namespace WhaleDeck.Infrastructure.Persistence;
+
+public sealed partial class PlatformDbContext
+{
+    internal DbSet<TavernCharacterRecord> TavernCharacters => Set<TavernCharacterRecord>();
+
+    private static void ConfigureTavernCharacters(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<TavernCharacterRecord>(entity =>
+        {
+            entity.ToTable("tavern_characters", table =>
+                table.HasCheckConstraint("ck_tavern_characters_version", "version > 0"));
+            entity.HasKey(item => new { item.OwnerSubject, item.Id });
+            entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.Name, item.Id });
+            entity.Property(item => item.OwnerSubject).HasMaxLength(256);
+            entity.Property(item => item.Version).IsConcurrencyToken();
+            entity.Property(item => item.Name).HasMaxLength(120);
+            entity.Property(item => item.Description).HasMaxLength(16000);
+            entity.Property(item => item.Personality).HasMaxLength(8000);
+            entity.Property(item => item.Scenario).HasMaxLength(8000);
+            entity.Property(item => item.Greeting).HasMaxLength(8000);
+            entity.Property(item => item.ExampleDialogue).HasMaxLength(16000);
+        });
+    }
+}
+
+internal sealed class TavernCharacterRecord
+{
+    internal static TavernCharacterDraft Empty { get; } = new("", "", "", "", "", [], "");
+    public required string OwnerSubject { get; init; }
+    public Guid Id { get; init; }
+    public long Version { get; set; } = 1;
+    public bool Deleted { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Personality { get; set; } = "";
+    public string Scenario { get; set; } = "";
+    public string Greeting { get; set; } = "";
+    public string[] AlternateGreetings { get; set; } = [];
+    public string ExampleDialogue { get; set; } = "";
+
+    internal void SetDraft(TavernCharacterDraft draft, DateTimeOffset now)
+    {
+        Name = draft.Name!;
+        Description = draft.Description!;
+        Personality = draft.Personality!;
+        Scenario = draft.Scenario!;
+        Greeting = draft.Greeting!;
+        AlternateGreetings = draft.AlternateGreetings!.ToArray();
+        ExampleDialogue = draft.ExampleDialogue!;
+        UpdatedAtUtc = now;
+    }
+
+    internal TavernCharacter View() => new(Id, Version,
+        new(Name, Description, Personality, Scenario, Greeting, AlternateGreetings.ToArray(), ExampleDialogue), UpdatedAtUtc);
+}

@@ -4,6 +4,7 @@ export interface CurrentUser {
   groups: string[]
   isAdministrator: boolean
   permissionExpiresAtUtc: string
+  canUseTavern?: boolean
 }
 
 export interface PortalItem {

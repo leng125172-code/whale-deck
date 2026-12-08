@@ -80,6 +80,7 @@ const navigationGroups = [
       { index: '/portal', label: '我的门户', icon: Link, administratorOnly: false },
       { index: '/services', label: '内部服务', icon: Link, administratorOnly: false },
       { index: workspacePath, label: '开发空间', icon: FolderOpened, administratorOnly: false },
+      { index: '/tavern/characters', label: '酒馆角色', icon: UserFilled, administratorOnly: false },
     ],
   },
   {
@@ -162,11 +163,11 @@ const visibleNavigationGroups = computed(() =>
   navigationGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) =>
-        item.index === workspacePath
-          ? canDevelop.value
-          : !item.administratorOnly || isAdministrator.value,
-      ),
+      items: group.items.filter((item) => {
+        if (item.index === workspacePath) return canDevelop.value
+        if (item.index === '/tavern/characters') return authSession.user.value?.canUseTavern === true
+        return !item.administratorOnly || isAdministrator.value
+      }),
     }))
     .filter((group) => group.items.length > 0),
 )

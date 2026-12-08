@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Api.Controllers;
 
@@ -53,10 +54,11 @@ public sealed class AuthController(IIdentityDirectory identityDirectory, IAntifo
     }
 
     [HttpGet("me")]
-    public async Task<IActionResult> Me(CancellationToken cancellationToken)
+    public async Task<IActionResult> Me([FromServices] TavernAccessPolicy tavern, CancellationToken cancellationToken)
     {
         var subject = User.RequireSubject();
         var groups = User.FindAll("groups").Select(item => item.Value).ToArray();
-        return Ok(await identityDirectory.ResolveCurrentAsync(subject, User.Identity?.Name, groups, cancellationToken));
+        var current = await identityDirectory.ResolveCurrentAsync(subject, User.Identity?.Name, groups, cancellationToken);
+        return Ok(current with { CanUseTavern = tavern.Allows(current.Groups) });
     }
 }

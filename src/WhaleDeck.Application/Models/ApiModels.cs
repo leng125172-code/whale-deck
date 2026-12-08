@@ -31,7 +31,11 @@ public sealed record CurrentUserDto(
     string? Name,
     IReadOnlyCollection<string> Groups,
     bool IsAdministrator,
-    DateTimeOffset PermissionExpiresAtUtc);
+    DateTimeOffset PermissionExpiresAtUtc)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanUseTavern { get; init; }
+}
 
 public sealed record AgentHealthDto(
     bool Available,
