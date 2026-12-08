@@ -124,6 +124,8 @@
 
 新版整包的全新在线来宾以同一独立安装器完成 HTTPS 下载和本机暂存，于启动第 258 秒通过归档校验。SQL Server 和数据库平台全部依赖先后达到健康状态。第 1339 秒通过首装，核对 11 个容器、双入口 OIDC 和登录页 HTTP 200、组件版本、NVMe Runner 镜像及持久化样本。第二次 HTTPS 下载返回 200，来宾第 1605 秒通过同包复跑并复用同摘要的 Runner 镜像。首次重启第 187 秒再次通过相同检查，重启验收单元退出状态为 0。证据见 `release-f42502d0-online-in-guest-verification.txt`、`release-f42502d0-online-first-install.txt` 和 `release-f42502d0-online-replay-reboot.txt`。
 
+同一归档从本地只读介质交给无网卡的新来宾。来宾第 1619 秒通过首次安装，核对 11 个容器健康、双入口 OIDC 与两个登录页 HTTP 200、运行组件来源、NVMe Runner 镜像和持久化样本。首装通过后立即以同一归档复跑。证据见 `release-f42502d0-offline-first-install.txt`。
+
 2026-12-08 只读复核物理工作站，运行目录和暂存目录均落在使用率 97% 的 NVMe 根分区，独立 HDD 备份分区为 9%。按当时 `df` 的已用与可用块计算，根盘至少需释放 112.73 GiB 才能达到低于 85% 的安装门槛。宿主代理与维护服务仍在运行。物理工作站安装、升级和恢复验收继续待条件。证据见 `physical-workstation-install-preflight-20261208.txt`。
 
 ## 尚待核验
