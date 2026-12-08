@@ -7,6 +7,7 @@ import WorkspaceLifecycle from '@/components/WorkspaceLifecycle.vue'
 import WorkspaceArchive from '@/components/WorkspaceArchive.vue'
 import WorkspaceRetirement from '@/components/WorkspaceRetirement.vue'
 import WorkspaceResourceTrend from '@/components/WorkspaceResourceTrend.vue'
+import WorkspacePipelines from '@/components/WorkspacePipelines.vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import {
@@ -189,6 +190,10 @@ function fail(failure: unknown, signal: AbortSignal) {
     pending.value = null
   }
   error.value = workspaceError(failure)
+}
+
+function pipelineDenied(failure: unknown) {
+  fail(failure, lifetime.signal)
 }
 
 async function refresh() {
@@ -662,6 +667,14 @@ function cancel(run: WorkspaceRun) {
             </el-button>
           </div>
         </el-card>
+
+        <WorkspacePipelines
+          v-if="!runId && allocated"
+          :workspace-id="id"
+          :enabled="enabled"
+          :tasks="tasks.filter((task) => task.input.task !== 'ide')"
+          @denied="pipelineDenied"
+        />
 
         <el-card v-if="runId" v-loading="loading && !selected" shadow="never">
           <template #header><strong>运行详情</strong></template>

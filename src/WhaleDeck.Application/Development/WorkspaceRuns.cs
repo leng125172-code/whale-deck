@@ -77,6 +77,17 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
             var replay = await queue.ReplayAsync(workspace, actor, key, input, token);
             if (replay is not null) return replay;
         }
+        var features = await PrepareAsync(workspace, input, token);
+        var coverage = input.Task == "test" && features.Coverage;
+        var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && features.TrxBundle;
+        return await queue.EnqueueAsync(workspace, actor, key, input, token, features.SharedBudget, desktop, bundle, coverage,
+            input.Task != "ide" && features.Source, input.Task != "ide" && features.Diagnostics,
+            input.Runtime == "dotnet" && features.Diagnostics && features.DiagnosticLocations, features.StackFrames,
+            features.DependencyLocks, features.ResourceTimeline);
+    }
+
+    internal async Task<WorkspaceRunnerFeatures> PrepareAsync(WorkspaceDefinition workspace, WorkspaceRunInput input, CancellationToken token)
+    {
         if (workspace.LifecycleState != "Active") throw new InvalidOperationException("WORKSPACE_LIFECYCLE_INACTIVE");
         if (workspace.State != WorkspaceStorageAllocation.Allocated ||
             !workspace.Environment.Runtimes.Any(pin => pin.Key == input.Runtime))
@@ -84,12 +95,7 @@ public sealed class WorkspaceRuns(DevelopmentWorkspaces access, IDevelopmentWork
         var features = runner is null ? default : await runner.GetFeaturesAsync(input, token);
         if (input.Runtime == "python" && !features.PythonTests)
             throw new InvalidOperationException("WORKSPACE_RUN_RUNTIME_UNAVAILABLE");
-        var coverage = input.Task == "test" && features.Coverage;
-        var bundle = !coverage && input is { Runtime: "dotnet", Task: "test" } && features.TrxBundle;
-        return await queue.EnqueueAsync(workspace, actor, key, input, token, features.SharedBudget, desktop, bundle, coverage,
-            input.Task != "ide" && features.Source, input.Task != "ide" && features.Diagnostics,
-            input.Runtime == "dotnet" && features.Diagnostics && features.DiagnosticLocations, features.StackFrames,
-            features.DependencyLocks, features.ResourceTimeline);
+        return features;
     }
 
     public async Task<WorkspaceRunView> GetAsync(TerminalActor actor, Guid id, Guid runId, CancellationToken token,

@@ -7,9 +7,42 @@ public sealed partial class PlatformDbContext
 {
     public DbSet<DevelopmentWorkspaceRecord> DevelopmentWorkspaces => Set<DevelopmentWorkspaceRecord>();
     public DbSet<WorkspaceRunIntent> WorkspaceRunIntents => Set<WorkspaceRunIntent>();
+    public DbSet<WorkspacePipelineIntent> WorkspacePipelineIntents => Set<WorkspacePipelineIntent>();
+    public DbSet<WorkspacePipelineStep> WorkspacePipelineSteps => Set<WorkspacePipelineStep>();
 
     private static void ConfigureDevelopmentWorkspaces(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<WorkspacePipelineIntent>(entity =>
+        {
+            entity.ToTable("development_workspace_pipelines");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Id).ValueGeneratedNever();
+            entity.Property(row => row.WorkspaceJson).HasColumnType("jsonb");
+            entity.Property(row => row.LoginBinding).HasMaxLength(64);
+            entity.HasOne<OperationJob>().WithOne().HasForeignKey<WorkspacePipelineIntent>(row => row.Id).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<DevelopmentWorkspaceRecord>().WithMany().HasForeignKey(row => row.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(row => row.WorkspaceId, "uq_workspace_pipeline_pending").IsUnique().HasFilter("finished_at_utc IS NULL");
+            entity.HasIndex(row => new { row.AvailableAtUtc, row.Id }).HasFilter("finished_at_utc IS NULL");
+        });
+        modelBuilder.Entity<WorkspacePipelineStep>(entity =>
+        {
+            entity.ToTable("development_workspace_pipeline_steps", table =>
+            {
+                table.HasCheckConstraint("ck_workspace_pipeline_step_position", "position BETWEEN 0 AND 15");
+                table.HasCheckConstraint("ck_workspace_pipeline_step_resolution",
+                    "(skip_reason IS NULL) = (skipped_at_utc IS NULL) AND (run_id IS NULL OR skip_reason IS NULL)");
+            });
+            entity.HasKey(row => new { row.PipelineId, row.Key });
+            entity.HasIndex(row => new { row.PipelineId, row.Position }).IsUnique();
+            entity.HasIndex(row => row.RunId).IsUnique();
+            entity.Property(row => row.Key).HasMaxLength(32);
+            entity.Property(row => row.Runtime).HasMaxLength(48);
+            entity.Property(row => row.Task).HasMaxLength(24);
+            entity.Property(row => row.SkipReason).HasMaxLength(32);
+            entity.Property(row => row.FeaturesJson).HasColumnType("jsonb");
+            entity.HasOne<WorkspacePipelineIntent>().WithMany().HasForeignKey(row => row.PipelineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<WorkspaceRunIntent>().WithOne().HasForeignKey<WorkspacePipelineStep>(row => row.RunId).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<WorkspaceRunIntent>(entity =>
         {
             entity.ToTable("development_workspace_runs", table =>

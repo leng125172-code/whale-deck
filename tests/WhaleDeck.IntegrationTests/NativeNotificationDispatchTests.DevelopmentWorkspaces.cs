@@ -96,5 +96,11 @@ public sealed partial class NativeNotificationDispatchTests
         Assert.Equal(3, await db.DevelopmentWorkspaces.CountAsync(row => row.TemplateSha256 != null));
         Assert.False(db.Database.HasPendingModelChanges());
         Console.WriteLine("INBOX_PHASE=development-workspace-templates-real-postgres-upgrade-integrity-downgrade");
+        await db.Database.MigrateAsync();
+        await ContainerUploadHttpTests.RunWorkspacePipelinesInPostgres(options);
+        var pipelineDowngrade = await Assert.ThrowsAsync<PostgresException>(() =>
+            migrator.MigrateAsync("20261207230840_DevelopmentWorkspaceTemplates"));
+        Assert.Equal("workspace_pipeline_history_present", pipelineDowngrade.MessageText);
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 }

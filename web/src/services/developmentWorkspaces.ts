@@ -147,6 +147,28 @@ export interface WorkspaceRunResources {
   state: 'Pending' | 'Live' | 'Ended' | 'Unavailable'
   timeline?: WorkspaceResourceTimeline | null
 }
+export interface WorkspacePipelineStep extends RunInput {
+  key: string
+  dependsOn: string[]
+}
+export interface WorkspacePipeline {
+  pipelineId: string
+  workspaceId: string
+  state: string
+  cancellationRequested: boolean
+  createdAtUtc: string
+  completedAtUtc: string | null
+  steps: Array<
+    WorkspacePipelineStep & {
+      state: string
+      skipReason: string | null
+      runId: string | null
+      startedAtUtc: string | null
+      completedAtUtc: string | null
+      exitCode: number | null
+    }
+  >
+}
 export interface RunReport {
   workspaceId: string
   runId: string
@@ -285,6 +307,15 @@ export const developmentWorkspaces = {
     apiRequest<WorkspaceRun>(runScope(id, runId), { signal }),
   liveResources: (id: string, runId: string, signal: AbortSignal) =>
     apiRequest<WorkspaceRunResources>(`${runScope(id, runId)}/resources`, { signal }),
+  listPipelines: (id: string, signal: AbortSignal) =>
+    apiRequest<WorkspacePipeline[]>(`${scope(id)}/pipelines`, { signal }),
+  queuePipeline: (id: string, steps: WorkspacePipelineStep[], key: string, signal: AbortSignal) =>
+    apiRequest<WorkspacePipeline>(`${scope(id)}/pipelines`, post(signal, { steps }, key)),
+  cancelPipeline: (id: string, pipelineId: string, signal: AbortSignal) =>
+    apiRequest<WorkspacePipeline>(
+      `${scope(id)}/pipelines/${encodeURIComponent(pipelineId)}/cancel`,
+      post(signal),
+    ),
   queue: (id: string, input: RunInput, key: string, signal: AbortSignal) =>
     apiRequest<WorkspaceRun>(`${scope(id)}/runs`, post(signal, input, key)),
   cancel: (id: string, runId: string, signal: AbortSignal) =>
@@ -378,6 +409,12 @@ export async function readRunReport(
 
 export function workspaceError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.problem.code === 'WORKSPACE_PIPELINE_GRAPH_INVALID')
+      return '步骤或前置依赖无效。请检查循环依赖、重复步骤和缺失的步骤。'
+    if (error.problem.code === 'WORKSPACE_PIPELINE_ALREADY_PENDING')
+      return '这个空间已有流水线在执行，请等待完成或取消后再提交。'
+    if (error.problem.code === 'WORKSPACE_PIPELINE_KEY_CONFLICT')
+      return '这个提交键已关联另一份请求。请刷新流水线列表后重新提交。'
     if (error.problem.code === 'WORKSPACE_TEMPLATE_CHANGED')
       return '模板、固定镜像或预算已变化，请重新选择模板并核对版本。'
     if (error.problem.code === 'WORKSPACE_ARCHIVE_NOT_SETTLED')

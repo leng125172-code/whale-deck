@@ -9209,6 +9209,113 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspacePipelineIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AvailableAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("available_at_utc");
+
+                    b.Property<DateTimeOffset?>("FinishedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at_utc");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.Property<string>("WorkspaceJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("workspace_json");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AvailableAtUtc", "Id")
+                        .HasFilter("finished_at_utc IS NULL");
+
+                    b.HasIndex(new[] { "WorkspaceId" }, "uq_workspace_pipeline_pending")
+                        .IsUnique()
+                        .HasFilter("finished_at_utc IS NULL");
+
+                    b.ToTable("development_workspace_pipelines", (string)null);
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspacePipelineStep", b =>
+                {
+                    b.Property<Guid>("PipelineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pipeline_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("key");
+
+                    b.PrimitiveCollection<string[]>("DependsOn")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("depends_on");
+
+                    b.Property<string>("FeaturesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("features_json");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<string>("Runtime")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("runtime");
+
+                    b.Property<string>("SkipReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("skip_reason");
+
+                    b.Property<DateTimeOffset?>("SkippedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("skipped_at_utc");
+
+                    b.Property<string>("Task")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("task");
+
+                    b.HasKey("PipelineId", "Key");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.HasIndex("PipelineId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("development_workspace_pipeline_steps", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_workspace_pipeline_step_position", "position BETWEEN 0 AND 15");
+
+                            t.HasCheckConstraint("ck_workspace_pipeline_step_resolution", "(skip_reason IS NULL) = (skipped_at_utc IS NULL) AND (run_id IS NULL OR skip_reason IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceReportGrantRecord", b =>
                 {
                     b.Property<Guid>("WorkspaceId")
@@ -10682,6 +10789,36 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspacePipelineIntent", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.OperationJob", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WorkspacePipelineIntent", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.DevelopmentWorkspaceRecord", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspacePipelineStep", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WorkspacePipelineIntent", null)
+                        .WithMany()
+                        .HasForeignKey("PipelineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WorkspaceRunIntent", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WorkspacePipelineStep", "RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_development_workspace_pipeline_steps_development_workspace~1");
                 });
 
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceRetirementCompletion", b =>

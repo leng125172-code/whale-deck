@@ -1,0 +1,250 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Development;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Domain.Entities;
+using WhaleDeck.Infrastructure.Persistence;
+
+namespace WhaleDeck.IntegrationTests.Security;
+
+public sealed partial class ContainerUploadHttpTests
+{
+    internal static async Task RunWorkspacePipelinesInPostgres(DbContextOptions<PlatformDbContext> options)
+    {
+        var clock = new WorkspaceRunClock();
+        var directory = new WorkspaceReportHttpFixture();
+        var runner = new PipelineAgentFixture();
+        await using var db = new PlatformDbContext(options);
+        var workspaceId = Guid.NewGuid();
+        var environment = DevelopmentWorkspaces.EncodeEnvironment(new(1,
+            [new("dotnet", "10.0.402", "example.test/dotnet@sha256:" + new string('a', 64)),
+             new("node", "22", "example.test/node@sha256:" + new string('b', 64))]));
+        const string root = "qa-workspace-root";
+        var now = clock.GetUtcNow();
+        db.DevelopmentWorkspaces.Add(new DevelopmentWorkspaceRecord
+        {
+            Id = workspaceId, Slug = "pipeline-qa", OwnerSubject = "developer-subject", StorageRootId = root,
+            State = WorkspaceStorageAllocation.Allocated, Version = 3, CpuMillis = 300, MemoryMiB = 512, DiskMiB = 512,
+            EnvironmentJson = environment,
+            EnvironmentSha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(environment))),
+            RequestSha256 = new string('a', 64), RegistrationKey = Guid.NewGuid(), CreatedAtUtc = now,
+            StoragePlanSha256 = new string('c', 64), StorageAllocationStartedAtUtc = now, StorageAllocatedAtUtc = now
+        });
+        await db.SaveChangesAsync();
+
+        void Configure(IServiceCollection services)
+        {
+            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton(new WorkspaceRegistrationPolicy { StorageRootIds = [root], CreateGroupIds = [directory.Group] });
+            services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
+            services.AddSingleton<IWorkspaceRunnerGateway>(runner);
+            services.AddScoped(_ => new PlatformDbContext(options));
+            services.AddScoped<IDevelopmentWorkspaceRegistry, DevelopmentWorkspaceRegistry>();
+            services.AddScoped<IWorkspaceReportAccess, WorkspaceReportAccessRepository>();
+            services.AddScoped<WorkspaceReportAuthorization>();
+            services.AddScoped<DevelopmentWorkspaces>();
+            services.AddScoped<WorkspaceRuns>();
+            services.AddScoped<IWorkspaceRunStore, WorkspaceRunRepository>();
+            services.AddScoped<WorkspaceRunDispatcher>();
+            services.AddScoped<WorkspacePipelines>();
+            services.AddScoped<IWorkspacePipelineStore, WorkspacePipelineRepository>();
+        }
+
+        await using var app = await Fixture.Start(Configure);
+        using var developer = await app.Client("developer-subject", false, TimeSpan.FromHours(1));
+        using var admin = await app.Client("admin-subject", true, TimeSpan.FromHours(1));
+        var csrf = await Csrf(developer);
+        var adminCsrf = await Csrf(admin);
+        var path = $"/api/v1/development/workspaces/{workspaceId:D}/pipelines";
+        var graph = new WorkspacePipelineInput([
+            new("node-tests", "node", "test", ["build"]),
+            new("build", "dotnet", "build", []),
+        ]);
+
+        using (var cyclic = await Post(developer, csrf, new WorkspacePipelineInput([
+            new("a", "dotnet", "build", ["b"]), new("b", "node", "test", ["a"])
+        ]), Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.BadRequest, cyclic.StatusCode);
+        using (var unknown = await Post(developer, csrf,
+                   new WorkspacePipelineInput([new("a", "dotnet", "build", ["missing"])]), Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        using (var foreign = await Post(admin, adminCsrf, graph, Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        using (var noCsrf = await Post(developer, null, graph, Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+
+        var key = Guid.NewGuid();
+        var pair = await Task.WhenAll(Post(developer, csrf, graph, key), Post(developer, csrf, graph, key));
+        using var firstResponse = pair[0];
+        using var retryResponse = pair[1];
+        var first = await Accepted(firstResponse);
+        Assert.Equal(first.PipelineId, (await Accepted(retryResponse)).PipelineId);
+        Assert.Equal(["build", "node-tests"], first.Steps.Select(step => step.Key));
+        Assert.All(first.Steps, step => Assert.Null(step.RunId));
+        using (var conflict = await Post(developer, csrf, new WorkspacePipelineInput([graph.Steps[1]]), key))
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        using (var occupied = await Post(developer, csrf, graph, Guid.NewGuid()))
+            Assert.Equal(HttpStatusCode.Conflict, occupied.StatusCode);
+        using (var other = await admin.GetAsync($"{path}/{first.PipelineId:D}"))
+            Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new JobRepository(db)
+            .RequestCancellationAsync(first.PipelineId, "admin-subject", CancellationToken.None));
+
+        await Task.WhenAll(PipelineTick(app.Scope()), PipelineTick(app.Scope()));
+        var dispatched = await Read(first.PipelineId);
+        var buildId = Assert.IsType<Guid>(dispatched.Steps[0].RunId);
+        Assert.Null(dispatched.Steps[1].RunId);
+        await RunTick(app.Scope());
+        Assert.Equal(1, runner.StartCounts[buildId]);
+        clock.Advance(5);
+        await PipelineTick(app.Scope());
+        Assert.Null((await Read(first.PipelineId)).Steps[1].RunId);
+
+        await using var original = app.Scope();
+        var restartedServices = new ServiceCollection();
+        Configure(restartedServices);
+        restartedServices.AddSingleton(original.ServiceProvider.GetRequiredService<ILoginSessionRegistry>());
+        await using var restarted = restartedServices.BuildServiceProvider();
+        await RunTick(restarted.CreateAsyncScope());
+        clock.Advance(5);
+        await PipelineTick(restarted.CreateAsyncScope());
+        var nodeId = Assert.IsType<Guid>((await Read(first.PipelineId)).Steps[1].RunId);
+        Assert.NotEqual(buildId, nodeId);
+        await RunStepToCompletion();
+        await PipelineTick(restarted.CreateAsyncScope());
+        var completed = await Read(first.PipelineId);
+        Assert.Equal("Succeeded", completed.State);
+        Assert.All(completed.Steps, step => Assert.Equal(0, step.ExitCode));
+        Assert.Equal(1, runner.StartCounts[buildId]);
+        Assert.Equal(1, runner.StartCounts[nodeId]);
+        var list = await developer.GetFromJsonAsync<WorkspacePipelineView[]>(path);
+        Assert.Equal(first.PipelineId, Assert.Single(list!).PipelineId);
+
+        runner.FailNode = true;
+        var failing = await New(new([
+            new("node-error", "node", "test", []),
+            new("blocked", "dotnet", "test", ["node-error"]),
+            new("independent", "dotnet", "build", []),
+        ]));
+        await PipelineTick(restarted.CreateAsyncScope());
+        await RunStepToCompletion();
+        await PipelineTick(restarted.CreateAsyncScope());
+        await RunStepToCompletion();
+        await PipelineTick(restarted.CreateAsyncScope());
+        var failed = await Read(failing.PipelineId);
+        Assert.Equal("Failed", failed.State);
+        Assert.Equal(1, failed.Steps[0].ExitCode);
+        Assert.Equal("DependencyFailed", failed.Steps[1].SkipReason);
+        Assert.Null(failed.Steps[1].RunId);
+        Assert.Equal("Succeeded", failed.Steps[2].State);
+
+        var canceled = await New(graph);
+        await PipelineTick(restarted.CreateAsyncScope());
+        var beforeCancel = await Read(canceled.PipelineId);
+        var queuedChild = Assert.IsType<Guid>(beforeCancel.Steps[0].RunId);
+        using (var response = await developer.SendAsync(Write(developer, HttpMethod.Post,
+                   $"{path}/{canceled.PipelineId:D}/cancel", csrf, null)))
+            Assert.Equal("Canceled", (await Accepted(response)).State);
+        await RunTick(restarted.CreateAsyncScope());
+        Assert.False(runner.StartCounts.ContainsKey(queuedChild));
+        Assert.Equal("Canceled", (await Read(canceled.PipelineId)).Steps[1].SkipReason);
+
+        var revoked = await New(graph);
+        await PipelineTick(restarted.CreateAsyncScope());
+        var activeId = Assert.IsType<Guid>((await Read(revoked.PipelineId)).Steps[0].RunId);
+        await RunTick(restarted.CreateAsyncScope());
+        directory.LiveMembership = false;
+        clock.Advance(5);
+        await PipelineTick(restarted.CreateAsyncScope());
+        await RunTick(restarted.CreateAsyncScope());
+        clock.Advance(5);
+        await PipelineTick(restarted.CreateAsyncScope());
+        using (var denied = await developer.GetAsync($"{path}/{revoked.PipelineId:D}"))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        directory.LiveMembership = true;
+        var revokedState = await Read(revoked.PipelineId);
+        Assert.Equal("Canceled", revokedState.State);
+        Assert.Equal("WorkspaceUnavailable", revokedState.Steps[1].SkipReason);
+        Assert.Contains(activeId, runner.CanceledRuns);
+        Assert.Null(revokedState.Steps[1].RunId);
+        Assert.Equal(6, await db.WorkspacePipelineSteps.CountAsync(step => step.RunId != null));
+        Console.WriteLine("INBOX_PHASE=workspace-pipeline-postgres-idempotency-dependencies-restart-cancel-and-revocation");
+
+        Task<HttpResponseMessage> Post(HttpClient client, string? token, WorkspacePipelineInput input, Guid idempotency) =>
+            client.SendAsync(Write(client, HttpMethod.Post, path, token, JsonContent.Create(input), idempotency.ToString("D")));
+
+        async Task<WorkspacePipelineView> New(WorkspacePipelineInput input)
+        {
+            using var response = await Post(developer, csrf, input, Guid.NewGuid());
+            return await Accepted(response);
+        }
+
+        async Task<WorkspacePipelineView> Read(Guid id) =>
+            Assert.IsType<WorkspacePipelineView>(await developer.GetFromJsonAsync<WorkspacePipelineView>($"{path}/{id:D}"));
+
+        static async Task<WorkspacePipelineView> Accepted(HttpResponseMessage response)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.Accepted,
+                $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+            return Assert.IsType<WorkspacePipelineView>(await response.Content.ReadFromJsonAsync<WorkspacePipelineView>());
+        }
+
+        async Task RunStepToCompletion()
+        {
+            await RunTick(restarted.CreateAsyncScope());
+            clock.Advance(5);
+            await RunTick(restarted.CreateAsyncScope());
+            clock.Advance(5);
+        }
+
+        static async Task PipelineTick(AsyncServiceScope scope)
+        {
+            await using var lifetime = scope;
+            await scope.ServiceProvider.GetRequiredService<WorkspacePipelines>().TickAsync(CancellationToken.None);
+        }
+
+        static async Task RunTick(AsyncServiceScope scope)
+        {
+            await using var lifetime = scope;
+            await scope.ServiceProvider.GetRequiredService<WorkspaceRunDispatcher>().TickAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class PipelineAgentFixture : IWorkspaceRunnerGateway
+    {
+        public ConcurrentDictionary<Guid, int> StartCounts { get; } = [];
+        public ConcurrentBag<Guid> CanceledRuns { get; } = [];
+        public bool FailNode { get; set; }
+
+        public Task<WorkspaceRunnerReceipt> StartAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
+        {
+            Assert.Equal(workspace.OwnerSubject, actor.Subject);
+            if (command.Runtime == "dotnet") Assert.Equal(["/usr/share/dotnet/dotnet", "build"], command.Arguments);
+            else Assert.Equal("/usr/local/bin/node", command.Arguments[0]);
+            StartCounts.AddOrUpdate(command.RunId, 1, (_, count) => count + 1);
+            throw new WorkspaceRunnerException(WorkspaceRunnerFailure.Retryable);
+        }
+
+        public Task<WorkspaceRunnerReceipt> ObserveAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
+        {
+            var failed = FailNode && command.Runtime == "node";
+            return Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('d', 64),
+                failed ? "Failed" : "Succeeded", failed ? 1 : 0));
+        }
+
+        public Task<WorkspaceRunnerReceipt> CancelAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token)
+        {
+            CanceledRuns.Add(command.RunId);
+            return Task.FromResult(new WorkspaceRunnerReceipt(command.RunId, new string('d', 64), "Cancelled", null));
+        }
+
+        public Task<WorkspaceRunnerReceipt> ReclaimAsync(TerminalActor actor, WorkspaceDefinition workspace, WorkspaceRunCommand command, CancellationToken token) =>
+            throw new InvalidOperationException("Pipeline fixture expected the original run receipt");
+    }
+}

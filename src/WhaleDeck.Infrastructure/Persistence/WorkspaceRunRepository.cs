@@ -46,31 +46,10 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
             if (prior is not null) return prior;
             if (!useSharedBudget) throw new InvalidOperationException("WORKSPACE_RUN_AGENT_SHARED_BUDGET_REQUIRED");
         }
-        var sourceBaseline = captureSource
-            ? await WorkspaceSourceRepository.PublishedHeads(db, workspace.Id, actor.Subject)
-                .Select(source => new WorkspaceRunSourceBaseline(source.ContentSha256!, source.GitCommit))
-                .SingleOrDefaultAsync(token)
-            : null;
-        var now = clock.GetUtcNow();
-        var job = new OperationJob
-        {
-            ActorSubject = actor.Subject, JobType = WorkspaceRuns.JobType, ResourceId = workspace.Id,
-            RequestJson = request, IdempotencyKey = idempotency, CreatedAtUtc = now
-        };
-        var row = new WorkspaceRunIntent
-        {
-            Id = job.Id, WorkspaceId = workspace.Id, Runtime = input.Runtime, Task = input.Task,
-            UseSharedBudget = useSharedBudget,
-            SnapshotJson = JsonSerializer.Serialize(new Snapshot(workspace,
-                WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays,
-                    useSharedBudget, useTrxBundle, useCoverage, captureSource, sourceBaseline,
-                    captureDiagnostics, captureDiagnosticLocations, captureStackFrames, captureDependencyLocks, captureResourceTimeline)), Json),
-            LoginBinding = actor.LoginBinding, AvailableAtUtc = now
-        };
-        db.OperationJobs.Add(job);
-        db.WorkspaceRunIntents.Add(row);
-        Event(db, job, "WORKSPACE_RUN_QUEUED", now);
-        Audit(db, actor, row, "development.workspace.run.enqueue", "Accepted", now);
+        var features = new WorkspaceRunnerFeatures(useSharedBudget, useTrxBundle, useCoverage, captureSource,
+            captureDiagnostics, captureDiagnosticLocations, captureStackFrames, captureDependencyLocks,
+            ResourceTimeline: captureResourceTimeline);
+        var (row, job) = await StageRunAsync(db, policy, workspace, actor, input, features, idempotency, request, clock.GetUtcNow(), token);
         try
         {
             await db.SaveChangesAsync(token);
@@ -88,6 +67,37 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         }
         return View(row, job);
     });
+
+    internal static async Task<(WorkspaceRunIntent Row, OperationJob Job)> StageRunAsync(PlatformDbContext db,
+        WorkspaceRegistrationPolicy policy, WorkspaceDefinition workspace, TerminalActor actor, WorkspaceRunInput input,
+        WorkspaceRunnerFeatures features, string idempotency, string request, DateTimeOffset now, CancellationToken token)
+    {
+        var sourceBaseline = features.Source
+            ? await WorkspaceSourceRepository.PublishedHeads(db, workspace.Id, actor.Subject)
+                .Select(source => new WorkspaceRunSourceBaseline(source.ContentSha256!, source.GitCommit))
+                .SingleOrDefaultAsync(token)
+            : null;
+        var job = new OperationJob
+        {
+            ActorSubject = actor.Subject, JobType = WorkspaceRuns.JobType, ResourceId = workspace.Id,
+            RequestJson = request, IdempotencyKey = idempotency, CreatedAtUtc = now
+        };
+        var row = new WorkspaceRunIntent
+        {
+            Id = job.Id, WorkspaceId = workspace.Id, Runtime = input.Runtime, Task = input.Task,
+            UseSharedBudget = features.SharedBudget,
+            SnapshotJson = JsonSerializer.Serialize(new Snapshot(workspace,
+                WorkspaceRuns.BindCommand(job.Id, workspace, input, policy.ReportRetentionDays,
+                    features.SharedBudget, features.TrxBundle, features.Coverage, features.Source, sourceBaseline,
+                    features.Diagnostics, features.DiagnosticLocations, features.StackFrames, features.DependencyLocks, features.ResourceTimeline)), Json),
+            LoginBinding = actor.LoginBinding, AvailableAtUtc = now
+        };
+        db.OperationJobs.Add(job);
+        db.WorkspaceRunIntents.Add(row);
+        Event(db, job, "WORKSPACE_RUN_QUEUED", now);
+        Audit(db, actor, row, "development.workspace.run.enqueue", "Accepted", now);
+        return (row, job);
+    }
 
     private async Task<WorkspaceRunView?> ReplayAsync(string subject, string key, string request, CancellationToken token)
     {
@@ -237,7 +247,7 @@ public sealed class WorkspaceRunRepository(PlatformDbContext db, TimeProvider cl
         RequestCancellation(db, row, job, actor, now);
     }
 
-    private static void RequestCancellation(PlatformDbContext db, WorkspaceRunIntent row, OperationJob job,
+    internal static void RequestCancellation(PlatformDbContext db, WorkspaceRunIntent row, OperationJob job,
         TerminalActor actor, DateTimeOffset now)
     {
         if (row.FinishedAtUtc is not null || job.CancelRequestedAtUtc is not null) return;

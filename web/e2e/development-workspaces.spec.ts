@@ -4,6 +4,10 @@ import { crc32 } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { installTerminalFixture } from './fixtures/terminal.mjs'
 import type { WorkspaceArchive } from '../src/services/workspaceArchives'
+import type {
+  WorkspacePipeline,
+  WorkspacePipelineStep,
+} from '../src/services/developmentWorkspaces'
 import type { WorkspaceRetirement } from '../src/services/workspaceRetirements'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
@@ -12,6 +16,7 @@ const workspacePath = '/development/workspaces'
 const api = '/api/v1' + workspacePath
 const id = '784bbbe8-e60d-4f2a-a839-c64c9f474504'
 const runId = 'c42e390c-8cdd-4371-8afe-b20994d209ef'
+const pipelineId = 'e451448d-575a-4448-9d33-822416f2fdcc'
 const archiveId = 'a44984f7-2960-458b-91a5-4bb96f553d77'
 const retirementId = 'b44984f7-2960-458b-91a5-4bb96f553d77'
 const failedRetirementTaskId = 'c44984f7-2960-458b-91a5-4bb96f553d77'
@@ -72,6 +77,10 @@ async function fixture(page: Page, developer = true) {
     liveResourceRequests: 0,
     showLiveResources: false,
     activityStep: '' as '' | 'Dispatch' | 'ReportStored' | 'Retired',
+    pipeline: null as WorkspacePipeline | null,
+    pipelineKeys: [] as string[],
+    pipelineRequests: [] as Array<{ steps: WorkspacePipelineStep[] }>,
+    losePipelineReply: false,
     loseQueueReply: true,
     queueKeys: [] as string[],
     allocationBody: null as unknown,
@@ -468,6 +477,46 @@ async function fixture(page: Page, developer = true) {
           workspaceVersion: 3,
           environmentSha256: digest,
         })
+      if (suffix === `/${id}/pipelines`) {
+        if (request.method() === 'GET') return fulfill(state.pipeline ? [state.pipeline] : [])
+        const input = request.postDataJSON() as { steps: WorkspacePipelineStep[] }
+        state.pipelineKeys.push(request.headers()['idempotency-key'] ?? '')
+        state.pipelineRequests.push(input)
+        state.pipeline ??= {
+          pipelineId,
+          workspaceId: id,
+          state: 'Queued',
+          cancellationRequested: false,
+          createdAtUtc: '2026-11-09T13:00:00Z',
+          completedAtUtc: null,
+          steps: input.steps.map((step) => ({
+            ...step,
+            state: 'Waiting',
+            skipReason: null,
+            runId: null,
+            startedAtUtc: null,
+            completedAtUtc: null,
+            exitCode: null,
+          })),
+        }
+        if (state.losePipelineReply) {
+          state.losePipelineReply = false
+          return route.abort('failed')
+        }
+        return fulfill(state.pipeline, 202)
+      }
+      if (suffix === `/${id}/pipelines/${pipelineId}/cancel` && state.pipeline) {
+        state.pipeline = {
+          ...state.pipeline,
+          state: 'Canceled',
+          cancellationRequested: true,
+          completedAtUtc: '2026-11-09T13:05:00Z',
+          steps: state.pipeline.steps.map((step) =>
+            step.runId ? step : { ...step, state: 'Skipped', skipReason: 'Canceled' },
+          ),
+        }
+        return fulfill(state.pipeline, 202)
+      }
       if (suffix === `/${id}/runs`) {
         if (request.method() === 'GET')
           return fulfill({ items: state.queued ? [run()] : [], nextAfter: null })
@@ -666,6 +715,44 @@ test('keeps workspace task activity through report cleanup and page reload', asy
   await expect(progress.getByText('已进入队列')).toHaveCount(1)
   await expect(progress.locator('time[datetime]')).toHaveCount(5)
   await progress.screenshot({ path: info.outputPath('workspace-run-activity.png') })
+})
+
+test('submits and resumes a workspace pipeline and cancels its pending steps', async ({
+  page,
+}, info) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.templateVersion = digest
+  state.losePipelineReply = true
+  await page.setViewportSize({ width: 390, height: 960 })
+  await page.goto(`${workspacePath}/${id}/runs`)
+  const editor = page.getByRole('region', { name: '开发流水线' })
+  await editor.getByRole('button', { name: '添加步骤' }).click()
+  await editor.getByRole('button', { name: '添加步骤' }).click()
+  const second = editor.getByRole('listitem').filter({ hasText: '步骤 2' })
+  await second.getByText('.NET 构建', { exact: true }).click({ timeout: 10_000 })
+  await page.getByRole('option', { name: 'Node 测试' }).click({ timeout: 10_000 })
+  await editor.getByRole('button', { name: '提交流水线' }).click()
+  await editor.getByRole('button', { name: '使用原请求重试' }).click()
+  await expect(editor.getByText('排队中', { exact: true })).toBeVisible()
+  expect(state.pipelineKeys).toHaveLength(2)
+  expect(state.pipelineKeys[0]).toBeTruthy()
+  expect(state.pipelineKeys[1]).toEqual(state.pipelineKeys[0])
+  expect(state.pipelineRequests).toEqual([
+    {
+      steps: [
+        { key: 'step-1', runtime: 'dotnet', task: 'build', dependsOn: [] },
+        { key: 'step-2', runtime: 'node', task: 'test', dependsOn: ['step-1'] },
+      ],
+    },
+    state.pipelineRequests[0],
+  ])
+  await page.reload()
+  await expect(editor.getByText('step-2 依赖 step-1')).toBeVisible()
+  await editor.getByRole('button', { name: '取消流水线' }).click()
+  await expect(editor.getByText('已取消', { exact: true })).toBeVisible()
+  await expect(editor.getByText('已跳过', { exact: true })).toHaveCount(2)
+  await editor.screenshot({ path: info.outputPath('workspace-pipeline.png') })
 })
 
 test('Web IDE task waits for the registered origin on the run page', async ({ page }) => {

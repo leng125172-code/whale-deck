@@ -128,6 +128,8 @@ public sealed class JobRepository(PlatformDbContext dbContext) : IJobRepository
             throw new InvalidOperationException("Use the archive retirement cancellation endpoint.");
         if (job.JobType == WhaleDeck.Application.Development.WorkspaceRuns.JobType)
             throw new InvalidOperationException("WORKSPACE_RUN_DEDICATED_CANCEL_REQUIRED");
+        if (job.JobType == WhaleDeck.Application.Development.WorkspacePipelines.JobType)
+            throw new InvalidOperationException("WORKSPACE_PIPELINE_DEDICATED_CANCEL_REQUIRED");
         if (job.JobType == WhaleDeck.Application.Development.WorkspaceLifecycle.JobType)
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_BOUND_ACTION_REQUIRED");
         if (job.JobType == WhaleDeck.Application.Development.WorkspaceArchives.JobType)

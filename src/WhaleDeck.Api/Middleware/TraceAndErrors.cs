@@ -51,6 +51,12 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WORKSPACE_LIFECYCLE_INACTIVE", "Resume the workspace before submitting new work."),
             InvalidOperationException { Message: "WORKSPACE_TEMPLATE_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_TEMPLATE_CHANGED", "Refresh the catalog and confirm the current workspace template."),
+            ArgumentException { Message: "WORKSPACE_PIPELINE_GRAPH_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "WORKSPACE_PIPELINE_GRAPH_INVALID", "The pipeline steps or dependencies are invalid."),
+            InvalidOperationException { Message: "WORKSPACE_PIPELINE_ALREADY_PENDING" } =>
+                (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_ALREADY_PENDING", "A pipeline for this workspace is already pending."),
+            InvalidOperationException { Message: "WORKSPACE_PIPELINE_KEY_CONFLICT" } =>
+                (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_KEY_CONFLICT", "The submission key is already bound to another request."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),
             NotificationSnapshotUnavailableException => (StatusCodes.Status404NotFound, "NOTIFICATION_READ_SNAPSHOT_UNAVAILABLE", "The notification read snapshot is unavailable. Prepare a new snapshot."),
             KeyNotFoundException => (StatusCodes.Status404NotFound, "RESOURCE_NOT_FOUND", "The requested resource was not found."),
