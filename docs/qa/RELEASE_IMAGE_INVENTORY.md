@@ -65,3 +65,5 @@ Grype 提示部分 Go 二进制缺少函数符号，因而采用模块级匹配�
 无网卡来宾在原有 3 GiB 和双核 CPU 配额下单独扫描同一 MSSQL 镜像，Syft 正常退出并识别 200 个软件包。随后在同一个来宾中顺序比较默认并发和两个目录分析工作线程。两轮镜像摘要、200 个包的身份与位置摘要均一致，单元峰值分别为 2,725,777,408 和 2,022,957,056 字节，均无 OOM 事件。第二轮可能受文件缓存影响。`e7b5c794` 固定 Syft 并发为 2，保留相同的目录分析器。`57f174d7` 额外记录失败子进程的退出码、信号或超时，并限制日志只记录固定上下文与进程状态。证据为 `scan-mssql-single-image.txt` 和 `scan-mssql-resource-comparison.txt`。
 
 全量浏览器第一轮重试收到 OIDC 准备接口 409。改为先确认 Authentik 页面和 BFF 授权挑战可用后，真实管理员登录完成，但首次扫描提交收到 HTTP 503。下一轮等待 11 个容器和 Host Agent 就绪，并通过原页面以相同幂等键重试暂时不可用的提交。完整扫描、报告下载与落库审计仍待验收。
+
+无桌面来宾加载 `6381e569` 维护宿主与 `e7b5c794` 扫描器后，真实 Authentik 登录建立了 BFF 管理员会话。浏览器两次扫描提交分别在 581 和 60 毫秒获得 202。第一个任务从 `ScanningRelease` 经 `CancellationRequested` 到 `Canceled`，第二个经 `DispatchingToAgent` 进入 `ScanningRelease`，报告下载和审计待扫描完成后验证。证据见 `oidc-authorize-bounded-scan-progress.txt`。
