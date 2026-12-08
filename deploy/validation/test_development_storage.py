@@ -285,6 +285,20 @@ class DevelopmentStorageTests(unittest.TestCase):
         self.assertEqual(errno.EBADF, closed.exception.errno)
         self.assertEqual(original, sorted((item.name, item.stat().st_mtime_ns) for item in self.root.iterdir()))
 
+    def test_read_only_sandbox_attests_quota_without_a_writable_namespace(self):
+        self.enable_quota()
+        expected = self.engine.allocate(self.request)
+        reader = storage.WorkspaceStorage(files, sandboxed=True, quota=self.quota, read_only=True)
+        with self.assertRaisesRegex(files.Rejected, 'WRITABLE_MOUNT'), reader.attested_payload(self.request):
+            self.fail('Resource reader accepted a writable workspace mount')
+        with (patch.object(storage.os, 'fstatvfs', return_value=SimpleNamespace(f_flag=os.ST_RDONLY)),
+              patch.object(self.quota, 'attach', side_effect=AssertionError('read-only attestation wrote quota'))):
+            with reader.attested_payload(self.request) as (fd, proof):
+                self.assertEqual(expected, proof)
+                self.assertEqual(os.fstat(fd).st_ino, expected['payloadInode'])
+            with self.assertRaisesRegex(files.Rejected, 'READ_ONLY'), self.engine.attested_payload(self.request):
+                self.fail('The write-capable storage path accepted a read-only workspace mount')
+
     def test_attest_never_publishes_pending_or_repairs_drift(self):
         self.enable_quota()
         self.quota.interrupt = True

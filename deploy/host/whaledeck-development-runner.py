@@ -1434,7 +1434,8 @@ def main():
         raw = sys.stdin.buffer.read(limit + 1)
         if not 0 < len(raw) <= limit:
             refuse('REQUEST_INVALID')
-        driver = storage.WorkspaceStorage(files, quota=quota, sandboxed=mode.startswith('service-'))
+        driver = storage.WorkspaceStorage(files, quota=quota, sandboxed=mode.startswith('service-'),
+                                          read_only=mode == 'service-resources')
         request = rootfs.decode(raw)
         ide = load('whaledeck-development-runner-ide.py') if request.get('runtime') == 'code-server' else None
         if mode in ('service-readtest', 'service-retiretest'):

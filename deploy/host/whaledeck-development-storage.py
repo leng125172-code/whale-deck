@@ -31,10 +31,11 @@ DIGEST = r'[a-f0-9]{64}'
 
 
 class WorkspaceStorage:
-    def __init__(self, files, *, sandboxed=False, quota=None):
+    def __init__(self, files, *, sandboxed=False, quota=None, read_only=False):
         self.files = files
         self.sandboxed = sandboxed
         self.quota = quota
+        self.read_only = read_only
 
     def reject(self, reason):
         raise self.files.Rejected('WORKSPACE_STORAGE_' + reason)
@@ -283,8 +284,8 @@ class WorkspaceStorage:
     def namespace(self, root_id, config):
         mount = Path(config['mountPoint'])
         with self.absolute(mount) as mounted, contextlib.ExitStack() as opened:
-            scoped_bind = self.sandboxed and mount != BASE
-            identity = self.attest_mount(mounted, config, writable=not scoped_bind)
+            scoped_bind = self.sandboxed and not self.read_only and mount != BASE
+            identity = self.attest_mount(mounted, config, writable=not scoped_bind and not self.read_only)
             parent = mounted
             relative = (BASE / root_id).relative_to(mount)
             if self.sandboxed and mount == BASE:
@@ -308,6 +309,8 @@ class WorkspaceStorage:
             self.directory(parent, private=True)
             if self.mount_id(parent) != identity:
                 self.reject('MOUNT_MISMATCH')
+            if self.read_only and not os.fstatvfs(parent).f_flag & os.ST_RDONLY:
+                self.reject('WRITABLE_MOUNT')
             yield parent
 
     def recheck(self, parent, root_id, config):

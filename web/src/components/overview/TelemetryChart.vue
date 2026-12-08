@@ -94,6 +94,12 @@ function linePath(values: Array<number | null>) {
   return telemetrySegments(values).map(segmentPath).join(' ')
 }
 
+function isolatedPoints(values: Array<number | null>) {
+  return telemetrySegments(values)
+    .filter((segment) => segment.length === 1)
+    .map(([sample]) => ({ index: sample!.index, ...point(sample!.value, sample!.index) }))
+}
+
 function areaPath(values: Array<number | null>) {
   return telemetrySegments(values)
     .map((segment) => {
@@ -160,6 +166,17 @@ function formatElapsed(ms: number) {
         fill="none"
         :stroke="item.color"
       />
+      <g v-for="item in series" :key="`${item.name}-points`">
+        <circle
+          v-for="sample in isolatedPoints(item.values)"
+          :key="sample.index"
+          class="telemetry-chart__point"
+          :cx="sample.x"
+          :cy="sample.y"
+          r="3"
+          :fill="item.color"
+        />
+      </g>
     </svg>
     <div class="telemetry-chart__axis" aria-hidden="true">
       <span>{{ axis[0] }}</span

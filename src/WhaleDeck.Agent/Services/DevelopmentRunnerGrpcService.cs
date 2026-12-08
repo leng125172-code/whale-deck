@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Grpc.Core;
@@ -29,10 +30,15 @@ public sealed class DevelopmentRunnerGrpcService(BoundedProcessRunner processes)
             throw Error(StatusCode.ResourceExhausted, "WORKSPACE_RUN_RESOURCES_BUSY");
         try
         {
-            var result = await processes.RunAsync("/usr/bin/sudo", HelperArguments("resources"),
-                DevelopmentRunnerBinding.HostInput(request), TimeSpan.FromSeconds(8), "WORKSPACE_RUN_HELPER_UNAVAILABLE",
-                context.CancellationToken, acceptedExitCodes: HelperExitCodes);
-            return result.ExitCode == 0 ? ParseLiveResources(request, result.StandardOutput) : throw Rejected(result.StandardError);
+            var input = Encoding.UTF8.GetBytes(DevelopmentRunnerBinding.HostInput(request));
+            var result = await BoundedProcessRunner.RunWithInputAsync("/usr/bin/sudo", HelperArguments("resources"),
+                async stream => await stream.WriteAsync(input, context.CancellationToken), TimeSpan.FromSeconds(8),
+                context.CancellationToken);
+            if (result.ExitCode == 0) return ParseLiveResources(request, result.StandardOutput);
+            var rejected = Rejected(result.StandardError);
+            if (rejected.Status.Detail is "WORKSPACE_RUN_BUSY" or "WORKSPACE_STORAGE_BUSY")
+                throw Error(StatusCode.ResourceExhausted, "WORKSPACE_RUN_RESOURCES_BUSY");
+            throw rejected;
         }
         catch (OperationCanceledException) { throw Error(StatusCode.DeadlineExceeded, "WORKSPACE_RUN_HELPER_TIMEOUT"); }
         catch (Exception error) when (error is IOException or InvalidOperationException or Win32Exception)
