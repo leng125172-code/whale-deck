@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { installContainerOwnershipFixture } from './fixtures/container-ownerships.mjs'
+import { checkTextContrast } from './text-contrast'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174', launchOptions: { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH, ignoreDefaultArgs: ['--hide-scrollbars'] } })
 const modal = (page: Page) => page.getByRole('dialog', { name: '修改容器文件或目录所有者', exact: true })
@@ -37,15 +38,41 @@ async function fit(page: Page) {
   const cancel = await modal(page).getByRole('button', { name: '请求取消所有者修改', exact: true }).boundingBox()
   expect(cancel).not.toBeNull(); expect(cancel!.y + cancel!.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight))
 }
-for (const width of [320, 1045, 1440]) for (const colorScheme of ['light', 'dark'] as const) for (const directory of [false, true]) {
+async function expectOwnershipDiff(page: Page, oldUid: string, oldGid: string, uid: string, gid: string) {
+  const table = modal(page).getByRole('table', { name: '原所有者与目标所有者' })
+  await expect(table.getByRole('row', { name: /^用户 UID/ }).getByRole('cell')).toHaveText([oldUid, uid])
+  await expect(table.getByRole('row', { name: /^用户组 GID/ }).getByRole('cell')).toHaveText([oldGid, gid])
+}
+for (const width of [320, 1045, 1440, 1920]) for (const colorScheme of ['light', 'dark'] as const) for (const directory of [false, true]) {
   test(`${width} ${colorScheme} ${directory ? 'directory' : 'file'}: explicit plan and one execution`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 }); await page.emulateMedia({ colorScheme })
     const control = await installContainerOwnershipFixture(page)
     await prepare(page, control, directory)
     expect(writes(control, '')).toHaveLength(1); expect(writes(control, '/confirm')).toHaveLength(0)
-    await expect(modal(page)).toContainText('原UID/GID 1000:1001 → 2200:3200')
+    await expectOwnershipDiff(page, '1000', '1001', '2200', '3200')
+    const summary = modal(page).getByRole('region', { name: '所有者变更摘要' })
+    await expect(modal(page).getByLabel('目标UID', { exact: true })).toHaveCount(0)
+    await checkTextContrast(summary, [
+      '[role="status"]',
+      'thead th',
+      'tbody th',
+      'tbody td',
+      '.el-alert__title',
+      'details summary',
+    ])
     await fit(page)
     await page.screenshot({ path: `../deploy/artifacts/ui-candidates/recursive-permission-regressions/container-ownership-${width}-${colorScheme}-${directory ? 'directory' : 'file'}.png` })
+    const details = summary.locator('details')
+    const disclosure = details.locator('summary')
+    await expect(details).not.toHaveAttribute('open')
+    await disclosure.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await expect(details.getByText(control.id, { exact: true })).toBeVisible()
+    await expect(details).toContainText('5100:5101')
+    await disclosure.press('Space')
+    await expect(details).not.toHaveAttribute('open')
+    expect(writes(control, '')).toHaveLength(1)
+    expect(writes(control, '/confirm')).toHaveLength(0)
     await modal(page).getByRole('button', { name: '确认所有者修改', exact: true }).click()
     await expect(modal(page).getByText('等待所有者修改', { exact: true })).toBeVisible()
     await modal(page).getByRole('button', { name: '查询原所有者修改任务', exact: true }).click()
@@ -148,6 +175,26 @@ test('ordinary user never sends a ownership or recovery request', async ({ page 
   const control = await installContainerOwnershipFixture(page, { administrator: false }); await page.goto('/containers')
   await expect(page.getByRole('button', { name: /所有者修改 / })).toHaveCount(0); expect(control.state.writes).toHaveLength(0); expect(control.state.reads).toHaveLength(0)
 })
+test('the ownership summary keeps unknown results and the recovery link visible', async ({ page }) => {
+  const control = await installContainerOwnershipFixture(page, { unknown: true })
+  const region = await files(page)
+  await region.getByRole('button', { name: '所有者 资料', exact: true }).click()
+  await inputOwners(page)
+  await modal(page).getByRole('button', { name: '生成所有者修改预检', exact: true }).click()
+  await expectOwnershipDiff(page, '待核对', '待核对', '2200', '3200')
+  await modal(page).getByRole('button', { name: '查询原所有者修改任务', exact: true }).click()
+  await modal(page).getByRole('button', { name: '确认所有者修改', exact: true }).click()
+  await modal(page).getByRole('button', { name: '查询原所有者修改任务', exact: true }).click()
+  const summary = modal(page).getByRole('region', { name: '所有者变更摘要' })
+  await expect(summary.getByRole('status')).toHaveText('结果未知，保护已保留')
+  await expect(summary.getByText(/所有者变更：尚未确认/)).toBeVisible()
+  await expect(summary.getByText(/可能存在，尚未验证/)).toBeVisible()
+  await expect(summary.getByRole('link', { name: '前往所有者修改异常处置' })).toBeVisible()
+  await expect(summary.locator('details')).not.toHaveAttribute('open')
+  await expect(modal(page).getByRole('button', { name: '确认所有者修改', exact: true })).toHaveCount(0)
+  expect(writes(control, '/confirm')).toHaveLength(1)
+  expect(writes(control, '/cancel')).toHaveLength(0)
+})
 for (const height of [600, 800]) for (const colorScheme of ['light', 'dark'] as const) for (const lost of [false, true]) test(`current administrator Unknown disposition keeps metadata uncertainty; height=${height} theme=${colorScheme} lost=${lost}`, async ({ page }) => {
   await page.setViewportSize({ width: 320, height }); await page.emulateMedia({ colorScheme })
   const control = await installContainerOwnershipFixture(page, { filePage: true, loseAck: lost })
@@ -227,13 +274,17 @@ test('recovery list failure cannot be presented as no pending tasks', async ({ p
 
 for (const [uid, gid] of [['0','0'], ['4294967294','4294967294'], ['1000','1001']]) {
   test(`explicit ${uid}:${gid} stays distinct from executor identity`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
     const control = await installContainerOwnershipFixture(page), region = await files(page)
     await region.getByRole('button', { name: '所有者 资料', exact: true }).click()
     await inputOwners(page, uid, gid)
     await modal(page).getByRole('button', { name: '生成所有者修改预检', exact: true }).click()
     await modal(page).getByRole('button', { name: '查询原所有者修改任务', exact: true }).click()
-    await expect(modal(page)).toContainText(`原UID/GID 1000:1001 → ${uid}:${gid}`)
-    await expect(modal(page)).toContainText('5100:5101')
+    await expectOwnershipDiff(page, '1000', '1001', uid, gid)
+    await fit(page)
+    const details = modal(page).locator('details')
+    await details.locator('summary').click()
+    await expect(details.getByText(/5100:5101/)).toBeVisible()
     if (uid === '1000') await expect(modal(page)).toContainText('属主相同，仅核实')
     const body = writes(control, '')[0].body
     expect(body.uid).toBe(Number(uid)); expect(body.gid).toBe(Number(gid))

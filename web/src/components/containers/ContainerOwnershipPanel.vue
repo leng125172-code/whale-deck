@@ -402,7 +402,7 @@ defineExpose({ open })
   >
     <p v-if="command" class="container-ownership__path">对象：/{{ command.location.path }}</p>
     <p v-else>原任务对象待核实，仅可查询原登记。</p>
-    <el-form label-position="top" @submit.prevent="prepare()">
+    <el-form v-if="!hint" label-position="top" @submit.prevent="prepare()">
       <el-form-item label="目标用户 UID（十进制，0有效）">
         <el-input
           v-model="uid"
@@ -410,7 +410,7 @@ defineExpose({ open })
           inputmode="numeric"
           maxlength="10"
           placeholder="必须明确输入UID"
-          :disabled="busy || !!hint"
+          :disabled="busy"
         />
       </el-form-item>
       <el-form-item label="目标用户组 GID（十进制，0有效）">
@@ -420,38 +420,45 @@ defineExpose({ open })
           inputmode="numeric"
           maxlength="10"
           placeholder="必须明确输入GID"
-          :disabled="busy || !!hint"
+          :disabled="busy"
         />
       </el-form-item>
     </el-form>
     <el-alert
-      v-if="!intent"
+      v-if="!hint"
       title="目标UID/GID必须明确填写，原属主以预检为准。确认后先保留HDD元数据，再仅修改当前对象所有者；不递归、不修改模式或ACL。"
       type="info"
       :closable="false"
     />
-    <div v-if="intent" class="container-ownership__summary">
-      <strong role="status">{{ ownershipState(intent.state) }}</strong>
-      <p v-if="intent.kind">
-        {{ intent.kind === 'Directory' ? '目录' : '文件' }} · 原UID/GID {{ intent.originalUid }}:{{
-          intent.originalGid
-        }}
-        → {{ intent.command.uid }}:{{ intent.command.gid }}
-        <span v-if="intent.noChange">（属主相同，仅核实）</span>
-      </p>
-      <p v-if="intent.kind">
-        容器执行身份（内核FSUID/FSGID）：{{ intent.executorUid }}:{{
-          intent.executorGid
-        }}，不作为原文件属主。
-      </p>
+    <section v-if="intent" class="container-ownership__summary" aria-label="所有者变更摘要">
+      <header class="container-ownership__summary-header">
+        <strong role="status">{{ ownershipState(intent.state) }}</strong>
+        <span v-if="intent.kind">{{ intent.kind === 'Directory' ? '目录' : '文件' }}</span>
+      </header>
+      <table class="container-ownership__diff" aria-label="原所有者与目标所有者">
+        <thead>
+          <tr>
+            <th scope="col">字段</th>
+            <th scope="col">原值</th>
+            <th scope="col">目标值</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">用户 UID</th>
+            <td>{{ intent.originalUid ?? '待核对' }}</td>
+            <td>{{ intent.command.uid }}</td>
+          </tr>
+          <tr>
+            <th scope="row">用户组 GID</th>
+            <td>{{ intent.originalGid ?? '待核对' }}</td>
+            <td>{{ intent.command.gid }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="intent.noChange">属主相同，仅核实</p>
       <p v-if="intent.readyExpiresAtUtc">
         计划到期：{{ new Date(intent.readyExpiresAtUtc).toLocaleString() }}
-      </p>
-      <p>
-        预检任务：<code>{{ intent.planningJobId }}</code>
-      </p>
-      <p v-if="intent.executionJobId">
-        执行任务：<code>{{ intent.executionJobId }}</code>
       </p>
       <el-alert
         v-if="intent.confirmation"
@@ -487,18 +494,34 @@ defineExpose({ open })
         }}。 元数据留存不包含文件内容。
       </p>
       <p v-if="intent.resultCode">
-        <el-tooltip :content="intent.resultCode"
-          ><span>{{
-            ownershipResult(
-              intent.state === 'Expired' || (intent.state === 'Ready' && expired)
-                ? 'CONTAINER_OWNERSHIP_PLAN_EXPIRED'
-                : intent.resultCode,
-            )
-          }}</span></el-tooltip
-        >
+        {{
+          ownershipResult(
+            intent.state === 'Expired' || (intent.state === 'Ready' && expired)
+              ? 'CONTAINER_OWNERSHIP_PLAN_EXPIRED'
+              : intent.resultCode,
+          )
+        }}
       </p>
       <RouterLink v-if="intent.state === 'Unknown'" to="/files">前往所有者修改异常处置</RouterLink>
-    </div>
+      <details :key="intent.id" class="container-ownership__details">
+        <summary>预检及任务详情</summary>
+        <p v-if="intent.kind">
+          容器执行身份（内核FSUID/FSGID）：{{ intent.executorUid }}:{{
+            intent.executorGid
+          }}，不作为原文件属主。
+        </p>
+        <p>
+          预检任务：<code>{{ intent.planningJobId }}</code>
+        </p>
+        <p v-if="intent.executionJobId">
+          执行任务：<code>{{ intent.executionJobId }}</code>
+        </p>
+        <p v-if="intent.resultCode">
+          结果代码：<code>{{ intent.resultCode }}</code>
+        </p>
+      </details>
+    </section>
+    <p v-if="frozen && !intent">待核对目标 UID/GID {{ frozen.uid }}:{{ frozen.gid }}</p>
     <p v-if="hint && !intent" class="container-ownership__path">
       原登记引用：<code>{{ hint.key }}</code>
     </p>
@@ -572,7 +595,49 @@ defineExpose({ open })
   font-size: 13px;
 }
 .container-ownership__summary p {
-  margin-block: 10px;
+  margin-block: 8px;
+}
+.container-ownership__summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: var(--whaledeck-soft-bg);
+}
+.container-ownership__summary-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.container-ownership__diff {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.container-ownership__diff th,
+.container-ownership__diff td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  text-align: start;
+}
+.container-ownership__diff thead,
+.container-ownership__summary-header span {
+  color: var(--el-text-color-regular);
+}
+.container-ownership__summary :deep(.el-alert--warning.is-light) {
+  color: var(--el-text-color-primary);
+}
+.container-ownership__details {
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 8px;
+}
+.container-ownership__details summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
 }
 .container-ownership__error {
   color: var(--el-color-danger);
