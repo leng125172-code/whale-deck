@@ -43,6 +43,16 @@ DevelopmentWorkspaces__Templates__team-validation__Budget__DiskMiB=4096
 
 Template entries refer to the approved runtime keys. Registration checks the version digest against the live catalog and stores the original template reference with the pinned environment and budget. Apply runtime and template policy changes through the standard platform update.
 
+For projects that need PostgreSQL during builds or tests, use Agent 1.98 or later and import the approved PostgreSQL 18 OCI image into the Runner cache. Set the image and version in the same workspace policy used by the API and Worker.
+
+```dotenv
+DevelopmentWorkspaces__Postgres__Version=18.6
+DevelopmentWorkspaces__Postgres__Image=docker.io/library/postgres@sha256:885953109528ad3dfc90362b1a6f50a78620b5315be19f187753d267e484dc5b
+DevelopmentWorkspaces__Templates__team-validation__WithPostgres=true
+```
+
+The template requires at least 500 millicores and 512 MiB of memory. Each task gets a fresh test database and the private socket path in `PGHOST`. Select this template when registering the workspace to pin the dependency version and digest.
+
 Git source imports require Agent protocol 1.70. Register each approved HTTPS repository in the [host Git registry](../../docs/qa/DEVELOPMENT_WORKSPACE_SOURCE_GIT_RPC.md). In the same API and Worker policy file, set `DevelopmentWorkspaces__GitRepositories__example__Subjects__0` to an authorized Authentik subject and add numbered entries for additional subjects. Replace `example` with the repository ID. For a private repository, set `DevelopmentWorkspaces__GitRepositories__example__CredentialRef` to the matching host registry reference. Keep the token in the host credential file. Recreate both API and Worker after changing the grant. The default empty policy grants access to zero repositories.
 
 The optional workspace IDE HTTPS Gateway uses the root-owned mode-`0600` file `/etc/whaledeck/https/gateway.env` to enable its Compose overlay during installation and platform updates. Prepare the approved panel, IDE and private preview DNS names, browser certificate, internal API certificate and API trust chain before enabling it. The [HTTPS Gateway setup](../../docs/qa/DEVELOPMENT_WORKSPACE_IDE_GATEWAY.md) lists the certificate paths, instance registration and private preview settings.
