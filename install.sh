@@ -458,6 +458,7 @@ if [[ $release_mode == true ]]; then
   # Staged files are root-private. Installed libraries must be readable by the service users.
   chmod -R u=rwX,go=rX -- "$release_directory/host/agent" "$release_directory/host/maintenance"
   "$source_dir/deploy/host/install.sh" "$release_directory/host"
+  install_release_runtimes
 else
   "$source_dir/deploy/host/publish-and-install.sh"
 fi

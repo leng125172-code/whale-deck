@@ -10,6 +10,17 @@ validate_release_storage() {
     fail "Backup storage $backup_path and runtime storage $runtime_path must use separate filesystems."
 }
 
+install_release_runtimes() {
+  local lock=$release_directory/runtimes/references.lock entries archive reference
+  [[ -e $lock ]] || return 0
+  entries=$(jq -r 'to_entries[] | [.key, .value] | @tsv' "$lock")
+  while IFS=$'\t' read -r archive reference; do
+    log "Importing bundled Runner image $reference."
+    /usr/local/libexec/whaledeck-development-images.py --reference "$reference" \
+      --archive "$release_directory/$archive"
+  done <<< "$entries"
+}
+
 stage_install_release() {
   command -v python3 >/dev/null || fail 'Python 3 is required to verify the release before installation.'
   release_work=$(mktemp -d /var/tmp/whaledeck-install.XXXXXXXX)

@@ -28,6 +28,8 @@ HOST_FILE = re.compile(r'host/(?:agent|maintenance)/(?:' + SAFE_COMPONENT + r'/)
 PACKAGE_FILE = re.compile(r'packages/' + SAFE_COMPONENT + r'\.deb\Z')
 RUNTIME_FILE = re.compile(r'runtimes/[a-z0-9]+(?:-[a-z0-9]+)*\.oci\.tar\Z')
 RELEASE_IMAGE_LOCK = 'images/dependencies.lock'
+RUNTIME_LOCK = 'runtimes/references.lock'
+RUNTIME_REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]{2,199}@sha256:[0-9a-f]{64}\Z')
 REQUIRED = frozenset((
     'repositories/whaledeck.bundle',
     'repositories/database-platform.bundle',
@@ -58,7 +60,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name == RELEASE_IMAGE_LOCK or HOST_FILE.fullmatch(name) is not None or
+            (name in REQUIRED or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK) or HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
 
@@ -90,10 +92,26 @@ def parse_manifest(data):
             raise InvalidRelease('Invalid release file metadata')
         if name == RELEASE_IMAGE_LOCK and item['bytes'] > 4096:
             raise InvalidRelease('Release database image lock exceeds the size limit')
+        if name == RUNTIME_LOCK and item['bytes'] > 16384:
+            raise InvalidRelease('Release runtime lock exceeds the size limit')
         total += item['bytes']
     if total > MAX_ARCHIVE_BYTES:
         raise InvalidRelease('Release contents exceed the size limit')
     return manifest
+
+
+def check_runtime_lock(data, archives):
+    if not archives and data is None:
+        return
+    if not archives or data is None:
+        raise InvalidRelease('Runtime archives and their reference lock must be supplied together')
+    try:
+        references = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
+    except (ValueError, UnicodeError, RecursionError, InvalidRelease) as error:
+        raise InvalidRelease('Invalid release runtime reference lock') from error
+    if (not isinstance(references, dict) or references.keys() != archives or
+            any(not isinstance(value, str) or not RUNTIME_REFERENCE.fullmatch(value) for value in references.values())):
+        raise InvalidRelease('Runtime reference lock must pin each bundled OCI archive')
 
 
 def content(archive, entry):
@@ -138,6 +156,7 @@ def check_payload(stream, staging=None, platform=None):
             with (staging / MANIFEST).open('xb') as output:
                 output.write(metadata)
         files = manifest['files']
+        runtime_lock = None
         directories = {path.as_posix() for name in files for path in PurePosixPath(name).parents if path.as_posix() != '.'}
         seen = set()
         while (entry := archive.next()) is not None:
@@ -155,6 +174,9 @@ def check_payload(stream, staging=None, platform=None):
                 if name in REPOSITORIES:
                     revision, branch = REPOSITORIES[name]
                     initial = bundle_header(data, manifest[revision], branch)
+                if name == RUNTIME_LOCK:
+                    runtime_lock = data.read()
+                    initial = runtime_lock
                 if staging is None:
                     actual = digest(data, initial)
                 else:
@@ -166,6 +188,7 @@ def check_payload(stream, staging=None, platform=None):
                     raise InvalidRelease('Release file checksum mismatch')
         if not files.keys() <= seen:
             raise InvalidRelease('Release archive is missing a declared file')
+        check_runtime_lock(runtime_lock, {name for name in files if RUNTIME_FILE.fullmatch(name)})
         end = archive.offset
     stream.seek(end)
     # The two end blocks can cross a record boundary. A writer may then

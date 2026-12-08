@@ -10,16 +10,20 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = 'runtimes/postgres.oci.tar'
+RUNTIME_LOCK = 'runtimes/references.lock'
+RUNTIME_REFERENCE = 'docker.io/library/postgres@sha256:' + 'c' * 64
 FILES = {
     name: name.encode('ascii') + b'\n'
     for name in (
         'repositories/whaledeck.bundle', 'repositories/database-platform.bundle', 'images/containers.tar',
         'host/SHA256SUMS', 'host/agent/WhaleDeck.Agent', 'host/maintenance/WhaleDeck.MaintenanceHost',
-        'host/runner/umoci', 'packages/docker-ce_1.0_amd64.deb', 'runtimes/postgres.oci.tar',
+        'host/runner/umoci', 'packages/docker-ce_1.0_amd64.deb', RUNTIME,
     )
 }
 FILES['repositories/whaledeck.bundle'] = f'# v2 git bundle\n{"a" * 40} refs/heads/master\n\nPACK'.encode('ascii')
 FILES['repositories/database-platform.bundle'] = f'# v2 git bundle\n{"b" * 40} refs/heads/main\n\nPACK'.encode('ascii')
+FILES[RUNTIME_LOCK] = json.dumps({RUNTIME: RUNTIME_REFERENCE}).encode('ascii')
 
 
 def manifest():
@@ -96,6 +100,33 @@ class ReleaseVerification(unittest.TestCase):
         changed = dict(FILES)
         changed['images/containers.tar'] = b'x' * len(changed['images/containers.tar'])
         self.assertIn('file checksum mismatch', self.cli(self.write_archive(payload=changed.items())).stderr)
+
+    def test_runtime_archives_and_lock_must_be_supplied_together(self):
+        for missing in (RUNTIME, RUNTIME_LOCK):
+            with self.subTest(missing=missing):
+                payload = dict(FILES)
+                metadata = manifest()
+                del payload[missing]
+                del metadata['files'][missing]
+                outcome = self.cli(self.write_archive(metadata, payload=payload.items()))
+                self.assertEqual(2, outcome.returncode)
+                self.assertIn('Runtime archives and their reference lock must be supplied together', outcome.stderr)
+
+    def test_runtime_lock_requires_the_exact_pinned_archive_set(self):
+        for references in (
+            {RUNTIME: 'docker.io/library/postgres:latest'},
+            {'runtimes/other.oci.tar': RUNTIME_REFERENCE},
+            {RUNTIME: RUNTIME_REFERENCE, 'runtimes/other.oci.tar': RUNTIME_REFERENCE},
+        ):
+            with self.subTest(references=references):
+                payload = dict(FILES)
+                metadata = manifest()
+                value = json.dumps(references).encode('ascii')
+                payload[RUNTIME_LOCK] = value
+                metadata['files'][RUNTIME_LOCK] = {'bytes': len(value), 'sha256': hashlib.sha256(value).hexdigest()}
+                outcome = self.cli(self.write_archive(metadata, payload=payload.items()))
+                self.assertEqual(2, outcome.returncode)
+                self.assertIn('Runtime reference lock must pin each bundled OCI archive', outcome.stderr)
 
     def test_manifest_refuses_unknown_file_destinations_and_invalid_versions(self):
         for invalid in ('../.env', '/private/local.conf', 'repositories/.gitconfig', 'host/agent/../outside'):
