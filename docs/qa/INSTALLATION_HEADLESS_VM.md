@@ -104,6 +104,8 @@
 
 `ae606b89` 与 `5b7ffaf3` 的同源发布包及独立安装器已生成，归档 732 项内容验证通过。`ae606b89` 的 GitHub CI 13 项全部通过。新建无网卡来宾已启动首装，再按同一包复验重跑、重启及 HTTPS 在线安装。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48063044248)
 
+无网卡首装读入全部 11 个锁定镜像，启动并确认 8 个数据库和身份服务容器健康。宿主安装完成后，随包 Runner 镜像导入以 `Rejected` 终止。该来宾的 Runner 缓存目录落在 virtio 根盘，未满足 PCIe NVMe 条件。直接改用 NVMe 根盘的尝试没有产生启动串口输出，已停止该验收来宾。复用先前通过的独立虚拟 PCIe NVMe 缓存盘布局，以同一归档继续两种模式，并在首装、重跑和重启各阶段核对 NVMe 挂载和固定镜像收据。`45598701` 使上述导入拒绝返回 `WORKSPACE_STORAGE_NVME_REQUIRED`，存储准入规则保持一致。首轮日志摘录为 `same-package-virtio-cache-rejection.txt`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。

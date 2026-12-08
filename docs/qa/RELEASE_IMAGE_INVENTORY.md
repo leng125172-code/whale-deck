@@ -61,3 +61,7 @@ Grype 提示部分 Go 二进制缺少函数符号，因而采用模块级匹配�
 在实际部署的 Ubuntu Server 来宾上，通过 Authentik 登录管理员会话，从镜像审计页面提交任务。第一个任务已进入 `ScanningRelease`，在网页提交取消后，Worker 依次报告 `CancellationRequested` 和 `Canceled`。第二个任务对相同归档运行后返回 `RELEASE_SCAN_EXECUTION_FAILED`。复制已关机的来宾磁盘后，读取原 systemd 任务日志，确认扫描任务因 Syft 无法完成 `database-mssql` 的清单而退出 1。该任务的报告下载和审计尚未取得通过证据。
 
 同一 MSSQL OCI 摘要曾在前面的原生组合扫描通过。继续在相同隔离条件下单独复测该镜像，并采集有界脱敏的子进程诊断。浏览器、安装组件来源与登录验收见[无桌面来宾记录](INSTALLATION_HEADLESS_VM.md#authentik-登录模板权限)。失败任务的 systemd 日志摘录位于 `deploy/artifacts/install-authentik-permission.SvxAoHuk/scan-mssql-failure.txt`。
+
+无网卡来宾在原有 3 GiB 和双核 CPU 配额下单独扫描同一 MSSQL 镜像，Syft 正常退出并识别 200 个软件包。随后在同一个来宾中顺序比较默认并发和两个目录分析工作线程。两轮镜像摘要、200 个包的身份与位置摘要均一致，单元峰值分别为 2,725,777,408 和 2,022,957,056 字节，均无 OOM 事件。第二轮可能受文件缓存影响。`e7b5c794` 固定 Syft 并发为 2，保留相同的目录分析器。`57f174d7` 额外记录失败子进程的退出码、信号或超时，并限制日志只记录固定上下文与进程状态。证据为 `scan-mssql-single-image.txt` 和 `scan-mssql-resource-comparison.txt`。
+
+全量浏览器第一轮重试收到 OIDC 准备接口 409。改为先确认 Authentik 页面和 BFF 授权挑战可用后，真实管理员登录完成，但首次扫描提交收到 HTTP 503。下一轮等待 11 个容器和 Host Agent 就绪，并通过原页面以相同幂等键重试暂时不可用的提交。完整扫描、报告下载与落库审计仍待验收。
