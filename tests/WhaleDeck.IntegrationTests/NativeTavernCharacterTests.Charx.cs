@@ -92,6 +92,28 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(dataUri, roundTrip.RootElement.GetProperty("data").GetProperty("assets")[0].GetProperty("uri").GetString());
         var fromJsonPackage = ReadCharx(await owner.GetByteArrayAsync(fromJson + "/card.charx"));
         Assert.Equal(cover, Assert.Single(fromJsonPackage, entry => entry.Key != "card.json").Value);
+
+        using (var image = PngContent(AnimatedCardFixture()))
+        using (var replaced = await owner.PutAsync(copy + "/avatar.png?expectedVersion=1", image))
+            Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        var edited = ReadCharx(await owner.GetByteArrayAsync(copy + "/card.charx"));
+        Assert.Equal(cover, edited[CoverPath]);
+        Assert.Equal(EditorNotes, edited[NotesPath]);
+        using (var metadata = JsonDocument.Parse(edited["card.json"]))
+        {
+            var icons = metadata.RootElement.GetProperty("data").GetProperty("assets").EnumerateArray();
+            var primary = Assert.Single(icons, item => item.GetProperty("name").GetString() == "main");
+            var primaryPath = primary.GetProperty("uri").GetString()!["embeded://".Length..];
+            Assert.Equal(await owner.GetByteArrayAsync(copy + "/avatar.png"), edited[primaryPath]);
+        }
+        using (var removed = await owner.DeleteAsync(copy + "/avatar.png?expectedVersion=2"))
+            Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        var withNoAvatar = ReadCharx(await owner.GetByteArrayAsync(copy + "/card.charx"));
+        Assert.Equal(cover, withNoAvatar[CoverPath]);
+        Assert.Equal(EditorNotes, withNoAvatar[NotesPath]);
+        using var withoutPrimary = JsonDocument.Parse(withNoAvatar["card.json"]);
+        Assert.DoesNotContain(withoutPrimary.RootElement.GetProperty("data").GetProperty("assets").EnumerateArray(),
+            asset => asset.GetProperty("name").GetString() == "main");
     }
 
     private static string PathFor(Guid id) => "/api/v1/tavern/characters/" + id.ToString("D");

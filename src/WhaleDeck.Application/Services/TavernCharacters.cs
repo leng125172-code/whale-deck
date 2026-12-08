@@ -30,10 +30,13 @@ public interface ITavernCharacterRepository
     Task<TavernCharacterPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token);
     Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token);
     Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token);
+    Task<byte[]?> FindAvatarAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
         DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
         DateTimeOffset now, CancellationToken token, TavernCardContent? card = null);
+    Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion, byte[]? image,
+        DateTimeOffset now, CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token);
 }
 
@@ -87,6 +90,30 @@ public sealed class TavernCharacters(
     {
         await RequireAccessAsync(actor, token);
         return await FindAsync(actor.Subject, id, token);
+    }
+
+    public async Task<byte[]?> GetAvatarAsync(TerminalActor actor, Guid id, bool still, CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        var image = await repository.FindAvatarAsync(actor.Subject, id, token);
+        return still && image is not null ? TavernPngCard.StillImage(image) : image;
+    }
+
+    public async Task<TavernCharacter> SaveAvatarAsync(TerminalActor actor, Guid id, long expectedVersion,
+        Stream? input, CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || expectedVersion < 1)
+            throw new ArgumentException("TAVERN_CHARACTER_AVATAR_INVALID");
+        if (input is null)
+            return await repository.UpdateAvatarAsync(actor, id, expectedVersion, null, clock.GetUtcNow(), token);
+
+        if ((await FindAsync(actor.Subject, id, token)).Version != expectedVersion)
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
+        var bytes = await ReadUploadAsync(input, TavernPngCard.MaximumImageBytes, token);
+        var image = TavernPngCard.ReadImage(bytes, token);
+        await RequireAccessAsync(actor, token);
+        return await repository.UpdateAvatarAsync(actor, id, expectedVersion, image, clock.GetUtcNow(), token);
     }
 
     public async Task<TavernCharacter> SaveAsync(

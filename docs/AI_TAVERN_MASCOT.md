@@ -114,6 +114,8 @@ CHARX 使用根目录的 `card.json` 和相对路径的附加文件。归档上�
 
 角色管理页也接受 Chub、RisuRealm、Pygmalion 与 AI Character Cards 的公开角色页，以及 Perchance 的角色分享链接。Chub 使用社区提供的带角色元数据的 PNG，RisuRealm 使用非商业下载入口，Pygmalion 从导出数据读取角色并从批准的头像主机获取 PNG，AI Character Cards 使用数字 ID 的 SillyTavern 下载入口。Perchance 的 gzip 数据在解压大小限制内转换为标准角色卡，保留公开开场、角色说明和头像引用。角色来源地址固定为各自的下载入口，跨来源的跳转受限。上游限流会在角色页提示，已保存版本继续可用。[SillyTavern 社区来源](https://github.com/SillyTavern/SillyTavern/blob/release/public/scripts/templates/importCharacters.html) · [AI Character Cards 角色页](https://aicharactercards.com/cards/147)
 
+角色编辑页可预览、上传和移除私有 PNG/APNG 头像，文件上限为 8 MiB。只有酒馆使用权限的角色所有者可操作头像，完整角色卡导入导出仍要求传输授权。改名保留头像，复制产生独立头像。系统启用减少动态效果时，页面使用 APNG 的默认静帧。原角色卡的内嵌主图在替换或移除后保留为附加图像，CHARX 导出使用当前头像作为主图。
+
 工作站依赖出站代理时，在部署环境中设置 `WHALEDECK_TAVERN_CARD_EGRESS_PROXY` 为 API 容器可达的受信 HTTP CONNECT 代理地址。服务向代理提交已经校验的公网 IP，并以原卡片域名校验 TLS。该配置接受无凭据的代理地址。
 
 两项原生验收在无网络 PostgreSQL 容器内应用了迁移。持久化用例涵盖跨用户拒绝、版本冲突、会话撤销、改名、复制、删除和审计脱敏。HTTP 用例接通真实 ASP.NET Core 控制器、BFF 服务端 Cookie、Origin、CSRF 与 PostgreSQL，身份目录由测试夹具提供。生产构建浏览器用例使用本地 API 夹具覆盖窄屏和桌面的编辑流程及拒绝态。

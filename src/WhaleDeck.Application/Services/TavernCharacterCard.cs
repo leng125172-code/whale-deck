@@ -20,6 +20,32 @@ public static class TavernCharacterCard
 
     public static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card) => Read(card, null);
 
+    public static string? PreserveFormerAvatar(string? sourceJson)
+    {
+        if (sourceJson is null) return null;
+        var root = JsonNode.Parse(sourceJson)!.AsObject();
+        if (root["spec"]?.GetValue<string>() != Spec3 || root["data"]?["assets"] is not JsonArray assets)
+            return sourceJson;
+        var icons = assets.OfType<JsonObject>().Where(item => item["type"]?.GetValue<string>() == "icon").ToArray();
+        var primary = icons.Where(item => item["name"]?.GetValue<string>() == "main").ToArray();
+        if (primary.Length == 0) return sourceJson;
+        var names = icons.Select(item => item["name"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var icon in primary)
+        {
+            if (icon["uri"]!.GetValue<string>() == "ccdefault:")
+            {
+                assets.Remove(icon);
+                continue;
+            }
+            string name;
+            do { name = "original-" + (++index).ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            while (!names.Add(name));
+            icon["name"] = name;
+        }
+        return root.ToJsonString(Json);
+    }
+
     internal static (TavernCharacterDraft Draft, string SourceJson, bool Version3) Read(JsonElement card, TavernCardAssets? assets)
     {
         if (card.ValueKind != JsonValueKind.Object)

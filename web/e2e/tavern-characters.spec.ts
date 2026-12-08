@@ -4,6 +4,10 @@ import type { TavernCharacter, TavernCharacterDraft } from '../src/services/tave
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 const routePath = '/ai/characters'
+const portraitPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQsUn5DwAC0AG0vqck9wAAAABJRU5ErkJggg==',
+  'base64',
+)
 
 async function fixture(page: Page, allowed = true, canTransfer = false) {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
@@ -53,6 +57,21 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         const value = { id: savedId, version, draft, updatedAtUtc: new Date().toISOString() }
         rows.set(savedId, value)
         return respond(value, version === 1 ? 201 : 200)
+      }
+      if (path.endsWith('/avatar.png')) {
+        if (!row) return respond({ status: 404 }, 404)
+        if (method === 'GET') {
+          const body = images.get(id)
+          return body
+            ? route.fulfill({ contentType: 'image/png', body })
+            : route.fulfill({ status: 204 })
+        }
+        const version = Number(url.searchParams.get('expectedVersion'))
+        if (version !== row.version) return respond({ status: 409 }, 409)
+        writes.push({ method, id, body: version })
+        if (method === 'DELETE') images.delete(id)
+        else images.set(id, request.postDataBuffer()!)
+        return save(id, version + 1, row.draft)
       }
       if (path.endsWith('/card-link')) {
         if (!canTransfer) return respond({ status: 403 }, 403)
@@ -214,6 +233,45 @@ test('a denied deep link does not read or write any characters', async ({ page }
   expect(control.writes).toEqual([])
 })
 
+test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const control = await fixture(page)
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色' }).click()
+  await page.getByLabel('名称', { exact: true }).fill('头像角色')
+  await page.getByRole('button', { name: '保存角色' }).click()
+  await page.getByLabel('人物描述', { exact: true }).fill('尚未保存的内容')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '上传头像', exact: true }).click()
+  const still = page.waitForResponse((response) =>
+    response.url().endsWith('/avatar.png?still=true'),
+  )
+  await (
+    await chooser
+  ).setFiles({
+    name: 'portrait.png',
+    mimeType: 'image/png',
+    buffer: portraitPng,
+  })
+  const response = await still
+  expect(response.status()).toBe(200)
+  expect(await response.body()).toEqual(portraitPng)
+  const portrait = page.getByRole('img', { name: '角色头像' })
+  await expect(portrait).toBeVisible()
+  await expect(portrait).toHaveJSProperty('naturalWidth', 1)
+  await expect(page.getByRole('button', { name: '下载 PNG' })).toHaveCount(0)
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('尚未保存的内容')
+  await page.getByRole('button', { name: '移除头像' }).click()
+  await expect(page.getByRole('img', { name: '角色头像' })).toHaveCount(0)
+  await page.getByRole('button', { name: '保存角色' }).click()
+  await expect(page.getByText('角色已保存。')).toBeVisible()
+  expect(control.writes.slice(1, 3).map(({ method, body }) => [method, body])).toEqual([
+    ['PUT', 1],
+    ['DELETE', 2],
+  ])
+  expect(control.rows.get(control.writes[0]!.id)?.draft.description).toBe('尚未保存的内容')
+})
+
 test('JSON import, explicit replacement and export through the canonical character route', async ({
   page,
 }) => {
@@ -271,11 +329,7 @@ test('PNG role-card upload and download use the private binary endpoints', async
   await page.goto(routePath)
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: '导入角色卡', exact: true }).click()
-  const payload = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABoijrhAAAAABJRU5ErkJggg==',
-    'base64',
-  )
-  await (await chooser).setFiles({ name: 'role.apng', mimeType: 'image/apng', buffer: payload })
+  await (await chooser).setFiles({ name: 'role.apng', mimeType: 'image/apng', buffer: portraitPng })
   await expect(page.getByLabel('名称', { exact: true })).toHaveValue('图像角色')
   expect(control.writes).toHaveLength(1)
   expect(control.writes[0]?.body).toEqual({ version: 0, contentType: 'image/png' })
@@ -283,7 +337,7 @@ test('PNG role-card upload and download use the private binary endpoints', async
   await page.getByRole('button', { name: '下载 PNG', exact: true }).click()
   const saved = await download
   expect(saved.suggestedFilename()).toBe(`tavern-character-${control.writes[0]!.id}.png`)
-  expect(await readFile(await saved.path())).toEqual(payload)
+  expect(await readFile(await saved.path())).toEqual(portraitPng)
 })
 
 test('CHARX upload and download use the archive endpoint', async ({ page }) => {

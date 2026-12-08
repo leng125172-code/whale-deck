@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElAvatar, ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
-import { tavernCardFileFormat, tavernCharacters } from '@/services/tavernCharacters'
+import {
+  tavernAvatarLimitMiB,
+  tavernCardFileFormat,
+  tavernCharacters,
+} from '@/services/tavernCharacters'
 import type {
   TavernCardFormat,
   TavernCharacter,
@@ -30,6 +34,8 @@ const fields = [
 const access = ref<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
 const canTransfer = ref(false)
 const cardInput = ref<HTMLInputElement | null>(null)
+const avatarInput = ref<HTMLInputElement | null>(null)
+const avatarUrl = ref('')
 let replaceCard = false
 const busy = ref(false)
 const error = ref('')
@@ -45,6 +51,7 @@ const pendingId = ref('')
 let controller = new AbortController()
 
 function clearSelection() {
+  showAvatar()
   selected.value = null
   draft.value = emptyDraft()
   mode.value = null
@@ -94,6 +101,11 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         reason.problem.code === 'TAVERN_CARD_EXPORT_REQUIRES_CHARX'
       ) {
         error.value = '请下载 CHARX，以保留角色卡中的全部附加文件。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CHARACTER_PNG_INVALID'
+      ) {
+        error.value = 'PNG 或 APNG 图像无效，或其尺寸超过限制。'
       } else {
         error.value =
           reason instanceof ApiError && reason.status === 409
@@ -147,19 +159,65 @@ watch(
   },
   { immediate: true },
 )
-onBeforeUnmount(() => controller.abort())
+onBeforeUnmount(() => {
+  controller.abort()
+  showAvatar()
+})
 
-function useCharacter(value: TavernCharacter) {
+function showAvatar(image?: Blob) {
+  if (avatarUrl.value) URL.revokeObjectURL(avatarUrl.value)
+  avatarUrl.value = image ? URL.createObjectURL(image) : ''
+}
+
+function readAvatar(id: string, signal: AbortSignal) {
+  return tavernCharacters.avatar(
+    id,
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    signal,
+  )
+}
+
+async function useCharacter(value: TavernCharacter, signal: AbortSignal) {
+  showAvatar()
   selected.value = value
   draft.value = { ...value.draft, alternateGreetings: [...value.draft.alternateGreetings] }
   mode.value = 'edit'
   pendingId.value = ''
+  const image = await readAvatar(value.id, signal)
+  if (!signal.aborted) showAvatar(image)
 }
 
 function loadCharacter(id: string) {
   return run(async (signal) => {
     const value = await tavernCharacters.get(id, signal)
-    if (!signal.aborted) useCharacter(value)
+    if (!signal.aborted) await useCharacter(value, signal)
+  })
+}
+
+function uploadAvatar(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (file.size > tavernAvatarLimitMiB * 1024 * 1024) {
+    error.value = `角色头像大小须在 ${tavernAvatarLimitMiB} MiB 以内。`
+    return
+  }
+  const type = file.type === 'image/apng' || /\.apng$/i.test(file.name) ? 'image/apng' : 'image/png'
+  return changeAvatar(file.slice(0, file.size, type))
+}
+
+function changeAvatar(file: Blob | null) {
+  const original = selected.value
+  if (!original || mode.value !== 'edit') return
+  return run(async (signal) => {
+    const saved = await tavernCharacters.updateAvatar(original.id, original.version, file, signal)
+    if (signal.aborted) return
+    selected.value = saved
+    const image = file ? await readAvatar(saved.id, signal) : undefined
+    if (signal.aborted) return
+    showAvatar(image)
+    notice.value = file ? '角色头像已保存。' : '角色头像已移除。'
   })
 }
 
@@ -196,7 +254,8 @@ function save() {
             signal,
           )
     if (signal.aborted) return
-    useCharacter(value)
+    await useCharacter(value, signal)
+    if (signal.aborted) return
     notice.value = '角色已保存。'
     await readList(0, search.value, signal)
   })
@@ -265,7 +324,8 @@ function uploadCard(event: Event) {
       signal,
     )
     if (signal.aborted) return
-    useCharacter(saved)
+    await useCharacter(saved, signal)
+    if (signal.aborted) return
     notice.value = '角色卡已导入。'
     await readList(0, search.value, signal)
   }, true)
@@ -318,7 +378,8 @@ function importFromLink(replace: boolean) {
         if (!signal.aborted) notice.value = ''
       })
     if (signal.aborted) return
-    useCharacter(saved)
+    await useCharacter(saved, signal)
+    if (signal.aborted) return
     notice.value = '角色卡已导入。'
     await readList(0, search.value, signal)
   }, true)
@@ -400,6 +461,25 @@ function importFromLink(replace: boolean) {
         <el-form label-position="top" :disabled="busy" @submit.prevent="save">
           <el-form-item label="名称" required>
             <el-input v-model="draft.name" aria-label="名称" maxlength="120" />
+          </el-form-item>
+          <el-form-item v-if="mode === 'edit'" label="角色头像">
+            <div class="tavern-characters__avatar">
+              <ElAvatar :size="64" :src="avatarUrl" alt="角色头像">
+                {{ selected?.draft.name.slice(0, 1) }}
+              </ElAvatar>
+              <input
+                ref="avatarInput"
+                aria-label="选择角色头像"
+                type="file"
+                accept=".png,.apng,image/png,image/apng"
+                hidden
+                @change="uploadAvatar"
+              />
+              <div class="tavern-characters__actions">
+                <el-button @click="avatarInput?.click()">上传头像</el-button>
+                <el-button v-if="avatarUrl" @click="changeAvatar(null)">移除头像</el-button>
+              </div>
+            </div>
           </el-form-item>
           <template v-if="mode !== 'copy'">
             <el-form-item v-for="field in fields" :key="field.key" :label="field.label">
@@ -525,6 +605,12 @@ function importFromLink(replace: boolean) {
 }
 .tavern-characters__actions .el-button + .el-button {
   margin-left: 0;
+}
+.tavern-characters__avatar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 .tavern-characters__greetings {
   min-width: 0;

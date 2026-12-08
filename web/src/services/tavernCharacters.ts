@@ -31,6 +31,8 @@ export interface TavernCharacterPage {
 
 const endpoint = 'tavern/characters'
 export const tavernCharacterPath = '/ai/characters'
+export const tavernAvatarLimitMiB = 8
+const avatarPath = '/avatar.png'
 export type TavernCardFormat = 'json' | 'png' | 'charx'
 
 const formats = {
@@ -55,6 +57,19 @@ export const tavernCharacters = {
     ),
   get: (id: string, signal: AbortSignal) =>
     apiRequest<TavernCharacter>(endpoint + '/' + id, { signal }),
+  avatar: (id: string, still: boolean, signal: AbortSignal) =>
+    apiRequest<Blob | undefined>(
+      endpoint + '/' + id + avatarPath + '?still=' + still,
+      { signal },
+      (response) => response.blob(),
+    ),
+  updateAvatar: (id: string, expectedVersion: number, file: Blob | null, signal: AbortSignal) =>
+    apiRequest<TavernCharacter>(
+      endpoint + '/' + id + avatarPath + '?expectedVersion=' + expectedVersion,
+      file
+        ? { method: 'PUT', headers: { 'Content-Type': file.type }, body: file, signal }
+        : { method: 'DELETE', signal },
+    ),
   save: (id: string, expectedVersion: number, draft: TavernCharacterDraft, signal: AbortSignal) =>
     apiRequest<TavernCharacter>(endpoint + '/' + id, {
       method: 'PUT',

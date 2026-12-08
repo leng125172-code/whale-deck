@@ -26,6 +26,14 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     public async Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token) =>
         (await Visible(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token))?.View();
 
+    public async Task<byte[]?> FindAvatarAsync(string owner, Guid id, CancellationToken token)
+    {
+        var avatar = await Visible(owner).AsNoTracking().Where(row => row.Id == id)
+            .Select(row => new { Bytes = row.CardImage == null ? null : row.CardImage.Bytes }).SingleOrDefaultAsync(token)
+            ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
+        return avatar.Bytes;
+    }
+
     public async Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token)
     {
         IQueryable<TavernCharacterRecord> query = Visible(owner).AsNoTracking().Include(row => row.CardAssets);
@@ -47,6 +55,25 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_characters" })
         {
             throw new InvalidOperationException("TAVERN_CHARACTER_ID_ALREADY_USED", error);
+        }
+        return row.View();
+    }
+
+    public async Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion,
+        byte[]? image, DateTimeOffset now, CancellationToken token)
+    {
+        var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: true, includeAssets: false, token);
+        if (image is null && row.CardImage is null) return row.View();
+        row.SourceCardJson = TavernCharacterCard.PreserveFormerAvatar(row.SourceCardJson);
+        SetImage(row, image);
+        row.UpdatedAtUtc = now;
+        row.Version = checked(row.Version + 1);
+        Audit(actor, id, image is null ? "tavern.character.remove-avatar" : "tavern.character.set-avatar", now);
+        try { await db.SaveChangesAsync(token); }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_character_images" })
+        {
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED", error);
         }
         return row.View();
     }
@@ -101,15 +128,7 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     private void SetCard(TavernCharacterRecord row, TavernCardContent card)
     {
         row.SourceCardJson = card.SourceJson;
-        if (card.ReplaceImage)
-        {
-            if (card.Image is null)
-            {
-                if (row.CardImage is not null) db.Remove(row.CardImage);
-            }
-            else if (row.CardImage is { } image) image.Bytes = card.Image;
-            else row.CardImage = new() { OwnerSubject = row.OwnerSubject, CharacterId = row.Id, Bytes = card.Image };
-        }
+        if (card.ReplaceImage) SetImage(row, card.Image);
 
         if (card.AssetArchive is null)
         {
@@ -117,6 +136,16 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
         }
         else if (row.CardAssets is { } assets) assets.Archive = card.AssetArchive;
         else row.CardAssets = new() { OwnerSubject = row.OwnerSubject, CharacterId = row.Id, Archive = card.AssetArchive };
+    }
+
+    private void SetImage(TavernCharacterRecord row, byte[]? bytes)
+    {
+        if (bytes is null)
+        {
+            if (row.CardImage is not null) db.Remove(row.CardImage);
+        }
+        else if (row.CardImage is { } image) image.Bytes = bytes;
+        else row.CardImage = new() { OwnerSubject = row.OwnerSubject, CharacterId = row.Id, Bytes = bytes };
     }
 
     private void Audit(TerminalActor actor, Guid id, string action, DateTimeOffset now) =>

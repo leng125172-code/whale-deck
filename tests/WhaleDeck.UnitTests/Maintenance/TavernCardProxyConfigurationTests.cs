@@ -24,12 +24,14 @@ public sealed class TavernCardProxyConfigurationTests
             await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted);
             return new ReceivedCard(context.Request.ContentLength, context.Request.Host.ToString());
         });
+        upstream.MapDelete("/{**path}", () => Results.Ok());
         await upstream.StartAsync();
         var routes = TavernCardProxyConfiguration.CreateRoutes();
         Assert.Equal(TavernCharacterCard.MaximumBytes, routes[0].MaxRequestBodySize);
         Assert.Equal(TavernPngCard.MaximumBytes, routes[1].MaxRequestBodySize);
         Assert.Equal(8192, routes[2].MaxRequestBodySize);
         Assert.Equal(TavernCharxCard.MaximumBytes, routes[3].MaxRequestBodySize);
+        Assert.Equal(TavernPngCard.MaximumImageBytes, routes[4].MaxRequestBodySize);
         var cluster = TavernCardProxyConfiguration.CreateCluster() with
         {
             Destinations = new Dictionary<string, DestinationConfig> { ["owned"] = new() { Address = Assert.Single(upstream.Urls) } }
@@ -68,6 +70,19 @@ public sealed class TavernCardProxyConfigurationTests
         using var archive = new ByteArrayContent(new byte[TavernPngCard.MaximumBytes + 1]);
         using var charx = await client.PutAsync(path + ".charx", archive);
         Assert.Equal(HttpStatusCode.OK, charx.StatusCode);
+        const string avatar = "/api/v1/tavern/characters/aa0a8865-343e-49bd-b01a-72680131bf39/avatar.png";
+        using var avatarBody = new ByteArrayContent(bytes);
+        using var uploaded = await client.PutAsync(avatar, avatarBody);
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        using var deleted = await client.DeleteAsync(avatar);
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        using var oversized = new HttpRequestMessage(HttpMethod.Put, avatar)
+        {
+            Content = new ByteArrayContent(new byte[TavernPngCard.MaximumImageBytes + 1])
+        };
+        oversized.Headers.ExpectContinue = true;
+        using var oversizedAvatar = await client.SendAsync(oversized);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversizedAvatar.StatusCode);
     }
 
     private static WebApplicationBuilder Builder()

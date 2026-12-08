@@ -162,7 +162,7 @@ internal sealed class TavernCardAssets
                 icon["uri"] = Embedded + AddGenerated("icon", "png", cover);
                 icon["ext"] = "png";
             }
-            if (icons.Length == 0)
+            if (!icons.Any(icon => Field(icon, "name") == "main"))
                 assets.Add(new JsonObject
                 {
                     ["type"] = "icon", ["uri"] = Embedded + AddGenerated("icon", "png", cover), ["name"] = "main", ["ext"] = "png"

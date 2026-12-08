@@ -11,6 +11,74 @@ namespace WhaleDeck.IntegrationTests;
 
 public sealed partial class NativeTavernCharacterTests
 {
+    private static async Task VerifyAvatar(HttpClient owner, HttpClient editor, HttpClient anonymous,
+        HttpClient denied, Directory directory)
+    {
+        var path = PathFor(Guid.NewGuid());
+        var avatar = path + "/avatar.png";
+        using (var missing = await anonymous.GetAsync(avatar))
+            Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
+        using (var missing = await denied.GetAsync(avatar))
+            Assert.Equal(HttpStatusCode.Forbidden, missing.StatusCode);
+        var origin = editor.BaseAddress!.GetLeftPart(UriPartial.Authority);
+        editor.DefaultRequestHeaders.Add("Origin", origin);
+        var csrf = Assert.IsType<CsrfToken>(await editor.GetFromJsonAsync<CsrfToken>("/test/csrf"));
+        editor.DefaultRequestHeaders.Add(CsrfHeader, csrf.Token);
+        using (var created = await editor.PutAsJsonAsync(path,
+            new SaveTavernCharacter(0, new("头像所有者", "保存的描述", null, null, "你好", [], null))))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using (var empty = await editor.GetAsync(avatar))
+            Assert.Equal(HttpStatusCode.NoContent, empty.StatusCode);
+
+        using (var put = PngContent(AnimatedCardFixture()))
+        using (var saved = await editor.PutAsync(avatar + "?expectedVersion=1", put))
+        {
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            var character = Assert.IsType<TavernCharacter>(await saved.Content.ReadFromJsonAsync<TavernCharacter>());
+            Assert.Equal(2, character.Version);
+            Assert.Equal("保存的描述", character.Draft.Description);
+        }
+        using (var image = await editor.GetAsync(avatar))
+        {
+            Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+            Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+            Assert.True(image.Headers.CacheControl?.NoStore);
+            var chunks = PngChunks(await image.Content.ReadAsByteArrayAsync());
+            Assert.Equal(["IHDR", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "IEND"], chunks.Select(chunk => chunk.Type));
+        }
+        var still = PngChunks(await editor.GetByteArrayAsync(avatar + "?still=true"));
+        Assert.Equal(["IHDR", "IDAT", "IEND"], still.Select(chunk => chunk.Type));
+        Assert.Equal<byte>([0, 30, 0, 0, 255], Inflate(still[1].Payload));
+        using (var outside = await owner.GetAsync(avatar))
+            Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        using (var outside = await owner.DeleteAsync(avatar + "?expectedVersion=2"))
+            Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        using (var damaged = PngContent(AnimatedCardFixture(shortFrame: true)))
+        using (var rejected = await editor.PutAsync(avatar + "?expectedVersion=2", damaged))
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        using (var stale = await editor.DeleteAsync(avatar + "?expectedVersion=1"))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using (var withoutTransfer = await editor.GetAsync(path + "/card.png"))
+            Assert.Equal(HttpStatusCode.Forbidden, withoutTransfer.StatusCode);
+        var draft = (await editor.GetFromJsonAsync<TavernCharacter>(path))!.Draft;
+        using (var renamed = await editor.PutAsJsonAsync(path, new SaveTavernCharacter(2, draft with { Name = "改名后" })))
+            Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        var copy = Guid.NewGuid();
+        using (var copied = await editor.PostAsJsonAsync(path + "/copies", new CopyTavernCharacter(copy, 3, "头像副本")))
+            Assert.Equal(HttpStatusCode.Created, copied.StatusCode);
+        var originalImage = await editor.GetByteArrayAsync(avatar);
+        Assert.Equal(originalImage, await editor.GetByteArrayAsync(PathFor(copy) + "/avatar.png"));
+        using (var removed = await editor.DeleteAsync(avatar + "?expectedVersion=3"))
+            Assert.Equal(4, (await removed.Content.ReadFromJsonAsync<TavernCharacter>())!.Version);
+        using (var empty = await editor.GetAsync(avatar))
+            Assert.Equal(HttpStatusCode.NoContent, empty.StatusCode);
+        Assert.Equal(originalImage, await editor.GetByteArrayAsync(PathFor(copy) + "/avatar.png"));
+        directory.RevokedSubject = "tavern-http-other";
+        using (var revoked = await editor.GetAsync(PathFor(copy) + "/avatar.png"))
+            Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        directory.RevokedSubject = null;
+    }
+
     private static async Task VerifyPngRoundTrip(HttpClient owner, HttpClient withoutTransfer, HttpClient transferPeer)
     {
         var id = Guid.NewGuid();

@@ -7,7 +7,7 @@ namespace WhaleDeck.Application.Services;
 public static class TavernPngCard
 {
     public const int MaximumBytes = 12 * 1024 * 1024;
-    private const int MaximumImageBytes = 8 * 1024 * 1024;
+    public const int MaximumImageBytes = 8 * 1024 * 1024;
     private const int MaximumRasterBytes = 64 * 1024 * 1024;
     private const int MaximumFrames = 120;
     private const int MaximumChunks = 8192;
@@ -29,6 +29,26 @@ public static class TavernPngCard
         Read(bytes, readCard: true, token);
 
     internal static byte[] ReadImage(ReadOnlySpan<byte> bytes, CancellationToken token) => Read(bytes, readCard: false, token).Image;
+
+    // Input is the canonical, validated image created by Reader.FinishImage.
+    internal static byte[] StillImage(byte[] bytes)
+    {
+        MemoryStream? filtered = null;
+        for (var offset = Signature.Length; offset < bytes.Length;)
+        {
+            var chunk = bytes.AsSpan(offset, (int)Number(bytes.AsSpan(offset)) + 12);
+            var type = chunk.Slice(4, 4);
+            if (type.SequenceEqual("acTL"u8))
+            {
+                filtered = new MemoryStream();
+                filtered.Write(bytes.AsSpan(0, offset));
+            }
+            else if (!type.SequenceEqual("fcTL"u8) && !type.SequenceEqual("fdAT"u8))
+                filtered?.Write(chunk);
+            offset += chunk.Length;
+        }
+        using (filtered) return filtered?.ToArray() ?? bytes;
+    }
 
     private static (byte[] Metadata, byte[] Image, bool UsesV3Keyword, TavernCardAssets Assets) Read(
         ReadOnlySpan<byte> bytes, bool readCard, CancellationToken token)

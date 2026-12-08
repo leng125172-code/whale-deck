@@ -24,6 +24,21 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     public async Task<TavernCharacter> Get(Guid id, CancellationToken token) =>
         await characters.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
 
+    [HttpGet("{id:guid}/avatar.png")]
+    public async Task<IActionResult> ReadAvatar(Guid id, [FromQuery] bool still, CancellationToken token)
+    {
+        var image = await characters.GetAvatarAsync((await identity.ReadAsync(HttpContext)).Actor, id, still, token);
+        return image is null ? NoContent() : File(image, "image/png");
+    }
+
+    [HttpPut("{id:guid}/avatar.png"), Consumes("image/png", "image/apng"), RequestSizeLimit(TavernPngCard.MaximumImageBytes)]
+    public async Task<TavernCharacter> UploadAvatar(Guid id, [FromQuery] long expectedVersion, CancellationToken token) =>
+        await characters.SaveAvatarAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, Request.Body, token);
+
+    [HttpDelete("{id:guid}/avatar.png")]
+    public async Task<TavernCharacter> RemoveAvatar(Guid id, [FromQuery] long expectedVersion, CancellationToken token) =>
+        await characters.SaveAvatarAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, null, token);
+
     [HttpPut("{id:guid}/card"), Consumes("application/json"), RequestSizeLimit(TavernCharacterCard.MaximumBytes)]
     public async Task<ActionResult<TavernCharacter>> Import(
         Guid id, [FromQuery] long expectedVersion, [FromBody] JsonElement card, CancellationToken token)
