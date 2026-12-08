@@ -429,7 +429,18 @@ if [[ ! -r $source_dir/.env ]]; then
     [[ ! -L ${provisioned_environment%/*} && ! -L $provisioned_environment ]] ||
       fail 'Authenticator provisioning state must use root-owned files.'
     install -d -o root -g root -m 0700 "${provisioned_environment%/*}"
-    "$source_dir/deploy/install/provision-authentik.sh" --defer-presentation "$provisioned_environment"
+    provision_options=(--defer-presentation)
+    if [[ $release_mode == true && -f $authentik_state_dir/initial-authentik-password ]]; then
+      provision_options+=(--bootstrap-oidc-defaults)
+    fi
+    for attempt in 1 2 3; do
+      if timeout 120 "$source_dir/deploy/install/provision-authentik.sh" "${provision_options[@]}" "$provisioned_environment"; then
+        break
+      fi
+      (( attempt < 3 )) || fail 'Authentik provisioning did not complete after three attempts. Rerun the same release to resume.'
+      log "Authentik provisioning attempt $attempt failed. Retrying in 8 seconds."
+      sleep 8
+    done
     set -a
     # shellcheck disable=SC1090
     source "$provisioned_environment"

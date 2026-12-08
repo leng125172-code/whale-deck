@@ -14,6 +14,7 @@ stage_install_release() {
     curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
       --max-redirs 5 --connect-timeout 15 --max-filesize 51539607552 --output "$archive" -- "$online_release"
   fi
+  printf '%s\n' '[Whale Deck] Checking the archive SHA-256 and staging files for this platform.'
   release_architecture=$(dpkg --print-architecture)
   python3 -I "$installer_root/deploy/install/verify-release.py" stage \
     --sha256 "$release_sha256" --directory "$release_work" \

@@ -8,13 +8,21 @@ to a mode-0600 file and must never print it.
 import os
 import secrets
 
+from django.core.management import call_command
 from authentik.core.models import Application, Group, Token, User
 from authentik.crypto.models import CertificateKeyPair
 from authentik.flows.models import Flow
 from authentik.providers.oauth2.models import OAuth2Provider, ScopeMapping
 
+bootstrap_oidc_defaults = (
+    os.environ.get("WHALEDECK_BOOTSTRAP_OIDC_DEFAULTS") == "true"
+    and not OAuth2Provider.objects.exists()
+)
+
 
 def require_flow(slug: str) -> Flow:
+    if bootstrap_oidc_defaults and not Flow.objects.filter(slug=slug).exists():
+        call_command("apply_blueprint", f"default/flow-{slug}.yaml")
     return Flow.objects.get(slug=slug)
 
 
@@ -24,8 +32,19 @@ if signing_key is None:
 if signing_key is None:
     raise RuntimeError("No Authentik JWT signing certificate exists.")
 
-scope_mappings = list(ScopeMapping.objects.filter(scope_name__in=["openid", "profile", "email"]))
-if {mapping.scope_name for mapping in scope_mappings} != {"openid", "profile", "email"}:
+required_scopes = {"openid", "profile", "email"}
+scope_query = ScopeMapping.objects.filter(scope_name__in=required_scopes)
+scope_mappings = list(scope_query)
+stock_scope_ids = {f"goauthentik.io/providers/oauth2/scope-{name}" for name in required_scopes}
+if (
+    {mapping.scope_name for mapping in scope_mappings} != required_scopes
+    and bootstrap_oidc_defaults
+    and not scope_query.exclude(managed__in=stock_scope_ids).exists()
+):
+    # The worker can be healthy before it has synchronized the default blueprints.
+    call_command("apply_blueprint", "system/providers-oauth2.yaml")
+    scope_mappings = list(scope_query.all())
+if {mapping.scope_name for mapping in scope_mappings} != required_scopes:
     raise RuntimeError("Authentik default openid/profile/email scope mappings are incomplete.")
 
 
