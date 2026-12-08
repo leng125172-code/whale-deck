@@ -122,6 +122,10 @@
 
 包含两项暂存保护的同源候选包以 Whale Deck `f42502d0` 和数据库平台 `5b7ffaf3` 构建。Agent、MaintenanceHost、API、Worker、Gateway 和 Migrator 的版本标识均核对到相同的 Whale Deck 提交。独立安装器验证了 Ubuntu 26.04 amd64 归档的 732 项内容，整包 SHA-256 为 `5b4c664d4c850607cfde1da93dc071efb8a3482d885bcca1f59e93f7974ca25c`。归档已交给新的在线与离线来宾顺序验收，离线重启通过后再验证原安装组件的浏览器扫描和下载。证据见 `release-f42502d0-package-verification.txt`。[同提交 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48085968696)
 
+新版整包的全新在线来宾以同一独立安装器完成 HTTPS 下载和本机暂存，于启动第 258 秒通过归档校验，并进入数据库平台检出阶段。证据见 `release-f42502d0-online-in-guest-verification.txt`。
+
+2026-12-08 只读复核物理工作站，运行目录和暂存目录均落在使用率 97% 的 NVMe 根分区，独立 HDD 备份分区为 9%。按当时 `df` 的已用与可用块计算，根盘至少需释放 112.73 GiB 才能达到低于 85% 的安装门槛。宿主代理与维护服务仍在运行。物理工作站安装、升级和恢复验收继续待条件。证据见 `physical-workstation-install-preflight-20261208.txt`。
+
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
