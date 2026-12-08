@@ -15,14 +15,24 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
         await characters.AccessAsync((await identity.ReadAsync(HttpContext)).Actor, token);
 
     [HttpGet]
-    public async Task<TavernCharacterPage> List(
-        [FromQuery] string? search = null, [FromQuery] int offset = 0, [FromQuery] int take = 30,
-        CancellationToken token = default) =>
-        await characters.ListAsync((await identity.ReadAsync(HttpContext)).Actor, search, offset, take, token);
+    public async Task<TavernCharacterPage> List([FromQuery] TavernCharacterListQuery query, CancellationToken token) =>
+        await characters.ListAsync((await identity.ReadAsync(HttpContext)).Actor, query, token);
+
+    [HttpPost("search"), Consumes("application/json"), RequestSizeLimit(65536)]
+    public async Task<TavernCharacterPage> Search(TavernCharacterListQuery query, CancellationToken token) =>
+        await characters.ListAsync((await identity.ReadAsync(HttpContext)).Actor, query, token);
+
+    [HttpGet("tags")]
+    public async Task<string[]> ListTags([FromQuery] string? search, CancellationToken token) =>
+        await characters.ListTagsAsync((await identity.ReadAsync(HttpContext)).Actor, search, token);
 
     [HttpGet("{id:guid}")]
     public async Task<TavernCharacter> Get(Guid id, CancellationToken token) =>
         await characters.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+
+    [HttpPut("{id:guid}/organization"), Consumes("application/json"), RequestSizeLimit(65536)]
+    public async Task<TavernCharacter> SaveOrganization(Guid id, SaveTavernCharacterOrganization command,
+        CancellationToken token) => await characters.SaveOrganizationAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
 
     [HttpGet("{id:guid}/avatar.png")]
     public async Task<IActionResult> ReadAvatar(Guid id, [FromQuery] bool still, CancellationToken token)

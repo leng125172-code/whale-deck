@@ -10275,6 +10275,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("alternate_greetings");
 
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
                     b.Property<bool>("Deleted")
                         .HasColumnType("boolean")
                         .HasColumnName("deleted");
@@ -10291,11 +10295,20 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16000)")
                         .HasColumnName("example_dialogue");
 
+                    b.Property<bool>("Favorite")
+                        .HasColumnType("boolean")
+                        .HasColumnName("favorite");
+
                     b.Property<string>("Greeting")
                         .IsRequired()
                         .HasMaxLength(8000)
                         .HasColumnType("character varying(8000)")
                         .HasColumnName("greeting");
+
+                    b.PrimitiveCollection<string[]>("LibraryTags")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("library_tags");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -10329,6 +10342,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnName("version");
 
                     b.HasKey("OwnerSubject", "Id");
+
+                    b.HasIndex("OwnerSubject", "Deleted", "CreatedAtUtc", "Id");
 
                     b.HasIndex("OwnerSubject", "Deleted", "Name", "Id");
 

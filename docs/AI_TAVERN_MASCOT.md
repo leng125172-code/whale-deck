@@ -118,6 +118,8 @@ CHARX 使用根目录的 `card.json` 和相对路径的附加文件。归档上�
 
 角色所有者可以编辑创作者、角色卡版本、创作者备注和内嵌标签。备注输入框保留原始换行和标记。按需预览通过 Marked 解析 Markdown，再以 DOMPurify 限定 HTML 元素和属性。预览支持常用文字格式、列表、表格、代码和 HTTP(S) 链接，外部图片与其他自动加载资源会在预览生成时移除。预览最多显示 32000 个字符，并提示已截短的长备注。普通保存只更新用户改动的资料字段，显式清空会覆盖原值。内嵌标签按原顺序导出，编辑时最多接受 64 个标签，每项最多 80 字符，比较时忽略大小写和首尾空格。JSON、PNG/APNG 和 CHARX 导出使用同一份资料。复制保留资料，替换使用新卡资料。角色卡格式版本与内容版本各自保留。[上游创作者资料说明](https://docs.sillytavern.app/usage/core-concepts/characterdesign/#creators-metadata) · [Marked](https://github.com/markedjs/marked/releases/tag/v18.3.0) · [DOMPurify](https://github.com/cure53/DOMPurify/releases/tag/3.5.1)
 
+角色库支持私有收藏和标签，包含及排除筛选可与名称或标签搜索、仅收藏和排序同时使用。收藏和标签单独保存，保留编辑器中未提交的内容。角色所有者可主动把内嵌标签并入角色库，角色卡导出只携带内嵌标签。复制会独立保留分类，替换卡片内容会保留原有分类。新角色记录创建时间，历史角色的创建时间以迁移前最后编辑时间回填。分类和角色卡的访问均受角色所有权和酒馆权限控制。[上游角色库](https://docs.sillytavern.app/usage/characters/) · [上游标签说明](https://docs.sillytavern.app/usage/core-concepts/tags/)
+
 工作站依赖出站代理时，在部署环境中设置 `WHALEDECK_TAVERN_CARD_EGRESS_PROXY` 为 API 容器可达的受信 HTTP CONNECT 代理地址。服务向代理提交已经校验的公网 IP，并以原卡片域名校验 TLS。该配置接受无凭据的代理地址。
 
 两项原生验收在无网络 PostgreSQL 容器内应用了迁移。持久化用例涵盖跨用户拒绝、版本冲突、会话撤销、改名、复制、删除和审计脱敏。HTTP 用例接通真实 ASP.NET Core 控制器、BFF 服务端 Cookie、Origin、CSRF 与 PostgreSQL，身份目录由测试夹具提供。生产构建浏览器用例使用本地 API 夹具覆盖窄屏和桌面的编辑流程及拒绝态。

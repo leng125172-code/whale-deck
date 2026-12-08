@@ -7,20 +7,55 @@ namespace WhaleDeck.Infrastructure.Persistence;
 
 public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCharacterRepository
 {
-    public async Task<TavernCharacterPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token)
+    public async Task<TavernCharacterPage> ListAsync(string owner, TavernCharacterFilter filter, CancellationToken token)
     {
         var rows = Visible(owner).AsNoTracking();
-        if (search.Length > 0)
+        if (filter.Search.Length > 0)
         {
-            var escaped = search.Replace("\\", "\\\\", StringComparison.Ordinal)
-                .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
-            var pattern = "%" + escaped + "%";
-            rows = rows.Where(row => EF.Functions.ILike(row.Name, pattern, "\\"));
+            var pattern = "%" + LikeLiteral(filter.Search) + "%";
+            rows = rows.Where(row => EF.Functions.ILike(row.Name, pattern, "\\") ||
+                row.LibraryTags.Any(tag => EF.Functions.ILike(tag, pattern, "\\")));
         }
-        var page = await rows.OrderBy(row => row.Name).ThenBy(row => row.Id).Skip(offset).Take(take + 1)
-            .Select(row => new TavernCharacterSummary(row.Id, row.Name, row.Version, row.UpdatedAtUtc))
+        if (filter.FavoritesOnly) rows = rows.Where(row => row.Favorite);
+        foreach (var tag in filter.IncludeTags)
+        {
+            var pattern = LikeLiteral(tag);
+            rows = rows.Where(row => row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
+        }
+        foreach (var tag in filter.ExcludeTags)
+        {
+            var pattern = LikeLiteral(tag);
+            rows = rows.Where(row => !row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
+        }
+        var ordered = filter.Sort switch
+        {
+            TavernCharacterSort.NameDescending => rows.OrderByDescending(row => row.Name),
+            TavernCharacterSort.Newest => rows.OrderByDescending(row => row.CreatedAtUtc),
+            TavernCharacterSort.Oldest => rows.OrderBy(row => row.CreatedAtUtc),
+            TavernCharacterSort.RecentlyEdited => rows.OrderByDescending(row => row.UpdatedAtUtc),
+            TavernCharacterSort.Favorites => rows.OrderByDescending(row => row.Favorite).ThenBy(row => row.Name),
+            _ => rows.OrderBy(row => row.Name)
+        };
+        var page = await ordered.ThenBy(row => row.Id).Skip(filter.Offset).Take(filter.Take + 1)
+            .Select(row => new TavernCharacterSummary(row.Id, row.Name, row.Version, row.UpdatedAtUtc,
+                new TavernCharacterOrganization(row.Favorite, row.LibraryTags)))
             .ToArrayAsync(token);
-        return page.Length > take ? new(page[..take], offset + take) : new(page, null);
+        return page.Length > filter.Take ? new(page[..filter.Take], filter.Offset + filter.Take) : new(page, null);
+    }
+
+    public async Task<string[]> ListTagsAsync(string owner, string search, CancellationToken token)
+    {
+        var pattern = "%" + LikeLiteral(search) + "%";
+        return await db.Database.SqlQuery<string>($"""
+            SELECT min(tags.tag) AS "Value"
+            FROM tavern_characters AS characters
+            CROSS JOIN LATERAL unnest(characters.library_tags) AS tags(tag)
+            WHERE characters.owner_subject = {owner} AND NOT characters.deleted
+              AND tags.tag ILIKE {pattern} ESCAPE '\'
+            GROUP BY lower(tags.tag)
+            ORDER BY "Value"
+            LIMIT 100
+            """).ToArrayAsync(token);
     }
 
     public async Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token) =>
@@ -43,9 +78,14 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
     }
 
     public async Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
-        DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null)
+        DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null,
+        TavernCharacterOrganization? organization = null)
     {
-        var row = new TavernCharacterRecord { OwnerSubject = actor.Subject, Id = id };
+        var row = new TavernCharacterRecord
+        {
+            OwnerSubject = actor.Subject, Id = id, CreatedAtUtc = now, Favorite = organization?.Favorite ?? false,
+            LibraryTags = organization?.Tags.ToArray() ?? []
+        };
         row.SetDraft(draft, now);
         if (card is not null) SetCard(row, card);
         else row.SourceCardJson = TavernCharacterCard.UpdateMetadata(null, draft.Metadata);
@@ -57,6 +97,19 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
         {
             throw new InvalidOperationException("TAVERN_CHARACTER_ID_ALREADY_USED", error);
         }
+        return row.View();
+    }
+
+    public async Task<TavernCharacter> UpdateOrganizationAsync(TerminalActor actor, Guid id, long expectedVersion,
+        TavernCharacterOrganization organization, DateTimeOffset now, CancellationToken token)
+    {
+        var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: false, includeAssets: false, token);
+        if (row.Favorite == organization.Favorite && row.LibraryTags.SequenceEqual(organization.Tags)) return row.View();
+        row.Favorite = organization.Favorite;
+        row.LibraryTags = organization.Tags.ToArray();
+        row.Version = checked(row.Version + 1);
+        Audit(actor, id, "tavern.character.organize", now);
+        await db.SaveChangesAsync(token);
         return row.View();
     }
 
@@ -103,6 +156,8 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: true, includeAssets: true, token);
         row.SetDraft(TavernCharacterRecord.Empty, now);
         row.SourceCardJson = null;
+        row.Favorite = false;
+        row.LibraryTags = [];
         if (row.CardImage is not null) db.Remove(row.CardImage);
         if (row.CardAssets is not null) db.Remove(row.CardAssets);
         row.Version = checked(row.Version + 1);
@@ -113,6 +168,9 @@ public sealed class TavernCharacterRepository(PlatformDbContext db) : ITavernCha
 
     private IQueryable<TavernCharacterRecord> Visible(string owner) =>
         db.TavernCharacters.Where(row => row.OwnerSubject == owner && !row.Deleted);
+
+    private static string LikeLiteral(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
 
     private async Task<TavernCharacterRecord> CurrentAsync(string owner, Guid id, long expectedVersion, bool includeImage,
         bool includeAssets, CancellationToken token)

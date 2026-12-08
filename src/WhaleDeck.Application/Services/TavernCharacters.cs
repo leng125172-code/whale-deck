@@ -10,14 +10,22 @@ public sealed record TavernCharacterDraft(
     string? Greeting, string[]? AlternateGreetings, string? ExampleDialogue, TavernCardMetadata? Metadata = null);
 public sealed record TavernCardMetadata(
     string? Creator = null, string? CharacterVersion = null, string? CreatorNotes = null, string[]? EmbeddedTags = null);
+public sealed record TavernCharacterOrganization(bool Favorite, string[] Tags);
 public sealed record TavernCharacter(
-    Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc);
-public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc);
+    Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc, TavernCharacterOrganization Organization);
+public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc,
+    TavernCharacterOrganization Organization);
 public sealed record TavernCharacterPage(TavernCharacterSummary[] Items, int? NextOffset);
+public sealed record TavernCharacterListQuery(string? Search = null, int Offset = 0, int Take = 30,
+    bool FavoritesOnly = false, string? Sort = null, string[]? IncludeTags = null, string[]? ExcludeTags = null);
+public enum TavernCharacterSort { Name, NameDescending, Newest, Oldest, RecentlyEdited, Favorites }
+public sealed record TavernCharacterFilter(string Search, int Offset, int Take, bool FavoritesOnly,
+    TavernCharacterSort Sort, string[] IncludeTags, string[] ExcludeTags);
 public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
 public sealed record TavernCardContent(string? SourceJson, byte[]? Image, byte[]? AssetArchive, bool ReplaceImage);
 public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image, byte[]? AssetArchive);
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
+public sealed record SaveTavernCharacterOrganization(long ExpectedVersion, bool Favorite, string[]? Tags);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
 public sealed record ImportTavernCharacterLink(string? Url);
 public sealed record TavernCardDownload(byte[] Card, byte[]? Portrait = null);
@@ -29,16 +37,20 @@ public interface ITavernCardLinkSource
 
 public interface ITavernCharacterRepository
 {
-    Task<TavernCharacterPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token);
+    Task<TavernCharacterPage> ListAsync(string owner, TavernCharacterFilter filter, CancellationToken token);
+    Task<string[]> ListTagsAsync(string owner, string search, CancellationToken token);
     Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token);
     Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token);
     Task<byte[]?> FindAvatarAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
-        DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null);
+        DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null,
+        TavernCharacterOrganization? organization = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
         DateTimeOffset now, CancellationToken token, TavernCardContent? card = null);
     Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion, byte[]? image,
         DateTimeOffset now, CancellationToken token);
+    Task<TavernCharacter> UpdateOrganizationAsync(TerminalActor actor, Guid id, long expectedVersion,
+        TavernCharacterOrganization organization, DateTimeOffset now, CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token);
 }
 
@@ -80,12 +92,43 @@ public sealed class TavernCharacters(
     }
 
     public async Task<TavernCharacterPage> ListAsync(
-        TerminalActor actor, string? search, int offset, int take, CancellationToken token)
+        TerminalActor actor, TavernCharacterListQuery query, CancellationToken token)
     {
         await RequireAccessAsync(actor, token);
-        if (offset < 0 || offset > int.MaxValue - 100 || take is < 1 or > 100)
+        if (query.Offset < 0 || query.Offset > int.MaxValue - 100 || query.Take is < 1 or > 100)
             throw new ArgumentException("TAVERN_CHARACTER_PAGE_INVALID");
-        return await repository.ListAsync(actor.Subject, Text(search?.Trim(), 120), offset, take, token);
+        var sort = query.Sort switch
+        {
+            null or "name" => TavernCharacterSort.Name,
+            "name-descending" => TavernCharacterSort.NameDescending,
+            "newest" => TavernCharacterSort.Newest,
+            "oldest" => TavernCharacterSort.Oldest,
+            "recently-edited" => TavernCharacterSort.RecentlyEdited,
+            "favorites" => TavernCharacterSort.Favorites,
+            _ => throw new ArgumentException("TAVERN_CHARACTER_SORT_INVALID")
+        };
+        var include = NormalizeTags(query.IncludeTags);
+        var exclude = NormalizeTags(query.ExcludeTags);
+        if (include.Intersect(exclude, StringComparer.OrdinalIgnoreCase).Any())
+            throw new ArgumentException("TAVERN_CHARACTER_FILTER_TAGS_CONFLICT");
+        return await repository.ListAsync(actor.Subject, new(Text(query.Search?.Trim(), 120), query.Offset,
+            query.Take, query.FavoritesOnly, sort, include, exclude), token);
+    }
+
+    public async Task<string[]> ListTagsAsync(TerminalActor actor, string? search, CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        return await repository.ListTagsAsync(actor.Subject, Text(search?.Trim(), 80), token);
+    }
+
+    public async Task<TavernCharacter> SaveOrganizationAsync(TerminalActor actor, Guid id,
+        SaveTavernCharacterOrganization command, CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || command.ExpectedVersion < 1)
+            throw new ArgumentException("TAVERN_CHARACTER_SAVE_INVALID");
+        return await repository.UpdateOrganizationAsync(actor, id, command.ExpectedVersion,
+            new(command.Favorite, NormalizeTags(command.Tags)), clock.GetUtcNow(), token);
     }
 
     public async Task<TavernCharacter> GetAsync(TerminalActor actor, Guid id, CancellationToken token)
@@ -142,7 +185,7 @@ public sealed class TavernCharacters(
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
         return await repository.CreateAsync(actor, command.Id, original.Character.Draft with { Name = Name(command.Name) },
             clock.GetUtcNow(), "tavern.character.copy", token,
-            new(original.SourceJson, original.Image, original.AssetArchive, ReplaceImage: true));
+            new(original.SourceJson, original.Image, original.AssetArchive, ReplaceImage: true), original.Character.Organization);
     }
 
     public async Task<TavernCharacter> ImportAsync(
@@ -332,14 +375,21 @@ public sealed class TavernCharacters(
     private static TavernCardMetadata? NormalizeMetadata(TavernCardMetadata? metadata)
     {
         if (metadata is null) return null;
-        var tags = metadata.EmbeddedTags?.Select(value => value?.Trim() ?? "").ToArray();
-        if (tags is not null && (tags.Length > 64 ||
-            tags.Any(tag => tag.Length is < 1 or > 80 || tag.Any(char.IsControl)) ||
-            tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != tags.Length))
-            throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
         return new(metadata.Creator is null ? null : Text(metadata.Creator, 512),
             metadata.CharacterVersion is null ? null : Text(metadata.CharacterVersion, 128),
-            metadata.CreatorNotes is null ? null : Text(metadata.CreatorNotes, 32000, true), tags);
+            metadata.CreatorNotes is null ? null : Text(metadata.CreatorNotes, 32000, true),
+            metadata.EmbeddedTags is null ? null : NormalizeTags(metadata.EmbeddedTags));
+    }
+
+    private static string[] NormalizeTags(string[]? values)
+    {
+        if (values is null) return [];
+        if (values.Length > 64) throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
+        var tags = values.Select(value => value?.Trim() ?? "").ToArray();
+        if (tags.Any(tag => tag.Length is < 1 or > 80 || tag.Any(char.IsControl)) ||
+            tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != tags.Length)
+            throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
+        return tags;
     }
 
     private static string Name(string? value)

@@ -123,6 +123,7 @@ public sealed partial class NativeTavernCharacterTests
         using (var response = await other.GetAsync(path + "/card"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await VerifyCardRoundTrip(owner, path);
+        await VerifyLibrary(owner, other);
         await VerifyPngRoundTrip(owner, other, transferPeer);
         await VerifyAvatar(owner, other, anonymous, denied, directory);
         await VerifyCardLink(owner, other, transferPeer, directory, links);
@@ -130,6 +131,89 @@ public sealed partial class NativeTavernCharacterTests
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    private static async Task VerifyLibrary(HttpClient owner, HttpClient other)
+    {
+        const string list = "/api/v1/tavern/characters";
+        var warm = Guid.NewGuid();
+        var quiet = Guid.NewGuid();
+        var draft = new TavernCharacterDraft("Library Warm", "", "", "", "", [], "",
+            new(EmbeddedTags: ["portable"]));
+        using (var response = await owner.PutAsJsonAsync(PathFor(warm), new SaveTavernCharacter(0, draft)))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using (var response = await owner.PutAsJsonAsync(PathFor(quiet),
+            new SaveTavernCharacter(0, draft with { Name = "Library Quiet" })))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var update = new SaveTavernCharacterOrganization(1, true, ["Cozy", "100%_tag"]);
+        using (var response = await owner.PutAsJsonAsync(PathFor(warm) + "/organization", update))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var value = (await response.Content.ReadFromJsonAsync<TavernCharacter>())!;
+            Assert.True(value.Organization.Favorite);
+            Assert.Equal(update.Tags, value.Organization.Tags);
+            Assert.Equal(2L, value.Version);
+        }
+        using (var response = await owner.PutAsJsonAsync(PathFor(quiet) + "/organization",
+            new SaveTavernCharacterOrganization(1, false, ["cozy", "quiet"])))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using (var stale = await owner.PutAsJsonAsync(PathFor(warm) + "/organization", update))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using (var unchanged = await owner.PutAsJsonAsync(PathFor(warm) + "/organization", update with { ExpectedVersion = 2 }))
+        {
+            Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
+            Assert.Equal(2L, (await unchanged.Content.ReadFromJsonAsync<TavernCharacter>())!.Version);
+        }
+
+        async Task<TavernCharacterPage> Read(string query) =>
+            (await owner.GetFromJsonAsync<TavernCharacterPage>(list + "?" + query))!;
+        foreach (var (query, first) in new[]
+        {
+            ("search=Library&sort=name-descending", warm), ("search=Library&sort=oldest", warm),
+            ("search=Library&sort=newest", quiet), ("search=Library&sort=favorites", warm)
+        })
+        {
+            var page = await Read(query + "&take=1");
+            Assert.Equal(first, Assert.Single(page.Items).Id);
+            Assert.Equal(1, page.NextOffset);
+            Assert.NotEqual(first, Assert.Single((await Read(query + "&take=1&offset=1")).Items).Id);
+        }
+        Assert.Equal(warm, Assert.Single((await Read("includeTags=COZY&excludeTags=quiet")).Items).Id);
+        using (var filtered = await owner.PostAsJsonAsync(list + "/search",
+            new TavernCharacterListQuery(IncludeTags: ["COZY"], ExcludeTags: ["quiet"])))
+        {
+            Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+            Assert.Equal(warm, Assert.Single((await filtered.Content.ReadFromJsonAsync<TavernCharacterPage>())!.Items).Id);
+        }
+        Assert.Equal(warm, Assert.Single((await Read("includeTags=COZY&includeTags=100%25_tag")).Items).Id);
+        Assert.Equal(warm, Assert.Single((await Read("search=100%25_&favoritesOnly=true")).Items).Id);
+        Assert.Equal(warm, Assert.Single((await Read("search=Library&favoritesOnly=true")).Items).Id);
+        Assert.Equal("Cozy", Assert.Single((await owner.GetFromJsonAsync<string[]>(list + "/tags?search=COZ"))!), ignoreCase: true);
+        Assert.Empty((await other.GetFromJsonAsync<string[]>(list + "/tags?search=COZ"))!);
+        using (var hidden = await other.GetAsync(PathFor(warm)))
+            Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        using (var conflicting = await owner.GetAsync(list + "?includeTags=Cozy&excludeTags=cozy"))
+            Assert.Equal(HttpStatusCode.BadRequest, conflicting.StatusCode);
+
+        using var replacement = new StringContent("""
+            {"name":"Library Replacement","description":"","personality":"","scenario":"","first_mes":"","mes_example":"","tags":["shared"]}
+            """, Encoding.UTF8, "application/json");
+        using (var response = await owner.PutAsync(PathFor(warm) + "/card?expectedVersion=2", replacement))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var replaced = (await response.Content.ReadFromJsonAsync<TavernCharacter>())!;
+            Assert.Equal(update.Tags, replaced.Organization.Tags);
+            Assert.Equal("shared", Assert.Single(replaced.Draft.Metadata!.EmbeddedTags!));
+        }
+        var copy = Guid.NewGuid();
+        using (var response = await owner.PostAsJsonAsync(PathFor(warm) + "/copies", new CopyTavernCharacter(copy, 3, "Library Copy")))
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using (var response = await owner.PutAsJsonAsync(PathFor(copy) + "/organization", new SaveTavernCharacterOrganization(1, false, [])))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(warm, Assert.Single((await Read("search=Library&favoritesOnly=true")).Items).Id);
+        using var exported = JsonDocument.Parse(await owner.GetStringAsync(PathFor(warm) + "/card"));
+        Assert.Equal("shared", Assert.Single(exported.RootElement.GetProperty("data").GetProperty("tags").EnumerateArray()).GetString());
     }
 
     private static async Task VerifyCardRoundTrip(HttpClient owner, string path)

@@ -15,6 +15,7 @@ public sealed partial class PlatformDbContext
                 table.HasCheckConstraint("ck_tavern_characters_version", "version > 0"));
             entity.HasKey(item => new { item.OwnerSubject, item.Id });
             entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.Name, item.Id });
+            entity.HasIndex(item => new { item.OwnerSubject, item.Deleted, item.CreatedAtUtc, item.Id });
             entity.Property(item => item.OwnerSubject).HasMaxLength(256);
             entity.Property(item => item.Version).IsConcurrencyToken();
             entity.Property(item => item.Name).HasMaxLength(120);
@@ -53,6 +54,9 @@ internal sealed class TavernCharacterRecord
     public Guid Id { get; init; }
     public long Version { get; set; } = 1;
     public bool Deleted { get; set; }
+    public bool Favorite { get; set; }
+    public string[] LibraryTags { get; set; } = [];
+    public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
@@ -79,7 +83,7 @@ internal sealed class TavernCharacterRecord
 
     internal TavernCharacter View() => new(Id, Version,
         new(Name, Description, Personality, Scenario, Greeting, AlternateGreetings.ToArray(), ExampleDialogue,
-            TavernCharacterCard.ReadMetadata(SourceCardJson)), UpdatedAtUtc);
+            TavernCharacterCard.ReadMetadata(SourceCardJson)), UpdatedAtUtc, new(Favorite, LibraryTags.ToArray()));
 }
 
 internal sealed class TavernCharacterImageRecord

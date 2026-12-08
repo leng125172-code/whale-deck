@@ -46,8 +46,8 @@ public sealed partial class NativeTavernCharacterTests
             new TavernCharacterRepository(secondConnection), TimeProvider.System);
         Assert.Equal(draft.ExampleDialogue, (await reopened.GetAsync(owner, id, token)).Draft.ExampleDialogue);
         await reopened.SaveAsync(owner, Guid.NewGuid(), new(0, draft with { Name = "角色 100XZ甲" }), token);
-        Assert.Equal(id, Assert.Single((await reopened.ListAsync(owner, "%_", 0, 10, token)).Items).Id);
-        Assert.Empty((await reopened.ListAsync(other, "", 0, 10, token)).Items);
+        Assert.Equal(id, Assert.Single((await reopened.ListAsync(owner, new(Search: "%_", Take: 10), token)).Items).Id);
+        Assert.Empty((await reopened.ListAsync(other, new(Take: 10), token)).Items);
         var updated = await reopened.SaveAsync(owner, id, new(1, draft with { Name = "重命名角色" }), token);
         Assert.Equal(2L, updated.Version);
         await Assert.ThrowsAsync<InvalidOperationException>(() => reopened.SaveAsync(owner, id, new(1, draft), token));

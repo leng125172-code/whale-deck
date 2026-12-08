@@ -23,6 +23,19 @@ interface TavernCharacterSummary {
   name: string
   version: number
   updatedAtUtc: string
+  organization?: TavernCharacterOrganization
+}
+
+export interface TavernCharacterOrganization {
+  favorite: boolean
+  tags: string[]
+}
+
+export interface TavernCharacterFilters {
+  favoritesOnly: boolean
+  sort: string
+  includeTags: string[]
+  excludeTags: string[]
 }
 
 export interface TavernCharacter {
@@ -30,6 +43,7 @@ export interface TavernCharacter {
   version: number
   draft: TavernCharacterDraft
   updatedAtUtc: string
+  organization?: TavernCharacterOrganization
 }
 
 export interface TavernCharacterPage {
@@ -59,13 +73,33 @@ export function tavernCardFileFormat(file: File): TavernCardFormat {
 export const tavernCharacters = {
   access: (signal: AbortSignal) =>
     apiRequest<{ allowed: boolean; canTransfer?: boolean }>(endpoint + '/access', { signal }),
-  list: (search: string, offset: number, signal: AbortSignal) =>
-    apiRequest<TavernCharacterPage>(
-      endpoint + '?' + new URLSearchParams({ search, offset: String(offset) }),
-      { signal },
-    ),
+  list: (search: string, offset: number, filters: TavernCharacterFilters, signal: AbortSignal) => {
+    if (filters.includeTags.length || filters.excludeTags.length) {
+      return apiRequest<TavernCharacterPage>(endpoint + '/search', {
+        method: 'POST',
+        body: JSON.stringify({ search, offset, ...filters }),
+        signal,
+      })
+    }
+    const query = new URLSearchParams({ search, offset: String(offset), sort: filters.sort })
+    if (filters.favoritesOnly) query.set('favoritesOnly', 'true')
+    return apiRequest<TavernCharacterPage>(endpoint + '?' + query, { signal })
+  },
+  tags: (search: string, signal: AbortSignal) =>
+    apiRequest<string[]>(endpoint + '/tags?' + new URLSearchParams({ search }), { signal }),
   get: (id: string, signal: AbortSignal) =>
     apiRequest<TavernCharacter>(endpoint + '/' + id, { signal }),
+  organize: (
+    id: string,
+    expectedVersion: number,
+    organization: TavernCharacterOrganization,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<TavernCharacter>(endpoint + '/' + id + '/organization', {
+      method: 'PUT',
+      body: JSON.stringify({ expectedVersion, ...organization }),
+      signal,
+    }),
   avatar: (id: string, still: boolean, signal: AbortSignal) =>
     apiRequest<Blob | undefined>(
       endpoint + '/' + id + avatarPath + '?still=' + still,

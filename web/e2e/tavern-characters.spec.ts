@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import type { TavernCharacter, TavernCharacterDraft } from '../src/services/tavernCharacters'
+import type {
+  TavernCharacter,
+  TavernCharacterDraft,
+  TavernCharacterOrganization,
+} from '../src/services/tavernCharacters'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 const routePath = '/ai/characters'
@@ -35,17 +39,45 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     if (path === 'auth/csrf')
       return respond({ token: 'browser-fixture', headerName: 'X-XSRF-TOKEN' })
     if (path === 'tavern/characters/access') return respond({ allowed, canTransfer })
-    if (path === 'tavern/characters') {
+    if (path === 'tavern/characters/tags') {
+      const query = url.searchParams.get('search')?.toLowerCase() ?? ''
+      const tags = [...rows.values()].flatMap((row) => row.organization?.tags ?? [])
+      return respond([...new Set(tags)].filter((tag) => tag.toLowerCase().includes(query)))
+    }
+    if (path === 'tavern/characters' || path === 'tavern/characters/search') {
       listReads++
-      const query = url.searchParams.get('search') ?? ''
+      const filters =
+        method === 'POST'
+          ? request.postDataJSON()
+          : {
+              search: url.searchParams.get('search'),
+              favoritesOnly: url.searchParams.get('favoritesOnly') === 'true',
+              includeTags: url.searchParams.getAll('includeTags'),
+              excludeTags: url.searchParams.getAll('excludeTags'),
+              sort: url.searchParams.get('sort'),
+            }
+      const query: string = filters.search?.toLowerCase() ?? ''
+      const include: string[] = filters.includeTags
+      const exclude: string[] = filters.excludeTags
+      const direction = filters.sort === 'name-descending' ? -1 : 1
       return respond({
         items: [...rows.values()]
-          .filter((row) => row.draft.name.includes(query))
+          .filter((row) => {
+            const tags = row.organization?.tags ?? []
+            return (
+              (!filters.favoritesOnly || row.organization?.favorite) &&
+              include.every((tag) => tags.includes(tag)) &&
+              exclude.every((tag) => !tags.includes(tag)) &&
+              [row.draft.name, ...tags].some((text) => text.toLowerCase().includes(query))
+            )
+          })
+          .sort((left, right) => direction * left.draft.name.localeCompare(right.draft.name))
           .map((row) => ({
             id: row.id,
             name: row.draft.name,
             version: row.version,
             updatedAtUtc: row.updatedAtUtc,
+            organization: row.organization,
           })),
         nextOffset: null,
       })
@@ -53,10 +85,34 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     if (path.startsWith('tavern/characters/')) {
       const id = path.split('/')[2]!
       const row = rows.get(id)
-      const save = (savedId: string, version: number, draft: TavernCharacterDraft) => {
-        const value = { id: savedId, version, draft, updatedAtUtc: new Date().toISOString() }
+      const save = (
+        savedId: string,
+        version: number,
+        draft: TavernCharacterDraft,
+        organization: TavernCharacterOrganization = rows.get(savedId)?.organization ?? {
+          favorite: false,
+          tags: [],
+        },
+      ) => {
+        const value = {
+          id: savedId,
+          version,
+          draft,
+          organization,
+          updatedAtUtc: new Date().toISOString(),
+        }
         rows.set(savedId, value)
         return respond(value, version === 1 ? 201 : 200)
+      }
+      if (path.endsWith('/organization')) {
+        const command = request.postDataJSON() as TavernCharacterOrganization & {
+          expectedVersion: number
+        }
+        if (!row || row.version !== command.expectedVersion) return respond({ status: 409 }, 409)
+        return save(id, row.version + 1, row.draft, {
+          favorite: command.favorite,
+          tags: command.tags,
+        })
       }
       if (path.endsWith('/avatar.png')) {
         if (!row) return respond({ status: 404 }, 404)
@@ -173,7 +229,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
       if (method === 'POST' && path.endsWith('/copies')) {
         if (!row || row.version !== body.sourceVersion || rows.has(body.id))
           return respond({ status: 409 }, 409)
-        return save(body.id, 1, { ...row.draft, name: body.name })
+        return save(body.id, 1, { ...row.draft, name: body.name }, row.organization)
       }
       if (method === 'PUT' && (row?.version ?? 0) === body.expectedVersion)
         return save(id, body.expectedVersion + 1, {
@@ -302,6 +358,54 @@ test('creator notes render formatted text without loading embedded resources', a
   await expect(published).toHaveAttribute('rel', 'noopener noreferrer')
   expect(imageRequests).toBe(0)
   await expect(page.getByLabel('创作者备注', { exact: true })).toHaveValue(notes)
+})
+
+test('role library filters, sorts and preserves an unsaved draft during organization', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  for (const [name, tag] of [
+    ['Aria', '剧情'],
+    ['Zeta', '练习'],
+  ] as const) {
+    await page.getByRole('button', { name: '新建角色' }).click()
+    await page.getByLabel('名称', { exact: true }).fill(name)
+    await page.getByRole('button', { name: '保存角色' }).click()
+    await expect(list.getByRole('button', { name, exact: true })).toBeVisible()
+    const tags = page.getByRole('textbox', { name: '角色库标签', exact: true })
+    await tags.fill(tag)
+    await tags.press('Enter')
+    await page.getByRole('button', { name: '保存标签', exact: true }).click()
+    await expect(page.getByText('角色库标签已保存。')).toBeVisible()
+  }
+  await list.getByRole('button', { name: 'Aria', exact: true }).click()
+  await page.getByLabel('人物描述', { exact: true }).fill('尚未保存的角色正文')
+  await page.getByRole('button', { name: '收藏角色', exact: true }).click()
+  await expect(page.getByRole('button', { name: '取消收藏', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('尚未保存的角色正文')
+  expect([...control.rows.values()].find((row) => row.draft.name === 'Aria')?.organization).toEqual(
+    { favorite: true, tags: ['剧情'] },
+  )
+
+  await list.getByRole('combobox', { name: '角色排序' }).press('ArrowDown')
+  await page.getByRole('option', { name: '名称降序', exact: true }).click()
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(list.locator('.tavern-characters__items li button')).toHaveText(['Zeta', 'Aria'])
+  await list.getByText('仅收藏', { exact: true }).click()
+  await expect(list.getByRole('checkbox', { name: '仅收藏' })).toBeChecked()
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(list.locator('.tavern-characters__items li button')).toHaveText(['Aria'])
+  await list.getByRole('button', { name: '清除筛选' }).click()
+  await expect(list.locator('.tavern-characters__items li button')).toHaveText(['Aria', 'Zeta'])
+  await list.getByText('排除标签', { exact: true }).click()
+  await page.getByRole('option', { name: '剧情', exact: true }).click()
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(list.locator('.tavern-characters__items li button')).toHaveText(['Zeta'])
 })
 
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {

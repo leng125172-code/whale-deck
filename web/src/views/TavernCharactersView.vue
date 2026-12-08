@@ -14,6 +14,8 @@ import type {
   TavernCardMetadata,
   TavernCharacter,
   TavernCharacterDraft,
+  TavernCharacterFilters,
+  TavernCharacterOrganization,
   TavernCharacterPage,
 } from '@/services/tavernCharacters'
 
@@ -50,6 +52,24 @@ const fields = [
   { key: 'greeting', label: '开场白', limit: 8000 },
   { key: 'exampleDialogue', label: '示例对话', limit: 16000 },
 ] as const
+const librarySortOptions = [
+  { value: 'name', label: '名称升序' },
+  { value: 'name-descending', label: '名称降序' },
+  { value: 'newest', label: '最新创建' },
+  { value: 'oldest', label: '最早创建' },
+  { value: 'recently-edited', label: '最近编辑' },
+  { value: 'favorites', label: '收藏优先' },
+] as const
+const tagFilterFields = [
+  { key: 'includeTags', label: '包含标签' },
+  { key: 'excludeTags', label: '排除标签' },
+] as const
+const defaultFilters = (): TavernCharacterFilters => ({
+  favoritesOnly: false,
+  sort: 'name',
+  includeTags: [],
+  excludeTags: [],
+})
 const access = ref<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
 const canTransfer = ref(false)
 const cardInput = ref<HTMLInputElement | null>(null)
@@ -61,12 +81,18 @@ const error = ref('')
 const notice = ref('')
 const searchInput = ref('')
 const search = ref('')
+const filters = ref(defaultFilters())
+const appliedFilters = ref(defaultFilters())
+const tagOptions = ref<string[]>([])
+const tagLoading = ref(false)
+let tagRequest = 0
 const offset = ref(0)
 const page = ref<TavernCharacterPage>({ items: [], nextOffset: null })
 const selected = ref<TavernCharacter | null>(null)
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
 const cardMetadata = ref(editableMetadata())
+const libraryTags = ref<string[]>([])
 const showNotesPreview = ref(false)
 const pendingId = ref('')
 let controller = new AbortController()
@@ -76,6 +102,7 @@ function clearSelection() {
   selected.value = null
   draft.value = emptyDraft()
   cardMetadata.value = editableMetadata()
+  libraryTags.value = []
   showNotesPreview.value = false
   mode.value = null
   pendingId.value = ''
@@ -104,6 +131,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
       access.value = 'denied'
       canTransfer.value = false
       page.value = { items: [], nextOffset: null }
+      tagOptions.value = []
       clearSelection()
     } else {
       if (access.value === 'checking') access.value = 'unavailable'
@@ -113,7 +141,12 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CHARACTER_TAGS_INVALID'
       ) {
-        error.value = '内嵌标签最多 64 个，每个标签不超过 80 个字符，并且不能重复或留空。'
+        error.value = '标签最多 64 个，每项不超过 80 个字符，并且不能重复或留空。'
+      } else if (
+        reason instanceof ApiError &&
+        reason.problem.code === 'TAVERN_CHARACTER_FILTER_TAGS_CONFLICT'
+      ) {
+        error.value = '请从包含或排除条件中移除重复的标签。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE'
@@ -151,12 +184,55 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
   }
 }
 
-async function readList(targetOffset: number, query: string, signal: AbortSignal) {
-  const value = await tavernCharacters.list(query, targetOffset, signal)
+async function readList(
+  targetOffset: number,
+  query: string,
+  signal: AbortSignal,
+  filter = appliedFilters.value,
+) {
+  const value = await tavernCharacters.list(query, targetOffset, filter, signal)
   if (signal.aborted) return
   page.value = value
   offset.value = targetOffset
   search.value = query
+  appliedFilters.value = filter
+}
+
+function applyFilters() {
+  const filter = {
+    ...filters.value,
+    includeTags: [...filters.value.includeTags],
+    excludeTags: [...filters.value.excludeTags],
+  }
+  return run((signal) => readList(0, searchInput.value.trim(), signal, filter))
+}
+
+function resetFilters() {
+  searchInput.value = ''
+  filters.value = defaultFilters()
+  return applyFilters()
+}
+
+async function searchTags(term: string) {
+  const request = ++tagRequest
+  const signal = controller.signal
+  tagLoading.value = true
+  try {
+    const tags = await tavernCharacters.tags(term.trim(), signal)
+    if (!signal.aborted && request === tagRequest && access.value === 'allowed')
+      tagOptions.value = tags
+  } catch (reason) {
+    if (signal.aborted || request !== tagRequest) return
+    if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
+      access.value = 'denied'
+      canTransfer.value = false
+      page.value = { items: [], nextOffset: null }
+      tagOptions.value = []
+      clearSelection()
+    } else error.value = '暂时无法查找角色库标签。'
+  } finally {
+    if (request === tagRequest) tagLoading.value = false
+  }
 }
 
 function refreshAccess() {
@@ -184,6 +260,11 @@ watch(
     busy.value = false
     canTransfer.value = false
     searchInput.value = ''
+    filters.value = defaultFilters()
+    appliedFilters.value = defaultFilters()
+    tagOptions.value = []
+    tagLoading.value = false
+    tagRequest++
     notice.value = ''
     page.value = { items: [], nextOffset: null }
     clearSelection()
@@ -215,6 +296,7 @@ async function useCharacter(value: TavernCharacter, signal: AbortSignal) {
   selected.value = value
   draft.value = { ...value.draft, alternateGreetings: [...value.draft.alternateGreetings] }
   cardMetadata.value = editableMetadata(value.draft.metadata)
+  libraryTags.value = [...(value.organization?.tags ?? [])]
   showNotesPreview.value = false
   mode.value = 'edit'
   pendingId.value = ''
@@ -254,6 +336,50 @@ function changeAvatar(file: Blob | null) {
     showAvatar(image)
     notice.value = file ? '角色头像已保存。' : '角色头像已移除。'
   })
+}
+
+function saveOrganization(organization: TavernCharacterOrganization, tagsChanged = false) {
+  const original = selected.value
+  if (!original || mode.value !== 'edit') return
+  return run(async (signal) => {
+    const saved = await tavernCharacters.organize(
+      original.id,
+      original.version,
+      organization,
+      signal,
+    )
+    if (signal.aborted) return
+    selected.value = saved
+    if (tagsChanged) libraryTags.value = [...(saved.organization?.tags ?? [])]
+    notice.value = tagsChanged
+      ? '角色库标签已保存。'
+      : organization.favorite
+        ? '角色已收藏。'
+        : '已取消收藏。'
+    await readList(0, search.value, signal)
+  })
+}
+
+function toggleFavorite() {
+  const current = selected.value?.organization
+  return saveOrganization({ favorite: !current?.favorite, tags: current?.tags ?? [] })
+}
+
+function mergeEmbeddedTags() {
+  const tags = [...libraryTags.value]
+  const used = new Set(tags.map((tag) => tag.toLowerCase()))
+  for (const value of selected.value?.draft.metadata?.embeddedTags ?? []) {
+    const tag = value.trim()
+    const key = tag.toLowerCase()
+    if (used.has(key)) continue
+    tags.push(tag)
+    used.add(key)
+  }
+  if (tags.length > 64 || tags.some((tag) => !tag.length || tag.length > 80)) {
+    error.value = '合并后的标签超出角色库限制，请先调整内嵌标签。'
+    return
+  }
+  libraryTags.value = tags
 }
 
 function startNew() {
@@ -463,17 +589,39 @@ function importFromLink(replace: boolean) {
     <el-button v-else-if="access === 'unavailable'" @click="refreshAccess">重新检查</el-button>
     <div v-else class="tavern-characters__layout">
       <section class="panel tavern-characters__list" aria-label="角色列表">
-        <el-form
-          class="tavern-characters__search"
-          @submit.prevent="run((signal) => readList(0, searchInput.trim(), signal))"
-        >
+        <el-form class="tavern-characters__search" :disabled="busy" @submit.prevent="applyFilters">
           <el-input
             v-model="searchInput"
             aria-label="角色名称"
             maxlength="120"
-            placeholder="搜索角色名称"
+            placeholder="搜索名称或角色库标签"
           />
           <el-button native-type="submit" :disabled="busy">搜索</el-button>
+          <div class="tavern-characters__filters">
+            <el-select v-model="filters.sort" aria-label="角色排序">
+              <el-option v-for="option in librarySortOptions" :key="option.value" v-bind="option" />
+            </el-select>
+            <el-select
+              v-for="field in tagFilterFields"
+              :key="field.key"
+              v-model="filters[field.key]"
+              :aria-label="field.label"
+              :placeholder="field.label"
+              multiple
+              :multiple-limit="64"
+              filterable
+              remote
+              :loading="tagLoading"
+              :remote-method="searchTags"
+              @visible-change="(open: boolean) => open && searchTags('')"
+            >
+              <el-option v-for="tag in tagOptions" :key="tag" :label="tag" :value="tag" />
+            </el-select>
+            <div class="tavern-characters__actions">
+              <el-checkbox v-model="filters.favoritesOnly">仅收藏</el-checkbox>
+              <el-button @click="resetFilters">清除筛选</el-button>
+            </div>
+          </div>
         </el-form>
         <p v-if="!page.items.length">暂无匹配角色</p>
         <ul v-else class="tavern-characters__items">
@@ -486,6 +634,15 @@ function importFromLink(replace: boolean) {
             >
               {{ item.name }}
             </el-button>
+            <div
+              v-if="item.organization?.favorite || item.organization?.tags.length"
+              class="tavern-characters__card-tags"
+            >
+              <el-tag v-if="item.organization?.favorite" size="small" type="warning">收藏</el-tag>
+              <el-tag v-for="tag in item.organization?.tags" :key="tag" size="small" type="info">{{
+                tag
+              }}</el-tag>
+            </div>
           </li>
         </ul>
         <div v-if="offset || page.nextOffset !== null" class="tavern-characters__actions">
@@ -528,6 +685,41 @@ function importFromLink(replace: boolean) {
               </div>
             </div>
           </el-form-item>
+          <fieldset v-if="mode === 'edit'" class="tavern-characters__metadata">
+            <legend>角色库分类</legend>
+            <el-form-item label="角色库标签">
+              <ElInputTag
+                v-model="libraryTags"
+                aria-label="角色库标签"
+                placeholder="输入标签后按回车"
+                :max="64"
+                :maxlength="80"
+              />
+            </el-form-item>
+            <div class="tavern-characters__actions">
+              <el-button
+                :aria-pressed="selected?.organization?.favorite ?? false"
+                @click="toggleFavorite"
+              >
+                {{ selected?.organization?.favorite ? '取消收藏' : '收藏角色' }}
+              </el-button>
+              <el-button
+                v-if="selected?.draft.metadata?.embeddedTags?.length"
+                @click="mergeEmbeddedTags"
+              >
+                合并角色卡内嵌标签
+              </el-button>
+              <el-button
+                @click="
+                  saveOrganization(
+                    { favorite: selected?.organization?.favorite ?? false, tags: libraryTags },
+                    true,
+                  )
+                "
+                >保存标签</el-button
+              >
+            </div>
+          </fieldset>
           <template v-if="mode !== 'copy'">
             <fieldset class="tavern-characters__metadata">
               <legend>角色卡资料</legend>
@@ -678,10 +870,17 @@ function importFromLink(replace: boolean) {
   font-weight: 700;
 }
 .tavern-characters__actions,
-.tavern-characters__alternate {
+.tavern-characters__alternate,
+.tavern-characters__card-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.tavern-characters__filters {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 .tavern-characters__actions .el-button + .el-button {
   margin-left: 0;
