@@ -61,7 +61,7 @@ Both installation modes import these archives into the private Runner image cach
 
 The installer takes the workstation installation lock and checks both storage paths before downloading or unpacking the release. Each path must be below 85% utilization, and the mounted backup storage and runtime storage must use separate filesystems.
 
-The `39ae1289` prebuilt application and database package passed clean installation and same-package reruns in Ubuntu Server 26.04 amd64 guests, both over HTTPS and with the virtual network adapter removed. The installed services and sample data passed post-reboot checks, including a recovery boot for the disconnected guest. Workstation and cross-version release acceptance are still pending. See the [headless VM evidence](../../docs/qa/INSTALLATION_HEADLESS_VM.md).
+The same `dbd4acc8` application and `120ebcdd` database release passed clean installation, same-package reruns and the first reboot in Ubuntu Server 26.04 amd64 guests. The online guest downloaded the package over HTTPS. The offline guest ran with its virtual network adapter removed. Both runs verified service health, OIDC, the bundled PostgreSQL Runner image and persisted sample data. The disconnected guest also passed an upgrade from `39ae1289` and a separate manual recovery to it. The physical workstation, cross-version HTTPS upgrade and HTTPS recovery still need acceptance with the release package. See the [headless VM evidence](../../docs/qa/INSTALLATION_HEADLESS_VM.md).
 
 ### Upgrade an installed release
 
