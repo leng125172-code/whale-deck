@@ -125,6 +125,7 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyCardRoundTrip(owner, path);
         await VerifyLibrary(owner, other);
         await VerifyLibraryLayout(owner, other);
+        await VerifyBatchTagOperations(owner);
         await VerifyPngRoundTrip(owner, other, transferPeer);
         await VerifyAvatar(owner, other, anonymous, denied, directory);
         await VerifyCardLink(owner, other, transferPeer, directory, links);

@@ -29,7 +29,9 @@ public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDr
 public sealed record SaveTavernCharacterOrganization(long ExpectedVersion, bool Favorite, string[]? Tags);
 public sealed record TavernCharacterReference(Guid Id, long ExpectedVersion);
 public sealed record OrganizeTavernCharacters(TavernCharacterReference[]? Characters, bool? Favorite,
-    string[]? AddTags, string[]? RemoveTags);
+    string[]? AddTags, string[]? RemoveTags, string? TagOperation = null);
+public enum TavernLibraryTagOperation { Edit, ClearAll, ClearShared, AdoptAll, AdoptExisting }
+public sealed record TavernCharacterBatchChange(bool? Favorite, string[] AddTags, string[] RemoveTags, TavernLibraryTagOperation Operation);
 public sealed record ChangeTavernLibraryTag(string? Tag, string? Replacement, TavernCharacterReference? OpenCharacter);
 public sealed record TavernLibraryTagResult(int Affected, TavernCharacterSummary? UpdatedCharacter, TavernLibraryLayout Layout);
 public sealed record CopyTavernCharacter(Guid Id, long SourceVersion, string Name);
@@ -58,7 +60,7 @@ public interface ITavernCharacterRepository
     Task<TavernCharacter> UpdateOrganizationAsync(TerminalActor actor, Guid id, long expectedVersion,
         TavernCharacterOrganization organization, DateTimeOffset now, CancellationToken token);
     Task<TavernCharacterSummary[]> OrganizeAsync(TerminalActor actor, TavernCharacterReference[] characters,
-        bool? favorite, string[] addTags, string[] removeTags, DateTimeOffset now, CancellationToken token);
+        TavernCharacterBatchChange change, DateTimeOffset now, CancellationToken token);
     Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
         TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token);
     Task<TavernLibraryLayout> ReadLayoutAsync(string owner, CancellationToken token);
@@ -159,11 +161,22 @@ public sealed partial class TavernCharacters(
 
         var add = NormalizeTags(command.AddTags);
         var remove = NormalizeTags(command.RemoveTags);
+        var operation = command.TagOperation switch
+        {
+            null or "edit" => TavernLibraryTagOperation.Edit,
+            "clear-all" => TavernLibraryTagOperation.ClearAll,
+            "clear-shared" => TavernLibraryTagOperation.ClearShared,
+            "adopt-all" => TavernLibraryTagOperation.AdoptAll,
+            "adopt-existing" => TavernLibraryTagOperation.AdoptExisting,
+            _ => throw new ArgumentException("TAVERN_CHARACTER_BATCH_OPERATION_INVALID")
+        };
+        if (operation != TavernLibraryTagOperation.Edit && (add.Length != 0 || remove.Length != 0))
+            throw new ArgumentException("TAVERN_CHARACTER_BATCH_OPERATION_INVALID");
         if (add.Intersect(remove, StringComparer.OrdinalIgnoreCase).Any())
             throw new ArgumentException("TAVERN_CHARACTER_BATCH_TAGS_CONFLICT");
-        if (command.Favorite is null && add.Length == 0 && remove.Length == 0)
+        if (operation == TavernLibraryTagOperation.Edit && command.Favorite is null && add.Length == 0 && remove.Length == 0)
             throw new ArgumentException("TAVERN_CHARACTER_SELECTION_INVALID");
-        return await repository.OrganizeAsync(actor, characters, command.Favorite, add, remove, clock.GetUtcNow(), token);
+        return await repository.OrganizeAsync(actor, characters, new(command.Favorite, add, remove, operation), clock.GetUtcNow(), token);
     }
 
     public async Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, ChangeTavernLibraryTag command,
@@ -432,11 +445,13 @@ public sealed partial class TavernCharacters(
         if (values is null) return [];
         if (values.Length > MaximumTags) throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
         var tags = values.Select(value => value?.Trim() ?? "").ToArray();
-        if (tags.Any(tag => tag.Length is < 1 or > 80 || tag.Any(char.IsControl)) ||
+        if (tags.Any(tag => !IsLibraryTag(tag)) ||
             tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != tags.Length)
             throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
         return tags;
     }
+
+    public static bool IsLibraryTag(string tag) => tag.Length is >= 1 and <= 80 && !tag.Any(char.IsControl);
 
     private static string Name(string? value)
     {

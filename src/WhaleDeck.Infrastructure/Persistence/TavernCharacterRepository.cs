@@ -116,7 +116,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
     }
 
     public async Task<TavernCharacterSummary[]> OrganizeAsync(TerminalActor actor, TavernCharacterReference[] characters,
-        bool? favorite, string[] addTags, string[] removeTags, DateTimeOffset now, CancellationToken token)
+        TavernCharacterBatchChange change, DateTimeOffset now, CancellationToken token)
     {
         var versions = characters.ToDictionary(reference => reference.Id, reference => reference.ExpectedVersion);
         var ids = versions.Keys.ToArray();
@@ -127,9 +127,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         if (rows.Any(row => row.Version != versions[row.Id]))
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
 
-        var updates = rows.Select(row => new TavernCharacterOrganization(favorite ?? row.Organization.Favorite,
-            row.Organization.Tags.Except(removeTags, StringComparer.OrdinalIgnoreCase)
-                .Union(addTags, StringComparer.OrdinalIgnoreCase).ToArray())).ToArray();
+        var updates = await BuildBatchOrganizationsAsync(actor.Subject, rows, change, token);
         if (updates.Any(update => update.Tags.Length > TavernCharacters.MaximumTags))
             throw new ArgumentException("TAVERN_CHARACTER_TAGS_INVALID");
 

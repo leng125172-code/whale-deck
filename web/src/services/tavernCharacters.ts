@@ -36,6 +36,16 @@ export interface TavernCharacterReference {
   expectedVersion: number
 }
 
+export type TavernBatchTagOperation =
+  'edit' | 'clear-all' | 'clear-shared' | 'adopt-all' | 'adopt-existing'
+
+export interface TavernBatchOrganization {
+  favorite: boolean | null
+  addTags: string[]
+  removeTags: string[]
+  tagOperation: TavernBatchTagOperation
+}
+
 export interface TavernCharacterFilters {
   favoritesOnly: boolean
   sort: string
@@ -123,14 +133,12 @@ export const tavernCharacters = {
     }),
   organizeBatch: (
     characters: TavernCharacterReference[],
-    favorite: boolean | null,
-    addTags: string[],
-    removeTags: string[],
+    change: TavernBatchOrganization,
     signal: AbortSignal,
   ) =>
     apiRequest<TavernCharacterSummary[]>(endpoint + '/organization', {
       method: 'POST',
-      body: JSON.stringify({ characters, favorite, addTags, removeTags }),
+      body: JSON.stringify({ characters, ...change }),
       signal,
     }),
   changeTag: (

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type {
+  TavernBatchOrganization,
   TavernCharacter,
   TavernCharacterDraft,
   TavernCharacterOrganization,
@@ -87,28 +88,56 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
       return respond([...new Set(tags)].filter((tag) => tag.toLowerCase().includes(query)))
     }
     if (path === 'tavern/characters/organization') {
-      const body = request.postDataJSON() as {
+      const body = request.postDataJSON() as TavernBatchOrganization & {
         characters: TavernCharacterReference[]
-        favorite: boolean | null
-        addTags: string[]
-        removeTags: string[]
       }
       const selected = body.characters.map(({ id, expectedVersion }) => {
         const row = rows.get(id)
         return row?.version === expectedVersion ? row : undefined
       })
       if (selected.some((row) => !row)) return respond({ status: 409 }, 409)
+      const shared = new Set(selected[0]?.organization?.tags.map((tag) => tag.toLowerCase()))
+      for (const row of selected.slice(1)) {
+        const names = row?.organization?.tags.map((tag) => tag.toLowerCase()) ?? []
+        for (const tag of shared) if (!names.includes(tag)) shared.delete(tag)
+      }
+      const existingTags = [...rows.values()].flatMap((row) => row.organization?.tags ?? [])
+      const existing = new Map(existingTags.map((tag) => [tag.toLowerCase(), tag]))
       return respond(
         selected.map((row) => {
           const saved = row!
           const organization = saved.organization!
           organization.favorite = body.favorite ?? organization.favorite
-          organization.tags = [
-            ...new Set([
-              ...organization.tags.filter((tag) => !body.removeTags.includes(tag)),
-              ...body.addTags,
-            ]),
-          ]
+          switch (body.tagOperation) {
+            case 'clear-all':
+              organization.tags = []
+              break
+            case 'clear-shared':
+              organization.tags = organization.tags.filter((tag) => !shared.has(tag.toLowerCase()))
+              break
+            case 'adopt-existing':
+              organization.tags = [
+                ...new Set([
+                  ...organization.tags,
+                  ...(saved.draft.metadata?.embeddedTags ?? [])
+                    .map((name) => existing.get(name.toLowerCase()))
+                    .filter((tag) => tag !== undefined),
+                ]),
+              ]
+              break
+            case 'adopt-all':
+              organization.tags = [
+                ...new Set([...organization.tags, ...(saved.draft.metadata?.embeddedTags ?? [])]),
+              ]
+              break
+            default:
+              organization.tags = [
+                ...new Set([
+                  ...organization.tags.filter((tag) => !body.removeTags.includes(tag)),
+                  ...body.addTags,
+                ]),
+              ]
+          }
           saved.version++
           return summary(saved)
         }),
@@ -151,6 +180,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
               excludeTags: url.searchParams.getAll('excludeTags'),
               sort: url.searchParams.get('sort'),
               folder: url.searchParams.get('folder'),
+              offset: Number(url.searchParams.get('offset') ?? 0),
             }
       const query: string = filters.search?.toLowerCase() ?? ''
       const include: string[] = filters.includeTags
@@ -162,22 +192,23 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
               .filter((tag) => tag.folder === 'closed' && !include.includes(tag.name))
               .map((tag) => tag.name)
           : []
+      const offset: number = filters.offset ?? 0
+      const matching = [...rows.values()]
+        .filter((row) => {
+          const tags = row.organization?.tags ?? []
+          return (
+            (!filters.favoritesOnly || row.organization?.favorite) &&
+            (!filters.folder || tags.includes(filters.folder)) &&
+            hidden.every((tag) => !tags.includes(tag)) &&
+            include.every((tag) => tags.includes(tag)) &&
+            exclude.every((tag) => !tags.includes(tag)) &&
+            [row.draft.name, ...tags].some((text) => text.toLowerCase().includes(query))
+          )
+        })
+        .sort((left, right) => direction * left.draft.name.localeCompare(right.draft.name))
       return respond({
-        items: [...rows.values()]
-          .filter((row) => {
-            const tags = row.organization?.tags ?? []
-            return (
-              (!filters.favoritesOnly || row.organization?.favorite) &&
-              (!filters.folder || tags.includes(filters.folder)) &&
-              hidden.every((tag) => !tags.includes(tag)) &&
-              include.every((tag) => tags.includes(tag)) &&
-              exclude.every((tag) => !tags.includes(tag)) &&
-              [row.draft.name, ...tags].some((text) => text.toLowerCase().includes(query))
-            )
-          })
-          .sort((left, right) => direction * left.draft.name.localeCompare(right.draft.name))
-          .map(summary),
-        nextOffset: null,
+        items: matching.slice(offset, offset + 30).map(summary),
+        nextOffset: matching.length > offset + 30 ? offset + 30 : null,
       })
     }
     if (path.startsWith('tavern/characters/')) {
@@ -562,6 +593,78 @@ test('bulk classification and private tag management preserve the open editor', 
   expect(
     [...control.rows.values()].find((row) => row.draft.name === 'Zeta')?.draft.description,
   ).toBe('编辑草稿')
+})
+
+test('bulk tag operations use a selection across pages and keep portable card tags', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  function seed(name: string, tags: string[] = [], embeddedTags: string[] = []) {
+    const id = crypto.randomUUID()
+    control.rows.set(id, {
+      id,
+      version: 1,
+      updatedAtUtc: new Date().toISOString(),
+      draft: {
+        name,
+        description: '',
+        personality: '',
+        scenario: '',
+        greeting: '',
+        exampleDialogue: '',
+        alternateGreetings: [],
+        metadata: { embeddedTags },
+      },
+      organization: { favorite: false, tags },
+    })
+    return id
+  }
+  const first = seed('A 同组', ['共同', '只在第一张'], ['现有', '新标签甲'])
+  for (let index = 0; index < 28; index++) seed(`M ${index}`)
+  seed('X 已分类', ['现有'])
+  const last = seed('Z 同组', ['共同', '只在最后一张'], ['新标签乙'])
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  await list.getByRole('button', { name: '批量分类', exact: true }).click()
+  await list.getByRole('checkbox', { name: '选择 A 同组', exact: true }).press('Space')
+  await expect(list.getByText('已选 1 个角色', { exact: true })).toBeVisible()
+  await list.getByRole('button', { name: '下一页', exact: true }).click()
+  await list.getByRole('checkbox', { name: '选择 Z 同组', exact: true }).press('Space')
+  await expect(list.getByText('已选 2 个角色', { exact: true })).toBeVisible()
+  async function chooseAction(label: string) {
+    await list.getByRole('combobox', { name: '批量标签操作', exact: true }).press('ArrowDown')
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await list.getByRole('button', { name: '应用批量分类', exact: true }).click()
+  }
+  await chooseAction('清除选中角色的共有标签')
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  expect(control.rows.get(first)?.organization?.tags).toEqual(['共同', '只在第一张'])
+  await list.getByRole('button', { name: '应用批量分类', exact: true }).click()
+  await page.getByRole('button', { name: '清除标签', exact: true }).click()
+  await expect(page.getByText('已处理 2 个角色的分类。', { exact: true })).toBeVisible()
+  expect(control.rows.get(first)?.organization?.tags).toEqual(['只在第一张'])
+  expect(control.rows.get(last)?.organization?.tags).toEqual(['只在最后一张'])
+  await list.getByLabel('角色名称', { exact: true }).fill('同组')
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(list.locator('.tavern-characters__items li')).toHaveCount(2)
+
+  await list.getByRole('button', { name: '选中本页', exact: true }).click()
+  await chooseAction('仅采纳角色库已有的内嵌标签')
+  await expect(page.getByText('已处理 2 个角色的分类。', { exact: true })).toBeVisible()
+  expect(control.rows.get(first)?.organization?.tags).toEqual(['只在第一张', '现有'])
+  expect(control.rows.get(last)?.organization?.tags).toEqual(['只在最后一张'])
+  await list.getByRole('button', { name: '选中本页', exact: true }).click()
+  await chooseAction('采纳所有内嵌标签')
+  await expect(page.getByText('已处理 2 个角色的分类。', { exact: true })).toBeVisible()
+  expect(control.rows.get(first)?.organization?.tags).toEqual(['只在第一张', '现有', '新标签甲'])
+  expect(control.rows.get(last)?.organization?.tags).toEqual(['只在最后一张', '新标签乙'])
+  await list.getByRole('button', { name: '选中本页', exact: true }).click()
+  await chooseAction('清除全部库标签')
+  await page.getByRole('button', { name: '清除标签', exact: true }).click()
+  await expect(page.getByText('已处理 2 个角色的分类。', { exact: true })).toBeVisible()
+  expect(control.rows.get(first)?.organization?.tags).toEqual([])
+  expect(control.rows.get(last)?.organization?.tags).toEqual([])
+  expect(control.rows.get(first)?.draft.metadata?.embeddedTags).toEqual(['现有', '新标签甲'])
 })
 
 test('closed folders and tag colors survive backup and restore from the character library', async ({

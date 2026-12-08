@@ -63,6 +63,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT", "A tag cannot be both included and excluded."),
             ArgumentException { Message: "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT", "Use distinct tags for additions and removals."),
+            ArgumentException { Message: "TAVERN_CHARACTER_BATCH_OPERATION_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_BATCH_OPERATION_INVALID", "Choose one supported batch tag operation."),
             ArgumentException { Message: "TAVERN_CHARACTER_SELECTION_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_SELECTION_INVALID", "Choose a change and 1–100 distinct current characters."),
             ArgumentException { Message: "TAVERN_LIBRARY_LAYOUT_INVALID" } =>

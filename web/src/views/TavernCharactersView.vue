@@ -11,6 +11,7 @@ import {
   tavernLibraryBackupLimit,
 } from '@/services/tavernCharacters'
 import type {
+  TavernBatchTagOperation,
   TavernCardFormat,
   TavernCardMetadata,
   TavernCharacter,
@@ -18,6 +19,7 @@ import type {
   TavernCharacterFilters,
   TavernCharacterOrganization,
   TavernCharacterPage,
+  TavernCharacterReference,
   TavernCharacterSummary,
   TavernLibraryLayout,
   TavernLibraryTagStyle,
@@ -68,6 +70,14 @@ const tagFilterFields = [
   { key: 'includeTags', label: '包含标签' },
   { key: 'excludeTags', label: '排除标签' },
 ] as const
+const batchTagOptions: { value: TavernBatchTagOperation; label: string }[] = [
+  { value: 'edit', label: '添加或移除指定标签' },
+  { value: 'clear-all', label: '清除全部库标签' },
+  { value: 'clear-shared', label: '清除选中角色的共有标签' },
+  { value: 'adopt-all', label: '采纳所有内嵌标签' },
+  { value: 'adopt-existing', label: '仅采纳角色库已有的内嵌标签' },
+]
+const maximumBatchRoles = 100
 const defaultFilters = (): TavernCharacterFilters => ({
   favoritesOnly: false,
   sort: 'name',
@@ -93,8 +103,10 @@ let tagRequest = 0
 const offset = ref(0)
 const page = ref<TavernCharacterPage>({ items: [], nextOffset: null })
 const libraryPanel = ref<'batch' | 'tags' | null>(null)
-const batchIds = ref<string[]>([])
+const batchCharacters = ref<TavernCharacterReference[]>([])
+const batchIds = computed(() => new Set(batchCharacters.value.map(({ id }) => id)))
 const batchFavorite = ref<'keep' | 'add' | 'remove'>('keep')
+const batchTagOperation = ref<TavernBatchTagOperation>('edit')
 const batchAddTags = ref<string[]>([])
 const batchRemoveTags = ref<string[]>([])
 const managedTag = ref('')
@@ -137,8 +149,9 @@ function clearSelection() {
 
 function showLibraryPanel(panel: typeof libraryPanel.value) {
   libraryPanel.value = panel
-  batchIds.value = []
+  batchCharacters.value = []
   batchFavorite.value = 'keep'
+  batchTagOperation.value = 'edit'
   batchAddTags.value = []
   batchRemoveTags.value = []
   managedTag.value = ''
@@ -281,7 +294,6 @@ async function readList(
   const value = await tavernCharacters.list(query, targetOffset, filter, signal)
   if (signal.aborted) return
   page.value = value
-  batchIds.value = []
   offset.value = targetOffset
   search.value = query
   appliedFilters.value = filter
@@ -473,28 +485,71 @@ function reconcileOpenOrganization(summary: TavernCharacterSummary | null | unde
   selected.value = { ...open, version: summary.version, organization: summary.organization }
 }
 
-function saveBatchOrganization() {
-  const characters = page.value.items
-    .filter((item) => batchIds.value.includes(item.id))
-    .map(({ id, version }) => ({ id, expectedVersion: version }))
+function selectBatchPage() {
+  const remaining = maximumBatchRoles - batchCharacters.value.length
+  batchCharacters.value.push(
+    ...page.value.items
+      .filter(({ id }) => !batchIds.value.has(id))
+      .slice(0, remaining)
+      .map(({ id, version }) => ({ id, expectedVersion: version })),
+  )
+}
+
+function selectBatchCharacter(item: TavernCharacterSummary, chosen: boolean) {
+  if (chosen) {
+    if (!batchIds.value.has(item.id) && batchCharacters.value.length < maximumBatchRoles)
+      batchCharacters.value.push({ id: item.id, expectedVersion: item.version })
+  } else {
+    batchCharacters.value = batchCharacters.value.filter(({ id }) => id !== item.id)
+  }
+}
+
+async function saveBatchOrganization() {
+  const characters = [...batchCharacters.value]
+  const operation = batchTagOperation.value
+  const signal = controller.signal
+  if (!characters.length || busy.value) return
   const current = selected.value
   const open = characters.find(
     ({ id, expectedVersion }) => id === current?.id && expectedVersion === current.version,
   )
   const favorite = batchFavorite.value === 'keep' ? null : batchFavorite.value === 'add'
-  return run(async (signal) => {
+  const addTags = operation === 'edit' ? [...batchAddTags.value] : []
+  const removeTags = operation === 'edit' ? [...batchRemoveTags.value] : []
+  if (operation === 'edit' && favorite === null && !addTags.length && !removeTags.length) return
+  if (operation === 'clear-all' || operation === 'clear-shared') {
+    const scope = operation === 'clear-all' ? '全部库标签' : '共有的库标签'
+    try {
+      await ElMessageBox.confirm(
+        `清除选中的 ${characters.length} 个角色的${scope}？`,
+        '批量清除角色库标签',
+        {
+          confirmButtonText: '清除标签',
+          cancelButtonText: '取消',
+          type: 'warning',
+        },
+      )
+    } catch {
+      return
+    }
+    if (signal.aborted) return
+  }
+  return run(async (requestSignal) => {
     const saved = await tavernCharacters.organizeBatch(
       characters,
-      favorite,
-      batchAddTags.value,
-      batchRemoveTags.value,
-      signal,
+      {
+        favorite,
+        addTags,
+        removeTags,
+        tagOperation: operation,
+      },
+      requestSignal,
     )
-    if (signal.aborted) return
+    if (requestSignal.aborted) return
     reconcileOpenOrganization(saved.find(({ id }) => id === open?.id))
     notice.value = `已处理 ${saved.length} 个角色的分类。`
     showLibraryPanel('batch')
-    await readList(0, search.value, signal)
+    await readList(0, search.value, requestSignal)
   })
 }
 
@@ -920,7 +975,7 @@ function importFromLink(replace: boolean) {
         </el-form>
         <div class="tavern-characters__actions">
           <el-button
-            :disabled="busy || !page.items.length"
+            :disabled="busy || (!page.items.length && libraryPanel !== 'batch')"
             :aria-expanded="libraryPanel === 'batch'"
             @click="showLibraryPanel(libraryPanel === 'batch' ? null : 'batch')"
           >
@@ -966,13 +1021,15 @@ function importFromLink(replace: boolean) {
         >
           <div class="tavern-characters__actions">
             <el-button
-              :disabled="!page.items.length"
-              @click="batchIds = page.items.map((item) => item.id)"
+              :disabled="!page.items.length || batchCharacters.length >= maximumBatchRoles"
+              @click="selectBatchPage"
             >
               选中本页
             </el-button>
-            <el-button :disabled="!batchIds.length" @click="batchIds = []">清空选择</el-button>
-            <span>已选 {{ batchIds.length }} 个角色</span>
+            <el-button :disabled="!batchCharacters.length" @click="batchCharacters = []"
+              >清空选择</el-button
+            >
+            <span>已选 {{ batchCharacters.length }} 个角色</span>
           </div>
           <el-form-item label="批量收藏">
             <el-select v-model="batchFavorite" aria-label="批量收藏">
@@ -981,10 +1038,15 @@ function importFromLink(replace: boolean) {
               <el-option label="取消选中角色收藏" value="remove" />
             </el-select>
           </el-form-item>
-          <el-form-item label="批量添加标签">
+          <el-form-item label="批量标签操作">
+            <el-select v-model="batchTagOperation" aria-label="批量标签操作">
+              <el-option v-for="option in batchTagOptions" :key="option.value" v-bind="option" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="batchTagOperation === 'edit'" label="批量添加标签">
             <ElInputTag v-model="batchAddTags" aria-label="批量添加标签" :max="64" maxlength="80" />
           </el-form-item>
-          <el-form-item label="批量移除标签">
+          <el-form-item v-if="batchTagOperation === 'edit'" label="批量移除标签">
             <ElInputTag
               v-model="batchRemoveTags"
               aria-label="批量移除标签"
@@ -995,8 +1057,11 @@ function importFromLink(replace: boolean) {
           <el-button
             native-type="submit"
             :disabled="
-              !batchIds.length ||
-              (batchFavorite === 'keep' && !batchAddTags.length && !batchRemoveTags.length)
+              !batchCharacters.length ||
+              (batchTagOperation === 'edit' &&
+                batchFavorite === 'keep' &&
+                !batchAddTags.length &&
+                !batchRemoveTags.length)
             "
           >
             应用批量分类
@@ -1096,15 +1161,12 @@ function importFromLink(replace: boolean) {
           <li v-for="item in page.items" :key="item.id">
             <el-checkbox
               v-if="libraryPanel === 'batch'"
-              :model-value="batchIds.includes(item.id)"
+              :model-value="batchIds.has(item.id)"
               :aria-label="`选择 ${item.name}`"
-              :disabled="busy"
-              @change="
-                (checked: unknown) =>
-                  (batchIds = checked
-                    ? [...batchIds, item.id]
-                    : batchIds.filter((id) => id !== item.id))
+              :disabled="
+                busy || (!batchIds.has(item.id) && batchCharacters.length >= maximumBatchRoles)
               "
+              @change="(checked: unknown) => selectBatchCharacter(item, checked === true)"
             />
             <el-button
               link
