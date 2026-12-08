@@ -80,7 +80,6 @@ const paths = computed(() =>
 
 <style scoped>
 .usage-card {
-  --metric-emphasis: var(--el-text-color-primary);
   display: grid;
   align-content: start;
   gap: 8px;
@@ -92,11 +91,11 @@ const paths = computed(() =>
 }
 
 .usage-card[data-tone='warning'] {
-  --metric-emphasis: var(--el-color-warning);
+  border-color: color-mix(in srgb, var(--el-color-warning) 42%, var(--el-border-color-lighter));
 }
 
 .usage-card[data-tone='danger'] {
-  --metric-emphasis: var(--el-color-danger);
+  border-color: color-mix(in srgb, var(--el-color-danger) 42%, var(--el-border-color-lighter));
 }
 
 .usage-card__heading,
@@ -124,7 +123,7 @@ const paths = computed(() =>
 .usage-card__detail,
 .usage-card__stats dt,
 .usage-card__value > span {
-  color: var(--el-text-color-secondary);
+  color: var(--el-text-color-regular);
   font-size: 12px;
 }
 
@@ -140,7 +139,7 @@ const paths = computed(() =>
 
 .usage-card__value strong {
   margin-right: 4px;
-  color: var(--metric-emphasis);
+  color: var(--el-text-color-primary);
   font-size: 28px;
   line-height: 1;
 }

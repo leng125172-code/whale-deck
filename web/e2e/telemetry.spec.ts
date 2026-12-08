@@ -69,6 +69,27 @@ for (const width of [320, 1045, 1440, 1920]) {
       await expect(cpu.locator('svg path')).toHaveCount(2)
       await expect(cpu).toContainText('42.5%')
       await expect(cpu).toContainText('占用较高')
+      const contrast = await cpu.evaluate((card) => {
+        const context = document.createElement('canvas').getContext('2d')!
+        const luminance = (color: string) => {
+          context.clearRect(0, 0, 1, 1)
+          context.fillStyle = color
+          context.fillRect(0, 0, 1, 1)
+          const linear = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), (byte) => {
+            const channel = byte / 255
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
+        }
+        const background = luminance(getComputedStyle(card).backgroundColor)
+        return ['.usage-card__value strong', '.usage-card__status'].map((selector) => {
+          const foreground = luminance(getComputedStyle(card.querySelector(selector)!).color)
+          return (
+            (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+          )
+        })
+      })
+      expect(contrast.every((value) => value >= 4.5)).toBe(true)
       const memory = page.getByRole('article', { name: '内存使用率', exact: true })
       await expect(memory).toContainText('采样已过期')
       await expect(memory.locator('.usage-card__value')).toHaveText('—')
