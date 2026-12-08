@@ -56,6 +56,10 @@ class QuotaFixture:
         if self.projects.get(project) != (os.fstat(fd).st_ino, size):
             raise self.QuotaError('QUOTA_BINDING_CHANGED')
 
+    def verify_identity(self, fd, project):
+        if self.projects.get(project, (None, None))[0] != os.fstat(fd).st_ino:
+            raise self.QuotaError('QUOTA_BINDING_CHANGED')
+
 
 @unittest.skipUnless(os.geteuid() == 0, 'Run as root in an isolated user namespace or the hosted test VM')
 class DevelopmentStorageTests(unittest.TestCase):
@@ -292,12 +296,16 @@ class DevelopmentStorageTests(unittest.TestCase):
         with self.assertRaisesRegex(files.Rejected, 'WRITABLE_MOUNT'), reader.attested_payload(self.request):
             self.fail('Resource reader accepted a writable workspace mount')
         with (patch.object(storage.os, 'fstatvfs', return_value=SimpleNamespace(f_flag=os.ST_RDONLY)),
-              patch.object(self.quota, 'attach', side_effect=AssertionError('read-only attestation wrote quota'))):
+              patch.object(self.quota, 'attach', side_effect=AssertionError('read-only attestation wrote quota')),
+              patch.object(self.quota, 'verify', side_effect=AssertionError('read-only attestation called Q_GETQUOTA'))):
             with reader.attested_payload(self.request) as (fd, proof):
                 self.assertEqual(expected, proof)
                 self.assertEqual(os.fstat(fd).st_ino, expected['payloadInode'])
             with self.assertRaisesRegex(files.Rejected, 'READ_ONLY'), self.engine.attested_payload(self.request):
                 self.fail('The write-capable storage path accepted a read-only workspace mount')
+            self.quota.projects.clear()
+            with self.assertRaisesRegex(self.quota.QuotaError, 'QUOTA_BINDING_CHANGED'), reader.attested_payload(self.request):
+                self.fail('The read-only attestation accepted a changed project identity')
 
     def test_attest_never_publishes_pending_or_repairs_drift(self):
         self.enable_quota()

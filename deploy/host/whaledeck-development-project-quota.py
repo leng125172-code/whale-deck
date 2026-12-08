@@ -99,13 +99,19 @@ def require_unused(fd, project):
         raise QuotaError('QUOTA_ID_IN_USE')
 
 
-def verify(fd, project, disk_mib):
-    expected = limits(project, disk_mib)
+def verify_identity(fd, project):
+    require_project_id(project)
     require_enforcing(fd)
     flags, _, _, actual_project, _ = read_attributes(fd)
+    if actual_project != project or not flags & PROJINHERIT or flags & REALTIME_FLAGS:
+        raise QuotaError('QUOTA_BINDING_CHANGED')
+
+
+def verify(fd, project, disk_mib):
+    expected = limits(project, disk_mib)
+    verify_identity(fd, project)
     state = read_quota(fd, project)
-    if (actual_project != project or not flags & PROJINHERIT or flags & REALTIME_FLAGS
-            or not matches_limits(state, expected) or state[2] > expected[0] * 1024 or state[5] > expected[1]):
+    if not matches_limits(state, expected) or state[2] > expected[0] * 1024 or state[5] > expected[1]:
         raise QuotaError('QUOTA_BINDING_CHANGED')
 
 

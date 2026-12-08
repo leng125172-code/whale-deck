@@ -424,6 +424,10 @@ class WorkspaceStorage:
                 bound = self.quota_claim(parent, payload, proof, config, prepare=prepare)
                 if prepare:
                     self.quota.attach(payload, bound['projectId'], proof['diskMiB'])
+                elif self.read_only:
+                    # Linux requires a writable mount even for Q_GETQUOTA.
+                    # The Runner verified the exact limits before starting the workload.
+                    self.quota.verify_identity(payload, bound['projectId'])
                 else:
                     self.quota.verify(payload, bound['projectId'], proof['diskMiB'])
                 yield payload, bound
