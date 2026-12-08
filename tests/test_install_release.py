@@ -1,9 +1,11 @@
 import copy
+from datetime import date, datetime, timezone
 import fcntl
 import hashlib
 import io
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import tarfile
 import tempfile
@@ -499,6 +501,109 @@ check_release_recovery_target "$2"
             with self.subTest(arguments=arguments):
                 result = subprocess.run(launcher + arguments, check=False, text=True, capture_output=True, timeout=10)
                 self.assertEqual(2, result.returncode)
+
+
+class ReleaseImageInventory(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.inventory = runpy.run_path(str(ROOT / 'deploy/security/release-sbom.py'))
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.blobs = self.root / 'blobs/sha256'
+        self.blobs.mkdir(parents=True)
+        self.release = {'source': '1' * 40, 'platform': {'architecture': 'amd64'}}
+        self.tag = f"docker.io/whaledeck-release/api:{self.release['source']}"
+
+    def blob(self, content):
+        data = json.dumps(content, sort_keys=True).encode('utf-8')
+        checksum = hashlib.sha256(data).hexdigest()
+        (self.blobs / checksum).write_bytes(data)
+        return {'size': len(data), 'digest': f'sha256:{checksum}'}
+
+    def image(self, architecture='amd64', revision=None):
+        config = self.blob({'architecture': architecture, 'os': 'linux',
+                            'config': {'Labels': {'org.opencontainers.image.revision': revision or self.release['source']}}})
+        descriptor = self.blob({'config': config, 'layers': []})
+        return {**descriptor, 'mediaType': self.inventory['MANIFEST_TYPES'][0],
+                'annotations': {'io.containerd.image.name': self.tag}}
+
+    def select(self, descriptors, expected=None):
+        (self.root / 'index.json').write_text(json.dumps({'schemaVersion': 2, 'manifests': descriptors}), encoding='utf-8')
+        return self.inventory['select_images'](self.release, self.root, expected or {self.tag: ('app-api', None)})
+
+    def test_associated_attestation_does_not_become_a_second_image(self):
+        target = self.image()
+        attestation = {**self.blob({'subject': target['digest']}), 'mediaType': target['mediaType'],
+                       'annotations': {'io.containerd.manifest.subject': target['digest']}}
+        self.assertEqual([('app-api', target)], self.select([target, attestation]))
+        attestation['annotations']['io.containerd.manifest.subject'] = 'sha256:' + '2' * 64
+        with self.assertRaisesRegex(self.inventory['InvalidInventory'], 'attestations'):
+            self.select([target, attestation])
+
+    def test_image_inventory_refuses_wrong_revision_platform_and_duplicate_targets(self):
+        target = self.image()
+        for invalid, reason in (([self.image(architecture='arm64')], 'platform'),
+                                ([self.image(revision='2' * 40)], 'revision'),
+                                ([target, target], 'image set')):
+            with self.subTest(reason=reason), self.assertRaisesRegex(self.inventory['InvalidInventory'], reason):
+                self.select(invalid)
+        with self.assertRaisesRegex(self.inventory['InvalidInventory'], 'digest'):
+            self.select([target], {self.tag: ('app-api', 'sha256:' + '3' * 64)})
+
+    def test_checksum_refusal_leaves_unverified_tool_unextracted(self):
+        archive = self.root / 'unverified-tool.tar.gz'
+        archive.write_bytes(b'invalid tool archive\n')
+        output = self.root / 'syft'
+        with self.assertRaisesRegex(self.inventory['InvalidInventory'], 'checksum'):
+            self.inventory['install_scanner'](archive, output, self.inventory['SYFT_ARCHIVES'])
+        self.assertFalse(output.exists())
+
+    def test_dependency_image_inventory_keeps_pinned_tagged_repository_references(self):
+        images = self.root / 'images'
+        images.mkdir()
+        lock = images / 'dependencies.lock'
+        names = self.inventory['DEPENDENCIES']
+        lock.write_text(''.join(f'{name} registry.example:5000/project/{name.lower()}:18@sha256:{"e" * 64} {"f" * 64}\n'
+                                for name in names), encoding='utf-8')
+        targets = self.inventory['expected_images'](self.root, self.release['source'])
+        self.assertEqual(11, len(targets))
+        self.assertEqual(('database-postgres', 'sha256:' + 'f' * 64),
+                         targets['docker.io/whaledeck-release/postgres_image:' + 'f' * 64])
+
+    def test_vulnerability_database_must_be_current_and_from_the_approved_source(self):
+        status = {
+            'valid': True, 'schemaVersion': 'v6.1.10', 'built': '2026-12-08T06:00:00Z',
+            'from': 'https://grype.anchore.io/databases/v6/database.tar.zst?checksum=sha256%3A' + 'e' * 64,
+        }
+        now = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+        self.assertEqual('e' * 64, self.inventory['scanner_database'](status, now)['archiveSha256'])
+        for field, value, reason in (
+            ('built', '2026-11-30T06:00:00Z', 'current'),
+            ('from', status['from'].replace('grype.anchore.io', 'unapproved.example'), 'approved feed'),
+            ('valid', False, 'approved feed'),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(self.inventory['InvalidInventory'], reason):
+                self.inventory['scanner_database']({**status, field: value}, now)
+
+    def test_vulnerability_exception_is_limited_to_the_exact_image_and_expires(self):
+        target = {'target': 'app-api', 'manifestDigest': 'sha256:' + '1' * 64}
+        match = {'vulnerability': {'id': 'CVE-2099-0001', 'severity': 'High',
+                                   'fix': {'state': 'fixed', 'versions': ['2.0']}},
+                 'artifact': {'name': 'fixture', 'version': '1.0', 'purl': 'pkg:npm/fixture@1.0'}}
+        approved = {'manifestDigest': target['manifestDigest'], 'vulnerability': 'CVE-2099-0001',
+                    'packageUrl': 'pkg:npm/fixture@1.0', 'expires': '2026-12-08', 'reason': 'QA exception'}
+        path = self.root / 'exceptions.json'
+        path.write_text(json.dumps({'exceptions': [approved]}), encoding='utf-8')
+        exceptions = self.inventory['read_exceptions'](path)
+        report = self.inventory['remediation_findings']
+        self.assertEqual('exception', report(target, [match], exceptions, date(2026, 12, 8))[0]['status'])
+        expired = report(target, [match], exceptions, date(2026, 12, 9))[0]
+        self.assertEqual(('open', ['2.0'], approved), (expired['status'], expired['fixedIn'], expired['exception']))
+        another = {**target, 'manifestDigest': 'sha256:' + '2' * 64}
+        self.assertEqual('open', report(another, [match], exceptions, date(2026, 12, 8))[0]['status'])
 
 
 if __name__ == '__main__':
