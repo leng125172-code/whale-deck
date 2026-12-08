@@ -36,7 +36,7 @@ RUN sed -i 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu
     && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update \
     && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 install -y --no-install-recommends curl libgssapi-krb5-2 \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /app/publish .
+COPY --from=build --chmod=u=rwX,go=rX /app/publish .
 RUN install -d -o "$APP_UID" -g "$APP_UID" -m 0700 /var/lib/whaledeck/data-protection
 USER $APP_UID
 ENTRYPOINT ["dotnet", "WhaleDeck.Api.dll"]
