@@ -168,7 +168,13 @@
 
 Whale Deck `5b581470` 和数据库平台 `5b7ffaf3` 的归档独立校验 732 个文件。Ubuntu 26.04 amd64 来宾完成离线升级，核对 11 个容器和宿主 Agent，真实 Authentik 账号登录后进入角色页。首条 Chub 下载在来宾中返回暂不可用，社区来源的安装态浏览器验收未通过。来宾正常关机，初次结果记录为 `release-5b581470-installed-community-first-attempt`。
 
-宿主的受限代理独立连接该公开来源的 IP 时收到 `200 Connection established`。从已安装磁盘启动的独立诊断来宾到达 Linux 登录，但未在限时内到达应用与转发探测步骤。安装态测试仍需拿到来宾内的连接和下载结果。其他来源的原生产品实测和 AI Character Cards 上游限流记录见[酒馆逐项验收](../AI_TAVERN_ACCEPTANCE.md)。
+宿主的受限代理独立连接该公开来源的 IP 时收到 `200 Connection established`。从已安装磁盘启动的独立诊断来宾到达 Linux 登录，但未在限时内到达应用与转发探测步骤。后续在停用应用服务的诊断来宾内，通过同一个受限转发收到 CONNECT 200 和 Chub 下载 HTTP 200，并正常关机。安装态 API 容器的出站路径仍待核对。其他来源的原生产品实测和 AI Character Cards 上游限流记录见[酒馆逐项验收](../AI_TAVERN_ACCEPTANCE.md)。
+
+### 私有角色头像上传
+
+Whale Deck `6b8a2716` 的归档独立校验 732 个文件。在无桌面 Ubuntu 26.04 来宾离线升级后，11 个容器及 Host Agent 就绪。真实 Authentik 用户从角色页上传约 1.37 MiB 的 PNG，经过宿主维护入口与网关后成功显示 800×600 的头像。读取应答携带 `no-store`，保留验证后的图像数据，未保存的角色描述仍在编辑框中。
+
+损坏图片返回 HTTP 400，页面显示了通用错误，首次浏览器验收在专用提示断言处停止。来宾正常关机。首轮回执以 `release-6b8a2716-installed-avatar-first-attempt` 开头。保持浏览器断言，补齐专用错误码后复验。
 
 ## 尚待核验
 

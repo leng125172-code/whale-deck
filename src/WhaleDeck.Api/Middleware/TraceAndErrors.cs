@@ -55,6 +55,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "WORKSPACE_PIPELINE_GRAPH_INVALID", "The pipeline steps or dependencies are invalid."),
             ArgumentException { Message: "TAVERN_CARD_LINK_INVALID" or "TAVERN_CARD_LINK_SOURCE_NOT_APPROVED" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CARD_LINK_NOT_APPROVED", "Enter an approved HTTPS character card link."),
+            ArgumentException { Message: "TAVERN_CHARACTER_PNG_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_PNG_INVALID", "The PNG or APNG image is invalid or exceeds its limits."),
             ArgumentException { Message: "TAVERN_CARD_EXPORT_REQUIRES_CHARX" } =>
                 (StatusCodes.Status422UnprocessableEntity, "TAVERN_CARD_EXPORT_REQUIRES_CHARX", "Download the CHARX archive to retain the embedded files."),
             InvalidOperationException { Message: "TAVERN_CARD_LINK_UNAVAILABLE" } =>

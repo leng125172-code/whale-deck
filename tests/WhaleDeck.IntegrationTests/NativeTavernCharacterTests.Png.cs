@@ -55,7 +55,11 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
         using (var damaged = PngContent(AnimatedCardFixture(shortFrame: true)))
         using (var rejected = await editor.PutAsync(avatar + "?expectedVersion=2", damaged))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            using var problem = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
+            Assert.Equal("TAVERN_CHARACTER_PNG_INVALID", problem.RootElement.GetProperty("code").GetString());
+        }
         using (var stale = await editor.DeleteAsync(avatar + "?expectedVersion=1"))
             Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         using (var withoutTransfer = await editor.GetAsync(path + "/card.png"))

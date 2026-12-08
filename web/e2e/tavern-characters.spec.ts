@@ -68,9 +68,12 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
         }
         const version = Number(url.searchParams.get('expectedVersion'))
         if (version !== row.version) return respond({ status: 409 }, 409)
+        const image = request.postDataBuffer()
+        if (method === 'PUT' && !image?.subarray(0, 8).equals(portraitPng.subarray(0, 8)))
+          return respond({ code: 'TAVERN_CHARACTER_PNG_INVALID' }, 400)
         writes.push({ method, id, body: version })
         if (method === 'DELETE') images.delete(id)
-        else images.set(id, request.postDataBuffer()!)
+        else images.set(id, image!)
         return save(id, version + 1, row.draft)
       }
       if (path.endsWith('/card-link')) {
@@ -258,6 +261,13 @@ test('a use-only role can manage a private avatar without dropping edits', async
   expect(await response.body()).toEqual(portraitPng)
   const portrait = page.getByRole('img', { name: '角色头像' })
   await expect(portrait).toBeVisible()
+  await expect(portrait).toHaveJSProperty('naturalWidth', 1)
+  await page.getByLabel('选择角色头像').setInputFiles({
+    name: 'invalid.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('invalid fixture'),
+  })
+  await expect(page.getByText('PNG 或 APNG 图像无效，或其尺寸超过限制。')).toBeVisible()
   await expect(portrait).toHaveJSProperty('naturalWidth', 1)
   await expect(page.getByRole('button', { name: '下载 PNG' })).toHaveCount(0)
   await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('尚未保存的内容')
