@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { installTelemetryFixture, telemetryFixture } from './telemetry-fixture'
+import { checkTextContrast } from './text-contrast'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 
@@ -9,28 +10,6 @@ async function choose(page: Page, name: string, label: string) {
     .locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]')
     .click()
   await page.getByRole('option', { name: label, exact: true }).click()
-}
-
-async function checkTextContrast(card: Locator, selectors: string[]) {
-  const contrast = await card.evaluate((element, textSelectors) => {
-    const context = document.createElement('canvas').getContext('2d')!
-    const luminance = (color: string) => {
-      context.clearRect(0, 0, 1, 1)
-      context.fillStyle = color
-      context.fillRect(0, 0, 1, 1)
-      const linear = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), (byte) => {
-        const channel = byte / 255
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-      })
-      return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
-    }
-    const background = luminance(getComputedStyle(element).backgroundColor)
-    return textSelectors.map((selector) => {
-      const foreground = luminance(getComputedStyle(element.querySelector(selector)!).color)
-      return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
-    })
-  }, selectors)
-  expect(contrast.every((value) => value >= 4.5)).toBe(true)
 }
 
 for (const width of [320, 1045, 1440, 1920]) {

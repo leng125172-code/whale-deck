@@ -25,7 +25,13 @@ const selected = ref<Job | null>(null)
 const events = ref<JobEvent[]>([])
 const streamNotice = ref('')
 const eventsTruncated = ref(false)
+const eventsExpanded = ref(false)
 const drawerVisible = ref(false)
+const eventPreviewCount = 3
+const olderEventCount = computed(() => Math.max(0, events.value.length - eventPreviewCount))
+const visibleEvents = computed(() =>
+  eventsExpanded.value ? events.value : events.value.slice(-eventPreviewCount),
+)
 let timer: number | undefined
 let unsubscribe: (() => void) | undefined
 let openVersion = 0
@@ -216,6 +222,7 @@ async function openJobById(id: string) {
   const version = ++openVersion
   unsubscribe?.()
   events.value = []
+  eventsExpanded.value = false
   streamNotice.value = ''
   eventsTruncated.value = false
   const detail = await apiRequest<Job>(`jobs/${id}`)
@@ -396,9 +403,13 @@ onBeforeUnmount(() => {
         <el-table-column label="进度" width="180"
           ><template #default="scope"
             ><el-progress
-              :percentage="scope.row.progressPercent ?? 0"
-              :status="scope.row.state === 'Failed' ? 'exception' : undefined" /></template
-        ></el-table-column>
+              v-if="typeof scope.row.progressPercent === 'number'"
+              :percentage="scope.row.progressPercent"
+              :status="scope.row.state === 'Failed' ? 'exception' : undefined"
+            />
+            <span v-else>进度未报告</span></template
+          ></el-table-column
+        >
         <el-table-column prop="errorCode" label="错误码" min-width="180" />
         <el-table-column prop="createdAtUtc" label="创建时间" min-width="210" />
         <el-table-column label="操作" width="90" fixed="right"
@@ -559,24 +570,57 @@ onBeforeUnmount(() => {
           type="info"
           :closable="false"
         />
-        <h3 class="job-events-title">实时事件</h3>
-        <el-alert
-          v-if="eventsTruncated"
-          title="当前显示最近500条事件，完整历史保留在服务端。"
-          type="info"
-          :closable="false"
-        />
-        <el-alert v-if="streamNotice" :title="streamNotice" type="warning" :closable="false" />
-        <el-timeline>
-          <el-timeline-item
-            v-for="event in events"
-            :key="event.sequence"
-            :timestamp="event.occurredAtUtc"
-            placement="top"
-            ><strong>{{ event.phase }}</strong>
-            <div>{{ event.messageCode }} · {{ event.progressPercent ?? 0 }}%</div></el-timeline-item
-          >
-        </el-timeline>
+        <section class="job-events" aria-labelledby="job-events-title">
+          <header class="job-events__header">
+            <div>
+              <h3 id="job-events-title">实时事件</h3>
+              <p v-if="events.length">显示 {{ visibleEvents.length }} / {{ events.length }} 条</p>
+            </div>
+            <el-button
+              v-if="olderEventCount"
+              class="job-events__toggle"
+              text
+              type="primary"
+              aria-controls="job-event-list"
+              :aria-expanded="eventsExpanded"
+              @click="eventsExpanded = !eventsExpanded"
+            >
+              {{ eventsExpanded ? '收起较早事件' : `再显示 ${olderEventCount} 条事件` }}
+            </el-button>
+          </header>
+          <el-alert
+            v-if="eventsTruncated"
+            title="页面保留最近 500 条事件，完整历史保留在服务端。"
+            type="info"
+            :closable="false"
+          />
+          <el-alert v-if="streamNotice" :title="streamNotice" type="warning" :closable="false" />
+          <p v-if="!events.length" class="job-events__empty">暂无事件</p>
+          <el-timeline v-else id="job-event-list">
+            <el-timeline-item
+              v-for="event in visibleEvents"
+              :key="event.sequence"
+              :timestamp="event.occurredAtUtc"
+              placement="top"
+            >
+              <div class="job-events__phase">
+                <strong>{{ event.phase }}</strong>
+                <el-tag
+                  size="small"
+                  :type="event.phase === 'Unknown' ? 'warning' : stateType(event.state)"
+                >
+                  {{ event.phase === 'Unknown' ? '结果待核对' : event.state }}
+                </el-tag>
+              </div>
+              <div class="job-events__details">
+                <span>{{ event.messageCode }}</span>
+                <span>
+                  {{ event.progressPercent === null ? '进度未报告' : `${event.progressPercent}%` }}
+                </span>
+              </div>
+            </el-timeline-item>
+          </el-timeline>
+        </section>
       </template>
       <template #footer
         ><el-button v-if="canRetry" type="primary" @click="openRetry">重新预检并重试</el-button
@@ -667,9 +711,63 @@ onBeforeUnmount(() => {
 .job-details :deep(.el-descriptions__content) {
   overflow-wrap: anywhere;
 }
-.job-events-title {
-  margin: 24px 0 16px;
+.job-events {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: var(--whaledeck-soft-bg);
+}
+.job-events__header,
+.job-events__phase,
+.job-events__details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.job-events__header,
+.job-events__phase {
+  justify-content: space-between;
+}
+.job-events__toggle {
+  --el-button-text-color: var(--el-text-color-primary);
+  --el-button-hover-text-color: var(--el-text-color-primary);
+  --el-button-active-text-color: var(--el-text-color-primary);
+}
+.job-events__phase :deep(.el-tag) {
+  color: var(--el-text-color-primary);
+}
+.job-events h3 {
+  margin: 0;
   font-size: 16px;
+}
+.job-events p {
+  margin: 4px 0 0;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+}
+.job-events p.job-events__empty {
+  margin: 0;
+}
+.job-events__phase strong,
+.job-events__details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.job-events__details {
+  margin-top: 4px;
+  color: var(--el-text-color-regular);
+}
+.job-events :deep(.el-timeline) {
+  margin: 0;
+  padding-inline-start: 10px;
+}
+.job-events :deep(.el-timeline-item__timestamp) {
+  color: var(--el-text-color-regular);
+  overflow-wrap: anywhere;
 }
 .diagnostic-download {
   margin-top: 12px;
