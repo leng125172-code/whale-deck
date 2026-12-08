@@ -62,17 +62,18 @@
 
 随后以 `dbd4acc8` 和 `120ebcdd` 的同源组件制作完整 730 项发布包。无网卡新来宾从只读媒体首次安装通过，APT 需下载 `0 B`。实际安装器将 PostgreSQL 18.6 Runner 镜像及清单写入 NVMe 缓存。同包重跑返回 `replayed: true`，摘要和架构一致。来宾首次重启后在第 256 秒通过 11 个容器、两处 HTTP 入口、两路 OIDC 跳转、Runner 缓存收据和持久化校验。证据位于 `deploy/artifacts/install-bundled-runner-full.*`。
 
-同一归档的 HTTPS 首装也已通过。来宾于第 1045 秒验证全部 11 个容器健康、两个健康请求均为 HTTP 200、双入口 OIDC 跳转、NVMe 上的 Runner 镜像和数据库及文件样本。HTTPS 响应、归档校验收据和首装串口摘录位于 `deploy/artifacts/install-online-initial-dbd4acc8.*`。同包重跑及重启另行记录。
+同一归档通过了 HTTPS 首装、同包重跑和首次重启。测试 HTTPS 服务收到两次有效下载请求，来宾分别于首轮第 1045 秒、第 1249 秒和重启后第 142 秒通过验收。每轮均核对 11 个容器、两路 HTTP 200、双入口 OIDC、NVMe Runner 镜像以及数据库和文件样本。重跑记录了 Runner 缓存命中，重启后再次核对了磁盘上的收据。两次 HTTPS 响应、归档校验收据和两个启动的串口摘录位于 `deploy/artifacts/install-online-full-dbd4acc8.*`。
 
-### 跨版本升级的 Git 验证
+### 跨版本离线升级
 
 `6a772aa9` 的安装器支持通过随包历史在离线环境验证快进关系。实验从 `39ae1289` 的真实发布包恢复两个浅 checkout，再用 `dbd4acc8` 的完整应用历史执行预检、快进和重复执行。两个最终提交、模拟私有配置文件的摘要和 Git 对象连通性均通过检查。包含升级历史的完整包共验证 731 项内容。证据位于 `deploy/artifacts/install-upgrade-history.*`。
 
-该轮验收覆盖真实发布包的 Git 部分。在已安装来宾中执行升级、核对维护账本和重启的实验已准备，待整包安装测试结束后运行。
+无网卡来宾从已经安装 `39ae1289` 的磁盘快照启动，以 `6a772aa9` 独立安装器执行一次完整的 `--upgrade --offline`。升级前验证了旧组件和持久化样本。升级后确认应用 checkout 和运行组件为 `dbd4acc8`，数据库 checkout 仍为 `120ebcdd`。维护账本记录了当前与上一版本，更新已完成且无待完成操作。首次重启后第 294 秒通过 11 个容器、两路 HTTP 200、双入口 OIDC、NVMe Runner 缓存、维护状态及配置、数据库和文件样本核验。升级输入、检查脚本与两次启动的串口摘录位于 `deploy/artifacts/install-upgrade-full-dbd4acc8.*`。
 
 ## 尚待核验
 
 - 包含开发运行时 OCI 镜像的发布包在实际存储布局上完成导入、重跑及工作空间使用。
-- 物理工作站安装、跨版本升级及手动恢复包。
+- 以同源发布包在物理工作站验收安装、升级以及重启后的状态。
+- 从已验收的升级磁盘快照手动恢复上一发布包，并验证恢复重跑、重启和原有数据库及文件。
 
 无网卡启动、磁盘 UUID、Ubuntu 镜像签名、初次 APT 失败和原生镜像摘要记录位于 `deploy/artifacts/install-headless-qa.mlLVzOIE`。同包续装记录位于本地 `deploy/artifacts/install-headless-readiness.*`。安装入口见 [安装指南](../../deploy/install/README.md#prebuilt-release-archives)。
