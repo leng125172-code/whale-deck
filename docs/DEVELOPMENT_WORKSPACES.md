@@ -71,6 +71,10 @@ Vue 支持直接选择文件、目录及 ZIP、tar、tar.gz，核对原摘要并
 
 REST 前缀为 `/api/v1/development/workspaces`，资源、会话和报告 ID 均使用 UUID。Controller 映射 HTTP，Application 处理授权、计划、配额、编排和报告。当前固定任务用同一个 UUID 关联运行意图、OperationJob 和 Agent 回执。入队返回 `202`、`runId` 和状态查询地址。配置版本使用并发校验。
 
+运行列表中的「开发流水线」允许组合空间已登记的 .NET 构建和测试、Node.js 测试及 Python 测试，并为步骤选择前置依赖。工作空间的 `POST /{workspaceId}/pipelines` 以 `Idempotency-Key` 绑定本次提交，接受最多 16 个带唯一键的步骤。每个步骤包含 `key`、`runtime`、`task` 和 `dependsOn`。依赖按无环图校验，入队后保存固定顺序、能力和环境版本。读取列表与单条流水线使用对应的 GET 路由，取消使用 `POST /{workspaceId}/pipelines/{pipelineId}/cancel`。
+
+Worker 在工作空间的普通任务槽内按依赖串行推进，把步骤与子运行一起入库。前置步骤失败时跳过依赖它的步骤，独立步骤仍可执行。取消或工作空间授权、生命周期版本发生变化时，收尾当前运行并跳过待执行步骤。每个子运行有自己的退出码、运行详情、源码观测和报告。并行任务槽与项目级服务依赖仍待实现。
+
 | ID | 用例 | 输出/失败要求 |
 | --- | --- | --- |
 | UC-DEV-001 | 查询空间/模板/环境能力 | 按拥有/授权范围裁剪，包含配置版本、语言能力和限制 |
