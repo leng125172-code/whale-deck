@@ -60,6 +60,10 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     public async Task<TavernCharacterTokenStatistics> TokenStatistics(Guid id, [FromQuery] string? tokenizer, CancellationToken token) =>
         await characters.TokenStatisticsAsync((await identity.ReadAsync(HttpContext)).Actor, id, tokenizer, token);
 
+    [HttpGet("{id:guid}/chat-statistics")]
+    public async Task<TavernCharacterChatStatistics> ChatStatistics(Guid id, CancellationToken token) =>
+        await characters.ChatStatisticsAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+
     [HttpPut("{id:guid}/organization"), Consumes("application/json"), RequestSizeLimit(65536)]
     public async Task<TavernCharacter> SaveOrganization(Guid id, SaveTavernCharacterOrganization command,
         CancellationToken token) => await characters.SaveOrganizationAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);

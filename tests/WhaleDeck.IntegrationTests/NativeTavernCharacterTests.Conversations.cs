@@ -23,6 +23,7 @@ public sealed partial class NativeTavernCharacterTests
         var messages = path + "/messages";
         var start = new CreateTavernConversation(role, "私有档案");
         var list = $"{endpoint}?characterId={role:D}";
+        var statsPath = $"{roleEndpoint}/{role:D}/chat-statistics";
 
         using (var response = await owner.PutAsJsonAsync($"{roleEndpoint}/{role:D}",
             new SaveTavernCharacter(0, new("岸边旅人", "", "", "", "欢迎回来", [], ""))))
@@ -35,9 +36,34 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(1, created.Version);
         Assert.Equal(created, await Save(owner.PutAsJsonAsync(path, start)));
         await Save(owner.PutAsJsonAsync(secondPath, start with { Title = "另一个档案" }));
+        var inactiveRole = Guid.NewGuid();
+        var recentRole = Guid.NewGuid();
+        foreach (var (roleId, name) in new[] { (recentRole, "岸边旅人 B"), (inactiveRole, "岸边旅人 C") })
+        {
+            using var added = await owner.PutAsJsonAsync($"{roleEndpoint}/{roleId:D}",
+                new SaveTavernCharacter(0, new(name, "", "", "", "", [], "")));
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+        var deletedArchive = await Save(owner.PutAsJsonAsync($"{endpoint}/{Guid.NewGuid():D}", start with { Title = "临时档案" }));
+        using (var response = await owner.DeleteAsync($"{endpoint}/{deletedArchive.Id:D}?expectedVersion={deletedArchive.Version}"))
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var recent = await Save(owner.PutAsJsonAsync($"{endpoint}/{Guid.NewGuid():D}", new CreateTavernConversation(recentRole, "最近创建")));
+        var summary = (await owner.GetFromJsonAsync<TavernCharacterChatStatistics>(statsPath))!;
+        Assert.Equal(2, summary.Conversations);
+        Assert.True(summary.LastActivityAtUtc < recent.CreatedAtUtc);
+        var least = await Ranked("least-chats", 0);
+        Assert.Equal(inactiveRole, Assert.Single(least.Items).Id);
+        Assert.Equal(new TavernCharacterChatStatistics(0, null), least.Items[0].ChatStatistics);
+        var most = await Ranked("most-chats", 0);
+        Assert.Equal(role, Assert.Single(most.Items).Id);
+        Assert.Equal(1, most.NextOffset);
+        Assert.Equal(recentRole, Assert.Single((await Ranked("most-chats", most.NextOffset!.Value)).Items).Id);
+        Assert.Equal(recentRole, Assert.Single((await Ranked("recent-chats", 0)).Items).Id);
         Assert.Equal(2, (await owner.GetFromJsonAsync<TavernConversationPage>(list))!.Items.Length);
         Assert.Empty((await other.GetFromJsonAsync<TavernConversationPage>(list))!.Items);
         using (var response = await other.GetAsync(path))
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        using (var response = await other.GetAsync(statsPath))
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         var peerCsrf = (await other.GetFromJsonAsync<CsrfToken>("/test/csrf"))!;
         using (var crossOwner = new HttpRequestMessage(HttpMethod.Put, $"{endpoint}/{Guid.NewGuid():D}")
@@ -73,6 +99,7 @@ public sealed partial class NativeTavernCharacterTests
             foreach (var response in race) response.Dispose();
         }
         Assert.Equal(chat.Version, (await Save(owner.PostAsJsonAsync(messages, winner))).Version);
+        Assert.Equal(role, Assert.Single((await Ranked("recent-chats", 0)).Items).Id);
         var transcript = await Read();
         Assert.Equal([greeting.Id, winner.Id], transcript.Messages.Select(item => item.Id));
         Assert.Equal(winner.Text, transcript.Messages[1].Text);
@@ -137,6 +164,8 @@ public sealed partial class NativeTavernCharacterTests
         Assert.DoesNotContain("私有正文", System.Text.Json.JsonSerializer.Serialize(audit), StringComparison.Ordinal);
 
         async Task<TavernConversationDetail> Read() => (await owner.GetFromJsonAsync<TavernConversationDetail>(path))!;
+        async Task<TavernCharacterPage> Ranked(string sort, int offset) => (await owner.GetFromJsonAsync<TavernCharacterPage>(
+            $"{roleEndpoint}?search={Uri.EscapeDataString("岸边旅人")}&sort={sort}&offset={offset}&take=1"))!;
 
         static async Task<TavernConversation> Save(Task<HttpResponseMessage> pending)
         {

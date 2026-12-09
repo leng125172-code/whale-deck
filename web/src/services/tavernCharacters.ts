@@ -25,6 +25,12 @@ export interface TavernCharacterSummary {
   updatedAtUtc: string
   organization?: TavernCharacterOrganization
   tokenCount?: number
+  chatStatistics?: TavernCharacterChatStatistics
+}
+
+export interface TavernCharacterChatStatistics {
+  conversations: number
+  lastActivityAtUtc: string | null
 }
 
 export type TavernTokenizer = 'cl100k_base' | 'o200k_base'
@@ -147,6 +153,8 @@ export const tavernCharacters = {
       endpoint + '/' + id + '/token-statistics?' + new URLSearchParams({ tokenizer }),
       { signal },
     ),
+  chatStatistics: (id: string, signal: AbortSignal) =>
+    apiRequest<TavernCharacterChatStatistics>(endpoint + '/' + id + '/chat-statistics', { signal }),
   organize: (
     id: string,
     expectedVersion: number,

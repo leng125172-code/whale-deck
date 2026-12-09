@@ -17,6 +17,7 @@ import type {
   TavernCardMetadata,
   TavernCharacter,
   TavernCharacterDraft,
+  TavernCharacterChatStatistics,
   TavernCharacterFilters,
   TavernCharacterOrganization,
   TavernCharacterPage,
@@ -28,9 +29,7 @@ import type {
   TavernTokenizer,
 } from '@/services/tavernCharacters'
 
-const TavernSafeMarkdown = defineAsyncComponent(
-  () => import('@/components/TavernSafeMarkdown.vue'),
-)
+const TavernSafeMarkdown = defineAsyncComponent(() => import('@/components/TavernSafeMarkdown.vue'))
 
 const emptyDraft = (): TavernCharacterDraft => ({
   name: '',
@@ -70,7 +69,11 @@ const librarySortOptions = [
   { value: 'favorites', label: '收藏优先' },
   { value: 'most-tokens', label: '卡片 token 最多' },
   { value: 'least-tokens', label: '卡片 token 最少' },
+  { value: 'recent-chats', label: '最近聊天' },
+  { value: 'most-chats', label: '聊天档案最多' },
+  { value: 'least-chats', label: '聊天档案最少' },
 ] as const
+const chatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' })
 const tokenizers = ['cl100k_base', 'o200k_base'] as const
 const tagFilterFields = [
   { key: 'includeTags', label: '包含标签' },
@@ -158,6 +161,7 @@ const tagStyles = computed(
 )
 const selected = ref<TavernCharacter | null>(null)
 const tokenStatistics = ref<TavernCharacterTokenStatistics | null>(null)
+const chatStatistics = ref<TavernCharacterChatStatistics | null>(null)
 const statisticsTokenizer = ref<TavernTokenizer>('cl100k_base')
 const mode = ref<'new' | 'edit' | 'copy' | null>(null)
 const draft = ref<TavernCharacterDraft>(emptyDraft())
@@ -181,6 +185,12 @@ function clearSelection() {
 watch([() => selected.value?.id, () => selected.value?.version, statisticsTokenizer], () => {
   tokenStatistics.value = null
 })
+watch(
+  () => selected.value?.id,
+  () => {
+    chatStatistics.value = null
+  },
+)
 
 function showLibraryPanel(panel: typeof libraryPanel.value) {
   libraryPanel.value = panel
@@ -480,6 +490,15 @@ function readTokenStatistics() {
   return run(async (signal) => {
     const statistics = await tavernCharacters.tokenStatistics(id, statisticsTokenizer.value, signal)
     if (!signal.aborted) tokenStatistics.value = statistics
+  })
+}
+
+function readChatStatistics() {
+  const id = selected.value?.id
+  if (!id) return
+  return run(async (signal) => {
+    const statistics = await tavernCharacters.chatStatistics(id, signal)
+    if (!signal.aborted) chatStatistics.value = statistics
   })
 }
 
@@ -1346,6 +1365,9 @@ function cancelImportPreview() {
             <el-tag v-if="typeof item.tokenCount === 'number'" size="small" type="info"
               >{{ item.tokenCount }} token</el-tag
             >
+            <el-tag v-if="item.chatStatistics" size="small" type="info"
+              >{{ item.chatStatistics.conversations }} 份聊天</el-tag
+            >
             <div
               v-if="item.organization?.favorite || item.organization?.tags.length"
               class="tavern-characters__card-tags"
@@ -1435,6 +1457,24 @@ function cancelImportPreview() {
               }}</el-descriptions-item>
               <el-descriptions-item label="卡片文本合计">{{
                 tokenStatistics.total
+              }}</el-descriptions-item>
+            </el-descriptions>
+          </fieldset>
+          <fieldset v-if="mode === 'edit'" class="tavern-characters__metadata">
+            <legend>聊天统计</legend>
+            <el-button @click="readChatStatistics">查看聊天统计</el-button>
+            <el-descriptions
+              v-if="chatStatistics"
+              :column="1"
+              class="tavern-characters__token-statistics"
+            >
+              <el-descriptions-item label="保存的聊天档案">{{
+                chatStatistics.conversations
+              }}</el-descriptions-item>
+              <el-descriptions-item label="最近聊天">{{
+                chatStatistics.lastActivityAtUtc
+                  ? chatDate.format(new Date(chatStatistics.lastActivityAtUtc))
+                  : '暂无'
               }}</el-descriptions-item>
             </el-descriptions>
           </fieldset>

@@ -15,12 +15,18 @@ public sealed record TavernCharacterOrganization(bool Favorite, string[] Tags);
 public sealed record TavernCharacter(
     Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc, TavernCharacterOrganization Organization);
 public sealed record TavernCharacterSummary(Guid Id, string Name, long Version, DateTimeOffset UpdatedAtUtc,
-    TavernCharacterOrganization Organization, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TokenCount = null);
+    TavernCharacterOrganization Organization,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TokenCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernCharacterChatStatistics? ChatStatistics = null);
 public sealed record TavernCharacterPage(TavernCharacterSummary[] Items, int? NextOffset);
 public sealed record TavernCharacterListQuery(string? Search = null, int Offset = 0, int Take = 30,
     bool FavoritesOnly = false, string? Sort = null, string[]? IncludeTags = null, string[]? ExcludeTags = null,
     string? Folder = null, string? Tokenizer = null);
-public enum TavernCharacterSort { Name, NameDescending, Newest, Oldest, RecentlyEdited, Favorites, MostTokens, LeastTokens }
+public enum TavernCharacterSort
+{
+    Name, NameDescending, Newest, Oldest, RecentlyEdited, Favorites, MostTokens, LeastTokens, RecentChats, MostChats, LeastChats
+}
+public sealed record TavernCharacterChatStatistics(int Conversations, DateTimeOffset? LastActivityAtUtc);
 public enum TavernTokenizer { Cl100kBase, O200kBase }
 public sealed record TavernCharacterTokenStatistics(string Encoding, int Permanent, int Opening, int AlternateGreetings, int ExampleDialogue)
 {
@@ -55,6 +61,7 @@ public interface ITavernCharacterRepository
     Task<string[]> ListTagsAsync(string owner, string search, CancellationToken token);
     Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacterTokenStatistics> TokenStatisticsAsync(string owner, Guid id, TavernTokenizer tokenizer, CancellationToken token);
+    Task<TavernCharacterChatStatistics> ChatStatisticsAsync(string owner, Guid id, CancellationToken token);
     Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token);
     Task<byte[]?> FindAvatarAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
@@ -133,6 +140,9 @@ public sealed partial class TavernCharacters(
             "favorites" => TavernCharacterSort.Favorites,
             "most-tokens" => TavernCharacterSort.MostTokens,
             "least-tokens" => TavernCharacterSort.LeastTokens,
+            "recent-chats" => TavernCharacterSort.RecentChats,
+            "most-chats" => TavernCharacterSort.MostChats,
+            "least-chats" => TavernCharacterSort.LeastChats,
             _ => throw new ArgumentException("TAVERN_CHARACTER_SORT_INVALID")
         };
         var include = NormalizeTags(query.IncludeTags);
@@ -211,6 +221,12 @@ public sealed partial class TavernCharacters(
     {
         await RequireAccessAsync(actor, token);
         return await repository.TokenStatisticsAsync(actor.Subject, id, ParseTokenizer(tokenizer), token);
+    }
+
+    public async Task<TavernCharacterChatStatistics> ChatStatisticsAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        await RequireAccessAsync(actor, token);
+        return await repository.ChatStatisticsAsync(actor.Subject, id, token);
     }
 
     private static TavernTokenizer ParseTokenizer(string? tokenizer) => tokenizer switch

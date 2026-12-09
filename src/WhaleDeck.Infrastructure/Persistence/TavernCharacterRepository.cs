@@ -30,6 +30,8 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
             var pattern = LikeLiteral(tag);
             rows = rows.Where(row => !row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
         }
+        if (filter.Sort is TavernCharacterSort.RecentChats or TavernCharacterSort.MostChats or TavernCharacterSort.LeastChats)
+            return await SortByChatsAsync(rows, owner, filter, token);
         var ordered = filter.Sort switch
         {
             TavernCharacterSort.NameDescending => rows.OrderByDescending(row => row.Name),

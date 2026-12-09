@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type {
   TavernBatchOrganization,
+  TavernCharacterChatStatistics,
   TavernCharacter,
   TavernCharacterDraft,
   TavernCharacterOrganization,
@@ -25,6 +26,9 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
   const images = new Map<string, Buffer>()
   const archives = new Map<string, Buffer>()
   const tokenStatistics = new Map<string, Record<TavernTokenizer, TavernCharacterTokenStatistics>>()
+  const chatStatistics = new Map<string, TavernCharacterChatStatistics>()
+  const chatActivity = (row: TavernCharacter) =>
+    chatStatistics.get(row.id) ?? { conversations: 0, lastActivityAtUtc: null }
   const previews = new Map<
     string,
     {
@@ -200,6 +204,14 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
       const exclude: string[] = filters.excludeTags
       const direction = filters.sort === 'name-descending' ? -1 : 1
       const measureTokens = filters.sort === 'most-tokens' || filters.sort === 'least-tokens'
+      const measureChats = ['recent-chats', 'most-chats', 'least-chats'].includes(filters.sort)
+      const compareChats = (left: TavernCharacter, right: TavernCharacter) => {
+        const a = chatActivity(left)
+        const b = chatActivity(right)
+        if (filters.sort === 'recent-chats')
+          return (b.lastActivityAtUtc ?? '').localeCompare(a.lastActivityAtUtc ?? '')
+        return (filters.sort === 'least-chats' ? 1 : -1) * (a.conversations - b.conversations)
+      }
       const encoding: TavernTokenizer =
         filters.tokenizer === 'o200k_base' ? 'o200k_base' : 'cl100k_base'
       const count = (row: TavernCharacter) => tokenStatistics.get(row.id)?.[encoding].total ?? 0
@@ -226,12 +238,15 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
           (left, right) =>
             (measureTokens
               ? (filters.sort === 'least-tokens' ? 1 : -1) * (count(left) - count(right))
-              : 0) || direction * left.draft.name.localeCompare(right.draft.name),
+              : 0) ||
+            (measureChats ? compareChats(left, right) : 0) ||
+            direction * left.draft.name.localeCompare(right.draft.name),
         )
       return respond({
         items: matching.slice(offset, offset + 30).map((row) => ({
           ...summary(row),
           tokenCount: measureTokens ? count(row) : undefined,
+          chatStatistics: measureChats ? chatActivity(row) : undefined,
         })),
         nextOffset: matching.length > offset + 30 ? offset + 30 : null,
       })
@@ -239,6 +254,8 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     if (path.startsWith('tavern/characters/')) {
       const id = path.split('/')[2]!
       const row = rows.get(id)
+      if (path.endsWith('/chat-statistics'))
+        return row ? respond(chatActivity(row)) : respond({ status: 404 }, 404)
       if (path.endsWith('/token-statistics')) {
         const encoding =
           url.searchParams.get('tokenizer') === 'o200k_base' ? 'o200k_base' : 'cl100k_base'
@@ -445,7 +462,7 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     }
     return respond(path.startsWith('notifications') ? { items: [], unreadCount: 0 } : [])
   })
-  return { writes, rows, tokenStatistics, listReads: () => listReads }
+  return { writes, rows, tokenStatistics, chatStatistics, listReads: () => listReads }
 }
 
 for (const [width, colorScheme] of [
@@ -862,6 +879,57 @@ test('card token sorting and saved-text statistics use the selected tokenizer', 
   await editor.getByRole('button', { name: '统计已保存文本', exact: true }).click()
   await expect(editor.getByText('32', { exact: true })).toBeVisible()
   await expect(editor.getByLabel('人物描述', { exact: true })).toHaveValue('仍在编辑中的正文')
+})
+
+test('chat archives rank the character library and display saved activity', async ({ page }) => {
+  const control = await fixture(page)
+  for (const [name, count, latest] of [
+    ['岸边旅人 A', 2, '2026-12-01T12:00:00Z'],
+    ['岸边旅人 B', 1, '2026-12-02T12:00:00Z'],
+    ['岸边旅人 C', 0, null],
+  ] as const) {
+    const id = crypto.randomUUID()
+    control.rows.set(id, {
+      id,
+      version: 1,
+      updatedAtUtc: new Date().toISOString(),
+      draft: {
+        name,
+        description: '',
+        personality: '',
+        scenario: '',
+        greeting: '',
+        alternateGreetings: [],
+        exampleDialogue: '',
+      },
+    })
+    control.chatStatistics.set(id, { conversations: count, lastActivityAtUtc: latest })
+  }
+  await page.goto(routePath)
+  const list = page.getByRole('region', { name: '角色列表' })
+  const names = list.locator('.tavern-characters__items li button')
+
+  async function sort(label: string) {
+    await list.getByRole('combobox', { name: '角色排序', exact: true }).press('ArrowDown')
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await list.getByRole('button', { name: '搜索', exact: true }).click()
+  }
+
+  await sort('聊天档案最少')
+  await expect(names).toHaveText(['岸边旅人 C', '岸边旅人 B', '岸边旅人 A'])
+  await expect(list.getByText('0 份聊天', { exact: true })).toBeVisible()
+  await sort('聊天档案最多')
+  await expect(names).toHaveText(['岸边旅人 A', '岸边旅人 B', '岸边旅人 C'])
+  await sort('最近聊天')
+  await expect(names).toHaveText(['岸边旅人 B', '岸边旅人 A', '岸边旅人 C'])
+
+  await list.getByRole('button', { name: '岸边旅人 A', exact: true }).click()
+  const editor = page.getByRole('region', { name: '角色编辑' })
+  await editor.getByLabel('人物描述', { exact: true }).fill('待保存的卡片描述')
+  await editor.getByRole('button', { name: '查看聊天统计', exact: true }).click()
+  await expect(editor.getByText('保存的聊天档案', { exact: true })).toBeVisible()
+  await expect(editor.getByText('2', { exact: true })).toBeVisible()
+  await expect(editor.getByLabel('人物描述', { exact: true })).toHaveValue('待保存的卡片描述')
 })
 
 test('a use-only role can manage a private avatar without dropping edits', async ({ page }) => {
