@@ -4,6 +4,11 @@ export const tavernChatPath = '/ai/chat'
 export const tavernMessageLimit = 16000
 
 export type TavernBranchKind = 'branch' | 'checkpoint'
+export type TavernChatImportFormat = 'jsonl' | 'ooba' | 'agnai' | 'risu' | 'kobold' | 'cai'
+export interface TavernChatImportOptions {
+  sourceFormat: TavernChatImportFormat
+  historyIndex?: number
+}
 
 export interface TavernConversation {
   id: string
@@ -51,16 +56,24 @@ export const tavernConversations = {
       (response) => response.blob(),
     )
   },
-  importJsonl(id: string, characterId: string, file: File, signal: AbortSignal) {
-    return apiRequest<TavernConversation>(
-      endpoint + '/' + id + '/archive.jsonl?' + new URLSearchParams({ characterId }),
-      {
-        method: 'PUT',
-        body: file,
-        headers: { 'Content-Type': 'application/x-ndjson' },
-        signal,
+  importJsonl(
+    id: string,
+    characterId: string,
+    file: File,
+    signal: AbortSignal,
+    options: TavernChatImportOptions = { sourceFormat: 'jsonl' },
+  ) {
+    const query = new URLSearchParams({ characterId, sourceFormat: options.sourceFormat })
+    if (options.historyIndex !== undefined) query.set('historyIndex', String(options.historyIndex))
+    return apiRequest<TavernConversation>(endpoint + '/' + id + '/archive.jsonl?' + query, {
+      method: 'PUT',
+      body: file,
+      headers: {
+        'Content-Type':
+          options.sourceFormat === 'jsonl' ? 'application/x-ndjson' : 'application/json',
       },
-    )
+      signal,
+    })
   },
   exportText(chat: TavernConversation, signal: AbortSignal) {
     return apiRequest<Blob>(

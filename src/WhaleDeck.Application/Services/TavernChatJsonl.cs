@@ -18,6 +18,9 @@ public static class TavernChatJsonl
     private static readonly JsonDocumentOptions Options = new() { MaxDepth = 32 };
 
     public static async Task<TavernChatArchive> ReadAsync(Stream content, DateTimeOffset now, CancellationToken token)
+        => Read(await ReadBytesAsync(content, token), now, token);
+
+    internal static async Task<byte[]> ReadBytesAsync(Stream content, CancellationToken token)
     {
         using var output = new MemoryStream();
         var buffer = new byte[16384];
@@ -27,9 +30,14 @@ public static class TavernChatJsonl
             if (output.Length + count > MaximumBytes) throw new ArgumentException("TAVERN_CHAT_ARCHIVE_LIMIT");
             output.Write(buffer, 0, count);
         }
+        return output.ToArray();
+    }
+
+    internal static TavernChatArchive Read(byte[] bytes, DateTimeOffset now, CancellationToken token)
+    {
+        if (bytes.Length > MaximumBytes) throw new ArgumentException("TAVERN_CHAT_ARCHIVE_LIMIT");
         try
         {
-            var bytes = output.ToArray();
             var lines = Utf8.GetString(bytes).TrimStart('\uFEFF').Split('\n');
             var header = ReadRecord(lines[0].TrimEnd('\r'));
             if (header["chat_metadata"] is not JsonObject) throw Invalid();

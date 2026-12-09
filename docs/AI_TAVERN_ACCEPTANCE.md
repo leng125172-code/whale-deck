@@ -88,7 +88,7 @@
 | ST-HIST-05 | 从检查点返回父聊天。 | DEV-AI-002 / C-HIST | 分支及检查点都可按父档案编号返回。原生 HTTP/PostgreSQL 和生产构建 Chromium 复验父档案改名后能返回，删除父档案后仍可读取派生聊天。安装态复验待完成。 |
 | ST-HIST-06 | JSONL 导出与重新导入，保留聊天元数据；不包含所有图片和附件。 | DEV-AI-002 / C-HIST | 单角色聊天支持上游头记录及逐行消息的 JSONL 导入和导出，16 MiB、10000 条消息上限。归属与消息顺序保存到关系表，原有聊天元数据和附加字段用于往返。原生 HTTP/PostgreSQL 验证重复提交、未知字段、空消息、旧时间文本、排除标记、编辑后导出、坏尾行整批拒绝及跨账号拒绝。生产构建 Chromium 验证选择文件、重开及下载。媒体附件、候选切换、群组与安装态复验继续按对应条目完成。 |
 | ST-HIST-07 | 纯文本导出；该格式不能完整还原聊天。 | DEV-AI-002 / C-HIST | 聊天页可下载 UTF-8 纯文本，包含标题、发言者和全部已保存消息，包含被排除出上下文的消息。读取使用一致快照，校验档案版本，导出上限为 16 MiB。原生 HTTP/PostgreSQL 验证跨页消息、内容及权限、删除后的拒绝。生产构建 Chromium 验证实际下载内容。安装态复验待完成。 |
-| ST-HIST-08 | 导入若干其他聊天工具的记录；Character.AI 导入另需 CAI Tools。 | DEV-AI-002 / C-HIST | 待实现；无验收 |
+| ST-HIST-08 | 导入若干其他聊天工具的记录；Character.AI 导入另需 CAI Tools。 | DEV-AI-002 / C-HIST | C# 服务端支持 Oobabooga、Agnai、RisuAI、KoboldAI Lite 和 CAI Tools JSON。页面选择格式及 CAI 历史序号，每次导入一段。原生 HTTP/PostgreSQL 验证五类消息持久化、顺序、账号隔离、原字段导出、重试及坏记录整批拒绝；生产构建 Chromium 验证选定历史和重试保留原请求。大小/条数/非法字段测试通过。安装态复验待完成，详见 [验证记录](qa/CHAT_FOREIGN_IMPORTS.md)。 |
 | ST-GROUP-01 | 建立群聊、添加/移除/排序成员。 | DEV-AI-002 / C-GROUP | 待实现；无验收 |
 | ST-GROUP-02 | 成员静音及强制指定发言。 | DEV-AI-002 / C-GROUP | 待实现；无验收 |
 | ST-GROUP-03 | 手动选择发言者。 | DEV-AI-002 / C-GROUP | 待实现；无验收 |

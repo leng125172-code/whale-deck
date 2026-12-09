@@ -50,11 +50,25 @@ async function fixture(page: Page, allowed: boolean) {
     const [, , id, section, message] = path.split('/')
     if (!id) return respond({}, 404)
     if (section === 'archive.jsonl' && method === 'PUT') {
-      const data = request
-        .postData()!
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line))
+      const query = new URL(request.url()).searchParams
+      const data =
+        query.get('sourceFormat') === 'cai'
+          ? [
+              { chat_metadata: {} },
+              ...request
+                .postDataJSON()
+                .histories.histories[Number(query.get('historyIndex'))].msgs.map(
+                  (item: { text: string; src: { is_human: boolean } }) => ({
+                    is_user: item.src.is_human,
+                    mes: item.text,
+                  }),
+                ),
+            ]
+          : request
+              .postData()!
+              .trim()
+              .split('\n')
+              .map((line) => JSON.parse(line))
       const conversation = {
         id,
         characterId,
@@ -320,6 +334,57 @@ test('imports a JSONL archive and downloads the saved messages as JSONL', async 
   expect(saved[1].mes).toBe('来自文件的 **消息**')
   expect(saved[1].extra.isSmallSys).toBe(true)
   expect(saved[2].mes).toBe('保留回复')
+})
+
+test('foreign JSON import retries keep the original source, history, file and request identity', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  const attempts: { url: string; body: string; type: string }[] = []
+  await page.route('**/api/v1/ai/conversations/*/archive.jsonl?**', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    const request = route.request()
+    attempts.push({
+      url: request.url(),
+      body: request.postData()!,
+      type: request.headers()['content-type']!,
+    })
+    if (attempts.length === 1) return route.fulfill({ status: 503, json: {} })
+    return route.fallback()
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByRole('combobox', { name: '聊天导入格式', exact: true }).focus()
+  await page.getByRole('combobox', { name: '聊天导入格式', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: 'Character.AI · CAI Tools JSON', exact: true }).click()
+  await page.getByRole('spinbutton', { name: '要导入的历史序号', exact: true }).fill('2')
+  await page.getByRole('spinbutton', { name: '要导入的历史序号', exact: true }).blur()
+  await page.getByLabel('选择聊天 JSON 文件', { exact: true }).setInputFiles({
+    name: 'cai-tools.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        histories: {
+          histories: [
+            { msgs: [{ src: { is_human: true }, text: '第一段不应导入' }] },
+            { msgs: [{ src: { is_human: false }, text: '选择的第二段' }] },
+          ],
+        },
+      }),
+    ),
+  })
+  await expect(page.getByRole('button', { name: '重试导入', exact: true })).toBeVisible()
+  await page.getByRole('combobox', { name: '聊天导入格式', exact: true }).focus()
+  await page.getByRole('combobox', { name: '聊天导入格式', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: 'RisuAI JSON', exact: true }).click()
+  await page.getByRole('button', { name: '重试导入', exact: true }).click()
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  await expect(record.getByText('选择的第二段', { exact: true })).toBeVisible()
+  await expect(record.getByText('第一段不应导入', { exact: true })).toHaveCount(0)
+  expect(attempts).toHaveLength(2)
+  expect(attempts[1]).toEqual(attempts[0])
+  expect(new URL(attempts[0]!.url).searchParams.get('sourceFormat')).toBe('cai')
+  expect(new URL(attempts[0]!.url).searchParams.get('historyIndex')).toBe('1')
+  expect(attempts[0]!.type).toBe('application/json')
 })
 
 test('checkpoints stay in the parent while branches open and retain a working parent link', async ({

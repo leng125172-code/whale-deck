@@ -33,10 +33,12 @@ public sealed class TavernConversationsController(TavernConversations conversati
         File(await conversations.ExportJsonlAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, token),
             "application/x-ndjson; charset=utf-8", $"tavern-chat-{id:D}.jsonl");
 
-    [HttpPut("{id:guid}/archive.jsonl"), Consumes("application/x-ndjson", "application/jsonl", "text/plain"),
+    [HttpPut("{id:guid}/archive.jsonl"), Consumes("application/x-ndjson", "application/jsonl", "application/json", "text/plain"),
      RequestSizeLimit(TavernChatJsonl.MaximumBytes)]
-    public async Task<TavernConversation> ImportJsonl(Guid id, [FromQuery] Guid characterId, CancellationToken token) =>
-        await conversations.ImportJsonlAsync((await identity.ReadAsync(HttpContext)).Actor, id, characterId, Request.Body, token);
+    public async Task<TavernConversation> ImportJsonl(Guid id, [FromQuery] Guid characterId, CancellationToken token,
+        [FromQuery] string sourceFormat = "jsonl", [FromQuery] int? historyIndex = null) =>
+        await conversations.ImportJsonlAsync((await identity.ReadAsync(HttpContext)).Actor, id, characterId, Request.Body,
+            token, sourceFormat, historyIndex);
 
     [HttpPut("{parent:guid}/branches/{id:guid}"), Consumes("application/json"), RequestSizeLimit(4096)]
     public async Task<TavernConversation> CreateBranch(Guid parent, Guid id, CreateTavernBranch command, CancellationToken token) =>

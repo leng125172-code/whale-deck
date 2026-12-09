@@ -12,6 +12,8 @@ import type {
   TavernChatMessage,
   TavernConversation,
   TavernConversationDetail,
+  TavernChatImportFormat,
+  TavernChatImportOptions,
 } from '@/services/tavernConversations'
 
 const route = useRoute()
@@ -35,7 +37,13 @@ const error = ref('')
 const notice = ref('')
 const newTitle = ref('')
 const archiveInput = ref<HTMLInputElement | null>(null)
-const importRequest = shallowRef<{ file: File; id: string } | null>(null)
+const importFormat = ref<TavernChatImportFormat>('jsonl')
+const importHistory = ref(1)
+const importRequest = shallowRef<{
+  file: File
+  id: string
+  options: TavernChatImportOptions
+} | null>(null)
 const rename = ref<string | null>(null)
 const branchDraft = ref<{
   messageId: string
@@ -63,6 +71,8 @@ function chatLink(id?: string) {
 }
 
 function clearPrivateState() {
+  importFormat.value = 'jsonl'
+  importHistory.value = 1
   roleName.value = ''
   conversations.value = []
   detail.value = null
@@ -94,7 +104,9 @@ function report(reason: unknown) {
       ? '聊天已在其他页面更新。请重新载入后再提交。'
       : reason instanceof ApiError && reason.status === 404
         ? '该聊天或角色已不可用。'
-        : '操作未能确认，请重试。'
+        : reason instanceof ApiError && reason.status === 400
+          ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
+          : '操作未能确认，请重试。'
 }
 
 async function loadList(signal: AbortSignal, offset = 0) {
@@ -263,7 +275,14 @@ function importJsonl(event: Event) {
     error.value = '聊天文件超过 16 MiB。'
     return
   }
-  importRequest.value = { file, id: createIdempotencyKey() }
+  importRequest.value = {
+    file,
+    id: createIdempotencyKey(),
+    options: {
+      sourceFormat: importFormat.value,
+      ...(importFormat.value === 'cai' ? { historyIndex: importHistory.value - 1 } : {}),
+    },
+  }
   return retryImport()
 }
 
@@ -272,7 +291,13 @@ function retryImport() {
   const character = roleId.value
   if (!pending || !character) return
   return run(async (signal) => {
-    const saved = await tavernConversations.importJsonl(pending.id, character, pending.file, signal)
+    const saved = await tavernConversations.importJsonl(
+      pending.id,
+      character,
+      pending.file,
+      signal,
+      pending.options,
+    )
     if (signal.aborted) return
     importRequest.value = null
     await router.push(chatLink(saved.id))
@@ -447,15 +472,47 @@ async function removeMessages(ids: string[]) {
             >
           </el-form>
           <template v-if="roleName">
+            <el-form :disabled="busy" label-position="top">
+              <el-form-item label="聊天导入格式">
+                <el-select v-model="importFormat" aria-label="聊天导入格式">
+                  <el-option label="SillyTavern / Whale Deck JSONL" value="jsonl" />
+                  <el-option label="Oobabooga JSON" value="ooba" />
+                  <el-option label="Agnai JSON" value="agnai" />
+                  <el-option label="RisuAI JSON" value="risu" />
+                  <el-option label="KoboldAI Lite JSON" value="kobold" />
+                  <el-option label="Character.AI · CAI Tools JSON" value="cai" />
+                </el-select>
+              </el-form-item>
+              <template v-if="importFormat === 'cai'">
+                <el-form-item label="要导入的历史序号">
+                  <el-input-number
+                    v-model="importHistory"
+                    aria-label="要导入的历史序号"
+                    :min="1"
+                    :max="10000"
+                    :precision="0"
+                    :value-on-clear="1"
+                  />
+                </el-form-item>
+                <p>
+                  请使用 CAI Tools 导出的文件。每次导入一段历史，序号从 1
+                  开始；其他历史可再次选择导入。
+                </p>
+              </template>
+            </el-form>
             <input
               ref="archiveInput"
               type="file"
-              accept=".jsonl,application/x-ndjson"
-              aria-label="选择聊天 JSONL 文件"
+              :accept="
+                importFormat === 'jsonl' ? '.jsonl,application/x-ndjson' : '.json,application/json'
+              "
+              :aria-label="importFormat === 'jsonl' ? '选择聊天 JSONL 文件' : '选择聊天 JSON 文件'"
               hidden
               @change="importJsonl"
             />
-            <el-button :disabled="busy" @click="archiveInput?.click()">导入聊天 JSONL</el-button>
+            <el-button :disabled="busy" @click="archiveInput?.click()">{{
+              importFormat === 'jsonl' ? '导入聊天 JSONL' : '导入聊天 JSON'
+            }}</el-button>
             <el-button v-if="error && importRequest" :disabled="busy" @click="retryImport"
               >重试导入</el-button
             >

@@ -62,11 +62,14 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     }
 
     public async Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character,
-        Stream content, CancellationToken token)
+        Stream content, CancellationToken token, string sourceFormat = "jsonl", int? historyIndex = null)
     {
         await access.RequireAccessAsync(actor, token);
         if (id == Guid.Empty || character == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
-        var archive = await TavernChatJsonl.ReadAsync(content, Now(), token);
+        if (sourceFormat == "jsonl" && historyIndex.HasValue) throw new ArgumentException("TAVERN_CHAT_ARCHIVE_INVALID");
+        var archive = sourceFormat == "jsonl"
+            ? await TavernChatJsonl.ReadAsync(content, Now(), token)
+            : await TavernForeignChat.ReadAsync(content, sourceFormat, historyIndex, Now(), token);
         await access.RequireAccessAsync(actor, token);
         return await repository.ImportJsonlAsync(actor, id, character, archive, Now(), token);
     }
