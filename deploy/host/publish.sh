@@ -39,7 +39,7 @@ git -c "safe.directory=$repo_root" -C "$repo_root" archive "$source_revision" | 
 
 docker run --rm \
   --user "$(id -u):$(id -g)" \
-  --tmpfs /tmp:rw,nosuid,nodev,size=6g,mode=1777 \
+  --tmpfs /tmp:rw,exec,nosuid,nodev,size=6g,mode=1777 \
   --mount "type=bind,src=$public_source,dst=/src,readonly" \
   --mount "type=bind,src=$artifacts_root,dst=/out" \
   --workdir /src \
