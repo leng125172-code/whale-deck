@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
+export async function prepareInstalledCardImport({ page, expect }) {
+  const label = page.getByText('导入前选择内嵌标签', { exact: true })
+  const input = page.getByRole('checkbox', { name: '导入前选择内嵌标签', exact: true })
+  // Element Plus keeps the native input at 0x0. Its label is the visible control.
+  await label.waitFor()
+  await expect(input).toBeEnabled()
+  if (await input.isChecked()) await label.click()
+  await expect(input).not.toBeChecked()
+}
+
 export async function verifyInstalledCharacterWorldBook({ page, read, lab, additionalBookId, expect }) {
   const returnUrl = page.url(), origin = new URL(returnUrl).origin
   const endpoint = '/api/v1/tavern/characters'
@@ -14,9 +24,7 @@ export async function verifyInstalledCharacterWorldBook({ page, read, lab, addit
     },
   } }
   await page.goto(origin + '/ai/characters')
-  const review = page.getByRole('checkbox', { name: '导入前选择内嵌标签', exact: true })
-  await review.waitFor()
-  if (await review.isChecked()) await review.uncheck()
+  await prepareInstalledCardImport({ page, expect })
   const imported = await upload({ name: 'embedded-worldbook.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) })
   const rolePath = endpoint + '/' + imported.id
   const additional = await read(page, '/api/v1/tavern/worldbooks/' + additionalBookId)

@@ -584,6 +584,30 @@ for (const [width, colorScheme] of [
   })
 }
 
+test('installed import helper uses the visible label for the styled native checkbox', async ({
+  page,
+}) => {
+  const control = await fixture(page, true, true)
+  await page.goto(routePath)
+  const label = page.getByText('导入前选择内嵌标签', { exact: true })
+  const input = page.getByRole('checkbox', { name: '导入前选择内嵌标签', exact: true })
+  await expect(label).toBeVisible()
+  await expect(input).toBeEnabled()
+  const geometry = await input.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return { width: rect.width, height: rect.height }
+  })
+  console.info('Installed card import native checkbox geometry', geometry)
+  await label.click()
+  await expect(input).toBeChecked()
+  const { prepareInstalledCardImport } =
+    await import('../../deploy/validation/installed_tavern_character_worldbook.mjs')
+  await prepareInstalledCardImport({ page, expect })
+  await expect(input).not.toBeChecked()
+  await prepareInstalledCardImport({ page, expect })
+  expect(control.writes).toHaveLength(0)
+})
+
 test('embedded world book extraction requires confirmation, preserves drafts and reads an uncertain result', async ({
   page,
 }) => {
