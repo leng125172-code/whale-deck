@@ -225,6 +225,8 @@ public sealed partial class NativeTavernCharacterTests
             await using var settingsScope = app.Services.CreateAsyncScope();
             await VerifyWorldActivationSettings(sourceOrderOwner, other, anonymous, denied,
                 settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+            await VerifyWorldEntryOptions(sourceOrderOwner, other,
+                settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         }
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());

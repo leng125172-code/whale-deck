@@ -38,4 +38,14 @@ helper返回配置保存/恢复、草稿及分数预算的证据，同时明确r
 
 后续独立来宾采用新底盘子盘、合成身份和SSH钥匙，所有酒馆helper从固定QA提交提取、逐份摘要验证并与产品提交分别记录。属于已验证底盘的离线升级，不冒充干净在线/无网卡离线首装、完整生成/时效或物理工作站。原通过及失败来宾磁盘继续保留。
 
+## 独立QA准确CI和新来宾启动
+
+独立QA为`4214e574dbc0fe84495363d2778b584ed0f3f1ce`，其[准确CI 48426949938](https://github.com/leng125172-code/whale-deck/actions/runs/48426949938)全13项成功。六份独立取得的原始浏览器日志通过数为157、166、145、151、152、139，共910，各文件SHA记录在私有4214e574-ci-browser-counts.json；首轮两个下载遇到EOF/TLS超时，保留已成功文件后重新取得缺失文件，未将日志获取失败算作CI失败或通过依据。新增五个QA场景与产品efa6a655的905分开记录。
+
+独立来宾于2026-12-10 07:05启动，产品固定efa6a655，19份helper从4214e574冻结、摘要核对并预先逐份导入。虚拟机使用QEMU/KVM直接后台启动，16核、32GiB，`-display none -vga none`，因此没有桌面窗口，也不登记到virt-manager。私有实验目录`tavern-activation-settings-installed.wblos4ch`中的VIEWING.md提供系统串口日志和真实浏览器业务日志的查看方法。运行期间以实际PID/启动时刻、launch-observed.json和不断写入的分项回执核实，不以预先生成的plan当作已运行。准确全局设置及来源策略helper和多账号整轮终态仍需各自回执，启动本身不算验收通过。
+
+2026-12-10 07:38，该同一来宾已经完成激活设置共享helper，私有world-activation-settings-receipt.json SHA-256为`5cf88e8d43fadb6dfc77978b645d86bb62223d3d4f71ffbd353c0cf9222c2f18`，QA helper摘要为`82fca2854d764c4b473f829b5e4d5da8a5369c22d1923a8f45a34cbf16f04828`。实际配置版本3→4→5，持久化、互斥阻止写入、小数预算、刷新读回、关闭保留草稿、重新读取放弃草稿和恢复原配置均通过。该分项明确保留runtimeActivationVerified=false、finalModelPromptVerified=false、completePermissionsVerified=false；来源三策略与后续多账号整轮仍在运行，不能提前签收整轮。
+
+随后同一来宾的来源三策略共享helper实际通过，world-source-order-receipt.json SHA-256为`744823a1d6f277e7e97b7f54256f45fbb1ed713a135d24a96e442929d660e56f`，helper摘要为`4cb7d2c366e2a46777a4d79570a053a4dde53852a2cf5d2c83e6bee355b10bd5`。三策略配置版本6、7、8，各10条，稳定UID、重复书去重、同快照分页及过期拒绝均通过；四范围原绑定和原设置恢复，5本临时书逐个删除。activationEvaluated及finalModelPromptVerified仍为false；角色主书三格式、基础宏亦已经取得后续分项回执，过滤及多账号整轮终态继续。
+
 全部59主任务、272ST、6PET及16供应商/Live2D门槛、采购单托管、同版本在线/无网卡离线首装、真实工作站和最终可部署master范围保持。

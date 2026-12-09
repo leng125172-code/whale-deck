@@ -1137,3 +1137,272 @@ test('installed source order helper exercises all three strategies and restores 
   expect(control.settings().draft).toEqual(control.originalDraft)
   for (const row of control.bindings.values()) expect(row.bookIds).toEqual([control.originalBook])
 })
+
+for (const width of [1440, 390]) {
+  test(`world entry activation fields persist fractions outlet metadata and conflict drafts at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    const control = await fixture(page)
+    const id = 'e094f58e-5843-47f7-8e59-6e964dc604f2'
+    const original = { vendor: { preserved: '<img src=x onerror=alert(1)>' }, caseSensitive: null }
+    control.books.set(id, {
+      id,
+      version: 1,
+      updatedAtUtc: new Date().toISOString(),
+      draft: {
+        name: '条目配置书',
+        description: '',
+        entries: [{ ...emptyEntry(42, '原始内容'), source: original }],
+      },
+    })
+    await page.goto('/ai/worlds')
+    await page.getByRole('button', { name: '条目配置书', exact: true }).click()
+    const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+    await editor.getByRole('button', { name: '条目激活与预算 1', exact: true }).click()
+    for (const label of [
+      '按概率触发',
+      '忽略世界书预算限制',
+      '阻止内容触发递归',
+      '不参与递归扫描',
+      '组内优先项',
+    ])
+      await editor.getByText(label + ' 1', { exact: true }).click()
+    const fill = async (name: string, value: string) => {
+      const input = editor.getByRole('spinbutton', { name: name + ' 1', exact: true })
+      await expect(input).toBeEnabled()
+      await input.fill(value)
+      await input.press('Tab')
+    }
+    for (const [name, value] of [
+      ['触发概率（%）', '37.125'],
+      ['包含组权重', '0.125'],
+      ['递归延迟层级', '2'],
+      ['持续消息数', '3'],
+      ['冷却消息数', '4'],
+      ['延迟消息数', '5'],
+    ])
+      await fill(name!, value!)
+    await editor.getByRole('textbox', { name: '包含组 1', exact: true }).fill('alpha, beta')
+    const scoring = editor.getByRole('combobox', { name: '包含组评分 1', exact: true })
+    await scoring.focus()
+    await scoring.press('ArrowDown')
+    await page.getByRole('option', { name: '开启', exact: true }).click()
+    if ((await scoring.getAttribute('aria-expanded')) === 'true') await scoring.press('Escape')
+    const position = editor.getByRole('combobox', { name: '插入位置 1', exact: true })
+    await position.focus()
+    await position.press('ArrowDown')
+    await page.getByRole('option', { name: '命名插槽', exact: true }).click()
+    if ((await position.getAttribute('aria-expanded')) === 'true') await position.press('Escape')
+    await editor.getByRole('textbox', { name: '命名插槽名称 1', exact: true }).fill('CaseSlot')
+    expect(
+      await editor
+        .getByRole('spinbutton', { name: '触发概率（%） 1', exact: true })
+        .evaluate((input: HTMLInputElement) => input.validity.valid),
+    ).toBe(true)
+    const save = editor.getByRole('button', { name: '保存世界书', exact: true })
+    await save.click()
+    await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+    const expected = {
+      ...original,
+      useProbability: true,
+      probability: 37.125,
+      ignoreBudget: true,
+      preventRecursion: true,
+      excludeRecursion: true,
+      groupOverride: true,
+      group: 'alpha, beta',
+      groupWeight: 0.125,
+      useGroupScoring: true,
+      delayUntilRecursion: 2,
+      sticky: 3,
+      cooldown: 4,
+      delay: 5,
+      outletName: 'CaseSlot',
+    }
+    expect(control.books.get(id)!.draft.entries[0]!.source).toEqual(expected)
+    expect(control.books.get(id)!.draft.entries[0]!.position).toBe(7)
+    await page.reload()
+    await page.getByRole('button', { name: '条目配置书', exact: true }).click()
+    await editor.getByRole('button', { name: '条目激活与预算 1', exact: true }).click()
+    await expect(
+      editor.getByRole('spinbutton', { name: '触发概率（%） 1', exact: true }),
+    ).toHaveValue('37.125')
+    await expect(editor.getByRole('textbox', { name: '命名插槽名称 1', exact: true })).toHaveValue(
+      'CaseSlot',
+    )
+    await expect(editor.locator('img')).toHaveCount(0)
+    const stored = control.books.get(id)!
+    control.books.set(id, { ...stored, version: stored.version + 1 })
+    await fill('触发概率（%）', '12.75')
+    await save.click()
+    await expect(
+      page.getByText('世界书已变化。草稿和文件保留，请核对已保存结果后重试。', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      editor.getByRole('spinbutton', { name: '触发概率（%） 1', exact: true }),
+    ).toHaveValue('12.75')
+    await editor.getByRole('button', { name: '重新读取（放弃草稿）', exact: true }).click()
+    const discard = page.getByRole('dialog', { name: '放弃世界书草稿', exact: true })
+    await discard.getByRole('button', { name: '保留草稿', exact: true }).click()
+    await expect(
+      editor.getByRole('spinbutton', { name: '触发概率（%） 1', exact: true }),
+    ).toHaveValue('12.75')
+    await editor.getByRole('button', { name: '重新读取（放弃草稿）', exact: true }).click()
+    await discard.getByRole('button', { name: '放弃修改', exact: true }).click()
+    await expect(
+      editor.getByRole('spinbutton', { name: '触发概率（%） 1', exact: true }),
+    ).toHaveValue('37.125')
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+    await page.screenshot({ path: testInfo.outputPath('world-entry-options-' + width + '.png') })
+    await page.route('**/api/v1/tavern/worldbooks/' + id, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 403, json: { code: 'AUTH_FORBIDDEN' } })
+        : route.fallback(),
+    )
+    await editor.getByRole('button', { name: '重新读取（放弃草稿）', exact: true }).click()
+    await expect(editor).toBeHidden()
+    await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('spinbutton', { name: '触发概率（%） 1', exact: true }),
+    ).toHaveCount(0)
+  })
+}
+
+test('opening entry options preserves legacy booleans null inheritance and fine fractions during unrelated edits', async ({
+  page,
+}) => {
+  const control = await fixture(page),
+    id = '109c5501-8000-48fd-8030-6a8fe5cff4d9'
+  const original = {
+    vendor: { preserved: true },
+    useProbability: false,
+    probability: 'ignored-opaque-value',
+    ignoreBudget: false,
+    preventRecursion: false,
+    excludeRecursion: false,
+    delayUntilRecursion: true,
+    group: 'alpha, beta',
+    groupWeight: 1e-7,
+    useGroupScoring: null,
+    sticky: false,
+    cooldown: 0,
+    delay: null,
+    outletName: 'LegacySlot',
+  }
+  control.books.set(id, {
+    id,
+    version: 1,
+    updatedAtUtc: new Date().toISOString(),
+    draft: {
+      name: '旧参数书',
+      description: '',
+      entries: [{ ...emptyEntry(0, '原始内容'), position: 7, source: original }],
+    },
+  })
+  await page.goto('/ai/worlds')
+  await page.getByRole('button', { name: '旧参数书', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await editor.getByRole('button', { name: '条目激活与预算 1', exact: true }).click()
+  await expect(editor.getByRole('spinbutton', { name: '递归延迟层级 1', exact: true })).toHaveValue(
+    '1',
+  )
+  await expect(editor.getByRole('spinbutton', { name: '持续消息数 1', exact: true })).toHaveValue(
+    '0',
+  )
+  expect(
+    await editor
+      .getByRole('spinbutton', { name: '包含组权重 1', exact: true })
+      .evaluate((input: HTMLInputElement) => input.validity.valid),
+  ).toBe(true)
+  await expect(
+    editor.getByText('激活选项含无效值，原字段仍保留；请明确修改后保存。', { exact: true }),
+  ).toHaveCount(0)
+  await editor.getByRole('textbox', { name: '条目内容 1', exact: true }).fill('只改正文')
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  expect(control.books.get(id)!.draft.entries[0]!.source).toEqual(original)
+})
+
+test('invalid imported activation fields require explicit repairs and retain opaque metadata', async ({
+  page,
+}) => {
+  const control = await fixture(page),
+    id = '9fa8bd9c-2707-4484-92e2-ec68dab21d0d'
+  const original = {
+    vendor: { preserved: true },
+    useProbability: true,
+    probability: null,
+    ignoreBudget: 'invalid',
+    groupOverride: 'invalid',
+    group: { preserved: 'invalid' },
+    groupWeight: 'invalid',
+    useGroupScoring: 'invalid',
+    delayUntilRecursion: 'invalid',
+    sticky: true,
+    cooldown: -1,
+    delay: 1.5,
+    outletName: { preserved: 'invalid' },
+  }
+  control.books.set(id, {
+    id,
+    version: 1,
+    updatedAtUtc: new Date().toISOString(),
+    draft: {
+      name: '无效参数书',
+      description: '',
+      entries: [{ ...emptyEntry(0, '正文'), position: 7, source: original }],
+    },
+  })
+  await page.goto('/ai/worlds')
+  await page.getByRole('button', { name: '无效参数书', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await expect(
+    editor.getByText('激活选项含无效值，原字段仍保留；请明确修改后保存。', { exact: true }),
+  ).toBeVisible()
+  await editor.getByRole('button', { name: '条目激活与预算 1', exact: true }).click()
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  expect(control.writes).toHaveLength(0)
+  for (const label of [
+    '触发概率（%）',
+    '包含组权重',
+    '递归延迟层级',
+    '持续消息数',
+    '冷却消息数',
+    '延迟消息数',
+  ])
+    await editor.getByRole('button', { name: '重置' + label + ' 1', exact: true }).click()
+  for (const label of ['忽略世界书预算限制', '组内优先项'])
+    await editor.getByText(label + ' 1', { exact: true }).click()
+  await editor.getByRole('button', { name: '重置包含组 1', exact: true }).click()
+  await editor.getByRole('textbox', { name: '包含组 1', exact: true }).fill('g')
+  await editor.getByRole('button', { name: '重置插槽名称 1', exact: true }).click()
+  await editor.getByRole('textbox', { name: '命名插槽名称 1', exact: true }).fill('slot')
+  const scoring = editor.getByRole('combobox', { name: '包含组评分 1', exact: true })
+  await scoring.focus()
+  await scoring.press('ArrowDown')
+  await page.getByRole('option', { name: '继承全局', exact: true }).click()
+  if ((await scoring.getAttribute('aria-expanded')) === 'true') await scoring.press('Escape')
+  await expect(
+    editor.getByText('激活选项含无效值，原字段仍保留；请明确修改后保存。', { exact: true }),
+  ).toHaveCount(0)
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  expect(control.books.get(id)!.draft.entries[0]!.source).toEqual({
+    vendor: { preserved: true },
+    useProbability: true,
+    probability: 100,
+    ignoreBudget: true,
+    groupOverride: true,
+    group: 'g',
+    groupWeight: 100,
+    useGroupScoring: null,
+    delayUntilRecursion: 0,
+    sticky: 0,
+    cooldown: 0,
+    delay: 0,
+    outletName: 'slot',
+  })
+})

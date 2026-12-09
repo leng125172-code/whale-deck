@@ -8,6 +8,7 @@ import TavernWorldBookBindings from '@/components/TavernWorldBookBindings.vue'
 import TavernWorldScanSettings from '@/components/TavernWorldScanSettings.vue'
 import TavernWorldEntryScanOptions from '@/components/TavernWorldEntryScanOptions.vue'
 import TavernWorldEntryFilters from '@/components/TavernWorldEntryFilters.vue'
+import TavernWorldEntryActivationOptions from '@/components/TavernWorldEntryActivationOptions.vue'
 import {
   tavernWorldBooks,
   worldBookByteLimit,
@@ -518,6 +519,13 @@ onBeforeUnmount(() => {
                       :value="value"
                       :label="label" /></el-select></el-form-item
               ></template>
+              <TavernWorldEntryActivationOptions
+                :key="`${selected?.id || pendingId}:${entry.uid}`"
+                v-model:source="entry.source"
+                :index="index + 1"
+                :position="entry.position"
+                :disabled="busy"
+              />
               <TavernWorldEntryScanOptions
                 v-model:source="entry.source"
                 :index="index + 1"
