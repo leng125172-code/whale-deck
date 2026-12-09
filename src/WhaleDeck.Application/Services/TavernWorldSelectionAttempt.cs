@@ -6,15 +6,15 @@ namespace WhaleDeck.Application.Services;
 
 public readonly record struct TavernWorldEntryKey(Guid BookId, int Uid);
 public sealed record TavernWorldSelectionOptions(int MaximumContextTokens, double BudgetPercent = 25, int BudgetCap = 0,
-    TavernTokenizer Tokenizer = TavernTokenizer.Cl100kBase);
-public sealed record TavernWorldSelectionCandidate(TavernWorldSourceEntry Source, bool Sticky = false);
+    TavernTokenizer Tokenizer = TavernTokenizer.Cl100kBase, bool UseGroupScoring = false);
+public sealed record TavernWorldSelectionCandidate(TavernWorldSourceEntry Source, bool Sticky = false, bool Cooldown = false, bool Delayed = false);
 public sealed record TavernWorldSelectedEntry(TavernWorldSourceEntry Source, string Content);
 public sealed record TavernWorldSelectionDecision(TavernWorldEntryKey Key, string Status);
 public sealed record TavernWorldSelectionPass(TavernWorldSelectedEntry[] Selected, TavernWorldSelectedEntry[] SuccessfulCandidates,
     TavernWorldSelectionDecision[] Decisions, int TokenBudget, bool BudgetOverflowed, int RandomDraws, long WorkBytes);
 
 // In-memory component of one authoritative generation attempt, not a persistence or HTTP boundary.
-// The caller supplies already authorized, matched, source-ordered and group-filtered candidates.
+// The caller supplies already authorized, matched and source-ordered candidates.
 // Timed-effect facts must come from the attempt's own snapshot, never from a model/client flag.
 public sealed class TavernWorldSelectionAttempt
 {
@@ -65,7 +65,7 @@ public sealed class TavernWorldSelectionAttempt
 
     // A caller cannot retry a faulted attempt and thereby re-roll its failed probability checks.
     public TavernWorldSelectionPass RunPass(TavernWorldSelectionCandidate[] candidates, string previousRecursiveText,
-        Func<TavernWorldSourceEntry, string> expand)
+        Func<TavernWorldSourceEntry, string> expand, Func<TavernWorldSourceEntry, int>? score = null)
     {
         if (Interlocked.Exchange(ref running, 1) != 0) throw new InvalidOperationException("TAVERN_WORLD_SELECTION_BUSY");
         try
@@ -83,12 +83,15 @@ public sealed class TavernWorldSelectionAttempt
                     throw new InvalidOperationException("TAVERN_WORLDBOOK_CHANGED");
             var pending = candidates.Where(item => !selected.ContainsKey(Key(item.Source)) && !failed.Contains(Key(item.Source)))
                 .OrderByDescending(item => item.Sticky).ToArray();
-            var parsed = pending.Select(item => { Check(); return Parse(item.Source.Entry.Source); }).ToArray();
+            var parsedByKey = pending.ToDictionary(item => Key(item.Source), item => { Check(); return Parse(item.Source.Entry.Source); });
+            var grouped = TavernWorldGroups.Filter(pending, selected.Values.ToArray(), options.UseGroupScoring, score, NextRandom, Check);
+            pending = grouped.Candidates;
+            var parsed = pending.Select(item => parsedByKey[Key(item.Source)]).ToArray();
             var newSelected = new List<TavernWorldSelectedEntry>();
             var newFailed = new HashSet<TavernWorldEntryKey>();
             var newExpandedContent = new Dictionary<TavernWorldEntryKey, string>();
             var successful = new List<TavernWorldSelectedEntry>();
-            var decisions = new List<TavernWorldSelectionDecision>();
+            var decisions = new List<TavernWorldSelectionDecision>(grouped.Decisions);
             var nextOverflow = overflowed;
             var newContent = new StringBuilder();
             var previousTokens = Count(previousRecursiveText);
@@ -116,9 +119,7 @@ public sealed class TavernWorldSelectionAttempt
                 }
                 if (flags.UseProbability && flags.Probability != 100 && !item.Sticky)
                 {
-                    var sample = draw(); Check();
-                    if (!double.IsFinite(sample) || sample is < 0 or >= 1) throw Invalid();
-                    draws++;
+                    var sample = NextRandom();
                     if (sample * 100 > flags.Probability)
                     {
                         newFailed.Add(key); decisions.Add(new(key, "probability-miss")); continue;
@@ -156,6 +157,14 @@ public sealed class TavernWorldSelectionAttempt
     // value for later recursion bookkeeping without modifying the persisted source entry.
     private string RetainedContent(TavernWorldSourceEntry source) =>
         expandedContent.TryGetValue(Key(source), out var content) ? content : source.Entry.Content ?? "";
+
+    private double NextRandom()
+    {
+        Check(); var sample = draw(); Check();
+        if (!double.IsFinite(sample) || sample is < 0 or >= 1) throw Invalid();
+        draws++;
+        return sample;
+    }
 
     private int Count(string text)
     {
