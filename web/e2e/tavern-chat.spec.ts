@@ -49,6 +49,35 @@ async function fixture(page: Page, allowed: boolean) {
       return respond({ items: [...rows.values()].map((row) => row.conversation), nextOffset: null })
     const [, , id, section, message] = path.split('/')
     if (!id) return respond({}, 404)
+    if (section === 'archive.jsonl' && method === 'PUT') {
+      const data = request
+        .postData()!
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+      const conversation = {
+        id,
+        characterId,
+        characterName,
+        title: data[0].chat_metadata.whaledeck?.title ?? '导入的聊天',
+        version: 1,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      }
+      rows.set(id, {
+        conversation,
+        messages: data.slice(1).map((item, index) => ({
+          id: crypto.randomUUID(),
+          position: index + 1,
+          speaker: item.is_user ? 'user' : 'character',
+          text: item.mes,
+          excluded: item.extra?.isSmallSys === true,
+          createdAtUtc: now,
+          updatedAtUtc: now,
+        })),
+      })
+      return respond(conversation)
+    }
     if (!section && method === 'PUT') {
       const { title } = request.postDataJSON() as { title: string }
       const conversation = {
@@ -74,6 +103,26 @@ async function fixture(page: Page, allowed: boolean) {
     }
     const row = rows.get(id)
     if (!row) return respond({}, 404)
+    if (section === 'archive.jsonl' && method === 'GET') {
+      const lines = [
+        {
+          user_name: '我',
+          character_name: characterName,
+          chat_metadata: { whaledeck: { title: row.conversation.title } },
+        },
+        ...row.messages.map((item) => ({
+          name: item.speaker === 'user' ? '我' : characterName,
+          is_user: item.speaker === 'user',
+          mes: item.text,
+          extra: { isSmallSys: item.excluded },
+        })),
+      ]
+      return route.fulfill({
+        body: lines.map((line) => JSON.stringify(line)).join('\n') + '\n',
+        contentType: 'application/x-ndjson',
+        headers: { 'Content-Disposition': 'attachment; filename="chat.jsonl"' },
+      })
+    }
     if (section === 'transcript.txt' && method === 'GET') {
       const text =
         row.conversation.title +
@@ -232,6 +281,45 @@ test('denied chat deep link never fetches any conversation', async ({ page }) =>
   await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: '聊天记录', exact: true })).toHaveCount(0)
   expect(control.requests()).toBe(0)
+})
+
+test('imports a JSONL archive and downloads the saved messages as JSONL', async ({ page }) => {
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  const contents =
+    [
+      {
+        user_name: '我',
+        character_name: characterName,
+        chat_metadata: { whaledeck: { title: '迁移的聊天' } },
+      },
+      { is_user: true, mes: '来自文件的 **消息**', extra: { isSmallSys: true } },
+      { is_user: false, mes: '保留回复', extra: {} },
+    ]
+      .map((item) => JSON.stringify(item))
+      .join('\n') + '\n'
+  await page.getByLabel('选择聊天 JSONL 文件', { exact: true }).setInputFiles({
+    name: 'sample.jsonl',
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(contents),
+  })
+  const record = page.getByRole('region', { name: '聊天记录' })
+  await expect(record.getByRole('heading', { name: '迁移的聊天', exact: true })).toBeVisible()
+  await expect(record.getByText('已排除出上下文', { exact: true })).toBeVisible()
+  await expect(record.getByText('保留回复', { exact: true })).toBeVisible()
+  await page.reload()
+  const downloading = page.waitForEvent('download')
+  await record.getByRole('button', { name: '下载 JSONL', exact: true }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toMatch(/^tavern-chat-[a-f0-9-]+\.jsonl$/)
+  const saved = (await readFile((await download.path())!, 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  expect(saved[0].chat_metadata.whaledeck.title).toBe('迁移的聊天')
+  expect(saved[1].mes).toBe('来自文件的 **消息**')
+  expect(saved[1].extra.isSmallSys).toBe(true)
+  expect(saved[2].mes).toBe('保留回复')
 })
 
 test('checkpoints stay in the parent while branches open and retain a working parent link', async ({

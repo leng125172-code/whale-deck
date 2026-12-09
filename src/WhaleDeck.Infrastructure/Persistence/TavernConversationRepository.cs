@@ -7,7 +7,7 @@ using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
-public sealed class TavernConversationRepository(PlatformDbContext db) : ITavernConversationRepository
+public sealed partial class TavernConversationRepository(PlatformDbContext db) : ITavernConversationRepository
 {
     private const int MessagePageSize = 30;
 
@@ -130,6 +130,7 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         {
             OwnerSubject = actor.Subject, Id = id, CharacterId = parent.CharacterId, CharacterName = parent.CharacterName,
             ParentId = parent.Id, ParentMessageId = cutoff.Id, ParentVersion = expectedVersion, BranchKind = origin.Kind,
+            HeaderJson = parent.HeaderJson,
             Title = title, CreatedAtUtc = now, UpdatedAtUtc = now, LastActivityAtUtc = now
         };
         db.TavernConversations.Add(branch);
@@ -137,9 +138,9 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         await SaveAsync(token);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO tavern_messages
-                (owner_subject, conversation_id, id, position, speaker, text, excluded, deleted, created_at_utc, updated_at_utc)
+                (owner_subject, conversation_id, id, position, speaker, text, excluded, deleted, created_at_utc, updated_at_utc, source_json)
             SELECT owner_subject, {id}, gen_random_uuid(), row_number() OVER (ORDER BY position, id),
-                speaker, text, excluded, false, created_at_utc, updated_at_utc
+                speaker, text, excluded, false, created_at_utc, updated_at_utc, source_json
             FROM tavern_messages
             WHERE owner_subject = {actor.Subject} AND conversation_id = {parent.Id}
                 AND NOT deleted AND position <= {cutoff.Position}
@@ -166,6 +167,7 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         conversation.Deleted = true;
         conversation.Title = "";
         conversation.CharacterName = "";
+        conversation.HeaderJson = null;
         await CommitChangeAsync(actor, conversation, "delete", now, token);
         await Messages(actor.Subject, id).ExecuteDeleteAsync(token);
         await transaction.CommitAsync(token);
@@ -217,8 +219,9 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         CheckVersion(conversation, version);
         var message = await FindMessageAsync(actor.Subject, id, source, token);
         var position = checked(message.Position + 1);
-        db.TavernMessages.Add(NewMessage(conversation, destination, position, message.Speaker, message.Text, now,
-            message.Excluded, source));
+        var copy = NewMessage(conversation, destination, position, message.Speaker, message.Text, now, message.Excluded, source);
+        copy.SourceJson = message.SourceJson;
+        db.TavernMessages.Add(copy);
         var result = await CommitChangeAsync(actor, conversation, "copy-message", now, token);
         await rows.Where(row => !row.Deleted && row.Id != destination && row.Position >= position)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Position, row => row.Position + 1), token);
@@ -253,6 +256,7 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         foreach (var row in rows.Where(row => !row.Deleted))
         {
             row.Text = "";
+            row.SourceJson = null;
             row.Excluded = true;
             row.Deleted = true;
             row.UpdatedAtUtc = now;

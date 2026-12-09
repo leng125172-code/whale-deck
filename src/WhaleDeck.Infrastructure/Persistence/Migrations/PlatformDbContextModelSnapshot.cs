@@ -10401,6 +10401,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("deleted");
 
+                    b.Property<string>("HeaderJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("header_json");
+
+                    b.Property<string>("ImportDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("import_digest");
+
                     b.Property<DateTimeOffset>("LastActivityAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at_utc");
@@ -10514,6 +10523,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("position");
 
+                    b.Property<string>("SourceJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source_json");
+
                     b.Property<string>("Speaker")
                         .IsRequired()
                         .HasMaxLength(12)
@@ -10540,7 +10553,7 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_tavern_messages_speaker", "speaker IN ('user','character')");
 
-                            t.HasCheckConstraint("ck_tavern_messages_text", "(deleted AND text = '') OR (NOT deleted AND text <> '')");
+                            t.HasCheckConstraint("ck_tavern_messages_text", "NOT deleted OR text = ''");
                         });
                 });
 

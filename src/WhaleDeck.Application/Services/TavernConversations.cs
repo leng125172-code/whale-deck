@@ -23,6 +23,9 @@ public sealed record RemoveTavernMessages(long ExpectedVersion, Guid[]? Ids);
 
 public interface ITavernConversationRepository
 {
+    Task<byte[]> ExportJsonlAsync(string owner, Guid id, long version, CancellationToken token);
+    Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character, TavernChatArchive archive,
+        DateTimeOffset now, CancellationToken token);
     Task<byte[]> ExportTextAsync(string owner, Guid id, long version, CancellationToken token);
     Task<TavernConversationPage> ListAsync(string owner, Guid? character, int offset, int take, CancellationToken token);
     Task<TavernConversationDetail?> ReadAsync(string owner, Guid id, long? before, long? version, CancellationToken token);
@@ -50,6 +53,23 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     public const int MessageLimit = 16000;
     public const int TitleLimit = 120;
     public const int TextExportLimit = 16 * 1024 * 1024;
+
+    public async Task<byte[]> ExportJsonlAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(version);
+        return await repository.ExportJsonlAsync(actor.Subject, id, version, token);
+    }
+
+    public async Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character,
+        Stream content, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || character == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        var archive = await TavernChatJsonl.ReadAsync(content, Now(), token);
+        await access.RequireAccessAsync(actor, token);
+        return await repository.ImportJsonlAsync(actor, id, character, archive, Now(), token);
+    }
 
     public async Task<byte[]> ExportTextAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
     {

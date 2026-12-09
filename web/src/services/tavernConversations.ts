@@ -40,6 +40,28 @@ function write(path: string, method: 'PUT' | 'POST', value: object, signal: Abor
 }
 
 export const tavernConversations = {
+  exportJsonl(chat: TavernConversation, signal: AbortSignal) {
+    return apiRequest<Blob>(
+      endpoint +
+        '/' +
+        chat.id +
+        '/archive.jsonl?' +
+        new URLSearchParams({ expectedVersion: String(chat.version) }),
+      { signal },
+      (response) => response.blob(),
+    )
+  },
+  importJsonl(id: string, characterId: string, file: File, signal: AbortSignal) {
+    return apiRequest<TavernConversation>(
+      endpoint + '/' + id + '/archive.jsonl?' + new URLSearchParams({ characterId }),
+      {
+        method: 'PUT',
+        body: file,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+        signal,
+      },
+    )
+  },
   exportText(chat: TavernConversation, signal: AbortSignal) {
     return apiRequest<Blob>(
       endpoint +

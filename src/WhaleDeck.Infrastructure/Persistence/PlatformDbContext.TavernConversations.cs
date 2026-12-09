@@ -30,6 +30,8 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.Title).HasMaxLength(Application.Services.TavernConversations.TitleLimit);
             entity.Property(row => row.CharacterName).HasMaxLength(120);
             entity.Property(row => row.BranchKind).HasMaxLength(10);
+            entity.Property(row => row.HeaderJson).HasColumnType("jsonb");
+            entity.Property(row => row.ImportDigest).HasMaxLength(64);
             entity.Property(row => row.Version).IsConcurrencyToken();
             entity.HasOne<TavernCharacterRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.CharacterId })
                 .OnDelete(DeleteBehavior.Restrict);
@@ -43,13 +45,14 @@ public sealed partial class PlatformDbContext
             {
                 table.HasCheckConstraint("ck_tavern_messages_position", "position > 0");
                 table.HasCheckConstraint("ck_tavern_messages_speaker", "speaker IN ('user','character')");
-                table.HasCheckConstraint("ck_tavern_messages_text", "(deleted AND text = '') OR (NOT deleted AND text <> '')");
+                table.HasCheckConstraint("ck_tavern_messages_text", "NOT deleted OR text = ''");
             });
             entity.HasKey(row => new { row.OwnerSubject, row.ConversationId, row.Id });
             entity.HasIndex(row => new { row.OwnerSubject, row.ConversationId, row.Deleted, row.Position });
             entity.Property(row => row.OwnerSubject).HasMaxLength(256);
             entity.Property(row => row.Speaker).HasMaxLength(12);
             entity.Property(row => row.Text).HasMaxLength(Application.Services.TavernConversations.MessageLimit);
+            entity.Property(row => row.SourceJson).HasColumnType("jsonb");
             entity.HasOne<TavernConversationRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.ConversationId })
                 .OnDelete(DeleteBehavior.Cascade);
         });
@@ -65,6 +68,8 @@ internal sealed class TavernConversationRecord
     public Guid? ParentMessageId { get; init; }
     public long? ParentVersion { get; init; }
     public string? BranchKind { get; init; }
+    public string? HeaderJson { get; set; }
+    public string? ImportDigest { get; init; }
     public required string CharacterName { get; set; }
     public required string Title { get; set; }
     public long Version { get; set; } = 1;
@@ -88,6 +93,7 @@ internal sealed class TavernMessageRecord
     public required string Speaker { get; init; }
     public Guid? CopiedFromId { get; init; }
     public required string Text { get; set; }
+    public string? SourceJson { get; set; }
     public bool Excluded { get; set; }
     public bool Deleted { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }

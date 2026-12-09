@@ -108,7 +108,9 @@ Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不�
 
 在单角色聊天中从指定消息创建分支，会复制截至该消息的已保存历史并打开新档案。命名检查点使用同一复制规则，保存后仍留在父聊天。分支和检查点的父档案编号绑定同一账号，父聊天改名后仍可返回。派生档案拥有独立消息编号及排序，保留内容、时间和排除标记。删除父聊天后，派生档案仍可打开，页面显示父聊天已删除。创建操作会核对源版本，整个复制在同一事务内提交。[上游分支与检查点](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/#checkpoints)
 
-聊天页可下载 UTF-8 纯文本。服务端按完整消息顺序导出标题、发言者和正文，包含已排除出上下文的记录。导出会校验用户权限和档案版本，并在一致数据库快照内读取。单份导出上限为 16 MiB。该格式用于阅读和保存，聊天元数据往返由后续 JSONL 导入导出承接。
+聊天页可下载 UTF-8 纯文本。服务端按完整消息顺序导出标题、发言者和正文，包含已排除出上下文的记录。导出会校验用户权限和档案版本，并在一致数据库快照内读取。单份导出上限为 16 MiB。该格式用于阅读和保存。
+
+选定角色后，可导入以头记录开头、逐行存放消息的 JSONL 文件，每份最多 16 MiB 和 10000 条消息。已保存的聊天可按当前版本导出同一格式。消息的 `mes`、`is_user`、日期及 `extra.isSmallSys` 映射到私有记录，空消息也保留。原始头记录和消息附加字段用于再次导出，编辑后的正文和排除标记会覆盖相应字段。角色归属来自当前账号和显式所选角色，导入文件的分支等关联信息只作来源资料保存。重复提交同一文件及新档案编号返回已创建档案，损坏文件在写入前拒绝。媒体、候选选择及其他配置按对应功能继续接入。[上游聊天格式](https://github.com/SillyTavern/SillyTavern/blob/release/src/endpoints/chats.js) · [聊天导入导出](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/)
 
 JSON 角色卡支持 V1、V2 和 V3.0 导入。V1 和自建角色导出为 V2，V3.0 保留版本。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。JSON 文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) · [角色卡 V3 规范](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md)
 

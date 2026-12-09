@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
@@ -34,6 +34,8 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const newTitle = ref('')
+const archiveInput = ref<HTMLInputElement | null>(null)
+const importRequest = shallowRef<{ file: File; id: string } | null>(null)
 const rename = ref<string | null>(null)
 const branchDraft = ref<{
   messageId: string
@@ -82,6 +84,7 @@ function report(reason: unknown) {
     draft.value = ''
     appendRequest = null
     createRequest = null
+    importRequest.value = null
     access.value = 'denied'
     busy.value = false
     return
@@ -173,6 +176,7 @@ watch(
     draft.value = (id && drafts.get(id)) || ''
     appendRequest = null
     createRequest = null
+    importRequest.value = null
     error.value = ''
     notice.value = ''
     if (!subject) return
@@ -231,18 +235,47 @@ function changeTitle() {
   })
 }
 
-function exportText() {
+function downloadArchive(format: 'txt' | 'jsonl') {
   const chat = archive.value
   if (!chat) return
   return run(async (signal) => {
-    const file = await tavernConversations.exportText(chat, signal)
+    const file =
+      format === 'txt'
+        ? await tavernConversations.exportText(chat, signal)
+        : await tavernConversations.exportJsonl(chat, signal)
     if (signal.aborted) return
     const url = URL.createObjectURL(file)
     const link = document.createElement('a')
     link.href = url
-    link.download = `tavern-chat-${chat.id}.txt`
+    link.download = `tavern-chat-${chat.id}.${format}`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 500)
+  })
+}
+
+function importJsonl(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const character = roleId.value
+  if (!file || !character) return
+  if (file.size > 16 * 1024 * 1024) {
+    error.value = '聊天文件超过 16 MiB。'
+    return
+  }
+  importRequest.value = { file, id: createIdempotencyKey() }
+  return retryImport()
+}
+
+function retryImport() {
+  const pending = importRequest.value
+  const character = roleId.value
+  if (!pending || !character) return
+  return run(async (signal) => {
+    const saved = await tavernConversations.importJsonl(pending.id, character, pending.file, signal)
+    if (signal.aborted) return
+    importRequest.value = null
+    await router.push(chatLink(saved.id))
   })
 }
 
@@ -413,6 +446,20 @@ async function removeMessages(ids: string[]) {
               >新建聊天</el-button
             >
           </el-form>
+          <template v-if="roleName">
+            <input
+              ref="archiveInput"
+              type="file"
+              accept=".jsonl,application/x-ndjson"
+              aria-label="选择聊天 JSONL 文件"
+              hidden
+              @change="importJsonl"
+            />
+            <el-button :disabled="busy" @click="archiveInput?.click()">导入聊天 JSONL</el-button>
+            <el-button v-if="error && importRequest" :disabled="busy" @click="retryImport"
+              >重试导入</el-button
+            >
+          </template>
           <el-button v-else tag="router-link" :to="tavernCharacterPath">选择角色新建聊天</el-button>
           <p v-if="!conversations.length && !busy">暂无聊天档案。</p>
           <ul v-else class="tavern-chat__archives">
@@ -457,7 +504,8 @@ async function removeMessages(ids: string[]) {
               <small v-else>父聊天已删除</small>
             </template>
             <el-button :disabled="busy" @click="rename = archive.title">重命名</el-button>
-            <el-button :disabled="busy" @click="exportText">下载纯文本</el-button>
+            <el-button :disabled="busy" @click="downloadArchive('txt')">下载纯文本</el-button>
+            <el-button :disabled="busy" @click="downloadArchive('jsonl')">下载 JSONL</el-button>
             <el-button :disabled="busy" @click="() => run(refresh)">重新载入</el-button>
             <el-button :disabled="busy" type="danger" text @click="deleteArchive"
               >删除聊天</el-button

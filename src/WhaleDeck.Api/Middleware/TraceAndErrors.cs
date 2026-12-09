@@ -67,6 +67,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHAT_TEXT_INVALID", "Enter valid message text of at most 16,000 characters."),
             ArgumentException { Message: "TAVERN_CHAT_EXPORT_TOO_LARGE" } =>
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_CHAT_EXPORT_TOO_LARGE", "The text transcript exceeds the 16 MiB export limit."),
+            ArgumentException { Message: "TAVERN_CHAT_ARCHIVE_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHAT_ARCHIVE_INVALID", "Choose a valid JSONL chat archive."),
+            ArgumentException { Message: "TAVERN_CHAT_ARCHIVE_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_CHAT_ARCHIVE_LIMIT", "The chat archive exceeds 16 MiB or 10,000 messages."),
             InvalidOperationException { Message: "TAVERN_CHAT_VERSION_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "TAVERN_CHAT_VERSION_CHANGED", "Reload this chat to continue with the current message history."),
             InvalidOperationException { Message: "TAVERN_CHAT_ID_USED" } =>
