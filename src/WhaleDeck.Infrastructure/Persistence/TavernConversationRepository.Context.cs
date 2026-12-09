@@ -45,6 +45,9 @@ public sealed partial class TavernConversationRepository
             bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
                 Encoding.UTF8.GetByteCount(persona?.Description ?? ""));
             if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
+            var worldBooks = await TavernWorldBookContextReader.ReadAsync(db, owner, character.Id, id, persona?.Id,
+                TavernContext.MaximumBytes - bytes, token);
+            bytes = checked(bytes + worldBooks.Bytes);
             var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted);
             var excluded = await rows.CountAsync(row => row.Excluded, token);
             var included = MessageSnapshots(owner, id, includedOnly: true).Take(TavernContext.MaximumMessages + 1);
@@ -60,6 +63,6 @@ public sealed partial class TavernConversationRepository
                 messages.Add(new(message.Id, message.Position, message.Speaker, message.Text, name));
             }
             await transaction.CommitAsync(token);
-            return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas);
+            return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source);
         }, token);
 }

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Services;
@@ -15,13 +16,15 @@ public sealed record TavernContextCharacter(Guid Id, long Version, string Name, 
     string Personality, string Scenario, string Examples, string? SystemPrompt = null, string? PostHistoryInstructions = null);
 public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text, string? Name = null);
 public sealed record TavernContextSource(TavernConversation Conversation, TavernContextCharacter Character,
-    TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null, TavernPersonaSettings? Personas = null);
+    TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null, TavernPersonaSettings? Personas = null,
+    TavernWorldBookContextSource? WorldBooks = null);
 public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
     string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,
     long CharacterVersion, string Tokenizer, int MaximumTextTokens, int TextTokens, bool FitsTextBudget,
     int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items, long PromptVersion = 0, string GenerationMode = "normal",
-    long PersonaSettingsVersion = 0, Guid? PersonaId = null);
+    long PersonaSettingsVersion = 0, Guid? PersonaId = null, TavernContextWorldBook[]? WorldBooks = null,
+    TavernWorldBookContextScope[]? WorldBookScopes = null, bool WorldBooksApplied = false);
 
 public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer)
 {
@@ -47,6 +50,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var prompts = source.Prompts ?? TavernPrompts.Empty;
         var personas = source.Personas ?? TavernPersonas.Empty;
         var persona = TavernPersonaBindings.Resolve(personas, source.Conversation, selection);
+        var worldBooks = source.WorldBooks ?? new TavernWorldBookContextSource(
+            TavernWorldBookContext.EmptyScopes(source.Character.Id, id, persona?.Id), []);
         var roleMain = prompts.Draft.PreferCharacterMain && !string.IsNullOrEmpty(source.Character.SystemPrompt);
         Add(roleMain ? "character.main-prompt" : "prompt.main", "system",
             TavernPromptOverride.Resolve(roleMain, source.Character.SystemPrompt, prompts.Draft.Main!, TavernPromptOverride.MaximumExpandedBytes, token));
@@ -80,11 +85,24 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v3", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            "WhaleDeck.Context.v4", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
             source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
             prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode,
             personas.Version.ToString(CultureInfo.InvariantCulture), persona?.Id.ToString("D") ?? ""
         }) Hash(value);
+        Hash(worldBooks.Scopes.Length.ToString(CultureInfo.InvariantCulture));
+        foreach (var scope in worldBooks.Scopes)
+        {
+            Hash(scope.Scope); Hash(scope.TargetId?.ToString("D") ?? ""); Hash(scope.Version.ToString(CultureInfo.InvariantCulture));
+            Hash(scope.PrimaryBookId?.ToString("D") ?? "");
+            Hash(scope.BookIds.Length.ToString(CultureInfo.InvariantCulture));
+            foreach (var bookId in scope.BookIds) Hash(bookId.ToString("D"));
+        }
+        Hash(worldBooks.Books.Length.ToString(CultureInfo.InvariantCulture));
+        foreach (var book in worldBooks.Books)
+        {
+            Hash(book.Id.ToString("D")); Hash(book.Version.ToString(CultureInfo.InvariantCulture)); Hash(JsonSerializer.Serialize(book.Draft));
+        }
         foreach (var item in items)
         {
             Hash(item.Kind); Hash(item.Role); Hash(item.Content); Hash(item.MessageId?.ToString("D") ?? ""); Hash(item.Name ?? "");
@@ -92,7 +110,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var hash = Convert.ToHexString(digest.GetHashAndReset());
         await access.RequireAccessAsync(actor, token);
         return new(id, source.Conversation.Version, source.Character.Id, source.Character.Version, name,
-            maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode, personas.Version, persona?.Id);
+            maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode,
+            personas.Version, persona?.Id, TavernWorldBookContext.Describe(worldBooks), worldBooks.Scopes);
 
         void Add(string kind, string role, string content, Guid? messageId = null, string? name = null)
         {

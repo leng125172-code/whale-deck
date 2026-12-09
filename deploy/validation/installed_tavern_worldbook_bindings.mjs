@@ -57,9 +57,36 @@ export async function verifyInstalledWorldBookBindings({ page, read, lab, bookId
   await page.screenshot({ path: lab + '/installed-worldbook-bindings-390-dark.png' })
   await page.setViewportSize({ width: 1440, height: 900 })
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  const inspected = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/context'))
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  const contextResponse = await inspected
+  assert.equal(contextResponse.status(), 200)
+  const context = await contextResponse.json()
+  assert.equal(context.personaId, personaId)
+  assert.equal(context.worldBooksApplied, false)
+  assert.equal(context.worldBooks.length, 1)
+  assert.equal(context.worldBooks[0].id, bookId)
+  assert.equal(context.worldBooks[0].version, book.data.version)
+  assert.equal(context.worldBooks[0].characterPrimary, true)
+  assert.deepEqual(context.worldBooks[0].scopes, ['global', 'character', 'persona', 'chat'])
+  assert.equal(context.worldBookScopes.length, 4)
+  for (const scope of context.worldBookScopes) {
+    assert.equal(scope.targetId, targetIds[scope.scope])
+    assert.equal(scope.version, versions[scope.scope])
+    assert.deepEqual(scope.bookIds, [bookId])
+  }
+  const sources = record.getByRole('region', { name: '世界书来源快照', exact: true })
+  await sources.getByText(/尚未扫描关键词或注入提示词/).waitFor()
+  assert.equal(await sources.getByRole('listitem').count(), 1)
+  await sources.getByRole('listitem').filter({ hasText: name }).waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await page.screenshot({ path: lab + '/installed-worldbook-context-390-dark.png' })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(returnUrl)
   await record.waitFor()
-  return { bookId, targetIds, versions, fourScopesPersisted: true, reloadPreserved: true, scannerVerified: false, finalModelPromptVerified: false }
+  return { bookId, targetIds, versions, fourScopesPersisted: true, reloadPreserved: true,
+    consistentContextSources: true, sourceSnapshotHash: context.snapshotHash, scannerVerified: false, finalModelPromptVerified: false }
 
   async function connect(title, root = page) {
     await root.getByRole('button', { name: title, exact: true }).click()

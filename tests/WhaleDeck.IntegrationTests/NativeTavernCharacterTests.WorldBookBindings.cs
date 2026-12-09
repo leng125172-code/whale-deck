@@ -83,6 +83,10 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal([first.Id, second.Id], afterDeniedCascade.BookIds);
         Assert.False(await db.AuditEvents.AnyAsync(row => row.TraceId == actor.TraceId));
 
+        await VerifyWorldBookContext(owner, other, anonymous, denied, db, character, chat, persona, settings.Version, first.Id, second.Id);
+        global = await Read("global", Guid.Empty);
+        role = await Read("character", character);
+
         // Branches and checkpoints snapshot the binding; changing the parent does not change either child.
         var message = Guid.NewGuid();
         using (var response = await owner.PostAsJsonAsync($"/api/v1/ai/conversations/{chat:D}/messages", new AppendTavernMessage(message, 1, "分支切点"))) Assert.Equal(HttpStatusCode.OK, response.StatusCode);

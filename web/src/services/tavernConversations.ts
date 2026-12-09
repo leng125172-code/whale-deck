@@ -51,6 +51,22 @@ export interface TavernConversationDetail {
 }
 
 export interface TavernContextInspection {
+  worldBooks?: {
+    id: string
+    version: number
+    name: string
+    entries: number
+    scopes: string[]
+    characterPrimary: boolean
+  }[]
+  worldBookScopes?: {
+    scope: string
+    targetId: string | null
+    version: number
+    bookIds: string[]
+    primaryBookId: string | null
+  }[]
+  worldBooksApplied?: boolean
   promptVersion?: number
   generationMode?: string
   personaSettingsVersion?: number

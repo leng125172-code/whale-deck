@@ -106,7 +106,7 @@ public sealed partial class NativeTavernCharacterTests
         var nextPage = (await owner.GetFromJsonAsync<TavernWorldBookPage>(endpoint + "?take=30&offset=30"))!; Assert.Empty(firstPage.Items.Select(item => item.Id).Intersect(nextPage.Items.Select(item => item.Id)));
         using (var response = await owner.DeleteAsync(endpoint + "/" + winner.ToString("D") + "?expectedVersion=1")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         using (var response = await owner.PutAsJsonAsync(endpoint + "/" + Guid.NewGuid().ToString("D"), new SaveTavernWorldBook(0, draft))) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var audit = await db.AuditEvents.AsNoTracking().Where(row => row.Action.StartsWith("tavern.worldbook.")).ToArrayAsync();
+        var audit = await db.AuditEvents.AsNoTracking().Where(row => row.ActorSubject == "tavern-http-owner" && row.Action.StartsWith("tavern.worldbook.")).ToArrayAsync();
         Assert.Contains(audit, row => row.Action == "tavern.worldbook.import"); Assert.Contains(audit, row => row.Action == "tavern.worldbook.export"); Assert.Contains(audit, row => row.Action == "tavern.worldbook.delete");
         Assert.All(audit, row => { Assert.Null(row.DetailJson); Assert.Equal("tavern-worldbook", row.TargetType); Assert.True(Guid.TryParse(row.TargetId, out _)); });
     }

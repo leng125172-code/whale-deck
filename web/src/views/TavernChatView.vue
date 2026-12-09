@@ -62,6 +62,12 @@ const contextKindLabels: Record<string, string> = {
   'persona.description': 'Persona 描述',
   history: '聊天消息',
 }
+const worldBookScopeLabels: Record<string, string> = {
+  global: '全局',
+  character: '角色',
+  persona: 'Persona',
+  chat: '聊天',
+}
 const contextItems = computed(
   () => context.value?.items.slice((contextPage.value - 1) * 20, contextPage.value * 20) ?? [],
 )
@@ -779,6 +785,22 @@ async function removeMessages(ids: string[]) {
                 {{ context.characterVersion }}，提示词版本
                 {{ context.promptVersion ?? 0 }}。计数不含模型协议开销及回复额度。
               </p>
+              <section v-if="context.worldBooks" aria-label="世界书来源快照">
+                <h4>世界书来源</h4>
+                <p v-if="!context.worldBooksApplied">
+                  以下世界书已固定来源版本，尚未扫描关键词或注入提示词，不计入上方文本 token。
+                </p>
+                <p v-if="context.worldBooks.length === 0">本次没有连接的世界书。</p>
+                <ul v-else>
+                  <li v-for="book in context.worldBooks" :key="book.id">
+                    {{ book.name }} · 版本 {{ book.version }} · {{ book.entries }} 条 ·
+                    {{
+                      book.scopes.map((scope) => worldBookScopeLabels[scope] ?? scope).join('、')
+                    }}
+                    {{ book.characterPrimary ? '· 角色主世界书' : '' }}
+                  </li>
+                </ul>
+              </section>
               <el-alert
                 v-if="!context.fitsTextBudget"
                 title="文本 token 已超过本次检查上限。"

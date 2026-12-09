@@ -367,6 +367,17 @@ async function fixture(page: Page, allowed: boolean) {
         fitsTextBudget: items.length <= maximumTextTokens,
         excludedMessages: row.messages.filter((message) => message.excluded).length,
         snapshotHash: 'a'.repeat(64),
+        worldBooksApplied: false,
+        worldBooks: [
+          {
+            id: 'f43433e3-064b-496c-b375-5c0afbe1f654',
+            version: 7,
+            name: '<script>私有世界书</script>',
+            entries: 3,
+            scopes: ['global', 'character', 'persona', 'chat'],
+            characterPrimary: true,
+          },
+        ],
         items,
       })
     }
@@ -712,6 +723,14 @@ test('inspects saved context without drafts and clears private inspection after 
   await expect(context.getByText('保留的已保存发言', { exact: true })).toBeVisible()
   await expect(context.getByText('应排除的发言', { exact: true })).toHaveCount(0)
   await expect(context.getByText('尚未发送的草稿', { exact: true })).toHaveCount(0)
+  const worldBooks = context.getByRole('region', { name: '世界书来源快照', exact: true })
+  await expect(worldBooks.getByText(/尚未扫描关键词或注入提示词/)).toBeVisible()
+  await expect(worldBooks.getByRole('listitem')).toHaveCount(1)
+  await expect(worldBooks.getByRole('listitem')).toContainText('<script>私有世界书</script>')
+  await expect(worldBooks.getByRole('listitem')).toContainText(
+    '版本 7 · 3 条 · 全局、角色、Persona、聊天 · 角色主世界书',
+  )
+  await expect(worldBooks.locator('script')).toHaveCount(0)
   await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
   await context.getByRole('spinbutton', { name: '本次文本 token 上限', exact: true }).fill('1')
   await context.getByRole('spinbutton', { name: '本次文本 token 上限', exact: true }).blur()
