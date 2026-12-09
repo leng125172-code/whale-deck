@@ -1713,7 +1713,6 @@ test('world scan follows every saved context generation mode and clears results 
   await page.getByLabel('新聊天标题', { exact: true }).fill('过滤生成场景')
   await page.getByRole('button', { name: '新建聊天', exact: true }).click()
   await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
-  const context = page.getByRole('region', { name: '基础上下文检查', exact: true })
   const panel = page.getByRole('region', { name: '世界书关键词检查', exact: true })
   const promptModes = [
     ['normal', '普通生成'],
@@ -1723,16 +1722,24 @@ test('world scan follows every saved context generation mode and clears results 
     ['regenerate', '重新生成'],
     ['quiet', '静默生成'],
   ] as const
+  const { inspectInstalledWorldFilterMode } =
+    await import('../../deploy/validation/installed_tavern_world_filters.mjs')
+  const read = (target: Page, path: string) =>
+    target.evaluate(async (path) => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      return { status: response.status, data: await response.json() }
+    }, path)
+  const conversationId = new URL(page.url()).pathname.split('/').at(-1)!
   for (const [mode, label] of promptModes) {
-    if (mode !== 'normal') {
-      const select = context.getByRole('combobox', { name: '上下文生成场景', exact: true })
-      await select.focus()
-      await select.press('ArrowDown')
-      await page.getByRole('option', { name: label, exact: true }).click()
-      await expect(panel).toHaveCount(0)
-      await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
-    }
-    await panel.getByRole('button', { name: '检查已保存世界书关键词', exact: true }).click()
+    await inspectInstalledWorldFilterMode({
+      page,
+      read,
+      expect,
+      conversationId,
+      mode,
+      label,
+      verifyCleared: mode !== 'normal',
+    })
     await expect(panel.getByRole('listitem')).toHaveCount(5)
     await expect(panel.getByRole('listitem').first()).toContainText(mode + '-0')
     await expect(panel.getByRole('listitem').nth(0)).toContainText('当前生成场景不适用')
@@ -1743,7 +1750,7 @@ test('world scan follows every saved context generation mode and clears results 
     )
     await expect(panel.getByRole('listitem').nth(4)).toContainText('条目过滤字段无效，尚未判定')
   }
-  expect(queries).toEqual(promptModes.map(([mode]) => mode))
+  expect(queries).toEqual(promptModes.flatMap(([mode]) => [mode, mode]))
 })
 
 test('world book keyword inspection paginates one snapshot and clears private results after changes', async ({

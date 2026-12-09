@@ -96,12 +96,15 @@ test('world filters preserve stable deleted tag IDs, explicit imported mapping a
   await expect(editor.getByText(/导入的角色名是头像文件标识/)).toBeVisible()
   await expect(editor.getByText('已删除或未映射标签 ' + tag, { exact: true })).toBeVisible()
   await expect(editor.getByText('导入值：future-mode', { exact: true })).toBeVisible()
-  const roleSelect = editor.getByRole('combobox', { name: '过滤角色 1', exact: true })
-  await roleSelect.focus()
-  await roleSelect.press('ArrowDown')
-  await page.getByRole('option', { name: '筛选旅人', exact: true }).click()
-  await roleSelect.press('Escape')
-  await editor.getByText('我已核对，使用以上本地条件映射导入过滤 1', { exact: true }).click()
+  const { configureInstalledWorldFilterEntry } =
+    await import('../../deploy/validation/installed_tavern_world_filters.mjs')
+  await configureInstalledWorldFilterEntry({
+    page,
+    expect,
+    index: 1,
+    characters: ['筛选旅人'],
+    mapImported: true,
+  })
   await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
   await expect(
     page.getByText('世界书已变化。草稿和文件保留，请核对已保存结果后重试。', { exact: true }),
@@ -225,11 +228,9 @@ test('invalid world filters need explicit rebuild and new catalog tags become sa
   expect(writes).toBe(0)
   await editor.getByRole('button', { name: '重建本地过滤 1', exact: true }).click()
   await editor.getByRole('button', { name: '重置生成场景过滤 1', exact: true }).click()
-  const tags = editor.getByRole('combobox', { name: '过滤标签 1', exact: true })
-  await tags.focus()
-  await tags.press('ArrowDown')
-  await page.getByRole('option', { name: '新过滤标签', exact: true }).click()
-  await tags.press('Escape')
+  const { configureInstalledWorldFilterEntry } =
+    await import('../../deploy/validation/installed_tavern_world_filters.mjs')
+  await configureInstalledWorldFilterEntry({ page, expect, index: 1, tags: ['新过滤标签'] })
   const modes = editor.getByRole('combobox', { name: '生成场景过滤 1', exact: true })
   await modes.focus()
   await modes.press('ArrowDown')

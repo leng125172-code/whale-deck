@@ -925,10 +925,9 @@ test('role library filters, sorts and preserves an unsaved draft during organiza
     await page.getByLabel('名称', { exact: true }).fill(name)
     await page.getByRole('button', { name: '保存角色' }).click()
     await expect(list.getByRole('button', { name, exact: true })).toBeVisible()
-    const tags = page.getByRole('textbox', { name: '角色库标签', exact: true })
-    await tags.fill(tag)
-    await tags.press('Enter')
-    await page.getByRole('button', { name: '保存标签', exact: true }).click()
+    const { assignInstalledWorldFilterTag } =
+      await import('../../deploy/validation/installed_tavern_world_filters.mjs')
+    await assignInstalledWorldFilterTag({ page, tag })
     await expect(page.getByText('角色库标签已保存。')).toBeVisible()
   }
   await list.getByRole('button', { name: 'Aria', exact: true }).click()
@@ -993,11 +992,9 @@ test('bulk classification and private tag management preserve the open editor', 
   await page.getByRole('option', { name: '旅人', exact: true }).click()
   await list.getByRole('button', { name: '搜索', exact: true }).click()
   const roleItems = list.locator('.tavern-characters__items')
-  await list.getByRole('button', { name: '管理标签', exact: true }).click()
-  await list.getByRole('combobox', { name: '当前标签', exact: true }).press('ArrowDown')
-  await page.getByRole('option', { name: '旅人', exact: true }).click()
-  await list.getByLabel('新标签名称', { exact: true }).fill('对话成员')
-  await list.getByRole('button', { name: '重命名标签', exact: true }).click()
+  const { changeInstalledWorldFilterTag } =
+    await import('../../deploy/validation/installed_tavern_world_filters.mjs')
+  await changeInstalledWorldFilterTag({ page, expect, tag: '旅人', replacement: '对话成员' })
   await expect(page.getByText('已更新 2 个角色的库标签。', { exact: true })).toBeVisible()
   await expect(roleItems.getByText('对话成员', { exact: true })).toHaveCount(2)
 
@@ -1006,8 +1003,7 @@ test('bulk classification and private tag management preserve the open editor', 
   await list.getByRole('button', { name: '从角色库移除', exact: true }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(roleItems.getByText('对话成员', { exact: true })).toHaveCount(2)
-  await list.getByRole('button', { name: '从角色库移除', exact: true }).click()
-  await page.getByRole('button', { name: '移除标签', exact: true }).click()
+  await changeInstalledWorldFilterTag({ page, expect, tag: '对话成员', replacement: null })
   await expect(list.getByText('对话成员', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('编辑草稿')
   await page.getByRole('button', { name: '保存角色', exact: true }).click()
