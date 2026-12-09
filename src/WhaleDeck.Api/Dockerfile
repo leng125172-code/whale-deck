@@ -33,7 +33,7 @@ LABEL org.opencontainers.image.revision="$WHALEDECK_BUILD_REVISION" \
 ENV DOTNET_EnableDiagnostics=0
 EXPOSE 8080
 RUN sed -i 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update \
+    && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 -o Acquire::By-Hash=force -o APT::Update::Error-Mode=any update \
     && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 install -y --no-install-recommends curl libgssapi-krb5-2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chmod=u=rwX,go=rX /app/publish .
