@@ -28,3 +28,13 @@
 - 前端 lint、格式和生产构建通过，相关 C# 格式验证通过。实装辅助脚本 `deploy/validation/installed_tavern_prompts.mjs` 已准备并通过语法检查，尚未在包含本批新迁移和网页的来宾取得通过回执。
 
 此前 `cfea1de7` 已通过[真实来宾整体验收](TAVERN_PROXY_BUDGETS.md#修复版本的安装态复验)，只覆盖当时的基础上下文，不包含本批提示词设置。后续须将本批准确提交打包并在来宾实装，继续真实授权模型、完整生成编排和全部酒馆门槛。
+
+## 普通 HTTP 安装态失败与修复
+
+2026-12-09，`abdf9687` 的完整 CI 通过，独立发布包校验 732 个文件。新的无桌面 KVM 来宾完成离线升级、迁移、11 容器和宿主 Agent 就绪，真实 Authentik owner 的角色库、备份恢复、聊天分支、9 MiB JSONL、候选和基础上下文检查均通过；完整脚本随后在私有提示词步骤失败，后续外部格式、peer/denied 和撤权没有执行，不能记整轮通过。
+
+两次 `GET /api/v1/tavern/prompts` 均为 200，分别约 939/894 ms，尚无配置 PUT。截图显示三段提示已填入，点击“添加提示词模块”后没有新增模块。334 个有界 API 响应样本无 5xx；六个既定容器均健康、无重启和 OOM。驱动退出 1，来宾正常关机，现场保留在私有 `tavern-prompts-installed.2to2j_sp`。
+
+根因为模块创建直接调用只在安全上下文可用的 `crypto.randomUUID()`；普通 HTTP/IP 来源没有该方法，localhost 预览没有暴露这个问题。见 [MDN API 约束](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID)。现改用项目既有 `createIdempotencyKey()`，在普通 HTTP 下使用 `crypto.getRandomValues` 生成规范 UUID，不使用弱随机数。
+
+新增生产构建 Chromium 回归保留非 loopback 的 HTTP 页面来源，将静态构建资源转到本地预览，接口使用夹具。实际断言 `isSecureContext=false`、`randomUUID` 不存在，未模拟或启用该 API。修复前点击添加后模块字段缺失，修复后可创建两个不同的 v4 UUID 并保存，10 个聊天场景全部通过，lint/格式/构建通过。该回归证明浏览器行为，修复版本的真实 Authentik 实装仍待执行。

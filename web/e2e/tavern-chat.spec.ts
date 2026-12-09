@@ -661,6 +661,67 @@ test('prompt modules preserve conflict drafts, ordering and privacy at mobile wi
   await expect(button).toHaveCount(0)
 })
 
+test('prompt modules work on a non-loopback HTTP origin', async ({ page }) => {
+  await fixture(page, true)
+  const origin = 'http://192.0.2.1:5175'
+  const preview = process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174'
+  const errors: string[] = []
+  const capture = (code: string) => {
+    if (errors.length < 8) errors.push(code)
+  }
+  page.on('pageerror', (error) =>
+    capture(/randomUUID/.test(error.message) ? 'UUID_UNAVAILABLE' : error.name),
+  )
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /randomUUID/.test(message.text())) capture('UUID_UNAVAILABLE')
+  })
+  const writes: TavernPromptSettings[] = []
+  await page.route('**/api/v1/tavern/prompts', (route) => {
+    if (route.request().method() === 'PUT') {
+      const saved = { version: 1, draft: route.request().postDataJSON().draft }
+      writes.push(saved)
+      return route.fulfill({ json: saved })
+    }
+    return route.fulfill({
+      json: { version: 0, draft: { main: '', auxiliary: '', postHistory: '', modules: [] } },
+    })
+  })
+  await page.route(origin + '/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.startsWith('/api/v1/')) return route.fallback()
+    const response = await route.fetch({
+      url: new URL(url.pathname + url.search, preview).toString(),
+    })
+    return route.fulfill({ response })
+  })
+  await page.goto(origin + '/ai/chat')
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
+  expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe('undefined')
+  await page.getByRole('button', { name: '提示词设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '我的提示词设置', exact: true })
+  try {
+    await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
+    await expect(dialog.getByLabel('模块名称 1', { exact: true })).toBeVisible({ timeout: 3000 })
+    await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
+    await expect(dialog.getByLabel('模块名称 2', { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: '保存提示词', exact: true }).click()
+    await expect(dialog).not.toBeVisible()
+    expect(writes).toHaveLength(1)
+    const modules = writes[0]!.draft.modules
+    expect(new Set(modules.map((module) => module.id)).size).toBe(2)
+    for (const module of modules)
+      expect(module.id).toMatch(
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+      )
+    expect(errors).toEqual([])
+  } finally {
+    await test.info().attach('bounded-client-errors', {
+      body: JSON.stringify(errors),
+      contentType: 'application/json',
+    })
+  }
+})
+
 test('context inspection paginates every saved item through a working control', async ({
   page,
 }) => {

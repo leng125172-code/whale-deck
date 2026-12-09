@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElCheckboxGroup } from 'element-plus'
-import { ApiError } from '@/services/apiClient'
+import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { promptModes, tavernPrompts, type TavernPromptSettings } from '@/services/tavernPrompts'
 
 defineProps<{ disabled: boolean }>()
@@ -77,7 +77,7 @@ function save() {
 }
 function add() {
   settings.value?.draft.modules.push({
-    id: crypto.randomUUID(),
+    id: createIdempotencyKey(),
     name: '新模块',
     content: '',
     role: 'system',
