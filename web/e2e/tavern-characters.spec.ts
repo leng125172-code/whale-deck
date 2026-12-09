@@ -525,6 +525,8 @@ test('card metadata is saved, reopened and copied with its embedded tags', async
   await page.getByLabel('创作者', { exact: true }).fill('测试作者')
   await page.getByLabel('角色卡版本', { exact: true }).fill('1.1')
   await page.getByLabel('创作者备注', { exact: true }).fill('**保留格式**\n详细说明')
+  await page.getByLabel('角色主提示词覆盖', { exact: true }).fill('角色 {{original}}')
+  await page.getByLabel('角色历史后指令覆盖', { exact: true }).fill('结尾 {{original}}')
   const tag = page.getByRole('textbox', { name: '角色卡内嵌标签' })
   await tag.fill('合成标签')
   await tag.press('Enter')
@@ -535,19 +537,34 @@ test('card metadata is saved, reopened and copied with its embedded tags', async
     characterVersion: '1.1',
     creatorNotes: '**保留格式**\n详细说明',
     embeddedTags: ['合成标签'],
+    systemPrompt: '角色 {{original}}',
+    postHistoryInstructions: '结尾 {{original}}',
   })
   await page.getByRole('button', { name: '关闭编辑' }).click()
   await page.getByRole('button', { name: '作品角色', exact: true }).click()
   await expect(page.getByLabel('创作者', { exact: true })).toHaveValue('测试作者')
+  await expect(page.getByLabel('角色主提示词覆盖', { exact: true })).toHaveValue(
+    '角色 {{original}}',
+  )
+  await expect(page.getByLabel('角色历史后指令覆盖', { exact: true })).toHaveValue(
+    '结尾 {{original}}',
+  )
   await page.getByLabel('创作者备注', { exact: true }).fill('')
+  await page.getByLabel('角色主提示词覆盖', { exact: true }).fill('')
   await page.getByRole('button', { name: '保存角色' }).click()
   await expect(page.getByText('角色已保存。')).toBeVisible()
-  expect(control.writes[1]?.body).toMatchObject({ draft: { metadata: { creatorNotes: '' } } })
+  expect(control.writes[1]?.body).toMatchObject({
+    draft: { metadata: { creatorNotes: '', systemPrompt: '' } },
+  })
   await page.getByRole('button', { name: '复制角色' }).click()
   await page.getByLabel('名称', { exact: true }).fill('作品副本')
   await page.getByRole('button', { name: '保存角色' }).click()
   await expect(page.getByRole('button', { name: '作品副本', exact: true })).toBeVisible()
   await expect(page.getByLabel('角色卡版本', { exact: true })).toHaveValue('1.1')
+  await expect(page.getByLabel('角色主提示词覆盖', { exact: true })).toHaveValue('')
+  await expect(page.getByLabel('角色历史后指令覆盖', { exact: true })).toHaveValue(
+    '结尾 {{original}}',
+  )
   await expect(page.getByText('合成标签', { exact: true })).toBeVisible()
 })
 

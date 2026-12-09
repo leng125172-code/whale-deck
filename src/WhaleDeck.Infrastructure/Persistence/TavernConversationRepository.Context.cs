@@ -16,14 +16,27 @@ public sealed partial class TavernConversationRepository
             var conversation = await Conversations(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
             if (conversation is null) return null;
             CheckVersion(conversation, version);
-            var character = await db.TavernCharacters.AsNoTracking()
+            var selected = await db.TavernCharacters.AsNoTracking()
                 .Where(row => row.OwnerSubject == owner && row.Id == conversation.CharacterId && !row.Deleted)
-                .Select(row => new TavernContextCharacter(row.Id, row.Version, row.Name, row.Description,
-                    row.Personality, row.Scenario, row.ExampleDialogue)).SingleOrDefaultAsync(token)
+                .Select(row => new
+                {
+                    row.Id,
+                    row.Version,
+                    row.Name,
+                    row.Description,
+                    row.Personality,
+                    row.Scenario,
+                    row.ExampleDialogue,
+                    row.SourceCardJson
+                }).SingleOrDefaultAsync(token)
                 ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
+            var metadata = TavernCharacterCard.ReadMetadata(selected.SourceCardJson);
+            var character = new TavernContextCharacter(selected.Id, selected.Version, selected.Name, selected.Description,
+                selected.Personality, selected.Scenario, selected.ExampleDialogue, metadata?.SystemPrompt, metadata?.PostHistoryInstructions);
             var bytes = Encoding.UTF8.GetByteCount(character.Name) + Encoding.UTF8.GetByteCount(character.Description) +
                 Encoding.UTF8.GetByteCount(character.Personality) + Encoding.UTF8.GetByteCount(character.Scenario) +
-                Encoding.UTF8.GetByteCount(character.Examples);
+                Encoding.UTF8.GetByteCount(character.Examples) + Encoding.UTF8.GetByteCount(character.SystemPrompt ?? "") +
+                Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "");
             var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
                 ?? TavernPrompts.Empty;
             bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)));

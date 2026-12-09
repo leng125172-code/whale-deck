@@ -46,6 +46,8 @@ const contextKindLabels: Record<string, string> = {
   'character.personality': '性格',
   'character.scenario': '场景',
   'character.examples': '示例对话',
+  'character.main-prompt': '角色主提示词覆盖',
+  'character.post-history': '角色历史后指令覆盖',
   'prompt.main': '主提示词',
   'prompt.auxiliary': '辅助提示词',
   'prompt.post-history': '历史后指令',
@@ -134,17 +136,19 @@ function report(reason: unknown) {
   error.value =
     reason instanceof ApiError && reason.status === 429
       ? reason.message
-      : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
-        ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
-        : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
-          ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
-          : reason instanceof ApiError && reason.status === 409
-            ? '聊天已在其他页面更新。请重新载入后再提交。'
-            : reason instanceof ApiError && reason.status === 404
-              ? '该聊天或角色已不可用。'
-              : reason instanceof ApiError && reason.status === 400
-                ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
-                : '操作未能确认，请重试。'
+      : reason instanceof ApiError && reason.problem.code === 'TAVERN_PROMPT_OVERRIDE_LIMIT'
+        ? '角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。'
+        : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
+          ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
+          : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
+            ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
+            : reason instanceof ApiError && reason.status === 409
+              ? '聊天已在其他页面更新。请重新载入后再提交。'
+              : reason instanceof ApiError && reason.status === 404
+                ? '该聊天或角色已不可用。'
+                : reason instanceof ApiError && reason.status === 400
+                  ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
+                  : '操作未能确认，请重试。'
 }
 
 async function loadList(signal: AbortSignal, offset = 0) {
@@ -271,6 +275,7 @@ function inspectContext() {
   if (!chat) return
   contextOpen.value = true
   return run(async (signal) => {
+    context.value = null
     const inspected = await tavernConversations.context(
       chat,
       contextTokenizer.value,

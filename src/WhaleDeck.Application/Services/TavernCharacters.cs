@@ -10,7 +10,8 @@ public sealed record TavernCharacterDraft(
     string? Name, string? Description, string? Personality, string? Scenario,
     string? Greeting, string[]? AlternateGreetings, string? ExampleDialogue, TavernCardMetadata? Metadata = null);
 public sealed record TavernCardMetadata(
-    string? Creator = null, string? CharacterVersion = null, string? CreatorNotes = null, string[]? EmbeddedTags = null);
+    string? Creator = null, string? CharacterVersion = null, string? CreatorNotes = null, string[]? EmbeddedTags = null,
+    string? SystemPrompt = null, string? PostHistoryInstructions = null);
 public sealed record TavernCharacterOrganization(bool Favorite, string[] Tags);
 public sealed record TavernCharacter(
     Guid Id, long Version, TavernCharacterDraft Draft, DateTimeOffset UpdatedAtUtc, TavernCharacterOrganization Organization);
@@ -533,10 +534,14 @@ public sealed partial class TavernCharacters(
     private static TavernCardMetadata? NormalizeMetadata(TavernCardMetadata? metadata)
     {
         if (metadata is null) return null;
+        if (metadata.SystemPrompt is { } main) TavernPromptOverride.Validate(main);
+        if (metadata.PostHistoryInstructions is { } post) TavernPromptOverride.Validate(post);
         return new(metadata.Creator is null ? null : Text(metadata.Creator, 512),
             metadata.CharacterVersion is null ? null : Text(metadata.CharacterVersion, 128),
             metadata.CreatorNotes is null ? null : Text(metadata.CreatorNotes, 32000, true),
-            metadata.EmbeddedTags is null ? null : NormalizeTags(metadata.EmbeddedTags));
+            metadata.EmbeddedTags is null ? null : NormalizeTags(metadata.EmbeddedTags),
+            metadata.SystemPrompt is null ? null : Text(metadata.SystemPrompt, 16000, true),
+            metadata.PostHistoryInstructions is null ? null : Text(metadata.PostHistoryInstructions, 16000, true));
     }
 
     private static string[] NormalizeTags(string[]? values)

@@ -44,12 +44,16 @@ const metadataFields = [
   { key: 'creator', label: '创作者', limit: 512, type: 'text' },
   { key: 'characterVersion', label: '角色卡版本', limit: 128, type: 'text' },
   { key: 'creatorNotes', label: '创作者备注', limit: tavernCreatorNotesLimit, type: 'textarea' },
+  { key: 'systemPrompt', label: '角色主提示词覆盖', limit: 16000, type: 'textarea' },
+  { key: 'postHistoryInstructions', label: '角色历史后指令覆盖', limit: 16000, type: 'textarea' },
 ] as const
 function editableMetadata(source?: TavernCardMetadata | null) {
   return {
     creator: source?.creator ?? '',
     characterVersion: source?.characterVersion ?? '',
     creatorNotes: source?.creatorNotes ?? '',
+    systemPrompt: source?.systemPrompt ?? '',
+    postHistoryInstructions: source?.postHistoryInstructions ?? '',
     embeddedTags: [...(source?.embeddedTags ?? [])],
   }
 }
@@ -1540,6 +1544,10 @@ function cancelImportPreview() {
                   />
                 </template>
               </el-form-item>
+              <p>
+                角色提示词覆盖需在聊天的“提示词设置”中启用。覆盖中可用
+                <code v-pre>{{ original }}</code> 嵌入对应默认提示词。
+              </p>
               <el-form-item label="角色卡内嵌标签">
                 <ElInputTag
                   v-model="cardMetadata.embeddedTags"

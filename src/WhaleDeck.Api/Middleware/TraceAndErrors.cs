@@ -127,6 +127,8 @@ public static class TraceAndErrors
             DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "CONCURRENCY_CONFLICT", "The resource was changed by another request."),
             ArgumentException { Message: "TAVERN_CONTEXT_LIMIT" } =>
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_CONTEXT_LIMIT", "The saved context exceeds the inspection limit."),
+            ArgumentException { Message: "TAVERN_PROMPT_OVERRIDE_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_PROMPT_OVERRIDE_LIMIT", "The expanded role prompt exceeds 128 KiB."),
             ArgumentException { Message: "TAVERN_CONTEXT_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CONTEXT_INVALID", "Review the context inspection options."),
             ArgumentException => (StatusCodes.Status400BadRequest, "VALIDATION_FAILED", "The request is invalid."),

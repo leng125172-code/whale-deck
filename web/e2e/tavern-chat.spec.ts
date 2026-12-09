@@ -505,6 +505,8 @@ test('inspects saved context without drafts and clears private inspection after 
         headers: { 'Retry-After': '2' },
         json: { code: 'API_RATE_LIMITED' },
       })
+    if (contextAttempts === 2)
+      return route.fulfill({ status: 413, json: { code: 'TAVERN_PROMPT_OVERRIDE_LIMIT' } })
     return route.fallback()
   })
   await page.goto('/ai/chat?characterId=' + characterId)
@@ -523,6 +525,11 @@ test('inspects saved context without drafts and clears private inspection after 
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
   await expect(page.getByText('请求过于频繁，请 2 秒后再试。', { exact: true })).toBeVisible()
   expect(contextAttempts).toBe(1)
+  await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(
+    page.getByText('角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。', { exact: true }),
+  ).toBeVisible()
   await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
   const context = record.getByRole('region', { name: '基础上下文检查', exact: true })
@@ -576,6 +583,8 @@ test('prompt modules preserve conflict drafts, ordering and privacy at mobile wi
       ])
       expect(command.draft.modules[0].enabled).toBe(false)
       expect(command.draft.modules[1].depth).toBe(2)
+      expect(command.draft.preferCharacterMain).toBe(true)
+      expect(command.draft.preferCharacterPostHistory).toBe(true)
       current = {
         version: 1,
         draft: { main: '另一个会话的设置', auxiliary: '', postHistory: '', modules: [] },
@@ -593,6 +602,8 @@ test('prompt modules preserve conflict drafts, ordering and privacy at mobile wi
   await dialog.getByLabel('主提示词', { exact: true }).fill('私有主提示词')
   await dialog.getByLabel('辅助提示词', { exact: true }).fill('私有辅助')
   await dialog.getByLabel('历史后指令', { exact: true }).fill('私有历史后指令')
+  await dialog.getByText('优先使用角色卡主提示词', { exact: true }).click()
+  await dialog.getByText('优先使用角色卡历史后指令', { exact: true }).click()
   await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
   await dialog.getByLabel('模块名称 1', { exact: true }).fill('角色约束')
   await dialog.getByLabel('模块正文 1', { exact: true }).fill('<img src=x onerror=alert(1)>')
@@ -619,6 +630,7 @@ test('prompt modules preserve conflict drafts, ordering and privacy at mobile wi
   await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
   await expect(dialog.getByLabel('主提示词', { exact: true })).toHaveValue('另一个会话的设置')
   await dialog.getByLabel('主提示词', { exact: true }).fill('最终私有主提示词')
+  await dialog.getByText('优先使用角色卡主提示词', { exact: true }).click()
   await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
   const roles = dialog.getByRole('combobox', { name: '模块消息角色 1', exact: true })
   await roles.focus()
@@ -634,9 +646,13 @@ test('prompt modules preserve conflict drafts, ordering and privacy at mobile wi
   expect(writes).toBe(2)
   expect(current.draft.modules[0]?.role).toBe('assistant')
   expect(current.draft.modules[0]?.triggers).toEqual(['continue'])
+  expect(current.draft.preferCharacterMain).toBe(true)
   await page.reload()
   await button.click()
   await expect(dialog.getByLabel('主提示词', { exact: true })).toHaveValue('最终私有主提示词')
+  await expect(
+    dialog.getByRole('checkbox', { name: '优先使用角色卡主提示词', exact: true }),
+  ).toBeChecked()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   denied = true
   await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()

@@ -159,6 +159,7 @@ public sealed partial class NativeTavernCharacterTests
             await VerifyContext(owner, secondOwnerSession, other, anonymous, denied,
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
+        await VerifyPromptOverrides(owner, secondOwnerSession, other);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -364,7 +365,8 @@ public sealed partial class NativeTavernCharacterTests
             {"spec":"chara_card_v2","spec_version":"2.0","outer":17,"data":{
               "name":"导入角色","description":"私有内容","personality":"","scenario":"","first_mes":"你好","mes_example":"",
               "alternate_greetings":["请坐"],"creator":"本地夹具","character_version":"1.0","creator_notes":"**初始备注**",
-              "tags":["原始标签"],"extensions":{"fixture":{"nested":[true,1]}},"unknown_field":"保留"
+              "tags":["原始标签"],"extensions":{"fixture":{"nested":[true,1]}},"unknown_field":"保留",
+              "system_prompt":"卡主 {{original}}","post_history_instructions":"卡后 {{original}}"
             }}
             """, Encoding.UTF8, "application/json");
         using (var response = await owner.PutAsync(path + "/card?expectedVersion=2", source))
@@ -376,6 +378,8 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal("本地夹具", saved.Draft.Metadata!.Creator);
             Assert.Equal("1.0", saved.Draft.Metadata.CharacterVersion);
             Assert.Equal("**初始备注**", saved.Draft.Metadata.CreatorNotes);
+            Assert.Equal("卡主 {{original}}", saved.Draft.Metadata.SystemPrompt);
+            Assert.Equal("卡后 {{original}}", saved.Draft.Metadata.PostHistoryInstructions);
             Assert.Equal("原始标签", Assert.Single(saved.Draft.Metadata.EmbeddedTags!));
         }
         using (var response = await owner.PutAsJsonAsync(path, new SaveTavernCharacter(3,
@@ -427,6 +431,8 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal("", fields.GetProperty("creator_notes").GetString());
             Assert.Equal(EditedCardTags, fields.GetProperty("tags").EnumerateArray().Select(tag => tag.GetString()));
             Assert.Equal("保留", fields.GetProperty("unknown_field").GetString());
+            Assert.Equal("卡主 {{original}}", fields.GetProperty("system_prompt").GetString());
+            Assert.Equal("卡后 {{original}}", fields.GetProperty("post_history_instructions").GetString());
         }
 
         var copyId = Guid.NewGuid();
@@ -436,6 +442,16 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal("本地夹具", copied.Creator);
         Assert.Equal("2.1", copied.CharacterVersion);
         Assert.Equal(EditedCardTags, copied.EmbeddedTags);
+        Assert.Equal("卡主 {{original}}", copied.SystemPrompt);
+        Assert.Equal("卡后 {{original}}", copied.PostHistoryInstructions);
+        var copyPath = PathFor(copyId);
+        var copy = (await owner.GetFromJsonAsync<TavernCharacter>(copyPath))!;
+        using (var response = await owner.PutAsJsonAsync(copyPath, new SaveTavernCharacter(copy.Version,
+            copy.Draft with { Metadata = new(SystemPrompt: "") })))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cleared = (await owner.GetFromJsonAsync<TavernCharacter>(copyPath))!.Draft.Metadata!;
+        Assert.Equal("", cleared.SystemPrompt);
+        Assert.Equal("卡后 {{original}}", cleared.PostHistoryInstructions);
     }
 
     [Fact]

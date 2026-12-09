@@ -12,7 +12,7 @@ public interface ITavernTextTokenizer
 }
 
 public sealed record TavernContextCharacter(Guid Id, long Version, string Name, string Description,
-    string Personality, string Scenario, string Examples);
+    string Personality, string Scenario, string Examples, string? SystemPrompt = null, string? PostHistoryInstructions = null);
 public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text);
 public sealed record TavernContextSource(TavernConversation Conversation, TavernContextCharacter Character,
     TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null);
@@ -42,8 +42,11 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var source = await repository.ReadContextAsync(actor.Subject, id, version, token)
             ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
         var items = new List<TavernContextItem>();
+        var compiledBytes = 0;
         var prompts = source.Prompts ?? TavernPrompts.Empty;
-        Add("prompt.main", "system", prompts.Draft.Main!);
+        var roleMain = prompts.Draft.PreferCharacterMain && !string.IsNullOrEmpty(source.Character.SystemPrompt);
+        Add(roleMain ? "character.main-prompt" : "prompt.main", "system",
+            TavernPromptOverride.Resolve(roleMain, source.Character.SystemPrompt, prompts.Draft.Main!, TavernPromptOverride.MaximumExpandedBytes, token));
         Add("character.name", "system", source.Character.Name);
         Add("character.description", "system", source.Character.Description);
         Add("character.personality", "system", source.Character.Personality);
@@ -61,7 +64,10 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
             var message = source.Messages[position];
             Add("history", message.Speaker == "user" ? "user" : "assistant", message.Text, message.Id);
         }
-        Add("prompt.post-history", "system", prompts.Draft.PostHistory!);
+        var rolePost = prompts.Draft.PreferCharacterPostHistory && !string.IsNullOrEmpty(source.Character.PostHistoryInstructions);
+        Add(rolePost ? "character.post-history" : "prompt.post-history", "system",
+            TavernPromptOverride.Resolve(rolePost, source.Character.PostHistoryInstructions, prompts.Draft.PostHistory!,
+                TavernPromptOverride.MaximumExpandedBytes, token));
         var name = encoding == TavernTokenizer.Cl100kBase ? "cl100k_base" : "o200k_base";
         var total = items.Sum(item => item.TextTokens);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -83,6 +89,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         void Add(string kind, string role, string content, Guid? messageId = null, string? name = null)
         {
             token.ThrowIfCancellationRequested();
+            compiledBytes = checked(compiledBytes + Encoding.UTF8.GetByteCount(content));
+            if (compiledBytes > MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
             if (content.Length == 0 && messageId is null) return;
             items.Add(new(kind, role, content, tokenizer.Count(content, encoding), messageId, name));
         }

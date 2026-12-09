@@ -19,6 +19,8 @@ export interface TavernPromptModule {
   triggers: string[]
 }
 export interface TavernPromptDraft {
+  preferCharacterMain?: boolean
+  preferCharacterPostHistory?: boolean
   main: string
   auxiliary: string
   postHistory: string

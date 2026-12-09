@@ -12,6 +12,8 @@ export interface TavernCardMetadata {
   creator?: string | null
   characterVersion?: string | null
   creatorNotes?: string | null
+  systemPrompt?: string | null
+  postHistoryInstructions?: string | null
   embeddedTags?: string[] | null
 }
 

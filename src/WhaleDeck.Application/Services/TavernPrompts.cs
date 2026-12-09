@@ -6,7 +6,8 @@ namespace WhaleDeck.Application.Services;
 
 public sealed record TavernPromptModule(Guid Id, string? Name, string? Content, string? Role,
     int Depth, bool Enabled, string[]? Triggers);
-public sealed record TavernPromptDraft(string? Main, string? Auxiliary, string? PostHistory, TavernPromptModule[]? Modules);
+public sealed record TavernPromptDraft(string? Main, string? Auxiliary, string? PostHistory, TavernPromptModule[]? Modules,
+    bool PreferCharacterMain = false, bool PreferCharacterPostHistory = false);
 public sealed record TavernPromptSettings(long Version, TavernPromptDraft Draft);
 public sealed record SaveTavernPrompts(long ExpectedVersion, TavernPromptDraft? Draft);
 

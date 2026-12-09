@@ -14,6 +14,7 @@ public static class TavernCharacterCard
     private const string Spec3 = "chara_card_v3";
     private static readonly string[] AdditionalText =
         ["creator_notes", "system_prompt", "post_history_instructions", "creator", "character_version"];
+    private static readonly string[] PromptText = ["system_prompt", "post_history_instructions"];
     private static readonly string[] EditableKeys =
         ["name", "description", "personality", "scenario", "first_mes", "mes_example", "alternate_greetings"];
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -30,7 +31,11 @@ public static class TavernCharacterCard
 
     public static string? UpdateMetadata(string? source, TavernCardMetadata? metadata)
     {
-        if (metadata is null or { Creator: null, CharacterVersion: null, CreatorNotes: null, EmbeddedTags: null })
+        if (metadata is null or
+            {
+                Creator: null, CharacterVersion: null, CreatorNotes: null, EmbeddedTags: null,
+                SystemPrompt: null, PostHistoryInstructions: null
+            })
             return source;
         var card = source is null ? new JsonObject() : JsonNode.Parse(source)!.AsObject();
         var versioned = card.ContainsKey("spec");
@@ -93,6 +98,8 @@ public static class TavernCharacterCard
         foreach (var key in AdditionalText)
             if (data.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.String)
                 throw Invalid();
+        foreach (var key in PromptText)
+            if (data.TryGetProperty(key, out var value)) TavernPromptOverride.Validate(value.GetString()!);
         if (data.TryGetProperty("extensions", out var extensions) && extensions.ValueKind != JsonValueKind.Object)
             throw Invalid();
         if (data.TryGetProperty("character_book", out var book) && book.ValueKind != JsonValueKind.Object)
@@ -156,13 +163,16 @@ public static class TavernCharacterCard
 
     private static TavernCardMetadata ReadMetadata(JsonElement data) => new(
         OptionalString(data, "creator"), OptionalString(data, "character_version"), OptionalString(data, "creator_notes"),
-        data.TryGetProperty("tags", out _) ? Strings(data, "tags") : null);
+        data.TryGetProperty("tags", out _) ? Strings(data, "tags") : null,
+        OptionalString(data, "system_prompt"), OptionalString(data, "post_history_instructions"));
 
     private static void ApplyMetadata(JsonObject data, TavernCardMetadata metadata)
     {
         if (metadata.Creator is not null) data["creator"] = metadata.Creator;
         if (metadata.CharacterVersion is not null) data["character_version"] = metadata.CharacterVersion;
         if (metadata.CreatorNotes is not null) data["creator_notes"] = metadata.CreatorNotes;
+        if (metadata.SystemPrompt is not null) data["system_prompt"] = metadata.SystemPrompt;
+        if (metadata.PostHistoryInstructions is not null) data["post_history_instructions"] = metadata.PostHistoryInstructions;
         if (metadata.EmbeddedTags is { } tags)
             data["tags"] = new JsonArray(tags.Select(tag => (JsonNode?)JsonValue.Create(tag)).ToArray());
     }

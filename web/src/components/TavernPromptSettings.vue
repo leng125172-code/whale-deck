@@ -106,6 +106,18 @@ function move(index: number, direction: number) {
     <p>应用于当前账号的聊天。保存后，可在聊天的上下文检查中核对组合结果。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-form v-if="settings" :disabled="busy" label-position="top" @submit.prevent="save">
+      <el-form-item label="角色卡提示词">
+        <el-checkbox v-model="settings.draft.preferCharacterMain"
+          >优先使用角色卡主提示词</el-checkbox
+        >
+        <el-checkbox v-model="settings.draft.preferCharacterPostHistory"
+          >优先使用角色卡历史后指令</el-checkbox
+        >
+      </el-form-item>
+      <p>
+        启用后采用角色卡中非空的对应覆盖，留空时使用下方默认值。覆盖中的
+        <code v-pre>{{ original }}</code> 会嵌入对应默认值。
+      </p>
       <el-form-item label="主提示词">
         <el-input
           v-model="settings.draft.main"
