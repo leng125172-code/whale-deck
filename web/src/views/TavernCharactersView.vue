@@ -28,8 +28,8 @@ import type {
   TavernTokenizer,
 } from '@/services/tavernCharacters'
 
-const TavernCreatorNotesPreview = defineAsyncComponent(
-  () => import('@/components/TavernCreatorNotesPreview.vue'),
+const TavernSafeMarkdown = defineAsyncComponent(
+  () => import('@/components/TavernSafeMarkdown.vue'),
 )
 
 const emptyDraft = (): TavernCharacterDraft => ({
@@ -1491,8 +1491,9 @@ function cancelImportPreview() {
                   >
                     {{ showNotesPreview ? '收起备注预览' : '预览创作者备注' }}
                   </el-button>
-                  <TavernCreatorNotesPreview
+                  <TavernSafeMarkdown
                     v-if="showNotesPreview"
+                    label="创作者备注预览"
                     :source="cardMetadata.creatorNotes"
                   />
                 </template>
@@ -1546,6 +1547,13 @@ function cancelImportPreview() {
               >保存角色</el-button
             >
             <el-button v-if="mode === 'edit'" @click="startCopy">复制角色</el-button>
+            <el-button
+              v-if="mode === 'edit' && selected"
+              tag="router-link"
+              :to="{ name: 'tavern-chat', query: { characterId: selected.id } }"
+            >
+              聊天档案
+            </el-button>
             <el-button v-if="mode === 'edit' && canTransfer" @click="chooseCard(true)"
               >替换角色卡</el-button
             >

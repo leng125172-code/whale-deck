@@ -57,6 +57,12 @@ const router = createRouter({
         },
         { path: 'tavern/characters', redirect: { name: 'tavern-characters' } },
         {
+          path: 'ai/chat/:conversationId?',
+          name: 'tavern-chat',
+          component: () => import('@/views/TavernChatView.vue'),
+          meta: { title: '酒馆聊天' },
+        },
+        {
           path: 'development/workspaces',
           name: 'development-workspaces',
           component: () => import('@/views/DevelopmentWorkspacesView.vue'),

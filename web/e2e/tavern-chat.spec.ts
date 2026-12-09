@@ -1,0 +1,178 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { TavernChatMessage, TavernConversation } from '../src/services/tavernConversations'
+
+test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
+const characterId = '43b65c9a-c701-477a-ad69-282cf3656134'
+const characterName = '岸边旅人'
+const privateImage = 'https://chat-example.invalid/track.png'
+
+async function fixture(page: Page, allowed: boolean) {
+  await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
+  const rows = new Map<
+    string,
+    { conversation: TavernConversation; messages: TavernChatMessage[] }
+  >()
+  const now = new Date().toISOString()
+  let chatRequests = 0
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+    const method = request.method()
+    const respond = (json: unknown, status = 200) => route.fulfill({ json, status })
+    if (path === 'auth/me')
+      return respond({
+        subject: 'private-tavern-browser',
+        name: '酒馆用户',
+        isAdministrator: false,
+        groups: [],
+        canUseTavern: allowed,
+        permissionExpiresAtUtc: new Date(Date.now() + 3600000).toISOString(),
+      })
+    if (path === 'auth/csrf') return respond({ token: 'local-browser', headerName: 'X-XSRF-TOKEN' })
+    if (path === 'tavern/characters/access') return respond({ allowed, canTransfer: false })
+    if (path === 'tavern/characters/' + characterId)
+      return respond({
+        id: characterId,
+        draft: { name: characterName },
+        version: 1,
+        updatedAtUtc: now,
+      })
+    if (!path.startsWith('ai/conversations')) return respond({ items: [] })
+    chatRequests++
+    if (!allowed) return respond({}, 403)
+    if (path === 'ai/conversations')
+      return respond({ items: [...rows.values()].map((row) => row.conversation), nextOffset: null })
+    const [, , id, section, message] = path.split('/')
+    if (!id) return respond({}, 404)
+    if (!section && method === 'PUT') {
+      const { title } = request.postDataJSON() as { title: string }
+      const conversation = {
+        id,
+        characterId,
+        characterName,
+        title,
+        version: 1,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      }
+      const greeting: TavernChatMessage = {
+        id: '5ef32d24-891e-4698-a967-bf5b64be9560',
+        position: 1,
+        speaker: 'character',
+        text: '欢迎回来',
+        excluded: false,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      }
+      rows.set(id, { conversation, messages: [greeting] })
+      return respond(conversation)
+    }
+    const row = rows.get(id)
+    if (!row) return respond({}, 404)
+    if (method === 'GET') return respond({ ...row, before: null })
+    if (method === 'DELETE') {
+      rows.delete(id)
+      return route.fulfill({ status: 204 })
+    }
+    const payload = request.postDataJSON() as {
+      expectedVersion: number
+      text: string
+      id: string
+      ids: string[]
+      excluded: boolean
+      title: string
+    }
+    if (
+      request.headers()['x-xsrf-token'] !== 'local-browser' ||
+      payload.expectedVersion !== row.conversation.version
+    )
+      return respond({}, 409)
+    row.conversation.version++
+    if (section === 'title') row.conversation.title = payload.title
+    if (section === 'messages' && !message) {
+      row.messages.push({
+        id: payload.id,
+        position: row.conversation.version,
+        speaker: 'user',
+        text: payload.text,
+        excluded: false,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      })
+    } else if (message === 'remove') {
+      row.messages = row.messages.filter((entry) => !payload.ids.includes(entry.id))
+    } else if (message && method === 'PUT') {
+      const entry = row.messages.find((item) => item.id === message)
+      if (!entry) return respond({}, 404)
+      entry.text = payload.text
+      entry.excluded = payload.excluded
+    }
+    return respond(row.conversation)
+  })
+  return { requests: () => chatRequests }
+}
+
+test('creates, reopens and manages a private role chat at mobile width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  let remoteRequests = 0
+  await page.route(privateImage, async (route) => {
+    remoteRequests++
+    await route.abort()
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('起点')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible()
+  const record = page.getByRole('region', { name: '聊天记录' })
+  await record
+    .getByLabel('发言', { exact: true })
+    .fill('**离线记录**\n\n```text\n测试\n```\n\n![](' + privateImage + ')')
+  await record.getByRole('button', { name: '保存发言', exact: true }).click()
+  await expect(record.locator('strong').getByText('离线记录', { exact: true })).toBeVisible()
+  await expect(record.locator('pre code')).toHaveText('测试\n')
+  await expect(record.locator('img')).toHaveCount(0)
+  expect(remoteRequests).toBe(0)
+
+  await page.reload()
+  const message = record.getByRole('listitem').filter({
+    has: page.getByRole('checkbox', { name: '选择消息 2', exact: true }),
+  })
+  await message.getByRole('button', { name: '排除出上下文', exact: true }).click()
+  await expect(message.getByText('已排除出上下文', { exact: true })).toBeVisible()
+  await message.getByRole('button', { name: '编辑', exact: true }).click()
+  await message.getByLabel('编辑消息正文', { exact: true }).fill('修改后的发言')
+  await message.getByRole('button', { name: '保存消息', exact: true }).click()
+  await expect(record.getByText('修改后的发言', { exact: true })).toBeVisible()
+  await expect(record.getByText('已排除出上下文', { exact: true })).toBeVisible()
+  await record.getByRole('button', { name: '重命名', exact: true }).click()
+  await record.getByLabel('聊天标题', { exact: true }).fill('改名后的档案')
+  await record.getByRole('button', { name: '保存标题', exact: true }).click()
+  await expect(record.getByRole('heading', { name: '改名后的档案' })).toBeVisible()
+
+  for (const box of await record.getByRole('checkbox', { name: /选择消息/ }).all())
+    await box.check()
+  await record.getByRole('button', { name: '删除选中消息（2）' }).click()
+  await page
+    .getByRole('dialog', { name: '确认删除' })
+    .getByRole('button', { name: '删除', exact: true })
+    .click()
+  await expect(record.getByText('暂无消息。', { exact: true })).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  await record.getByRole('button', { name: '删除聊天', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '确认删除' })
+    .getByRole('button', { name: '删除', exact: true })
+    .click()
+  await expect(page.getByText('暂无聊天档案。', { exact: true })).toBeVisible()
+})
+
+test('denied chat deep link never fetches any conversation', async ({ page }) => {
+  const control = await fixture(page, false)
+  await page.goto('/ai/chat/25313638-44e9-4ac5-bbbf-8a82d863fa78')
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '聊天记录', exact: true })).toHaveCount(0)
+  expect(control.requests()).toBe(0)
+})

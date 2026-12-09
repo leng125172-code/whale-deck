@@ -1,0 +1,163 @@
+using WhaleDeck.Application.Models;
+
+namespace WhaleDeck.Application.Services;
+
+public sealed record TavernConversation(Guid Id, Guid CharacterId, string CharacterName, string Title, long Version,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+public sealed record TavernConversationPage(TavernConversation[] Items, int? NextOffset);
+public sealed record TavernChatMessage(Guid Id, long Position, string Speaker, string Text, bool Excluded,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+public sealed record TavernConversationDetail(TavernConversation Conversation, TavernChatMessage[] Messages, long? Before);
+public sealed record CreateTavernConversation(Guid CharacterId, string? Title);
+public sealed record RenameTavernConversation(long ExpectedVersion, string? Title);
+public sealed record AppendTavernMessage(Guid Id, long ExpectedVersion, string? Text);
+public sealed record EditTavernMessage(long ExpectedVersion, string? Text, bool Excluded);
+public sealed record CopyTavernMessage(Guid Id, long ExpectedVersion);
+public sealed record MoveTavernMessage(long ExpectedVersion, string? Direction);
+public sealed record RemoveTavernMessages(long ExpectedVersion, Guid[]? Ids);
+
+public interface ITavernConversationRepository
+{
+    Task<TavernConversationPage> ListAsync(string owner, Guid? character, int offset, int take, CancellationToken token);
+    Task<TavernConversationDetail?> ReadAsync(string owner, Guid id, long? before, long? version, CancellationToken token);
+    Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, Guid character, string title,
+        DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, long version, string title,
+        DateTimeOffset now, CancellationToken token);
+    Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
+        DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, long version, string text, bool excluded,
+        DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> CopyAsync(TerminalActor actor, Guid id, Guid source, Guid destination, long version,
+        DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> MoveAsync(TerminalActor actor, Guid id, Guid message, long version, bool earlier,
+        DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> RemoveAsync(TerminalActor actor, Guid id, long version, Guid[] ids,
+        DateTimeOffset now, CancellationToken token);
+}
+
+public sealed class TavernConversations(TavernCharacters access, ITavernConversationRepository repository, TimeProvider clock)
+{
+    public const int MessageLimit = 16000;
+    public const int TitleLimit = 120;
+
+    public async Task<TavernConversationPage> ListAsync(TerminalActor actor, Guid? character, int offset, int take,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (character == Guid.Empty || offset is < 0 or > int.MaxValue - 100 || take is < 1 or > 100)
+            throw new ArgumentException("TAVERN_CHAT_PAGE_INVALID");
+        return await repository.ListAsync(actor.Subject, character, offset, take, token);
+    }
+
+    public async Task<TavernConversationDetail> ReadAsync(TerminalActor actor, Guid id, long? before, long? version,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (before <= 0 || version <= 0 || (before.HasValue != version.HasValue))
+            throw new ArgumentException("TAVERN_CHAT_PAGE_INVALID");
+        return await repository.ReadAsync(actor.Subject, id, before, version, token)
+            ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
+    }
+
+    public async Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, CreateTavernConversation command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || command.CharacterId == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await repository.CreateAsync(actor, id, command.CharacterId, Title(command.Title), Now(), token);
+    }
+
+    public async Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, RenameTavernConversation command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        return await repository.RenameAsync(actor, id, command.ExpectedVersion, Title(command.Title), Now(), token);
+    }
+
+    public async Task DeleteAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(version);
+        await repository.DeleteAsync(actor, id, version, Now(), token);
+    }
+
+    public async Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, AppendTavernMessage command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        if (command.Id == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await repository.AppendAsync(actor, id, command.Id, command.ExpectedVersion, MessageText(command.Text),
+            Now(), token);
+    }
+
+    public async Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, EditTavernMessage command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        return await repository.EditAsync(actor, id, message, command.ExpectedVersion, MessageText(command.Text), command.Excluded,
+            Now(), token);
+    }
+
+    public async Task<TavernConversation> CopyAsync(TerminalActor actor, Guid id, Guid message, CopyTavernMessage command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        if (command.Id == Guid.Empty || command.Id == message) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await repository.CopyAsync(actor, id, message, command.Id, command.ExpectedVersion, Now(), token);
+    }
+
+    public async Task<TavernConversation> MoveAsync(TerminalActor actor, Guid id, Guid message, MoveTavernMessage command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        if (command.Direction is not ("up" or "down")) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await repository.MoveAsync(actor, id, message, command.ExpectedVersion, command.Direction == "up",
+            Now(), token);
+    }
+
+    public async Task<TavernConversation> RemoveAsync(TerminalActor actor, Guid id, RemoveTavernMessages command,
+        CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        if (command.Ids is not { Length: > 0 and <= 100 } || command.Ids.Contains(Guid.Empty) ||
+            command.Ids.Distinct().Count() != command.Ids.Length)
+            throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await repository.RemoveAsync(actor, id, command.ExpectedVersion, command.Ids, Now(), token);
+    }
+
+    private DateTimeOffset Now()
+    {
+        var utc = clock.GetUtcNow();
+        // PostgreSQL stores timestamps at microsecond precision.
+        return utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
+    private static void RequireVersion(long version)
+    {
+        if (version < 1) throw new ArgumentException("TAVERN_CHAT_INVALID");
+    }
+
+    private static string Title(string? value)
+    {
+        var title = value?.Trim();
+        if (string.IsNullOrEmpty(title) || title.Length > TitleLimit || title.Any(char.IsControl))
+            throw new ArgumentException("TAVERN_CHAT_TITLE_INVALID");
+        return title;
+    }
+
+    private static string MessageText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MessageLimit ||
+            value.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
+            throw new ArgumentException("TAVERN_CHAT_TEXT_INVALID");
+        return value;
+    }
+}

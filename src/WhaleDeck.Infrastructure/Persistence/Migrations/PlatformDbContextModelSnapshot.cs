@@ -10367,6 +10367,68 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernConversationRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<string>("CharacterName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("character_name");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<DateTimeOffset>("LastActivityAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_activity_at_utc");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Id");
+
+                    b.HasIndex("OwnerSubject", "CharacterId", "Deleted", "LastActivityAtUtc");
+
+                    b.HasIndex("OwnerSubject", "Deleted", "UpdatedAtUtc", "Id");
+
+                    b.ToTable("tavern_conversations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_conversations_title", "(deleted AND title = '' AND character_name = '') OR (NOT deleted AND title <> '')");
+
+                            t.HasCheckConstraint("ck_tavern_conversations_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernLibraryLayoutRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -10393,6 +10455,71 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.ToTable("tavern_library_layouts", null, t =>
                         {
                             t.HasCheckConstraint("ck_tavern_library_layouts_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernMessageRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CopiedFromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("copied_from_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<bool>("Excluded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("excluded");
+
+                    b.Property<long>("Position")
+                        .HasColumnType("bigint")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Speaker")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("speaker");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("character varying(16000)")
+                        .HasColumnName("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("OwnerSubject", "ConversationId", "Id");
+
+                    b.HasIndex("OwnerSubject", "ConversationId", "Deleted", "Position");
+
+                    b.ToTable("tavern_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_messages_position", "position > 0");
+
+                            t.HasCheckConstraint("ck_tavern_messages_speaker", "speaker IN ('user','character')");
+
+                            t.HasCheckConstraint("ck_tavern_messages_text", "(deleted AND text = '') OR (NOT deleted AND text <> '')");
                         });
                 });
 
@@ -11200,6 +11327,24 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
                         .WithOne("CardImage")
                         .HasForeignKey("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", "OwnerSubject", "CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernConversationRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "CharacterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernMessageRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernConversationRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "ConversationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -1,0 +1,568 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
+import { useRoute, useRouter } from 'vue-router'
+import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
+import { ApiError, createIdempotencyKey } from '@/services/apiClient'
+import { authSession } from '@/services/authSession'
+import { tavernCharacterPath, tavernCharacters } from '@/services/tavernCharacters'
+import { tavernConversations, tavernMessageLimit } from '@/services/tavernConversations'
+import type {
+  TavernChatMessage,
+  TavernConversation,
+  TavernConversationDetail,
+} from '@/services/tavernConversations'
+
+const route = useRoute()
+const router = useRouter()
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const requestedChat = computed(() =>
+  typeof route.params.conversationId === 'string' ? route.params.conversationId : '',
+)
+const roleId = computed(() => {
+  const candidate = route.query.characterId
+  return typeof candidate === 'string' && uuid.test(candidate) ? candidate : null
+})
+const roleName = ref('')
+const conversations = ref<TavernConversation[]>([])
+const nextOffset = ref<number | null>(null)
+const detail = ref<TavernConversationDetail | null>(null)
+const archive = computed(() => detail.value?.conversation)
+const access = ref<'loading' | 'allowed' | 'denied'>('loading')
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const newTitle = ref('')
+const rename = ref<string | null>(null)
+const draft = ref('')
+const editor = ref<{ id: string; text: string } | null>(null)
+const selected = ref<string[]>([])
+const drafts = new Map<string, string>()
+const copyRequests = new Map<string, string>()
+let createRequest: { title: string; id: string } | null = null
+let appendRequest: { text: string; id: string } | null = null
+let scope = new AbortController()
+
+function chatLink(id?: string) {
+  return {
+    name: 'tavern-chat',
+    params: { conversationId: id || '' },
+    query: roleId.value ? { characterId: roleId.value } : {},
+  }
+}
+
+function clearPrivateState() {
+  roleName.value = ''
+  conversations.value = []
+  detail.value = null
+  nextOffset.value = null
+  editor.value = null
+  rename.value = null
+  selected.value = []
+}
+
+function report(reason: unknown) {
+  if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+    scope.abort()
+    clearPrivateState()
+    drafts.clear()
+    copyRequests.clear()
+    newTitle.value = ''
+    draft.value = ''
+    appendRequest = null
+    createRequest = null
+    access.value = 'denied'
+    busy.value = false
+    return
+  }
+  error.value =
+    reason instanceof ApiError && reason.status === 409
+      ? '聊天已在其他页面更新。请重新载入后再提交。'
+      : reason instanceof ApiError && reason.status === 404
+        ? '该聊天或角色已不可用。'
+        : '操作未能确认，请重试。'
+}
+
+async function loadList(signal: AbortSignal, offset = 0) {
+  const page = await tavernConversations.list(roleId.value, offset, signal)
+  if (signal.aborted) return
+  conversations.value =
+    offset === 0
+      ? page.items
+      : [
+          ...conversations.value,
+          ...page.items.filter((item) => !conversations.value.some((old) => old.id === item.id)),
+        ]
+  nextOffset.value = page.nextOffset
+}
+
+async function loadChat(signal: AbortSignal, older = false) {
+  const id = requestedChat.value
+  if (!id) return
+  if (!uuid.test(id)) throw new ApiError('聊天不存在', 404, {})
+  const current = detail.value
+  const prev =
+    older && current?.before
+      ? { before: current.before, version: current.conversation.version }
+      : undefined
+  const value = await tavernConversations.read(id, signal, prev)
+  if (signal.aborted) return
+  detail.value =
+    prev && current ? { ...value, messages: [...value.messages, ...current.messages] } : value
+}
+
+async function initialize(signal: AbortSignal) {
+  try {
+    const page = await tavernCharacters.access(signal)
+    if (signal.aborted) return
+    if (!page.allowed) {
+      report(new ApiError('酒馆未授权', 403, {}))
+      return
+    }
+    access.value = 'allowed'
+    await Promise.all([
+      loadList(signal),
+      loadChat(signal),
+      roleId.value
+        ? tavernCharacters
+            .get(roleId.value, signal)
+            .then((value) => {
+              if (!signal.aborted) roleName.value = value.draft.name
+            })
+            .catch((reason: unknown) => {
+              if (!(reason instanceof ApiError && reason.status === 404)) throw reason
+            })
+        : Promise.resolve(),
+    ])
+  } catch (reason) {
+    if (!signal.aborted) report(reason)
+  } finally {
+    if (!signal.aborted) busy.value = false
+  }
+}
+
+watch(
+  () => [requestedChat.value, roleId.value, authSession.user.value?.subject] as const,
+  ([id, , subject], previous) => {
+    scope.abort()
+    scope = new AbortController()
+    if (previous?.[2] === subject) {
+      const old = previous?.[0]
+      if (old) {
+        if (draft.value) drafts.set(old, draft.value)
+        else drafts.delete(old)
+      }
+    } else {
+      drafts.clear()
+      copyRequests.clear()
+    }
+    clearPrivateState()
+    access.value = 'loading'
+    newTitle.value = ''
+    draft.value = (id && drafts.get(id)) || ''
+    appendRequest = null
+    createRequest = null
+    error.value = ''
+    notice.value = ''
+    if (!subject) return
+    busy.value = true
+    void initialize(scope.signal)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  scope.abort()
+  drafts.clear()
+  copyRequests.clear()
+})
+
+async function run(work: (signal: AbortSignal) => Promise<void>) {
+  if (busy.value || access.value !== 'allowed') return
+  const { signal } = scope
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await work(signal)
+  } catch (reason) {
+    if (!signal.aborted) report(reason)
+  } finally {
+    if (!signal.aborted) busy.value = false
+  }
+}
+
+async function refresh(signal: AbortSignal) {
+  selected.value = []
+  await Promise.all([loadChat(signal), loadList(signal)])
+}
+
+function createArchive() {
+  const character = roleId.value
+  const title = newTitle.value.trim()
+  if (!character || !title) return
+  if (createRequest?.title !== title) createRequest = { title, id: createIdempotencyKey() }
+  const id = createRequest.id
+  return run(async (signal) => {
+    await tavernConversations.create(id, character, title, signal)
+    if (!signal.aborted) await router.push(chatLink(id))
+  })
+}
+
+function changeTitle() {
+  const chat = archive.value
+  const title = rename.value?.trim()
+  if (!chat || !title) return
+  return run(async (signal) => {
+    await tavernConversations.rename(chat, title, signal)
+    if (signal.aborted) return
+    rename.value = null
+    await refresh(signal)
+  })
+}
+
+async function confirmAction(message: string) {
+  const { signal } = scope
+  try {
+    await ElMessageBox.confirm(message, '确认删除', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+    return !signal.aborted
+  } catch {
+    return false
+  }
+}
+
+async function deleteArchive() {
+  const chat = archive.value
+  if (!chat || !(await confirmAction('删除此聊天及其全部消息？'))) return
+  return run(async (signal) => {
+    await tavernConversations.delete(chat, signal)
+    if (!signal.aborted) {
+      drafts.delete(chat.id)
+      draft.value = ''
+      await router.push(chatLink())
+    }
+  })
+}
+
+function addMessage() {
+  const chat = archive.value
+  const text = draft.value
+  if (!chat || !text.trim()) return
+  if (appendRequest?.text !== text) appendRequest = { text, id: createIdempotencyKey() }
+  const id = appendRequest.id
+  return run(async (signal) => {
+    await tavernConversations.append(chat, id, text, signal)
+    if (signal.aborted) return
+    drafts.delete(chat.id)
+    draft.value = ''
+    appendRequest = null
+    notice.value = '发言已保存。'
+    await refresh(signal)
+  })
+}
+
+function editMessage(message: TavernChatMessage, text: string, excluded: boolean) {
+  const chat = archive.value
+  if (!chat || !text.trim()) return
+  return run(async (signal) => {
+    await tavernConversations.edit(chat, message.id, text, excluded, signal)
+    if (signal.aborted) return
+    editor.value = null
+    await refresh(signal)
+  })
+}
+
+function copyMessage(message: TavernChatMessage) {
+  const chat = archive.value
+  if (!chat) return
+  const id = copyRequests.get(message.id) ?? createIdempotencyKey()
+  copyRequests.set(message.id, id)
+  return run(async (signal) => {
+    await tavernConversations.copy(chat, message.id, id, signal)
+    if (signal.aborted) return
+    copyRequests.delete(message.id)
+    await refresh(signal)
+  })
+}
+
+function moveMessage(message: TavernChatMessage, direction: 'up' | 'down') {
+  const chat = archive.value
+  if (!chat) return
+  return run(async (signal) => {
+    await tavernConversations.move(chat, message.id, direction, signal)
+    if (!signal.aborted) await refresh(signal)
+  })
+}
+
+async function removeMessages(ids: string[]) {
+  const chat = archive.value
+  if (!chat || !ids.length || !(await confirmAction(`删除选中的 ${ids.length} 条消息？`))) return
+  return run(async (signal) => {
+    await tavernConversations.remove(chat, ids, signal)
+    if (signal.aborted) return
+    editor.value = null
+    await refresh(signal)
+  })
+}
+</script>
+
+<template>
+  <div class="tavern-chat">
+    <header class="page-heading">
+      <div><h1>酒馆聊天</h1></div>
+      <el-button tag="router-link" :to="tavernCharacterPath">角色库</el-button>
+    </header>
+    <el-alert
+      v-if="access === 'denied'"
+      title="当前账号没有酒馆使用权限"
+      type="warning"
+      :closable="false"
+    />
+    <template v-else>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <p v-if="notice" role="status">{{ notice }}</p>
+      <div v-if="access === 'allowed'" class="tavern-chat__layout">
+        <section class="panel tavern-chat__panel" aria-label="聊天档案">
+          <div class="tavern-chat__actions">
+            <h2>聊天档案</h2>
+            <el-button v-if="roleId" tag="router-link" :to="{ name: 'tavern-chat' }"
+              >全部档案</el-button
+            >
+          </div>
+          <el-form
+            v-if="roleName"
+            label-position="top"
+            :disabled="busy"
+            @submit.prevent="createArchive"
+          >
+            <el-form-item :label="`${roleName}的新聊天`">
+              <el-input v-model="newTitle" aria-label="新聊天标题" maxlength="120" />
+            </el-form-item>
+            <el-button type="primary" native-type="submit" :disabled="!newTitle.trim()"
+              >新建聊天</el-button
+            >
+          </el-form>
+          <el-button v-else tag="router-link" :to="tavernCharacterPath">选择角色新建聊天</el-button>
+          <p v-if="!conversations.length && !busy">暂无聊天档案。</p>
+          <ul v-else class="tavern-chat__archives">
+            <li v-for="chat in conversations" :key="chat.id">
+              <router-link
+                :to="chatLink(chat.id)"
+                :aria-current="archive?.id === chat.id ? 'page' : undefined"
+              >
+                {{ chat.title }} <small>{{ chat.characterName }}</small>
+              </router-link>
+            </li>
+          </ul>
+          <el-button
+            v-if="nextOffset !== null"
+            :disabled="busy"
+            @click="() => run((signal) => loadList(signal, nextOffset ?? 0))"
+          >
+            更多档案
+          </el-button>
+        </section>
+        <section v-if="archive && detail" class="panel tavern-chat__panel" aria-label="聊天记录">
+          <div class="tavern-chat__actions">
+            <h2>{{ archive.title }}</h2>
+            <small>{{ archive.characterName }}</small>
+            <el-button :disabled="busy" @click="rename = archive.title">重命名</el-button>
+            <el-button :disabled="busy" @click="() => run(refresh)">重新载入</el-button>
+            <el-button :disabled="busy" type="danger" text @click="deleteArchive"
+              >删除聊天</el-button
+            >
+          </div>
+          <el-form v-if="rename !== null" :disabled="busy" @submit.prevent="changeTitle">
+            <el-input v-model="rename" aria-label="聊天标题" maxlength="120" />
+            <el-button native-type="submit" :disabled="!rename.trim()">保存标题</el-button>
+            <el-button @click="rename = null">取消</el-button>
+          </el-form>
+          <div class="tavern-chat__actions">
+            <el-button
+              v-if="detail.before !== null"
+              :disabled="busy"
+              @click="() => run((signal) => loadChat(signal, true))"
+            >
+              加载更早消息
+            </el-button>
+            <el-button
+              v-if="selected.length"
+              type="danger"
+              text
+              :disabled="busy"
+              @click="removeMessages([...selected])"
+            >
+              删除选中消息（{{ selected.length }}）
+            </el-button>
+          </div>
+          <p v-if="!detail.messages.length">暂无消息。</p>
+          <ol class="tavern-chat__messages">
+            <li
+              v-for="(message, index) in detail.messages"
+              :key="message.id"
+              class="tavern-chat__message"
+            >
+              <div class="tavern-chat__actions">
+                <strong>{{ message.speaker === 'user' ? '我' : archive.characterName }}</strong>
+                <el-tag v-if="message.excluded" type="info">已排除出上下文</el-tag>
+                <label>
+                  <input
+                    v-model="selected"
+                    type="checkbox"
+                    :value="message.id"
+                    :disabled="busy || (selected.length >= 100 && !selected.includes(message.id))"
+                  />
+                  选择消息 {{ message.position }}
+                </label>
+              </div>
+              <el-form
+                v-if="editor?.id === message.id"
+                :disabled="busy"
+                @submit.prevent="editMessage(message, editor.text, message.excluded)"
+              >
+                <el-input
+                  v-model="editor.text"
+                  aria-label="编辑消息正文"
+                  type="textarea"
+                  :maxlength="tavernMessageLimit"
+                  :rows="4"
+                />
+                <el-button native-type="submit" :disabled="!editor.text.trim()">保存消息</el-button>
+                <el-button @click="editor = null">取消</el-button>
+              </el-form>
+              <template v-else>
+                <TavernSafeMarkdown label="消息正文" :source="message.text" />
+                <div class="tavern-chat__actions">
+                  <el-button
+                    size="small"
+                    :disabled="busy"
+                    @click="editor = { id: message.id, text: message.text }"
+                    >编辑</el-button
+                  >
+                  <el-button size="small" :disabled="busy" @click="copyMessage(message)"
+                    >复制</el-button
+                  >
+                  <el-button
+                    size="small"
+                    :disabled="busy || (!index && detail.before === null)"
+                    @click="moveMessage(message, 'up')"
+                    >上移</el-button
+                  >
+                  <el-button
+                    size="small"
+                    :disabled="busy || index === detail.messages.length - 1"
+                    @click="moveMessage(message, 'down')"
+                    >下移</el-button
+                  >
+                  <el-button
+                    size="small"
+                    :disabled="busy"
+                    @click="editMessage(message, message.text, !message.excluded)"
+                  >
+                    {{ message.excluded ? '纳入上下文' : '排除出上下文' }}
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="danger"
+                    text
+                    :disabled="busy"
+                    @click="removeMessages([message.id])"
+                    >删除</el-button
+                  >
+                </div>
+              </template>
+            </li>
+          </ol>
+          <el-form
+            class="tavern-chat__composer"
+            label-position="top"
+            :disabled="busy"
+            @submit.prevent="addMessage"
+          >
+            <el-form-item label="发言">
+              <el-input
+                v-model="draft"
+                aria-label="发言"
+                type="textarea"
+                :rows="3"
+                :maxlength="tavernMessageLimit"
+              />
+            </el-form-item>
+            <el-button type="primary" native-type="submit" :disabled="!draft.trim()"
+              >保存发言</el-button
+            >
+          </el-form>
+        </section>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.tavern-chat__layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.tavern-chat__panel {
+  padding: 1rem;
+  min-width: 0;
+}
+.tavern-chat__panel h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tavern-chat__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.tavern-chat__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.tavern-chat__archives,
+.tavern-chat__messages {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+}
+.tavern-chat__archives a {
+  display: block;
+  padding: 0.5rem;
+  overflow-wrap: anywhere;
+  color: var(--el-text-color-primary);
+}
+.tavern-chat__archives a[aria-current='page'] {
+  background: var(--el-color-primary-light-9);
+}
+.tavern-chat__archives small {
+  display: block;
+  color: var(--el-text-color-secondary);
+}
+.tavern-chat__message {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+}
+.tavern-chat__message section {
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.tavern-chat__composer {
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 860px) {
+  .tavern-chat__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

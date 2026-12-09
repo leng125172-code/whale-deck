@@ -1,0 +1,127 @@
+import { apiRequest } from '@/services/apiClient'
+
+export const tavernChatPath = '/ai/chat'
+export const tavernMessageLimit = 16000
+
+export interface TavernConversation {
+  id: string
+  characterId: string
+  characterName: string
+  title: string
+  version: number
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+
+export interface TavernChatMessage {
+  id: string
+  position: number
+  speaker: 'user' | 'character'
+  text: string
+  excluded: boolean
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+
+export interface TavernConversationDetail {
+  conversation: TavernConversation
+  messages: TavernChatMessage[]
+  before: number | null
+}
+
+const endpoint = 'ai/conversations'
+
+function write(path: string, method: 'PUT' | 'POST', value: object, signal: AbortSignal) {
+  return apiRequest<TavernConversation>(path, { method, body: JSON.stringify(value), signal })
+}
+
+export const tavernConversations = {
+  list(characterId: string | null, offset: number, signal: AbortSignal) {
+    const query = new URLSearchParams({ offset: String(offset) })
+    if (characterId) query.set('characterId', characterId)
+    return apiRequest<{ items: TavernConversation[]; nextOffset: number | null }>(
+      endpoint + '?' + query,
+      { signal },
+    )
+  },
+  read(id: string, signal: AbortSignal, previous?: { before: number; version: number }) {
+    const query = previous
+      ? '?' +
+        new URLSearchParams({ before: String(previous.before), version: String(previous.version) })
+      : ''
+    return apiRequest<TavernConversationDetail>(endpoint + '/' + id + query, { signal })
+  },
+  create(id: string, characterId: string, title: string, signal: AbortSignal) {
+    return write(endpoint + '/' + id, 'PUT', { characterId, title }, signal)
+  },
+  rename(chat: TavernConversation, title: string, signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/title',
+      'PUT',
+      { expectedVersion: chat.version, title },
+      signal,
+    )
+  },
+  delete(chat: TavernConversation, signal: AbortSignal) {
+    return apiRequest<void>(
+      endpoint +
+        '/' +
+        chat.id +
+        '?' +
+        new URLSearchParams({
+          expectedVersion: String(chat.version),
+        }),
+      { method: 'DELETE', signal },
+    )
+  },
+  append(chat: TavernConversation, id: string, text: string, signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/messages',
+      'POST',
+      { expectedVersion: chat.version, id, text },
+      signal,
+    )
+  },
+  edit(chat: TavernConversation, id: string, text: string, excluded: boolean, signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/messages/' + id,
+      'PUT',
+      {
+        expectedVersion: chat.version,
+        text,
+        excluded,
+      },
+      signal,
+    )
+  },
+  copy(chat: TavernConversation, message: string, id: string, signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/messages/' + message + '/copies',
+      'POST',
+      {
+        expectedVersion: chat.version,
+        id,
+      },
+      signal,
+    )
+  },
+  move(chat: TavernConversation, id: string, direction: 'up' | 'down', signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/messages/' + id + '/move',
+      'POST',
+      {
+        expectedVersion: chat.version,
+        direction,
+      },
+      signal,
+    )
+  },
+  remove(chat: TavernConversation, ids: string[], signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/messages/remove',
+      'POST',
+      { expectedVersion: chat.version, ids },
+      signal,
+    )
+  },
+}

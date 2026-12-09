@@ -486,7 +486,7 @@ public sealed partial class TavernCharacters(
         await repository.DeleteAsync(actor, id, expectedVersion, clock.GetUtcNow(), token);
     }
 
-    private async Task RequireAccessAsync(TerminalActor actor, CancellationToken token)
+    internal async Task RequireAccessAsync(TerminalActor actor, CancellationToken token)
     {
         if (!await CanUseAsync(actor, token))
             throw new UnauthorizedAccessException("TAVERN_USE_NOT_GRANTED");

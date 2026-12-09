@@ -343,6 +343,8 @@ public static class DependencyInjection
         services.AddSingleton<ITavernCardLinkSource>(_ => new TavernCardLinkSource(configuration["Tavern:CardEgressProxy"]));
         services.AddScoped<ITavernCharacterRepository, TavernCharacterRepository>();
         services.AddScoped<TavernCharacters>();
+        services.AddScoped<ITavernConversationRepository, TavernConversationRepository>();
+        services.AddScoped<TavernConversations>();
         services.AddSingleton<TavernCardImportPreviews>();
         services.AddScoped<OverviewService>();
         services.AddScoped<OperationService>();

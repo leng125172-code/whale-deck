@@ -61,6 +61,14 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_TAGS_INVALID", "Use 64 or fewer distinct, nonempty tags."),
             ArgumentException { Message: "TAVERN_CHARACTER_TOKENIZER_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_TOKENIZER_INVALID", "Choose a supported role card tokenizer."),
+            ArgumentException { Message: "TAVERN_CHAT_TITLE_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHAT_TITLE_INVALID", "Enter a chat title of at most 120 characters."),
+            ArgumentException { Message: "TAVERN_CHAT_TEXT_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CHAT_TEXT_INVALID", "Enter valid message text of at most 16,000 characters."),
+            InvalidOperationException { Message: "TAVERN_CHAT_VERSION_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_CHAT_VERSION_CHANGED", "Reload this chat to continue with the current message history."),
+            InvalidOperationException { Message: "TAVERN_CHAT_ID_USED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_CHAT_ID_USED", "This chat or message ID has already been used."),
             ArgumentException { Message: "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_FILTER_TAGS_CONFLICT", "A tag cannot be both included and excluded."),
             ArgumentException { Message: "TAVERN_CHARACTER_BATCH_TAGS_CONFLICT" } =>

@@ -13,6 +13,7 @@ import {
   BellFilled,
   Calendar,
   Document,
+  ChatDotRound,
   UserFilled,
   Connection,
   Tickets,
@@ -26,6 +27,7 @@ import NotificationDrawer from '@/components/NotificationDrawer.vue'
 import { createNotificationInbox } from '@/services/notificationInbox'
 import { authSession } from '@/services/authSession'
 import { tavernCharacterPath } from '@/services/tavernCharacters'
+import { tavernChatPath } from '@/services/tavernConversations'
 import { apiRequest } from '@/services/apiClient'
 import { developmentWorkspaces, workspacePath } from '@/services/developmentWorkspaces'
 import type { AlertEvent, GlobalSearchResult, Job } from '@/services/contracts'
@@ -44,8 +46,9 @@ const remoteSearchResults = ref<GlobalSearchResult[]>([])
 const searchLoading = ref(false)
 const inbox = createNotificationInbox()
 
-const activeNavigation = computed(() =>
-  route.path.startsWith(workspacePath + '/') ? workspacePath : route.path,
+const activeNavigation = computed(
+  () =>
+    [workspacePath, tavernChatPath].find((path) => route.path.startsWith(path + '/')) ?? route.path,
 )
 const currentUserName = computed(() => authSession.user.value?.name || '已登录')
 const isAdministrator = computed(() => authSession.user.value?.isAdministrator === true)
@@ -82,6 +85,7 @@ const navigationGroups = [
       { index: '/services', label: '内部服务', icon: Link, administratorOnly: false },
       { index: workspacePath, label: '开发空间', icon: FolderOpened, administratorOnly: false },
       { index: tavernCharacterPath, label: '酒馆角色', icon: UserFilled, administratorOnly: false },
+      { index: tavernChatPath, label: '酒馆聊天', icon: ChatDotRound, administratorOnly: false },
     ],
   },
   {
@@ -166,7 +170,8 @@ const visibleNavigationGroups = computed(() =>
       ...group,
       items: group.items.filter((item) => {
         if (item.index === workspacePath) return canDevelop.value
-        if (item.index === tavernCharacterPath) return authSession.user.value?.canUseTavern === true
+        if (item.index === tavernCharacterPath || item.index === tavernChatPath)
+          return authSession.user.value?.canUseTavern === true
         return !item.administratorOnly || isAdministrator.value
       }),
     }))

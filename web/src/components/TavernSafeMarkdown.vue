@@ -4,7 +4,7 @@ import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { tavernCreatorNotesLimit as limit } from '@/services/tavernCharacters'
 
-const props = defineProps<{ source: string }>()
+const props = defineProps<{ source: string; label: string }>()
 const html = computed(() => {
   const fragment = DOMPurify.sanitize(
     marked.parse(props.source.slice(0, limit), { async: false }),
@@ -62,7 +62,7 @@ const html = computed(() => {
 </script>
 
 <template>
-  <section class="tavern-notes-preview" aria-label="创作者备注预览">
+  <section class="tavern-notes-preview" :aria-label="label">
     <!-- Preview insertion uses only the sanitized fragment above. -->
     <!-- eslint-disable-next-line vue/no-v-html -->
     <div class="tavern-notes-preview__body" v-html="html" />
