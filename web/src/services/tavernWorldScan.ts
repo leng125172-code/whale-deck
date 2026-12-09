@@ -10,6 +10,14 @@ export interface TavernWorldScanSettings {
     caseSensitive: boolean
     wholeWords: boolean
     insertionStrategy?: 'character-first' | 'global-first' | 'evenly'
+    recursive?: boolean
+    maximumSteps?: number
+    minimumActivations?: number
+    minimumDepthMaximum?: number
+    budgetPercent?: number
+    budgetCap?: number
+    useGroupScoring?: boolean
+    notifyOnOverflow?: boolean
   }
 }
 export interface TavernWorldKeywordScanResult {

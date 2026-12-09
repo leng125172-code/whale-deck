@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ElDivider } from 'element-plus'
 import { ApiError } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { tavernWorldScan, type TavernWorldScanSettings } from '@/services/tavernWorldScan'
@@ -11,6 +12,10 @@ const open = ref(false),
   error = ref(''),
   notice = ref('')
 const draft = ref<TavernWorldScanSettings | null>(null)
+const conflictingActivationRules = computed(
+  () =>
+    (draft.value?.draft.maximumSteps ?? 0) > 0 && (draft.value?.draft.minimumActivations ?? 0) > 0,
+)
 let controller = new AbortController()
 function clear() {
   draft.value = null
@@ -62,7 +67,7 @@ function show() {
   if (!draft.value) void reload()
 }
 function save() {
-  if (!draft.value) return
+  if (!draft.value || conflictingActivationRules.value) return
   const pending = JSON.parse(JSON.stringify(draft.value)) as TavernWorldScanSettings
   return run(async (signal) => {
     const result = await tavernWorldScan.save(pending, signal)
@@ -82,9 +87,7 @@ function save() {
     width="min(34rem, 94vw)"
     :close-on-click-modal="false"
   >
-    <p>
-      用于你自己的已保存聊天；条目可单独覆盖。这里只设置初始关键词扫描，命中不代表最终激活或提示词注入。
-    </p>
+    <p>用于你自己的已保存聊天；条目可单独覆盖。初始关键词命中不代表最终激活或提示词注入。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <el-form v-if="draft" label-position="top" :disabled="busy || disabled" @submit.prevent="save">
@@ -121,8 +124,95 @@ function save() {
         深度 0
         不读取消息和附加来源；常驻标记单独列出。正则关键词使用自己的标志，覆盖大小写和完整词设置。
       </p>
+      <el-divider>激活与预算</el-divider>
+      <p>以下规则已可保存；当前聊天的初始扫描检查不执行递归和预算选择，尚未用于发送模型请求。</p>
+      <el-checkbox
+        :model-value="draft.draft.recursive ?? false"
+        @update:model-value="draft.draft.recursive = Boolean($event)"
+        >启用世界书递归激活</el-checkbox
+      >
+      <el-form-item label="最大激活扫描步数">
+        <el-input-number
+          :key="busy ? 'busy' : 'ready'"
+          :model-value="draft.draft.maximumSteps ?? 0"
+          aria-label="最大激活扫描步数"
+          :min="0"
+          :max="1000"
+          :precision="0"
+          :value-on-clear="0"
+          @update:model-value="draft.draft.maximumSteps = $event ?? 0"
+        />
+      </el-form-item>
+      <el-form-item label="最少激活条目数">
+        <el-input-number
+          :key="busy ? 'busy' : 'ready'"
+          :model-value="draft.draft.minimumActivations ?? 0"
+          aria-label="最少激活条目数"
+          :min="0"
+          :max="8192"
+          :precision="0"
+          :value-on-clear="0"
+          @update:model-value="draft.draft.minimumActivations = $event ?? 0"
+        />
+      </el-form-item>
+      <p v-if="conflictingActivationRules" role="alert">
+        最大步数与最少激活数不能同时大于 0。请将其中一项设为 0 后保存。
+      </p>
+      <p>0 表示不额外限制步数或不要求最少条目；最少激活仍遵守概率和预算，不保证达到数量。</p>
+      <el-form-item label="最少激活的最大扫描深度">
+        <el-input-number
+          :key="busy ? 'busy' : 'ready'"
+          :model-value="draft.draft.minimumDepthMaximum ?? 0"
+          aria-label="最少激活的最大扫描深度"
+          :min="0"
+          :max="1000"
+          :precision="0"
+          :value-on-clear="0"
+          @update:model-value="draft.draft.minimumDepthMaximum = $event ?? 0"
+        />
+      </el-form-item>
+      <p>0 表示按可用历史扩展；条目自定义的扫描深度仍然优先。</p>
+      <el-form-item label="世界书预算比例（%）">
+        <el-input-number
+          :key="busy ? 'busy' : 'ready'"
+          :model-value="draft.draft.budgetPercent ?? 25"
+          aria-label="世界书预算比例（%）"
+          :min="0"
+          :max="100"
+          :step="0.01"
+          :precision="2"
+          :value-on-clear="25"
+          @update:model-value="draft.draft.budgetPercent = $event ?? 25"
+        />
+      </el-form-item>
+      <el-form-item label="世界书 token 预算上限">
+        <el-input-number
+          :key="busy ? 'busy' : 'ready'"
+          :model-value="draft.draft.budgetCap ?? 0"
+          aria-label="世界书 token 预算上限"
+          :min="0"
+          :max="1000000"
+          :precision="0"
+          :value-on-clear="0"
+          @update:model-value="draft.draft.budgetCap = $event ?? 0"
+        />
+      </el-form-item>
+      <p>比例基于本次模型上下文，至少保留 1 token；上限 0 表示不额外封顶。</p>
+      <el-checkbox
+        :model-value="draft.draft.useGroupScoring ?? false"
+        @update:model-value="draft.draft.useGroupScoring = Boolean($event)"
+        >默认启用包含组评分</el-checkbox
+      >
+      <el-checkbox
+        :model-value="draft.draft.notifyOnOverflow ?? false"
+        @update:model-value="draft.draft.notifyOnOverflow = Boolean($event)"
+        >世界书预算溢出时提示</el-checkbox
+      >
       <p>已读取版本 {{ draft.version }}；关闭保留本地草稿，重新读取会放弃草稿。</p>
-      <el-button native-type="submit" type="primary" :disabled="busy || disabled"
+      <el-button
+        native-type="submit"
+        type="primary"
+        :disabled="busy || disabled || conflictingActivationRules"
         >保存扫描设置</el-button
       >
     </el-form>

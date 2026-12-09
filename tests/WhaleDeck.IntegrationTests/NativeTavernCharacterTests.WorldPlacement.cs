@@ -24,6 +24,7 @@ public sealed partial class NativeTavernCharacterTests
         var conversations = new TavernConversationRepository(db);
         var books = new TavernWorldBookRepository(db);
         var bindings = new TavernWorldBookBindingRepository(db);
+        var settings = new TavernWorldScanSettingsRepository(db);
         async Task AuthorizeOwner(CancellationToken ct) { await characters.GetAsync(owner, role, ct); }
         async Task AuthorizePeer(CancellationToken ct) { await characters.GetAsync(peer, role, ct); }
         await characters.SaveAsync(owner, role, new(0, new("旅人", "", "", "", "saved {{outlet::slot}}", [], "<START>\nbase {{char}}")), token);
@@ -40,20 +41,32 @@ public sealed partial class NativeTavernCharacterTests
             "save", now, AuthorizePeer, token);
         await bindings.SaveAsync(owner, "global", Guid.Empty, new(0, 0, [book]), now, AuthorizeOwner, token);
         await bindings.SaveAsync(peer, "global", Guid.Empty, new(0, 0, [book]), now, AuthorizePeer, token);
+        var configured = await settings.SaveAsync(owner, new(0, new(Recursive: true, BudgetPercent: 100, UseGroupScoring: true,
+            NotifyOnOverflow: true)), now, AuthorizeOwner, token);
         await AuthorizeOwner(token);
         var snapshot = (await conversations.ReadContextAsync(owner.Subject, chat, 1, token))!;
         var peerSnapshot = (await conversations.ReadContextAsync(peer.Subject, chat, 1, token))!;
+        var capped = await settings.SaveAsync(owner, new(configured.Version, configured.Draft with { BudgetCap = 1 }), now, AuthorizeOwner, token);
+        var cappedSnapshot = (await conversations.ReadContextAsync(owner.Subject, chat, 1, token))!;
+        var quiet = await settings.SaveAsync(owner, new(capped.Version, capped.Draft with { NotifyOnOverflow = false }), now, AuthorizeOwner, token);
+        var quietSnapshot = (await conversations.ReadContextAsync(owner.Subject, chat, 1, token))!;
         var audits = await db.AuditEvents.CountAsync(row => row.ActorSubject == owner.Subject || row.ActorSubject == peer.Subject, token);
         using var runtime = new TavernWorldKeywordRuntimeFactory().Create(token);
         var tokenizer = new TavernTextTokenizer();
         TavernWorldPlacementPlan Compose(TavernContextSource input)
         {
-            var activation = TavernWorldActivation.Evaluate(input, null, new(new(10000, 100)), runtime, tokenizer, token,
+            var activation = TavernWorldActivation.EvaluateConfigured(input, null, 10000, TavernTokenizer.Cl100kBase, runtime, tokenizer, token,
                 random: () => throw new InvalidOperationException("Constant entries need no probability draws"));
             Assert.False(activation.PromptApplied);
+            Assert.Equal(input.WorldBooks!.ScanSettings?.Version ?? 0, activation.SettingsVersion);
             // No regex rules are configured in this composition; the transform is explicit.
             return TavernWorldPlacement.Build(activation, (entry, _) => entry.Content, token);
         }
+        var overflow = TavernWorldActivation.EvaluateConfigured(cappedSnapshot, null, 10000, TavernTokenizer.Cl100kBase, runtime, tokenizer, token);
+        Assert.Equal(capped.Version, overflow.SettingsVersion); Assert.Equal(1, overflow.TokenBudget);
+        Assert.Empty(overflow.Selected); Assert.True(overflow.BudgetOverflowed); Assert.True(overflow.ShowOverflowAlert);
+        var silent = TavernWorldActivation.EvaluateConfigured(quietSnapshot, null, 10000, TavernTokenizer.Cl100kBase, runtime, tokenizer, token);
+        Assert.Equal(quiet.Version, silent.SettingsVersion); Assert.True(silent.BudgetOverflowed); Assert.False(silent.ShowOverflowAlert);
         var plan = Compose(snapshot);
         Assert.Equal(8, plan.Decisions.Length); Assert.All(plan.Decisions, item => Assert.Equal("placed", item.Status));
         Assert.Equal("before 旅人", plan.Before); Assert.Equal("after 旅人", plan.After);

@@ -909,3 +909,115 @@ test('world book entry scan overrides preserve vendor fields and persist only ex
   )
   await expect(editor.getByRole('checkbox', { name: 'Persona 描述 1', exact: true })).toBeChecked()
 })
+
+for (const width of [1440, 390]) {
+  test(`world activation settings persist recursive budgets and keep conflict drafts at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixture(page)
+    const initial = {
+      version: 7,
+      draft: { depth: 2, includeNames: true, caseSensitive: false, wholeWords: false },
+    }
+    let settings = structuredClone(initial)
+    let writes = 0,
+      forbidden = false
+    await page.route('**/api/v1/tavern/worldbook-scan-settings', (route) => {
+      if (forbidden) return route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } })
+      if (route.request().method() === 'GET') return route.fulfill({ json: settings })
+      writes++
+      const command = route.request().postDataJSON()
+      if (command.expectedVersion !== settings.version)
+        return route.fulfill({ status: 409, json: { code: 'TAVERN_WORLD_SCAN_CHANGED' } })
+      settings = { version: settings.version + 1, draft: command.draft }
+      return route.fulfill({ json: settings })
+    })
+    await page.goto('/ai/worlds')
+    const open = page.getByRole('button', { name: '世界书扫描设置', exact: true })
+    await open.click()
+    const panel = page.getByRole('dialog', { name: '世界书扫描设置', exact: true })
+    const number = (name: string) => panel.getByRole('spinbutton', { name, exact: true })
+    const fill = async (name: string, value: string) => {
+      const input = number(name)
+      await expect(input).toBeEnabled()
+      await input.fill(value)
+      await input.press('Tab')
+    }
+    await expect(number('世界书预算比例（%）')).toHaveValue('25.00')
+    await expect(number('世界书 token 预算上限')).toHaveValue('0')
+    await expect(
+      panel.getByRole('checkbox', { name: '启用世界书递归激活', exact: true }),
+    ).not.toBeChecked()
+    await panel.getByText('启用世界书递归激活', { exact: true }).click()
+    await fill('最大激活扫描步数', '4')
+    await fill('最少激活条目数', '2')
+    const save = panel.getByRole('button', { name: '保存扫描设置', exact: true })
+    await expect(
+      panel.getByText('最大步数与最少激活数不能同时大于 0。请将其中一项设为 0 后保存。', {
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(save).toBeDisabled()
+    expect(writes).toBe(0)
+    await fill('最大激活扫描步数', '0')
+    await fill('最少激活的最大扫描深度', '7')
+    await fill('世界书预算比例（%）', '12.5')
+    await fill('世界书 token 预算上限', '31')
+    await panel.getByText('默认启用包含组评分', { exact: true }).click()
+    await panel.getByText('世界书预算溢出时提示', { exact: true }).click()
+    expect(
+      await number('世界书预算比例（%）').evaluate(
+        (input: HTMLInputElement) => input.validity.valid,
+      ),
+    ).toBe(true)
+    await save.click()
+    await expect(panel.getByText('世界书扫描设置已保存。', { exact: true })).toBeVisible()
+    expect(settings).toEqual({
+      version: 8,
+      draft: {
+        ...initial.draft,
+        recursive: true,
+        maximumSteps: 0,
+        minimumActivations: 2,
+        minimumDepthMaximum: 7,
+        budgetPercent: 12.5,
+        budgetCap: 31,
+        useGroupScoring: true,
+        notifyOnOverflow: true,
+      },
+    })
+    await page.reload()
+    await open.click()
+    await expect(number('世界书预算比例（%）')).toHaveValue('12.50')
+    await expect(number('最少激活条目数')).toHaveValue('2')
+    await expect(
+      panel.getByRole('checkbox', { name: '默认启用包含组评分', exact: true }),
+    ).toBeChecked()
+    await fill('世界书 token 预算上限', '47')
+    await panel.getByRole('button', { name: '关闭', exact: true }).click()
+    await open.click()
+    await expect(number('世界书 token 预算上限')).toHaveValue('47')
+    settings = { ...settings, version: 9 }
+    await save.click()
+    await expect(
+      panel.getByText('扫描设置已变化。草稿保留，请重新读取后核对。', { exact: true }),
+    ).toBeVisible()
+    await expect(number('世界书 token 预算上限')).toHaveValue('47')
+    await panel.getByRole('button', { name: '重新读取并放弃扫描草稿', exact: true }).click()
+    await expect(number('世界书 token 预算上限')).toHaveValue('31')
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+    await testInfo.attach('world-activation-settings-' + width, {
+      body: await panel.screenshot({
+        path: testInfo.outputPath('world-activation-settings-' + width + '.png'),
+      }),
+      contentType: 'image/png',
+    })
+    forbidden = true
+    await panel.getByRole('button', { name: '重新读取并放弃扫描草稿', exact: true }).click()
+    await expect(panel).toBeHidden()
+    await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  })
+}

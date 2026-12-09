@@ -222,6 +222,9 @@ public sealed partial class NativeTavernCharacterTests
             var orderCsrf = (await sourceOrderOwner.GetFromJsonAsync<CsrfToken>("/test/csrf"))!;
             sourceOrderOwner.DefaultRequestHeaders.Add(CsrfHeader, orderCsrf.Token);
             await VerifyWorldSourceOrder(sourceOrderOwner);
+            await using var settingsScope = app.Services.CreateAsyncScope();
+            await VerifyWorldActivationSettings(sourceOrderOwner, other, anonymous, denied,
+                settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         }
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());

@@ -11,12 +11,30 @@ public sealed record TavernWorldActivationOptions(TavernWorldSelectionOptions Se
 public sealed record TavernWorldActivationPass(int Number, TavernWorldScanState Current, TavernWorldScanState Next,
     int Depth, int RecursionDelayLevel, TavernWorldSelectionPass Selection);
 public sealed record TavernWorldActivationResult(TavernWorldSelectedEntry[] Selected, TavernWorldActivationPass[] Passes,
-    int TokenBudget, bool BudgetOverflowed, bool MinimumSatisfied, string StopReason, long WorkBytes, bool PromptApplied = false);
+    int TokenBudget, bool BudgetOverflowed, bool MinimumSatisfied, string StopReason, long WorkBytes, bool PromptApplied = false,
+    long SettingsVersion = 0, bool ShowOverflowAlert = false);
 
 // Pure, attempt-local orchestration over an already authorized, consistent private snapshot.
 // The eventual generation service must reauthorize before dispatch/persistence; this is not an HTTP boundary.
 public static class TavernWorldActivation
 {
+    // Resolve configuration from the same private snapshot as books and history. Context size and
+    // tokenizer remain trusted request/provider inputs, never persisted as a global model budget.
+    public static TavernWorldActivationResult EvaluateConfigured(TavernContextSource source, TavernPersonaSelection? personaSelection,
+        int maximumContextTokens, TavernTokenizer encoding, ITavernWorldKeywordRuntime runtime, ITavernTextTokenizer tokenizer,
+        CancellationToken token, IReadOnlyDictionary<TavernWorldEntryKey, TavernWorldTimedFact>? timedFacts = null,
+        Func<double>? random = null, string generationMode = "normal", string[]? injections = null)
+    {
+        token.ThrowIfCancellationRequested();
+        var settings = source.WorldBooks?.ScanSettings ?? TavernWorldScanSettingsService.Empty;
+        var draft = settings.Draft; TavernWorldScanSettingsService.Validate(draft);
+        var result = Evaluate(source, personaSelection,
+            new(new(maximumContextTokens, draft.BudgetPercent, draft.BudgetCap, encoding, draft.UseGroupScoring),
+                draft.Recursive, draft.MaximumSteps, draft.MinimumActivations, draft.MinimumDepthMaximum),
+            runtime, tokenizer, token, timedFacts, random, generationMode, injections);
+        return result with { SettingsVersion = settings.Version, ShowOverflowAlert = draft.NotifyOnOverflow && result.BudgetOverflowed };
+    }
+
     public static TavernWorldActivationResult Evaluate(TavernContextSource source, TavernPersonaSelection? personaSelection,
         TavernWorldActivationOptions options, ITavernWorldKeywordRuntime runtime, ITavernTextTokenizer tokenizer, CancellationToken token,
         IReadOnlyDictionary<TavernWorldEntryKey, TavernWorldTimedFact>? timedFacts = null, Func<double>? random = null,

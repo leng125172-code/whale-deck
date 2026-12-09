@@ -95,3 +95,25 @@
 引用读取和缺少CSRF检查抽成独立`installed_tavern_world_filter_references.mjs`，本人读取200/no-store、失效标签无名称、角色可用和两个缺令牌400分别断言。下一轮固定模块及驱动哈希，并在主helper返回时单独保存UI回执，和完整权限验收区分；重新从独立底盘运行，不改旧失败结果。
 
 准确QA的[CI 48400460363](https://github.com/leng125172-code/whale-deck/actions/runs/48400460363)全13项成功；六份原始157/166/138/151/152/139，共903浏览器通过且哈希已复核，更新此前只收集的状态。它不能覆盖本轮实际失败或后续新组件的实装。
+
+## 7d1e0057 与独立 QA 978b2b96 的实装整轮通过
+
+2026-12-10，原独立来宾`tavern-filter-references-installed._kyyhk6j`完成整轮：驱动退出0，QEMU退出且串口在2483.992244秒正常Power down。没有因观察超时重启、换盘续写或复用失败来宾业务数据；同一进程从05:32启动到06:13正常结束。产品固定7d1e0057235bc36aafb5b90cad688a94266064e3，数据库5b7ffaf3e9216e47ccab956dadef12f900891e07；完整离线升级包SHA-256为`202d3fd9d853582138e3bd6c76e6b5593919354303d5258d3d79598491aa23d3`。QA固定978b2b966ae56a1574414cdb3b9f6e45f49cdcb7，过滤helper为`e0ced8aa5262d54b1092fd3fc0096b15fe822a3dcf68a488896ed3281b213738`。
+
+通过真实Authentik本人、同组他人、无酒馆组账号和运行中撤销本人组权限，完成安装态全业务整轮。过滤主helper已验证六生成场景、导入映射必须明确确认、原始字段不改写、稳定标签重命名/合并/删除/同名重建、墓碑不复活和扫描旧快照拒绝。两个引用端点本人带CSRF返回200及no-store，缺CSRF精确400；同组他人读六条本人业务路径404、引用端点200但空数组，无权限及即时撤权后业务和引用均403。页面撤权后本人角色及世界书内容清空。匿名核心路径401亦验证。
+
+主过滤回执先独立保存为world-filter-ui-receipt.json（引用/完整权限标志当时仍false）；引用通过后保存world-filters-receipt.json；完整三账号及撤权通过后才写installed-receipt.json。没有把早期回执中的未完成标志改写成整轮通过。浏览器日志最终为Whale Deck installed Tavern browser proof PASS，驱动session23116已实际收集退出0。
+
+| 原始证据 | SHA-256 |
+| --- | --- |
+| 完整installed-receipt.json | `f73f3b36c9f7f43fb97e4a946505bb302119269f07039cdf7d3b0068894b49f0` |
+| world-filter-ui-receipt.json | `1e77498182069eb376cf297227ebaf8c1bc39b352bb077c8f8b82c2607699689` |
+| world-filters-receipt.json | `c0d7da908512c5f55cd5019a517b4a401e5db317f24e4a6f8091898082f629b3` |
+| browser-proof.log | `f65744ef0ae844a04476de996258eb5b0b79c814157e49ba5d04c7657332b759` |
+| qa-provenance.json | `92b4d342910664b871105fbdc2bb92e74ee747a98086c353e17babd5c82c0ef9` |
+| 实际过滤helper | `e0ced8aa5262d54b1092fd3fc0096b15fe822a3dcf68a488896ed3281b213738` |
+| 实际引用helper | `14dcee171ca7cb6d524ea061fed2e8441864093c9a39836d023b5c0cc879ec8d` |
+
+私有根仍为`/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/`，该来宾完整磁盘、截图、日志和回执保留，terminal-verified.json记录独立终态校验。原先缺CSRF预期403导致真实400失败的来宾也保留，不回填为通过。
+
+这次属于同版本完整包从已验证底盘的独立离线升级，freshInstallation=false；不能替代干净在线/无网卡离线首装、真实工作站、来源三策略专项或新概率/组/递归/位置/激活配置组件的实装。原包不包含6d6758c9及后续新组件，完整生成和最终master仍未交付。

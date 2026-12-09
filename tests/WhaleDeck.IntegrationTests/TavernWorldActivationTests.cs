@@ -170,6 +170,31 @@ public sealed class TavernWorldActivationTests
         Assert.Equal("raw", source.WorldBooks!.Books[0].Draft.Entries![0].Content);
     }
 
+    [Fact]
+    public void PersistedSettingsDriveRecursionStepLimitsMinimumScanningAndGroupScoring()
+    {
+        using var runtime = new TavernWorldKeywordRuntimeFactory().Create(CancellationToken.None);
+        TavernWorldActivationResult Run(TavernContextSource source, TavernWorldScanDraft draft)
+        {
+            var result = TavernWorldActivation.EvaluateConfigured(source with
+            { WorldBooks = source.WorldBooks! with { ScanSettings = new(7, draft) } }, null, 10000,
+                TavernTokenizer.Cl100kBase, runtime, new LengthTokenizer(), CancellationToken.None, random: () => 0);
+            Assert.Equal(7L, result.SettingsVersion); return result;
+        }
+        var recursive = Source(["seed"], [Item(0, "one", keys: ["seed"]), Item(1, "two", keys: ["one"])]);
+        Assert.Equal([0], Run(recursive, new()).Selected.Select(item => item.Source.Entry.Uid));
+        Assert.Equal([0, 1], Run(recursive, new(Recursive: true)).Selected.Select(item => item.Source.Entry.Uid));
+        var limited = Run(recursive, new(Recursive: true, MaximumSteps: 1));
+        Assert.Equal([0], limited.Selected.Select(item => item.Source.Entry.Uid)); Assert.Equal("maximum-steps", limited.StopReason);
+        var deeper = Source(["unused", "seed"], [Item(0, "found", keys: ["seed"])]);
+        Assert.Empty(Run(deeper, new(Depth: 1)).Selected);
+        Assert.Equal([0], Run(deeper, new(Depth: 1, MinimumActivations: 1, MinimumDepthMaximum: 3)).Selected.Select(item => item.Source.Entry.Uid));
+        var grouped = Source(["seed extra"], [Item(0, "first", """{"group":"g"}""", keys: ["seed"]),
+            Item(1, "scored", """{"group":"g"}""", keys: ["seed", "extra"])]);
+        Assert.Equal(0, Assert.Single(Run(grouped, new()).Selected).Source.Entry.Uid);
+        Assert.Equal(1, Assert.Single(Run(grouped, new(UseGroupScoring: true)).Selected).Source.Entry.Uid);
+    }
+
     private static TavernContextSource Source(string[] newestFirst, TavernWorldEntry[] entries, int depth = 2)
     {
         var role = Guid.Parse("22222222-2222-4222-8222-222222222222"); var book = Guid.Parse("11111111-1111-4111-8111-111111111111");
