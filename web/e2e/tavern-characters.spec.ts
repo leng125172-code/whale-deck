@@ -806,6 +806,7 @@ test('closed folders and tag colors survive backup and restore from the characte
   await list.getByText('显示标签文件夹', { exact: true }).click()
   await list.getByRole('button', { name: '保存布局', exact: true }).click()
   await expect(folder).toHaveCount(0)
+  await expect(list.getByRole('button', { name: '从备份恢复', exact: true })).toBeEnabled()
   await list.getByLabel('选择角色库备份', { exact: true }).setInputFiles({
     name: 'whaledeck-character-library.json',
     mimeType: 'application/json',
