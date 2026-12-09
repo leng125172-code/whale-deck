@@ -193,6 +193,8 @@ public sealed partial class NativeTavernCharacterTests
         }
         await VerifyPersonaBackups(owner, other, anonymous, denied);
         await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        await using (var scope = app.Services.CreateAsyncScope())
         {
             var audit = await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().AuditEvents.AsNoTracking()
                 .Where(row => row.Action == "tavern.persona.backup" || row.Action == "tavern.persona.restore").ToArrayAsync();

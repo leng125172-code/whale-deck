@@ -53,6 +53,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WORKSPACE_TEMPLATE_CHANGED", "Refresh the catalog and confirm the current workspace template."),
             ArgumentException { Message: "WORKSPACE_PIPELINE_GRAPH_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "WORKSPACE_PIPELINE_GRAPH_INVALID", "The pipeline steps or dependencies are invalid."),
+            InvalidOperationException { Message: "TAVERN_PERSONA_MACRO_CHOICE_REQUIRED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_PERSONA_MACRO_CHOICE_REQUIRED", "Choose whether to swap character and user macros before conversion."),
             ArgumentException { Message: "TAVERN_PERSONA_BACKUP_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_PERSONA_BACKUP_INVALID", "Use a supported Persona configuration backup within its size limits."),
             ArgumentException { Message: "TAVERN_CARD_LINK_INVALID" or "TAVERN_CARD_LINK_SOURCE_NOT_APPROVED" } =>

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import type { TavernPersonaSettings } from '../src/services/tavernPersonas'
 import type {
   TavernBatchOrganization,
   TavernCharacterChatStatistics,
@@ -39,6 +40,12 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     }
   >()
   const writes: { method: string; body: unknown; id: string }[] = []
+  let personaSettings: TavernPersonaSettings = {
+    version: 0,
+    draft: { personas: [], activeId: null, defaultId: null },
+  }
+  const conversions: { personaId: string; replaceExisting: boolean; swapMacros: boolean | null }[] =
+    []
   let listReads = 0
   let layout: TavernLibraryLayout = { version: 0, foldersEnabled: false, tags: [] }
   const summary = (row: TavernCharacter) => ({
@@ -66,6 +73,66 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     if (path === 'auth/csrf')
       return respond({ token: 'browser-fixture', headerName: 'X-XSRF-TOKEN' })
     if (path === 'tavern/characters/access') return respond({ allowed, canTransfer })
+    const convertMatch = /^tavern\/personas\/characters\/([a-f0-9-]{36})\/conversion$/.exec(path)
+    if (convertMatch) {
+      if (!allowed) return respond({}, 403)
+      const row = rows.get(convertMatch[1]!)
+      if (!row) return respond({}, 404)
+      if (method === 'GET')
+        return respond({
+          source: {
+            id: row.id,
+            version: row.version,
+            name: row.draft.name,
+            description: row.draft.description,
+            hasAvatar: images.has(row.id),
+          },
+          settingsVersion: personaSettings.version,
+          hasMacros: /\{\{(?:char|user)\}\}/i.test(row.draft.description),
+          existing: personaSettings.draft.personas
+            .filter((item) => item.name === row.draft.name)
+            .map((item) => ({ id: item.id, name: item.name })),
+        })
+      const command = request.postDataJSON() as {
+        expectedVersion: number
+        characterVersion: number
+        personaId: string
+        replaceExisting: boolean
+        swapMacros: boolean | null
+      }
+      if (
+        command.expectedVersion !== personaSettings.version ||
+        command.characterVersion !== row.version
+      )
+        return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
+      conversions.push(command)
+      const persona = {
+        id: command.personaId,
+        name: row.draft.name,
+        title: '',
+        description: command.swapMacros
+          ? row.draft.description.replace(/\{\{(?:char|user)\}\}/gi, (value) =>
+              value.toLowerCase() === '{{char}}' ? '{{user}}' : '{{char}}',
+            )
+          : row.draft.description,
+        position: 'prompt' as const,
+        depth: 2,
+        role: 'system' as const,
+      }
+      personaSettings = {
+        ...personaSettings,
+        version: personaSettings.version + 1,
+        draft: {
+          ...personaSettings.draft,
+          personas: command.replaceExisting
+            ? personaSettings.draft.personas.map((item) =>
+                item.id === persona.id ? persona : item,
+              )
+            : [...personaSettings.draft.personas, persona],
+        },
+      }
+      return respond(personaSettings)
+    }
     if (path === 'tavern/characters/library/layout') {
       if (method === 'PUT') {
         const requested = request.postDataJSON() as TavernLibraryLayout
@@ -462,7 +529,15 @@ async function fixture(page: Page, allowed = true, canTransfer = false) {
     }
     return respond(path.startsWith('notifications') ? { items: [], unreadCount: 0 } : [])
   })
-  return { writes, rows, tokenStatistics, chatStatistics, listReads: () => listReads }
+  return {
+    writes,
+    rows,
+    tokenStatistics,
+    chatStatistics,
+    listReads: () => listReads,
+    conversions,
+    personas: () => personaSettings,
+  }
 }
 
 for (const [width, colorScheme] of [
@@ -507,6 +582,85 @@ for (const [width, colorScheme] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
+
+test('converts the saved role to a persona with explicit macro and replacement choices', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const control = await fixture(page)
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('名称', { exact: true }).fill('转换旅人')
+  await page.getByLabel('人物描述', { exact: true }).fill('{{char}} greets {{user}}')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await expect(page.getByRole('button', { name: '转换旅人', exact: true })).toBeVisible()
+  await page.getByLabel('人物描述', { exact: true }).fill('编辑器保留的草稿')
+  const show = () => page.getByRole('button', { name: '转换为 Persona', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '角色转换为 Persona', exact: true })
+  await show()
+  await expect(panel.locator('pre')).toHaveText('{{char}} greets {{user}}')
+  await expect(panel.locator('code')).toHaveText(['{{char}}', '{{user}}'])
+  await panel.getByRole('button', { name: '取消转换', exact: true }).click()
+  expect(control.conversions).toHaveLength(0)
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('编辑器保留的草稿')
+  await show()
+  const confirm = panel.getByRole('button', { name: '确认转换为 Persona', exact: true })
+  await panel.getByText('我已核对转换内容', { exact: true }).click()
+  await expect(confirm).toBeDisabled()
+  const swap = panel.getByRole('radio', { name: '交换角色与用户宏', exact: true })
+  await swap.focus()
+  await swap.press('Space')
+  await confirm.click()
+  await expect(panel).toBeHidden()
+  await expect(
+    page.getByText('Persona 已保存，可在聊天的“我的 Persona”中选择。', { exact: true }),
+  ).toBeVisible()
+  expect(control.conversions).toHaveLength(1)
+  expect(control.personas().draft.personas[0]?.description).toBe('{{user}} greets {{char}}')
+  expect(control.personas().draft.activeId).toBeNull()
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('编辑器保留的草稿')
+  await show()
+  await panel.getByRole('combobox', { name: '转换 Persona 的目标', exact: true }).press('ArrowDown')
+  await page.getByRole('option', { name: '替换已有 转换旅人（1）', exact: true }).click()
+  await panel.getByText('我已核对转换内容，替换所选 Persona', { exact: true }).click()
+  const keep = panel.getByRole('radio', { name: '保留原宏', exact: true })
+  await keep.focus()
+  await keep.press('Space')
+  await confirm.click()
+  await expect(panel).toBeHidden()
+  expect(control.conversions).toHaveLength(2)
+  expect(control.conversions[0]?.personaId).toBe(control.conversions[1]?.personaId)
+  expect(control.conversions[1]?.replaceExisting).toBe(true)
+  expect(control.personas().draft.personas).toHaveLength(1)
+  expect(control.personas().draft.personas[0]?.description).toBe('{{char}} greets {{user}}')
+  await show()
+  await panel.getByText('我已核对转换内容', { exact: true }).click()
+  await keep.focus()
+  await keep.press('Space')
+  await page.route('**/api/v1/tavern/personas/characters/*/conversion', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 409, json: { code: 'TAVERN_PERSONA_CHANGED' } })
+      : route.fallback(),
+  )
+  await confirm.click()
+  await expect(
+    panel.getByText(
+      '角色或 Persona 配置已变化。请重新读取后核对；若上次已成功，可在聊天的 Persona 中查看。',
+      { exact: true },
+    ),
+  ).toBeVisible()
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('编辑器保留的草稿')
+  await page.route('**/api/v1/tavern/personas/characters/*/conversion', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } })
+      : route.fallback(),
+  )
+  await confirm.click()
+  await expect(panel).toBeHidden()
+  await expect(page.getByRole('button', { name: '转换旅人', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 test('a denied deep link does not read or write any characters', async ({ page }) => {
   const control = await fixture(page, false)

@@ -17,6 +17,14 @@ public sealed class TavernPersonasController(TavernPersonas personas, TerminalCo
     public async Task<TavernPersonaSettings> Save(SaveTavernPersonas command, CancellationToken token) =>
         await personas.SaveAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
 
+    [HttpGet("characters/{id:guid}/conversion")]
+    public async Task<TavernPersonaConversionPreview> Conversion(Guid id, CancellationToken token) =>
+        await personas.ReadConversionAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+
+    [HttpPost("characters/{id:guid}/conversion"), Consumes("application/json"), RequestSizeLimit(4096)]
+    public async Task<TavernPersonaSettings> Convert(Guid id, ConvertTavernCharacterPersona command, CancellationToken token) =>
+        await personas.ConvertAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
+
     [HttpGet("backup")]
     public async Task<FileContentResult> Backup(CancellationToken token) =>
         File(await personas.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, token),

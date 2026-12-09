@@ -29,3 +29,7 @@
 开发失败保留：首次编译由 CA1869 指出测试重复构造 JSON 选项，改用框架共享选项。首次原生测试把聊天创建的正常 200 写成 201，按现有产品契约纠正，未更改产品返回码。修正后才得到上述通过记录。
 
 范围参照[官方 Persona 文档](https://docs.sillytavern.app/usage/core-concepts/personas/)与项目账本。当前原生备份格式不宣称接受上游其他格式；完整酒馆导入兼容、Persona 世界书、角色转换、宏、最终模型协议及全部 P0–P5 门槛继续。
+
+## ae8a491c 的准确版本发布
+
+准确提交 `ae8a491cd6cc773d67e8d2d8a2c42f4cbd578c9c` 已推送 dev，完整 CI `48257569985` 成功。Ubuntu 26.04 amd64 包独立验证 732 文件，数据库平台固定 `5b7ffaf3e9216e47ccab956dadef12f900891e07`。私有来宾目录 `tavern-persona-backups-installed.d47_cclk` 的驱动已启动，等待绑定版原实例结束及端口释放，当前未记备份安装态通过。

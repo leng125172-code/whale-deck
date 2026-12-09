@@ -30,6 +30,9 @@ import type {
 } from '@/services/tavernCharacters'
 
 const TavernSafeMarkdown = defineAsyncComponent(() => import('@/components/TavernSafeMarkdown.vue'))
+const TavernPersonaConversion = defineAsyncComponent(
+  () => import('@/components/TavernPersonaConversion.vue'),
+)
 
 const emptyDraft = (): TavernCharacterDraft => ({
   name: '',
@@ -481,6 +484,10 @@ async function useCharacter(value: TavernCharacter, signal: AbortSignal) {
   pendingId.value = ''
   const image = await readAvatar(value.id, signal)
   if (!signal.aborted) showAvatar(image)
+}
+
+function receivePersonaConversionError(reason: unknown) {
+  return run(() => Promise.reject(reason))
 }
 
 function loadCharacter(id: string) {
@@ -1597,6 +1604,13 @@ function cancelImportPreview() {
               >保存角色</el-button
             >
             <el-button v-if="mode === 'edit'" @click="startCopy">复制角色</el-button>
+            <TavernPersonaConversion
+              v-if="mode === 'edit' && selected"
+              :key="selected.id + ':' + selected.version"
+              :character-id="selected.id"
+              :disabled="busy"
+              @error="receivePersonaConversionError"
+            />
             <el-button
               v-if="mode === 'edit' && selected"
               tag="router-link"

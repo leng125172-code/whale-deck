@@ -5,6 +5,16 @@ namespace WhaleDeck.IntegrationTests;
 
 public sealed class TavernPersonaTests
 {
+    [Fact]
+    public void ConversionRequiresAnExplicitMacroDecisionAndSwapsWithoutIntermediatePlaceholders()
+    {
+        var source = new TavernPersonaConversionSource(Guid.NewGuid(), 1, "Name", "{{CHAR}} {{User}} {{personaChar}} {{character}}", false);
+        Assert.Throws<InvalidOperationException>(() => TavernPersonaConversions.Create(source, Guid.NewGuid(), null));
+        Assert.Equal(source.Description, TavernPersonaConversions.Create(source, Guid.NewGuid(), false).Description);
+        Assert.Equal("{{user}} {{char}} {{personaChar}} {{character}}", TavernPersonaConversions.Create(source, Guid.NewGuid(), true).Description);
+        Assert.False(TavernPersonaConversions.HasMacros("{{character}} {{userName}}"));
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":2,\"draft\":{\"personas\":[]}}")]

@@ -19,6 +19,8 @@ public sealed record SyncTavernPersona(long ExpectedVersion, TavernPersonaSelect
 public interface ITavernPersonaRepository
 {
     Task<TavernPersonaSettings> ReadAsync(string owner, CancellationToken token);
+    Task<TavernPersonaConversionSnapshot> ReadConversionAsync(string owner, Guid character, CancellationToken token);
+    Task<TavernPersonaSettings> ConvertAsync(TerminalActor actor, Guid character, ConvertTavernCharacterPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaSettings> ExportAsync(TerminalActor actor, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaSettings> RestoreAsync(TerminalActor actor, SaveTavernPersonas command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaEntry> EnterAsync(TerminalActor actor, Guid id, EnterTavernPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);

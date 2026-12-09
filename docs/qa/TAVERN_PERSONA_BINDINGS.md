@@ -34,3 +34,9 @@
 开发失败保留：生成迁移的数组写法触发 CA1861，改为集合表达式；匿名写入用例缺同源头先返回 403，补正确来源后核验 401/403。浏览器发现 Radio 组件未注册，补实际组件并修正空值类型；新增名称属性与格式化函数重名由 lint 捕获并改名。提交检查接口的 CancellationToken 位置由 CA1068 捕获，调整为最后参数后重新构建。只有修正后的实际结果才计入。
 
 规则参照[官方 Persona 文档](https://docs.sillytavern.app/usage/core-concepts/personas/)与目标账本。配置备份/恢复另已接入[下一批实现](TAVERN_PERSONA_BACKUPS.md)，准确安装态继续；Persona 世界书、角色转 Persona、宏与最终模型协议也仍未完成。全部 P0–P5、272 ST、PET/供应商/Live2D 范围不变。
+
+## f1837fbc 的准确版本验收进程
+
+准确提交 `f1837fbc526f4d6dc1018508f561632b14e63479` 已推送 dev，完整 CI `48255272582` 成功。Ubuntu 26.04 amd64 发布包独立验证 732 文件，数据库平台固定 `5b7ffaf3e9216e47ccab956dadef12f900891e07`。新来宾 `tavern-persona-bindings-installed.mhzwbq5q` 已完成安装并进入真实 Authentik 浏览器验收，尚未取得最终回执。
+
+来宾曾记录 CPU14/containerd-shim 的 22 秒 soft lockup，原实例随后继续至 7/7、迁移和服务部署完成，未据观察超时重启。异常与完整日志保留；不能用安装完成或 CI 成功替代绑定业务与最终正常关机证据。

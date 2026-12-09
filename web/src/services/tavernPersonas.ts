@@ -34,6 +34,12 @@ export interface TavernPersonaSelection {
   id: string | null
   settingsVersion: number
 }
+export interface TavernPersonaConversionPreview {
+  source: { id: string; version: number; name: string; description: string; hasAvatar: boolean }
+  settingsVersion: number
+  hasMacros: boolean
+  existing: { id: string; name: string }[]
+}
 export const personaPositions = [
   ['prompt', '角色设定之后'],
   ['history', '聊天历史指定深度'],
@@ -45,6 +51,35 @@ const endpoint = '/tavern/personas'
 export const personaAvatarLimit = 8 * 1024 * 1024
 export const personaBackupLimit = 256 * 1024 + 4096
 export const tavernPersonas = {
+  conversion(id: string, signal: AbortSignal) {
+    return apiRequest<TavernPersonaConversionPreview>(
+      endpoint + '/characters/' + id + '/conversion',
+      { signal, timeoutMs: 30_000 },
+    )
+  },
+  convert(
+    preview: TavernPersonaConversionPreview,
+    personaId: string,
+    replaceExisting: boolean,
+    swapMacros: boolean | null,
+    signal: AbortSignal,
+  ) {
+    return apiRequest<TavernPersonaSettings>(
+      endpoint + '/characters/' + preview.source.id + '/conversion',
+      {
+        method: 'POST',
+        signal,
+        timeoutMs: 30_000,
+        body: JSON.stringify({
+          expectedVersion: preview.settingsVersion,
+          characterVersion: preview.source.version,
+          personaId,
+          replaceExisting,
+          swapMacros,
+        }),
+      },
+    )
+  },
   backup(signal: AbortSignal) {
     return apiRequest<Blob>(endpoint + '/backup', { signal, timeoutMs: 30_000 }, (response) =>
       response.blob(),
