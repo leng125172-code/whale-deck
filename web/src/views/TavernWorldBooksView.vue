@@ -4,9 +4,11 @@ import { ElInputTag, ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { tavernCharacters } from '@/services/tavernCharacters'
+import TavernWorldBookBindings from '@/components/TavernWorldBookBindings.vue'
 import {
   tavernWorldBooks,
   worldBookByteLimit,
+  globalWorldBookTarget,
   type TavernWorldBook,
   type TavernWorldBookDraft,
   type TavernWorldBookPage,
@@ -105,7 +107,13 @@ function refresh() {
     await readList(0, search.value, signal)
   })
 }
+function bindingError(reason: unknown) {
+  return run(async () => {
+    throw reason
+  })
+}
 function closeEditor() {
+  if (busy.value) return
   draft.value = null
   selected.value = null
   pendingId.value = ''
@@ -159,7 +167,7 @@ function save() {
   })
 }
 function addEntry(copy?: TavernWorldEntry) {
-  if (!draft.value || draft.value.entries.length >= 2048) return
+  if (busy.value || !draft.value || draft.value.entries.length >= 2048) return
   const ids = new Set(draft.value.entries.map((item) => item.uid))
   let uid = 0
   while (ids.has(uid)) uid++
@@ -184,6 +192,7 @@ function addEntry(copy?: TavernWorldEntry) {
   )
 }
 function moveEntry(index: number, direction: number) {
+  if (busy.value) return
   const entries = draft.value?.entries,
     target = index + direction
   if (!entries || target < 0 || target >= entries.length) return
@@ -347,6 +356,12 @@ onBeforeUnmount(() => {
     <header class="page-heading">
       <h1>世界书</h1>
       <div v-if="access === 'allowed'" class="worldbooks-actions">
+        <TavernWorldBookBindings
+          scope="global"
+          :target-id="globalWorldBookTarget"
+          :disabled="busy"
+          @error="bindingError"
+        />
         <el-button :disabled="busy" @click="chooseImport(false)">导入世界书</el-button
         ><el-button type="primary" :disabled="busy" @click="startNew">新建世界书</el-button>
       </div>
@@ -492,37 +507,44 @@ onBeforeUnmount(() => {
                       :label="label" /></el-select></el-form-item
               ></template>
               <div class="worldbooks-actions">
-                <el-button :disabled="index === 0" @click="moveEntry(index, -1)"
+                <el-button :disabled="busy || index === 0" @click="moveEntry(index, -1)"
                   >上移条目 {{ index + 1 }}</el-button
                 ><el-button
-                  :disabled="index === draft.entries.length - 1"
+                  :disabled="busy || index === draft.entries.length - 1"
                   @click="moveEntry(index, 1)"
                   >下移条目 {{ index + 1 }}</el-button
                 >
-                <el-button :disabled="draft.entries.length >= 2048" @click="addEntry(entry)"
+                <el-button :disabled="busy || draft.entries.length >= 2048" @click="addEntry(entry)"
                   >复制条目 {{ index + 1 }}</el-button
-                ><el-button type="danger" @click="draft.entries.splice(index, 1)"
+                ><el-button type="danger" :disabled="busy" @click="draft.entries.splice(index, 1)"
                   >移除条目 {{ index + 1 }}</el-button
                 >
               </div>
             </section>
-            <el-button :disabled="draft.entries.length >= 2048" @click="addEntry()"
+            <el-button :disabled="busy || draft.entries.length >= 2048" @click="addEntry()"
               >添加世界书条目</el-button
             >
             <p v-if="selected">
               已保存版本 {{ selected.version }}{{ dirty ? '，有未保存修改' : '' }}。
             </p>
             <div class="worldbooks-actions">
-              <el-button type="primary" native-type="submit" :disabled="!valid"
+              <el-button type="primary" native-type="submit" :disabled="busy || !valid"
                 >保存世界书</el-button
               >
-              <el-button v-if="selected" :disabled="dirty" @click="download"
+              <el-button v-if="selected" :disabled="busy || dirty" @click="download"
                 >下载世界书 JSON</el-button
-              ><el-button v-if="selected" @click="chooseImport(true)">用文件替换世界书</el-button>
-              <el-button v-if="selected || error" @click="load(selected?.id || pendingId)"
+              ><el-button v-if="selected" :disabled="busy" @click="chooseImport(true)"
+                >用文件替换世界书</el-button
+              >
+              <el-button
+                v-if="selected || error"
+                :disabled="busy"
+                @click="load(selected?.id || pendingId)"
                 >重新读取（放弃草稿）</el-button
-              ><el-button v-if="selected" type="danger" @click="remove">删除世界书</el-button>
-              <el-button @click="closeEditor">关闭世界书</el-button>
+              ><el-button v-if="selected" type="danger" :disabled="busy" @click="remove"
+                >删除世界书</el-button
+              >
+              <el-button :disabled="busy" @click="closeEditor">关闭世界书</el-button>
             </div>
           </el-form>
         </section>

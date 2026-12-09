@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElRadio, ElRadioGroup } from 'element-plus'
 import type { TavernConversation } from '@/services/tavernConversations'
 import TavernPersonaAvatar from '@/components/TavernPersonaAvatar.vue'
+import TavernWorldBookBindings from '@/components/TavernWorldBookBindings.vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
   personaPositions,
@@ -387,6 +388,11 @@ function show() {
   open.value = true
   if (!settings.value) void reload()
 }
+function bindingError(reason: unknown) {
+  return run(async () => {
+    throw reason
+  })
+}
 </script>
 
 <template>
@@ -531,6 +537,13 @@ function show() {
         class="persona-entry"
       >
         <h3>Persona {{ index + 1 }}</h3>
+        <TavernWorldBookBindings
+          v-if="saved?.draft.personas.some((persona) => persona.id === item.id)"
+          scope="persona"
+          :target-id="item.id"
+          :disabled="busy || disabled || dirty"
+          @error="bindingError"
+        />
         <div class="persona-entry__avatar">
           <TavernPersonaAvatar
             :id="item.id"

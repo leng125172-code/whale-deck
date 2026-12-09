@@ -78,6 +78,8 @@ public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITav
                     .SetProperty(row => row.Version, row => row.Version + 1).SetProperty(row => row.UpdatedAtUtc, now), token);
             await db.TavernPersonaAvatars.Where(row => row.OwnerSubject == actor.Subject && !ids.Contains(row.PersonaId))
                 .ExecuteDeleteAsync(token);
+            await db.TavernWorldBookBindings.Where(row => row.OwnerSubject == actor.Subject && row.Scope == "persona" && !ids.Contains(row.TargetId) && row.BookIds != "[]")
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.BookIds, "[]").SetProperty(row => row.Version, row => row.Version + 1), token);
             var result = await ViewAsync(record, token);
             await authorize(token);
             await transaction.CommitAsync(token);

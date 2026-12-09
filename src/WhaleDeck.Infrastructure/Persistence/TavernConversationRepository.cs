@@ -137,6 +137,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             }
 
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             await ReadPersonaForWriteAsync(actor.Subject, token);
             // Keep the verified transcript stable against versioned writes until the new archive commits.
             var parents = await db.TavernConversations.FromSqlInterpolated($"""
@@ -177,6 +178,11 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 WHERE owner_subject = {actor.Subject} AND conversation_id = {parent.Id}
                     AND NOT deleted AND position <= {cutoff.Position}
                 """, token);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO tavern_worldbook_bindings (owner_subject, scope, target_id, version, book_ids)
+                SELECT owner_subject, scope, {id}, 1, book_ids FROM tavern_worldbook_bindings
+                WHERE owner_subject = {actor.Subject} AND scope = 'chat' AND target_id = {parent.Id}
+                """, token);
             await transaction.CommitAsync(token);
             return branch.View();
         }, token);
@@ -205,6 +211,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             conversation.PersonaId = null;
             await CommitChangeAsync(actor, conversation, "delete", now, token);
             await Messages(actor.Subject, id).ExecuteDeleteAsync(token);
+            await TavernWorldBookBindingRepository.ClearTargetAsync(db, actor.Subject, "chat", id, token);
             await transaction.CommitAsync(token);
         }, token);
 

@@ -33,6 +33,9 @@ const TavernSafeMarkdown = defineAsyncComponent(() => import('@/components/Taver
 const TavernPersonaConversion = defineAsyncComponent(
   () => import('@/components/TavernPersonaConversion.vue'),
 )
+const TavernWorldBookBindings = defineAsyncComponent(
+  () => import('@/components/TavernWorldBookBindings.vue'),
+)
 
 const emptyDraft = (): TavernCharacterDraft => ({
   name: '',
@@ -1608,6 +1611,14 @@ function cancelImportPreview() {
               v-if="mode === 'edit' && selected"
               :key="selected.id + ':' + selected.version"
               :character-id="selected.id"
+              :disabled="busy"
+              @error="receivePersonaConversionError"
+            />
+            <TavernWorldBookBindings
+              v-if="mode === 'edit' && selected"
+              :key="selected.id"
+              scope="character"
+              :target-id="selected.id"
               :disabled="busy"
               @error="receivePersonaConversionError"
             />

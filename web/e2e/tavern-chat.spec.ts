@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
+import { bindingFixture, chooseBinding, saveBinding } from './fixtures/worldbookBindings'
 import type { TavernPersonaSettings, TavernPersonaSelection } from '../src/services/tavernPersonas'
 import type { TavernPromptSettings } from '../src/services/tavernPrompts'
 import type {
@@ -1412,4 +1413,35 @@ test('installed persona binding proof waits for delayed chat and Persona entry r
   expect(proof.chatBeforeCharacter).toBe(true)
   expect(proof.characterBeforeDefault).toBe(true)
   expect(proof.autoLockBypassesRepeatedChoice).toBe(true)
+})
+
+test('chat and saved Persona world book controls keep separate target scopes', async ({ page }) => {
+  await fixture(page, true)
+  const bindings = await bindingFixture(page)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('世界书连接的聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '聊天世界书', exact: true }).click()
+  await chooseBinding(page, '潮汐资料')
+  await saveBinding(page, '聊天世界书')
+  expect(bindings.writes[0]?.scope).toBe('chat')
+  expect(bindings.writes[0]?.targetId).toBe(new URL(page.url()).pathname.split('/').at(-1))
+  await page
+    .getByRole('dialog', { name: '聊天世界书', exact: true })
+    .getByRole('button', { name: '关闭', exact: true })
+    .click()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Persona 世界书', exact: true })).toHaveCount(0)
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('世界书的 Persona')
+  await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await panel.getByRole('button', { name: 'Persona 世界书', exact: true }).click()
+  await chooseBinding(page, '灯塔资料')
+  await saveBinding(page, 'Persona 世界书')
+  expect(bindings.writes[1]?.scope).toBe('persona')
+  expect(bindings.writes[1]?.targetId).not.toBe(bindings.writes[0]?.targetId)
+  expect(bindings.writes[1]?.bookIds).toEqual([bindings.books[1]!.id])
 })

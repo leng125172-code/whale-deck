@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
+import { bindingFixture, chooseBinding, saveBinding } from './fixtures/worldbookBindings'
 import type {
   TavernWorldBook,
   TavernWorldBookDraft,
@@ -175,6 +176,50 @@ test('world book deep link denies data reads without Tavern access', async ({ pa
   expect(control.writes).toHaveLength(0)
 })
 
+test('global world book bindings keep ordered choices, cancelled drafts and conflict state until revocation', async ({
+  page,
+}) => {
+  await fixture(page)
+  const bindings = await bindingFixture(page)
+  await page.goto('/ai/worlds')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '全局世界书', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '全局世界书', exact: true })
+  await chooseBinding(page, '潮汐资料')
+  await chooseBinding(page, '灯塔资料')
+  await dialog.getByRole('button', { name: '上移世界书连接 2', exact: true }).click()
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(bindings.writes).toHaveLength(0)
+  await page.getByRole('button', { name: '全局世界书', exact: true }).click()
+  await expect(
+    dialog.getByRole('list', { name: '世界书连接顺序', exact: true }).getByRole('listitem').first(),
+  ).toContainText('灯塔资料')
+  await saveBinding(page, '全局世界书')
+  expect(bindings.writes[0]?.bookIds).toEqual(bindings.books.map((book) => book.id).reverse())
+  await dialog.getByRole('button', { name: '下移世界书连接 1', exact: true }).click()
+  const path = '**/api/v1/tavern/worldbooks/bindings/global/**'
+  await page.route(
+    path,
+    (route) => route.fulfill({ status: 409, json: { code: 'TAVERN_WORLDBOOK_BINDING_CHANGED' } }),
+    { times: 1 },
+  )
+  await dialog.getByRole('button', { name: '保存世界书绑定', exact: true }).click()
+  await expect(
+    dialog.getByText('绑定或目标已变化。选择草稿已保留，请重新读取后核对。', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    dialog.getByRole('list', { name: '世界书连接顺序', exact: true }).getByRole('listitem').first(),
+  ).toContainText('潮汐资料')
+  await page.route(path, (route) =>
+    route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } }),
+  )
+  await dialog.getByRole('button', { name: '保存世界书绑定', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(page.getByText('潮汐资料', { exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('private world book editor persists ordering, keeps conflict drafts and exports saved entries', async ({
   page,
 }) => {
@@ -341,7 +386,20 @@ test('installed world book helper exercises the complete editor and returns to i
   page,
 }, testInfo) => {
   test.setTimeout(90_000)
+  page.setDefaultTimeout(7000)
   const control = await fixture(page)
+  let delayImportedList = false
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/import'))
+      delayImportedList = true
+  })
+  await page.route('**/api/v1/tavern/worldbooks?**', async (route) => {
+    if (delayImportedList && route.request().method() === 'GET') {
+      delayImportedList = false
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    await route.fallback()
+  })
   const conversation = {
     id: '9a11af5a-2454-4adb-acd3-54ee53fba518',
     characterId: '898f170f-cf88-4f81-a1ef-e07051aa0008',
@@ -366,7 +424,18 @@ test('installed world book helper exercises the complete editor and returns to i
       json: { settings: personas, conversation, selectedId: null, reason: 'none', choices: [] },
     }),
   )
-  await page.goto('/ai/chat/' + conversation.id)
+  const origin = 'http://192.0.2.1:5175'
+  const preview = process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174'
+  await page.route(origin + '/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.startsWith('/api/v1/')) return route.fallback()
+    const response = await route.fetch({
+      url: new URL(url.pathname + url.search, preview).toString(),
+    })
+    return route.fulfill({ response })
+  })
+  await page.goto(origin + '/ai/chat/' + conversation.id)
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
   await expect(page.getByRole('region', { name: '聊天记录', exact: true })).toBeVisible()
   const { verifyInstalledWorldBooks } =
     await import('../../deploy/validation/installed_tavern_worldbooks.mjs')

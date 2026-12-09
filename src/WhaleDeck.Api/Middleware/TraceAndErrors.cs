@@ -15,6 +15,10 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_WORLDBOOK_BINDING_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_WORLDBOOK_BINDING_INVALID", "Use a valid scope, target and ordered distinct world book selection."),
+            InvalidOperationException { Message: "TAVERN_WORLDBOOK_BINDING_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_WORLDBOOK_BINDING_CHANGED", "Reload the binding and its target before saving."),
             ArgumentException { Message: "TAVERN_WORLDBOOK_INVALID" or "TAVERN_WORLDBOOK_LIMIT" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_WORLDBOOK_INVALID", "Use a bounded world book with valid, distinct entries and fields."),
             InvalidOperationException { Message: "TAVERN_WORLDBOOK_CHANGED" or "TAVERN_WORLDBOOK_ID_USED" } =>

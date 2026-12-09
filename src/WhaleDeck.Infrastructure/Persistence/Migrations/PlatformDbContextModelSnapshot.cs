@@ -10643,6 +10643,50 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBindingRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<string>("Scope")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("scope");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("BookIds")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("book_ids");
+
+                    b.Property<Guid?>("PrimaryBookId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("primary_book_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Scope", "TargetId");
+
+                    b.ToTable("tavern_worldbook_bindings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_worldbook_bindings_books", "jsonb_typeof(book_ids) = 'array' AND jsonb_array_length(book_ids) <= CASE WHEN scope IN ('persona','chat') THEN 1 ELSE 64 END");
+
+                            t.HasCheckConstraint("ck_tavern_worldbook_bindings_primary", "primary_book_id IS NULL OR (scope = 'character' AND book_ids @> jsonb_build_array(primary_book_id::text))");
+
+                            t.HasCheckConstraint("ck_tavern_worldbook_bindings_scope", "scope IN ('global','character','persona','chat') AND ((scope = 'global') = (target_id = '00000000-0000-0000-0000-000000000000'::uuid))");
+
+                            t.HasCheckConstraint("ck_tavern_worldbook_bindings_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBudgetRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11549,6 +11593,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerSubject")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBindingRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBudgetRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

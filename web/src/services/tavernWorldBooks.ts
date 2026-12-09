@@ -1,6 +1,17 @@
 import { apiRequest } from '@/services/apiClient'
 
-export const tavernWorldBookPath = '/ai/worldbooks'
+export const tavernWorldBookPath = '/ai/worlds'
+export const globalWorldBookTarget = '00000000-0000-0000-0000-000000000000'
+export type WorldBookScope = 'global' | 'character' | 'persona' | 'chat'
+export interface TavernWorldBookBinding {
+  scope: WorldBookScope
+  targetId: string
+  version: number
+  targetVersion: number
+  bookIds: string[]
+  primaryBookId?: string | null
+  availableBooks: TavernWorldBookSummary[]
+}
 export const worldBookByteLimit = 1024 * 1024
 export interface TavernWorldEntry {
   uid: number
@@ -43,6 +54,31 @@ export interface TavernWorldBookPage {
 }
 const endpoint = '/tavern/worldbooks'
 export const tavernWorldBooks = {
+  binding(scope: WorldBookScope, target: string, signal: AbortSignal) {
+    return apiRequest<TavernWorldBookBinding>(endpoint + '/bindings/' + scope + '/' + target, {
+      signal,
+    })
+  },
+  bind(
+    previous: TavernWorldBookBinding,
+    bookIds: string[],
+    primaryBookId: string | null,
+    signal: AbortSignal,
+  ) {
+    return apiRequest<TavernWorldBookBinding>(
+      endpoint + '/bindings/' + previous.scope + '/' + previous.targetId,
+      {
+        method: 'PUT',
+        signal,
+        body: JSON.stringify({
+          expectedVersion: previous.version,
+          targetVersion: previous.targetVersion,
+          bookIds,
+          primaryBookId,
+        }),
+      },
+    )
+  },
   list(search: string, offset: number, signal: AbortSignal) {
     return apiRequest<TavernWorldBookPage>(
       endpoint + '?' + new URLSearchParams({ search, offset: String(offset), take: '30' }),

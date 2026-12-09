@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Services;
@@ -17,7 +18,8 @@ public sealed partial class TavernConversationRepository
                 ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
             CheckVersion(chat, version);
             using var output = new MemoryStream();
-            Write(TavernChatJsonl.Header(chat.View(), chat.HeaderJson));
+            var binding = await db.TavernWorldBookBindings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.Scope == "chat" && row.TargetId == id, token);
+            Write(TavernChatJsonl.Header(chat.View(), chat.HeaderJson, binding?.Ids()));
             var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted).OrderBy(row => row.Position).ThenBy(row => row.Id);
             var count = 0;
             await foreach (var message in rows.AsAsyncEnumerable().WithCancellation(token))
@@ -52,6 +54,7 @@ public sealed partial class TavernConversationRepository
                 throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
             }
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
             var characters = await db.Database.SqlQuery<CharacterOpening>($"""
                 SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings" FROM tavern_characters
@@ -76,6 +79,11 @@ public sealed partial class TavernConversationRepository
             if (linked.HasValue && personas.Draft.Personas!.Any(item => item.Id == linked)) chat.PersonaId = linked;
             AutoLockPersona(chat, personas);
             db.TavernConversations.Add(chat);
+            var sourceBooks = TavernChatJsonl.StoredWorldBookIds(archive.HeaderJson);
+            var ownedBooks = await db.TavernWorldBooks.AsNoTracking()
+                .Where(row => row.OwnerSubject == actor.Subject && !row.Deleted && sourceBooks.Contains(row.Id)).Select(row => row.Id).ToArrayAsync(token);
+            if (ownedBooks.Length > 0)
+                db.TavernWorldBookBindings.Add(new() { OwnerSubject = actor.Subject, Scope = "chat", TargetId = id, Version = 1, BookIds = JsonSerializer.Serialize(ownedBooks) });
             long position = 0;
             foreach (var source in archive.Messages)
             {

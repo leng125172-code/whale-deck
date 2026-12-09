@@ -30,7 +30,7 @@ public sealed class TavernWorldBookRepository(PlatformDbContext db) : ITavernWor
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
-            await LockBudget(actor.Subject, token);
+            await LockBudgetAsync(db, actor.Subject, token);
             var row = await db.TavernWorldBooks.SingleOrDefaultAsync(item => item.OwnerSubject == actor.Subject && item.Id == id, token);
             if (row?.Deleted == true) throw new InvalidOperationException("TAVERN_WORLDBOOK_ID_USED");
             if (row is null)
@@ -60,7 +60,7 @@ public sealed class TavernWorldBookRepository(PlatformDbContext db) : ITavernWor
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
-            await LockBudget(actor.Subject, token);
+            await LockBudgetAsync(db, actor.Subject, token);
             var row = await db.TavernWorldBooks.SingleOrDefaultAsync(item => item.OwnerSubject == actor.Subject && item.Id == id, token) ?? throw Missing();
             if (row.Deleted)
             {
@@ -74,6 +74,12 @@ public sealed class TavernWorldBookRepository(PlatformDbContext db) : ITavernWor
             row.Deleted = true; row.Name = ""; row.EntryCount = 0; row.DraftJson = "{}"; row.UpdatedAtUtc = now;
             Audit(actor, id, "delete", now);
             await db.SaveChangesAsync(token);
+            var bookId = id.ToString("D");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE tavern_worldbook_bindings SET book_ids = book_ids - {bookId}, version = version + 1,
+                    primary_book_id = CASE WHEN primary_book_id = {id} THEN NULL ELSE primary_book_id END
+                WHERE owner_subject = {actor.Subject} AND book_ids @> jsonb_build_array({bookId})
+                """, token);
             await authorize(token);
             await transaction.CommitAsync(token);
         });
@@ -96,7 +102,7 @@ public sealed class TavernWorldBookRepository(PlatformDbContext db) : ITavernWor
             return result;
         }, token);
 
-    private async Task LockBudget(string owner, CancellationToken token)
+    internal static async Task LockBudgetAsync(PlatformDbContext db, string owner, CancellationToken token)
     {
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO tavern_worldbook_budgets (owner_subject) VALUES ({owner}) ON CONFLICT DO NOTHING", token);
         await db.TavernWorldBookBudgets.FromSqlInterpolated($"SELECT * FROM tavern_worldbook_budgets WHERE owner_subject = {owner} FOR UPDATE")

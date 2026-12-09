@@ -353,6 +353,8 @@ public static class DependencyInjection
         services.AddScoped<TavernPersonas>();
         services.AddScoped<ITavernWorldBookRepository, TavernWorldBookRepository>();
         services.AddScoped<TavernWorldBooks>();
+        services.AddScoped<ITavernWorldBookBindingRepository, TavernWorldBookBindingRepository>();
+        services.AddScoped<TavernWorldBookBindings>();
         services.AddSingleton<TavernCardImportPreviews>();
         services.AddScoped<OverviewService>();
         services.AddScoped<OperationService>();

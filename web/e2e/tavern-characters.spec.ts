@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { bindingFixture, chooseBinding, saveBinding } from './fixtures/worldbookBindings'
 import type { TavernPersonaSettings } from '../src/services/tavernPersonas'
 import type {
   TavernBatchOrganization,
@@ -1344,4 +1345,40 @@ test('link import and explicit replacement keep the saved role after a download 
     { version: 1, source: source + 'missing.json' },
     { version: 1, source: source + 'updated.json' },
   ])
+})
+
+test('character world book links preserve the separate unsaved character draft', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  const bindings = await bindingFixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('名称', { exact: true }).fill('连接世界书的角色')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await page.getByRole('button', { name: '角色世界书', exact: true }).waitFor()
+  await page.getByLabel('人物描述', { exact: true }).fill('尚未保存的角色描述')
+  await page.getByRole('button', { name: '角色世界书', exact: true }).click()
+  await chooseBinding(page, '潮汐资料')
+  await chooseBinding(page, '灯塔资料')
+  const dialog = page.getByRole('dialog', { name: '角色世界书', exact: true })
+  const primary = dialog.getByRole('combobox', { name: '主世界书', exact: true })
+  await primary.focus()
+  await primary.press('ArrowDown')
+  await page
+    .getByRole('listbox', { name: '主世界书', exact: true })
+    .getByRole('option', { name: '灯塔资料', exact: true })
+    .click()
+  await saveBinding(page, '角色世界书')
+  expect(bindings.writes[0]?.scope).toBe('character')
+  expect(bindings.writes[0]?.targetId).toBe(control.writes[0]!.id)
+  expect(bindings.writes[0]?.primaryBookId).toBe(bindings.books[1]!.id)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page
+    .getByRole('dialog', { name: '角色世界书', exact: true })
+    .getByRole('button', { name: '关闭', exact: true })
+    .click()
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('尚未保存的角色描述')
+  expect(control.writes).toHaveLength(1)
 })

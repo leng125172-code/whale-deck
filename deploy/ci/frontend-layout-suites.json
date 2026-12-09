@@ -49,6 +49,11 @@
     "e2e/recycle-purge-job-results.spec.ts",
     "e2e/container-recycle-archives.spec.ts",
     "e2e/recycle-archive-job-results.spec.ts",
-    "e2e/container-recycle-archive-retirement.spec.ts"
+    "e2e/container-recycle-archive-retirement.spec.ts",
+    "e2e/layout.spec.ts",
+    "e2e/search-layout.spec.ts",
+    "e2e/tavern-characters.spec.ts",
+    "e2e/tavern-chat.spec.ts",
+    "e2e/tavern-worldbooks.spec.ts"
   ]
 }

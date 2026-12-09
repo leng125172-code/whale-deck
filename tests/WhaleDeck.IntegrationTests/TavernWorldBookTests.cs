@@ -6,6 +6,21 @@ namespace WhaleDeck.IntegrationTests;
 
 public sealed class TavernWorldBookTests
 {
+    [Theory]
+    [InlineData("null")]
+    [InlineData("true")]
+    [InlineData("{}")]
+    [InlineData("[null]")]
+    [InlineData("[\"bad-id\"]")]
+    [InlineData("[\"00000000-0000-0000-0000-000000000000\"]")]
+    [InlineData("[\"a1762f54-c747-4d0f-bbe5-b4c7a464ec07\",\"f91d2440-32a8-4d76-b178-83f2153289d5\"]")]
+    public void ChatWorldBookReferencesAreBoundedAndMalformedMetadataHasNoBindingAuthority(string value)
+    {
+        var header = "{\"chat_metadata\":{\"whaledeck\":{\"worldbook_ids\":" + value + "}}}";
+        if (value == "null") Assert.Empty(TavernChatJsonl.StoredWorldBookIds(header));
+        else Assert.Throws<ArgumentException>(() => TavernChatJsonl.StoredWorldBookIds(header));
+    }
+
     [Fact]
     public void ImportEditAndExportRetainOpaqueFieldsAndDisplayOrderWithoutExecutingThem()
     {

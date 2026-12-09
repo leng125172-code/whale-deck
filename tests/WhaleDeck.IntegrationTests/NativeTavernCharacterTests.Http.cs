@@ -63,6 +63,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernPersonas>();
         builder.Services.AddScoped<ITavernWorldBookRepository, TavernWorldBookRepository>();
         builder.Services.AddScoped<TavernWorldBooks>();
+        builder.Services.AddScoped<ITavernWorldBookBindingRepository, TavernWorldBookBindingRepository>();
+        builder.Services.AddScoped<TavernWorldBookBindings>();
         builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
         builder.Services.AddScoped<TerminalCookieIdentity>();
         builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
@@ -196,6 +198,8 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyPersonaBackups(owner, other, anonymous, denied);
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyWorldBooks(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyWorldBookBindings(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())

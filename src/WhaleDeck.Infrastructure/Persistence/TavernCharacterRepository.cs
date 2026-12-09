@@ -221,22 +221,27 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         return row.View();
     }
 
-    public async Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token)
-    {
-        var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: true, includeAssets: true, token);
-        row.SetDraft(TavernCharacterRecord.Empty, now);
-        row.Cl100kTokens = 0;
-        row.O200kTokens = 0;
-        row.SourceCardJson = null;
-        row.Favorite = false;
-        row.LibraryTags = [];
-        if (row.CardImage is not null) db.Remove(row.CardImage);
-        if (row.CardAssets is not null) db.Remove(row.CardAssets);
-        row.Version = checked(row.Version + 1);
-        row.Deleted = true;
-        Audit(actor, id, "tavern.character.delete", now);
-        await db.SaveChangesAsync(token);
-    }
+    public Task DeleteAsync(TerminalActor actor, Guid id, long expectedVersion, DateTimeOffset now, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: true, includeAssets: true, token);
+            row.SetDraft(TavernCharacterRecord.Empty, now);
+            row.Cl100kTokens = 0;
+            row.O200kTokens = 0;
+            row.SourceCardJson = null;
+            row.Favorite = false;
+            row.LibraryTags = [];
+            if (row.CardImage is not null) db.Remove(row.CardImage);
+            if (row.CardAssets is not null) db.Remove(row.CardAssets);
+            row.Version = checked(row.Version + 1);
+            row.Deleted = true;
+            Audit(actor, id, "tavern.character.delete", now);
+            await db.SaveChangesAsync(token);
+            await TavernWorldBookBindingRepository.ClearTargetAsync(db, actor.Subject, "character", id, token);
+            await transaction.CommitAsync(token);
+        }, token);
 
     private IQueryable<TavernCharacterRecord> Visible(string owner) =>
         db.TavernCharacters.Where(row => row.OwnerSubject == owner && !row.Deleted);

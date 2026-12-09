@@ -77,7 +77,7 @@ public static class TavernChatJsonl
         return JsonNode.Parse(doc.RootElement.GetRawText())!.AsObject();
     }
 
-    public static string Header(TavernConversation conversation, string? source)
+    public static string Header(TavernConversation conversation, string? source, Guid[]? worldBookIds = null)
     {
         var header = source is null ? new JsonObject() : ReadRecord(source);
         header["user_name"] ??= "我";
@@ -91,6 +91,7 @@ public static class TavernChatJsonl
         details["title"] = conversation.Title;
         if (conversation.PersonaId is { } persona) details["persona_id"] = persona.ToString("D");
         else details.Remove("persona_id");
+        details["worldbook_ids"] = JsonSerializer.SerializeToNode(worldBookIds ?? []);
         if (conversation.Origin is { } origin)
             details["origin"] = JsonSerializer.SerializeToNode(origin);
         ((JsonObject)header["chat_metadata"]!)["whaledeck"] = details;
@@ -117,6 +118,15 @@ public static class TavernChatJsonl
         var value = ReadRecord(source)["chat_metadata"]?["whaledeck"]?["persona_id"];
         return value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) && id != Guid.Empty
             ? id : null;
+    }
+
+    public static Guid[] StoredWorldBookIds(string source)
+    {
+        var value = ReadRecord(source)["chat_metadata"]?["whaledeck"]?["worldbook_ids"];
+        if (value is null) return [];
+        if (value is not JsonArray { Count: <= 1 } ids) throw Invalid();
+        return ids.Select(item => item is JsonValue scalar && scalar.TryGetValue<string>(out var text) &&
+            Guid.TryParseExact(text, "D", out var id) && id != Guid.Empty ? id : throw Invalid()).ToArray();
     }
 
     public static TavernPersonaIdentity? ReadIdentity(string? source)

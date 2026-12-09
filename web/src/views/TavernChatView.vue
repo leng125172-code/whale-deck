@@ -6,6 +6,7 @@ import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
 import TavernPromptSettings from '@/components/TavernPromptSettings.vue'
 import TavernPersonaSettings from '@/components/TavernPersonaSettings.vue'
 import TavernPersonaAvatar from '@/components/TavernPersonaAvatar.vue'
+import TavernWorldBookBindings from '@/components/TavernWorldBookBindings.vue'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
 import { promptModes } from '@/services/tavernPrompts'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
@@ -594,6 +595,14 @@ async function removeMessages(ids: string[]) {
         @saved="promptsSaved"
       />
       <el-button tag="router-link" :to="tavernCharacterPath">角色库</el-button>
+      <TavernWorldBookBindings
+        v-if="access === 'allowed' && archive"
+        :key="archive.id"
+        scope="chat"
+        :target-id="archive.id"
+        :disabled="busy"
+        @error="report"
+      />
     </header>
     <el-alert
       v-if="access === 'denied'"
