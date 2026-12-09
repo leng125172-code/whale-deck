@@ -37,7 +37,9 @@ public sealed record TavernCharacterFilter(string Search, int Offset, int Take, 
     TavernCharacterSort Sort, string[] IncludeTags, string[] ExcludeTags, string? Folder, TavernTokenizer Tokenizer);
 public sealed record TavernCharacterAccess(bool Allowed, bool CanTransfer);
 public sealed record TavernCardContent(string? SourceJson, byte[]? Image, byte[]? AssetArchive, bool ReplaceImage);
-public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image, byte[]? AssetArchive);
+public sealed record TavernCharacterCopySource(Guid CharacterId, long CharacterVersion, long BindingVersion);
+public sealed record TavernStoredCard(TavernCharacter Character, string? SourceJson, byte[]? Image, byte[]? AssetArchive,
+    TavernWorldBook? PrimaryWorldBook = null, bool WorldBookBindingKnown = false, TavernCharacterCopySource? CopySource = null);
 public sealed record SaveTavernCharacter(long ExpectedVersion, TavernCharacterDraft Draft);
 public sealed record SaveTavernCharacterOrganization(long ExpectedVersion, bool Favorite, string[]? Tags);
 public sealed record TavernCharacterReference(Guid Id, long ExpectedVersion);
@@ -67,7 +69,8 @@ public interface ITavernCharacterRepository
     Task<byte[]?> FindAvatarAsync(string owner, Guid id, CancellationToken token);
     Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
         DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null,
-        TavernCharacterOrganization? organization = null);
+        TavernCharacterOrganization? organization = null, TavernCharacterCopySource? copySource = null,
+        Func<CancellationToken, Task>? authorize = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
         DateTimeOffset now, CancellationToken token, TavernCardContent? card = null, TavernCharacterOrganization? organization = null);
     Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion, byte[]? image,
@@ -283,9 +286,12 @@ public sealed partial class TavernCharacters(
         var original = await FindCardAsync(actor.Subject, source, includeImage: true, token);
         if (original.Character.Version != command.SourceVersion)
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
-        return await repository.CreateAsync(actor, command.Id, original.Character.Draft with { Name = Name(command.Name) },
+        var result = await repository.CreateAsync(actor, command.Id, original.Character.Draft with { Name = Name(command.Name) },
             clock.GetUtcNow(), "tavern.character.copy", token,
-            new(original.SourceJson, original.Image, original.AssetArchive, ReplaceImage: true), original.Character.Organization);
+            new(original.SourceJson, original.Image, original.AssetArchive, ReplaceImage: true), original.Character.Organization,
+            original.CopySource, current => RequireAccessAsync(actor, current));
+        await RequireAccessAsync(actor, token);
+        return result;
     }
 
     public async Task<TavernCardImportResult> ImportAsync(
@@ -385,8 +391,10 @@ public sealed partial class TavernCharacters(
     {
         await RequireTransferAsync(actor, token);
         var stored = await FindCardAsync(actor.Subject, id, includeImage: false, token);
-        var json = TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson);
-        return stored.AssetArchive is null ? json : ReadAssets(stored, token).Reformat(json, TavernAssetFormat.Json);
+        var json = TavernCharacterBook.Apply(TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson), stored.PrimaryWorldBook, stored.WorldBookBindingKnown);
+        var result = stored.AssetArchive is null ? json : ReadAssets(stored, token).Reformat(json, TavernAssetFormat.Json);
+        await RequireTransferAsync(actor, token);
+        return result;
     }
 
     public async Task<byte[]> ExportPngAsync(TerminalActor actor, Guid id, CancellationToken token)
@@ -394,9 +402,12 @@ public sealed partial class TavernCharacters(
         await RequireTransferAsync(actor, token);
         var stored = await FindCardAsync(actor.Subject, id, includeImage: true, token);
         var json = TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson, out var version3);
-        if (stored.AssetArchive is null) return TavernPngCard.Write(stored.Image, json, version3);
-        var assets = ReadAssets(stored, token);
-        return TavernPngCard.Write(stored.Image, assets.Reformat(json, TavernAssetFormat.Png), version3, assets);
+        json = TavernCharacterBook.Apply(json, stored.PrimaryWorldBook, stored.WorldBookBindingKnown);
+        var assets = stored.AssetArchive is null ? null : ReadAssets(stored, token);
+        var result = assets is null ? TavernPngCard.Write(stored.Image, json, version3) :
+            TavernPngCard.Write(stored.Image, assets.Reformat(json, TavernAssetFormat.Png), version3, assets);
+        await RequireTransferAsync(actor, token);
+        return result;
     }
 
     public async Task<byte[]> ExportCharxAsync(TerminalActor actor, Guid id, CancellationToken token)
@@ -404,8 +415,11 @@ public sealed partial class TavernCharacters(
         await RequireTransferAsync(actor, token);
         var stored = await FindCardAsync(actor.Subject, id, includeImage: true, token);
         var json = TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson, out _, forceV3: true);
+        json = TavernCharacterBook.Apply(json, stored.PrimaryWorldBook, stored.WorldBookBindingKnown);
         var assets = ReadAssets(stored, token);
-        return TavernCharxCard.Write(assets, assets.Reformat(json, TavernAssetFormat.Charx, stored.Image));
+        var result = TavernCharxCard.Write(assets, assets.Reformat(json, TavernAssetFormat.Charx, stored.Image));
+        await RequireTransferAsync(actor, token);
+        return result;
     }
 
     private static TavernCardAssets ReadAssets(TavernStoredCard stored, CancellationToken token) =>

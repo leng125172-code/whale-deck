@@ -36,6 +36,9 @@ const TavernPersonaConversion = defineAsyncComponent(
 const TavernWorldBookBindings = defineAsyncComponent(
   () => import('@/components/TavernWorldBookBindings.vue'),
 )
+const TavernEmbeddedWorldBook = defineAsyncComponent(
+  () => import('@/components/TavernEmbeddedWorldBook.vue'),
+)
 
 const emptyDraft = (): TavernCharacterDraft => ({
   name: '',
@@ -1619,6 +1622,13 @@ function cancelImportPreview() {
               :key="selected.id"
               scope="character"
               :target-id="selected.id"
+              :disabled="busy"
+              @error="receivePersonaConversionError"
+            />
+            <TavernEmbeddedWorldBook
+              v-if="mode === 'edit' && selected"
+              :key="selected.id + ':' + selected.version"
+              :character-id="selected.id"
               :disabled="busy"
               @error="receivePersonaConversionError"
             />

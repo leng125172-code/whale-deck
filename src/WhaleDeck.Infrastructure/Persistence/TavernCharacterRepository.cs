@@ -78,18 +78,34 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         return avatar.Bytes;
     }
 
-    public async Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token)
-    {
-        IQueryable<TavernCharacterRecord> query = Visible(owner).AsNoTracking().Include(row => row.CardAssets);
-        if (includeImage) query = query.Include(row => row.CardImage);
-        var row = await query.SingleOrDefaultAsync(row => row.Id == id, token);
-        return row is null ? null : new(row.View(), row.SourceCardJson, row.CardImage?.Bytes, row.CardAssets?.Archive);
-    }
+    public Task<TavernStoredCard?> FindCardAsync(string owner, Guid id, bool includeImage, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernStoredCard?>(async _ =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+            IQueryable<TavernCharacterRecord> query = Visible(owner).AsNoTracking().Include(row => row.CardAssets);
+            if (includeImage) query = query.Include(row => row.CardImage);
+            var row = await query.SingleOrDefaultAsync(row => row.Id == id, token);
+            if (row is null) return null;
+            var binding = await db.TavernWorldBookBindings.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OwnerSubject == owner && item.Scope == "character" && item.TargetId == id, token);
+            TavernWorldBook? book = null;
+            if (binding?.PrimaryBookId is { } primary)
+                book = (await db.TavernWorldBooks.AsNoTracking().SingleOrDefaultAsync(item =>
+                    item.OwnerSubject == owner && item.Id == primary && !item.Deleted, token))?.View()
+                    ?? throw new InvalidOperationException("TAVERN_WORLDBOOK_CHANGED");
+            await transaction.CommitAsync(token);
+            return new(row.View(), row.SourceCardJson, row.CardImage?.Bytes, row.CardAssets?.Archive, book, binding is not null,
+                new(id, row.Version, binding?.Version ?? 0));
+        }, token);
 
     public async Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
         DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null,
-        TavernCharacterOrganization? organization = null)
+        TavernCharacterOrganization? organization = null, TavernCharacterCopySource? copySource = null,
+        Func<CancellationToken, Task>? authorize = null)
     {
+        if (copySource is not null)
+            return await CreateCopyAsync(actor, id, draft, now, card, organization, copySource,
+                authorize ?? throw new InvalidOperationException("TAVERN_COPY_AUTHORIZATION_REQUIRED"), token);
         var row = new TavernCharacterRecord
         {
             OwnerSubject = actor.Subject, Id = id, CreatedAtUtc = now, Favorite = organization?.Favorite ?? false,

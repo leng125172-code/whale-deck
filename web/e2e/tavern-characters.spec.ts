@@ -584,6 +584,139 @@ for (const [width, colorScheme] of [
   })
 }
 
+test('embedded world book extraction requires confirmation, preserves drafts and reads an uncertain result', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const control = await fixture(page)
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('名称', { exact: true }).fill('内嵌卡片')
+  await page.getByLabel('人物描述', { exact: true }).fill('已保存描述')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await expect(page.getByRole('button', { name: '内嵌卡片', exact: true })).toBeVisible()
+  const id = [...control.rows.keys()][0]!
+  const oldBook = '23121cbb-b956-4e7f-9b9f-3240f1f888a8'
+  const writes: {
+    bookId: string
+    name: string
+    characterVersion: number
+    bindingVersion: number
+  }[] = []
+  await page.route('**/api/v1/tavern/characters/*/embedded-worldbook', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: {
+          characterId: id,
+          characterVersion: 1,
+          bindingVersion: 2,
+          primaryBookId: oldBook,
+          hasEmbeddedBook: true,
+          name: '<script>原始内嵌书</script>',
+          entries: 3,
+        },
+      })
+    const body = route.request().postDataJSON()
+    writes.push(body)
+    if (writes.length === 1)
+      return route.fulfill({ status: 409, json: { code: 'TAVERN_WORLDBOOK_CHANGED' } })
+    return route.fulfill({ json: { ...body, bookVersion: 1, bindingVersion: 4, entries: 3 } })
+  })
+  const show = () => page.getByRole('button', { name: '提取内嵌世界书', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '提取内嵌世界书', exact: true })
+  await page.getByLabel('人物描述', { exact: true }).fill('必须保留的未保存描述')
+  await show()
+  await expect(panel.getByText(/内嵌世界书共 3 条/)).toBeVisible()
+  await expect(panel.locator('script')).toHaveCount(0)
+  const submit = panel.getByRole('button', { name: '确认提取世界书', exact: true })
+  await expect(submit).toBeDisabled()
+  await panel.getByLabel('提取后的世界书名称', { exact: true }).fill('保留提取名称')
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(writes).toHaveLength(0)
+  await show()
+  await expect(panel.getByLabel('提取后的世界书名称', { exact: true })).toHaveValue('保留提取名称')
+  await panel.getByText('确认新建世界书并设为主书', { exact: true }).click()
+  await submit.click()
+  await expect(panel.getByText(/角色、连接或世界书已变化/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ characterVersion: 1, bindingVersion: 2, name: '保留提取名称' })
+  await expect(submit).toBeDisabled()
+  const pending = writes[0]!
+  await page.route('**/api/v1/tavern/worldbooks/' + pending.bookId, (route) =>
+    route.fulfill({
+      json: {
+        id: pending.bookId,
+        version: 1,
+        draft: { name: pending.name, description: '', entries: [] },
+        updatedAtUtc: new Date().toISOString(),
+      },
+    }),
+  )
+  await page.route('**/api/v1/tavern/worldbooks/bindings/character/*', (route) =>
+    route.fulfill({
+      json: {
+        scope: 'character',
+        targetId: id,
+        version: 3,
+        targetVersion: 1,
+        bookIds: [oldBook, pending.bookId],
+        primaryBookId: pending.bookId,
+        availableBooks: [],
+      },
+    }),
+  )
+  await panel.getByRole('button', { name: '读取提取结果', exact: true }).click()
+  await expect(panel.getByText(/已读取当前状态/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  await panel.getByText('确认新建世界书并设为主书', { exact: true }).click()
+  await submit.click()
+  await expect(panel.getByText(/世界书已新建并设为角色主书/)).toBeVisible()
+  expect(writes).toHaveLength(2)
+  expect(writes[1]!.bindingVersion).toBe(3)
+  expect(writes[1]!.bookId).not.toBe(pending.bookId)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('必须保留的未保存描述')
+  await show()
+  await page.route('**/api/v1/tavern/characters/*/embedded-worldbook', (route) =>
+    route.fulfill({ status: 403, json: {} }),
+  )
+  await panel.getByRole('button', { name: '重新预览', exact: true }).click()
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByLabel('人物描述', { exact: true })).toHaveCount(0)
+})
+
+test('a saved card without an embedded world book offers no extraction write', async ({ page }) => {
+  const control = await fixture(page)
+  await page.goto(routePath)
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('名称', { exact: true }).fill('无内嵌书')
+  await page.getByRole('button', { name: '保存角色', exact: true }).click()
+  await expect(page.getByRole('button', { name: '无内嵌书', exact: true })).toBeVisible()
+  let writes = 0
+  await page.route('**/api/v1/tavern/characters/*/embedded-worldbook', (route) => {
+    if (route.request().method() !== 'GET') writes++
+    return route.fulfill({
+      json: {
+        characterId: [...control.rows.keys()][0],
+        characterVersion: 1,
+        bindingVersion: 0,
+        primaryBookId: null,
+        hasEmbeddedBook: false,
+        name: '',
+        entries: 0,
+      },
+    })
+  })
+  await page.getByRole('button', { name: '提取内嵌世界书', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '提取内嵌世界书', exact: true })
+  await expect(panel.getByText('已保存的角色卡没有内嵌世界书。', { exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: '确认提取世界书', exact: true })).toHaveCount(0)
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(writes).toBe(0)
+})
+
 test('converts the saved role to a persona with explicit macro and replacement choices', async ({
   page,
 }) => {
