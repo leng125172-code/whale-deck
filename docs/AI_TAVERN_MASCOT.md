@@ -108,6 +108,8 @@ Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不�
 
 在单角色聊天中从指定消息创建分支，会复制截至该消息的已保存历史并打开新档案。命名检查点使用同一复制规则，保存后仍留在父聊天。分支和检查点的父档案编号绑定同一账号，父聊天改名后仍可返回。派生档案拥有独立消息编号及排序，保留内容、时间和排除标记。删除父聊天后，派生档案仍可打开，页面显示父聊天已删除。创建操作会核对源版本，整个复制在同一事务内提交。[上游分支与检查点](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/#checkpoints)
 
+聊天页可下载 UTF-8 纯文本。服务端按完整消息顺序导出标题、发言者和正文，包含已排除出上下文的记录。导出会校验用户权限和档案版本，并在一致数据库快照内读取。单份导出上限为 16 MiB。该格式用于阅读和保存，聊天元数据往返由后续 JSONL 导入导出承接。
+
 JSON 角色卡支持 V1、V2 和 V3.0 导入。V1 和自建角色导出为 V2，V3.0 保留版本。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。JSON 文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) · [角色卡 V3 规范](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md)
 
 PNG/APNG 卡片使用 `tEXt` 中的 `chara` 或 `ccv3`，两者同时存在时优先读取 `ccv3`。旧关键字中的 V3 对象按内部规范版本读入，导出使用标准 V3 关键字。服务验证图块校验和、尺寸、帧控制、解压结果与索引色，并以重新编码的像素和动画帧保存图像。文件上限为 12 MiB，保存图像上限为 8 MiB，解码扫描线总量上限为 64 MiB，动画上限为 120 帧。纯文字角色使用透明底图导出 PNG。旧版 V3 内嵌文件和 JSON 的 Base64 附件可以随角色卡导入。[上游 PNG 卡片读取实现](https://github.com/SillyTavern/SillyTavern/blob/release/src/character-card-parser.js) · [PNG/APNG 规范](https://www.w3.org/TR/png-3/)

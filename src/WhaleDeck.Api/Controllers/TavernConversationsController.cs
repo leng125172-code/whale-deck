@@ -23,6 +23,11 @@ public sealed class TavernConversationsController(TavernConversations conversati
     public async Task<TavernConversation> Create(Guid id, CreateTavernConversation command, CancellationToken token) =>
         await conversations.CreateAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
 
+    [HttpGet("{id:guid}/transcript.txt")]
+    public async Task<FileContentResult> ExportText(Guid id, [FromQuery] long expectedVersion, CancellationToken token) =>
+        File(await conversations.ExportTextAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, token),
+            "text/plain; charset=utf-8", $"tavern-chat-{id:D}.txt");
+
     [HttpPut("{parent:guid}/branches/{id:guid}"), Consumes("application/json"), RequestSizeLimit(4096)]
     public async Task<TavernConversation> CreateBranch(Guid parent, Guid id, CreateTavernBranch command, CancellationToken token) =>
         await conversations.CreateBranchAsync((await identity.ReadAsync(HttpContext)).Actor, parent, id, command, token);

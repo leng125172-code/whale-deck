@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type {
   TavernBranchKind,
   TavernChatMessage,
@@ -73,6 +74,25 @@ async function fixture(page: Page, allowed: boolean) {
     }
     const row = rows.get(id)
     if (!row) return respond({}, 404)
+    if (section === 'transcript.txt' && method === 'GET') {
+      const text =
+        row.conversation.title +
+        '\n\n' +
+        row.messages
+          .map(
+            (item) =>
+              (item.speaker === 'user' ? '我' : row.conversation.characterName) +
+              '\n' +
+              item.text +
+              '\n\n',
+          )
+          .join('')
+      return route.fulfill({
+        body: text,
+        contentType: 'text/plain; charset=utf-8',
+        headers: { 'Content-Disposition': 'attachment; filename="chat.txt"' },
+      })
+    }
     if (method === 'GET')
       return respond({
         ...row,
@@ -180,6 +200,12 @@ test('creates, reopens and manages a private role chat at mobile width', async (
   await record.getByLabel('聊天标题', { exact: true }).fill('改名后的档案')
   await record.getByRole('button', { name: '保存标题', exact: true }).click()
   await expect(record.getByRole('heading', { name: '改名后的档案' })).toBeVisible()
+  const downloading = page.waitForEvent('download')
+  await record.getByRole('button', { name: '下载纯文本', exact: true }).click()
+  const file = await downloading
+  expect(file.suggestedFilename()).toMatch(/^tavern-chat-[a-f0-9-]+\.txt$/)
+  const text = await readFile((await file.path())!, 'utf8')
+  expect(text).toBe('改名后的档案\n\n岸边旅人\n欢迎回来\n\n我\n修改后的发言\n\n')
 
   for (const box of await record.getByRole('checkbox', { name: /选择消息/ }).all())
     await box.check()

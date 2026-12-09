@@ -231,6 +231,21 @@ function changeTitle() {
   })
 }
 
+function exportText() {
+  const chat = archive.value
+  if (!chat) return
+  return run(async (signal) => {
+    const file = await tavernConversations.exportText(chat, signal)
+    if (signal.aborted) return
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `tavern-chat-${chat.id}.txt`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 500)
+  })
+}
+
 function startBranch(message: TavernChatMessage, kind: TavernBranchKind) {
   const chat = archive.value
   if (!chat) return
@@ -442,6 +457,7 @@ async function removeMessages(ids: string[]) {
               <small v-else>父聊天已删除</small>
             </template>
             <el-button :disabled="busy" @click="rename = archive.title">重命名</el-button>
+            <el-button :disabled="busy" @click="exportText">下载纯文本</el-button>
             <el-button :disabled="busy" @click="() => run(refresh)">重新载入</el-button>
             <el-button :disabled="busy" type="danger" text @click="deleteArchive"
               >删除聊天</el-button

@@ -23,6 +23,7 @@ public sealed record RemoveTavernMessages(long ExpectedVersion, Guid[]? Ids);
 
 public interface ITavernConversationRepository
 {
+    Task<byte[]> ExportTextAsync(string owner, Guid id, long version, CancellationToken token);
     Task<TavernConversationPage> ListAsync(string owner, Guid? character, int offset, int take, CancellationToken token);
     Task<TavernConversationDetail?> ReadAsync(string owner, Guid id, long? before, long? version, CancellationToken token);
     Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, Guid character, string title,
@@ -48,6 +49,14 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
 {
     public const int MessageLimit = 16000;
     public const int TitleLimit = 120;
+    public const int TextExportLimit = 16 * 1024 * 1024;
+
+    public async Task<byte[]> ExportTextAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(version);
+        return await repository.ExportTextAsync(actor.Subject, id, version, token);
+    }
 
     public async Task<TavernConversationPage> ListAsync(TerminalActor actor, Guid? character, int offset, int take,
         CancellationToken token)

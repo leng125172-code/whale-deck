@@ -40,6 +40,17 @@ function write(path: string, method: 'PUT' | 'POST', value: object, signal: Abor
 }
 
 export const tavernConversations = {
+  exportText(chat: TavernConversation, signal: AbortSignal) {
+    return apiRequest<Blob>(
+      endpoint +
+        '/' +
+        chat.id +
+        '/transcript.txt?' +
+        new URLSearchParams({ expectedVersion: String(chat.version) }),
+      { signal },
+      (response) => response.blob(),
+    )
+  },
   list(characterId: string | null, offset: number, signal: AbortSignal) {
     const query = new URLSearchParams({ offset: String(offset) })
     if (characterId) query.set('characterId', characterId)

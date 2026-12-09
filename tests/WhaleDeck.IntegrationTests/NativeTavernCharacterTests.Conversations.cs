@@ -138,6 +138,41 @@ public sealed partial class NativeTavernCharacterTests
         using (var oldPage = await owner.GetAsync(olderPath))
             Assert.Equal(HttpStatusCode.Conflict, oldPage.StatusCode);
         Assert.Equal("已改名", (await secondSession.GetFromJsonAsync<TavernConversationDetail>(path))!.Conversation.Title);
+        var exportPath = $"{path}/transcript.txt?expectedVersion={chat.Version}";
+        using (var exported = await owner.GetAsync(exportPath))
+        {
+            Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
+            Assert.Equal("text/plain", exported.Content.Headers.ContentType!.MediaType);
+            Assert.Equal("utf-8", exported.Content.Headers.ContentType.CharSet);
+            Assert.Equal($"tavern-chat-{id:D}.txt", exported.Content.Headers.ContentDisposition!.FileNameStar);
+            Assert.Contains("no-store", exported.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+            var text = await exported.Content.ReadAsStringAsync();
+            Assert.StartsWith("已改名\n\n我\n" + winner.Text, text, StringComparison.Ordinal);
+            Assert.Contains("第 1 条\n\n", text, StringComparison.Ordinal);
+            Assert.EndsWith("第 30 条\n\n", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("欢迎回来", text, StringComparison.Ordinal);
+        }
+        using (var stale = await owner.GetAsync($"{path}/transcript.txt?expectedVersion=1"))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using (var deniedExport = await other.GetAsync(exportPath))
+            Assert.Equal(HttpStatusCode.NotFound, deniedExport.StatusCode);
+        using (var deniedExport = await denied.GetAsync(exportPath))
+            Assert.Equal(HttpStatusCode.Forbidden, deniedExport.StatusCode);
+        using (var deniedExport = await anonymous.GetAsync(exportPath))
+            Assert.Equal(HttpStatusCode.Unauthorized, deniedExport.StatusCode);
+        var largeId = Guid.NewGuid();
+        await Save(owner.PutAsJsonAsync($"{endpoint}/{largeId:D}", start with { Title = "大档案" }));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO tavern_messages (owner_subject, conversation_id, id, position, speaker, text,
+                excluded, deleted, created_at_utc, updated_at_utc)
+            SELECT 'tavern-http-owner', {largeId}, gen_random_uuid(), entry + 1, 'user', repeat('中', 16000),
+                false, false, now(), now()
+            FROM generate_series(1, 400) entry
+            """);
+        using (var oversized = await owner.GetAsync($"{endpoint}/{largeId:D}/transcript.txt?expectedVersion=1"))
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        using (var cleanup = await owner.DeleteAsync($"{endpoint}/{largeId:D}?expectedVersion=1"))
+            Assert.Equal(HttpStatusCode.NoContent, cleanup.StatusCode);
 
         const string peer = "tavern-http-other";
         var databaseRejectsForeignOwner = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -152,6 +187,8 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         using (var removed = await secondSession.GetAsync(path))
             Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
+        using (var removedExport = await owner.GetAsync(exportPath))
+            Assert.Equal(HttpStatusCode.NotFound, removedExport.StatusCode);
         using (var revive = await owner.PutAsJsonAsync(path, start))
             Assert.Equal(HttpStatusCode.Conflict, revive.StatusCode);
         Assert.Equal(secondId, Assert.Single((await owner.GetFromJsonAsync<TavernConversationPage>(list))!.Items).Id);

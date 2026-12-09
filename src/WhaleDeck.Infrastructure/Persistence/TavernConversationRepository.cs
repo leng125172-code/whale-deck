@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WhaleDeck.Application.Models;
@@ -11,6 +12,34 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
     private const int MessagePageSize = 30;
 
     private sealed record CharacterOpening(string Name, string Greeting);
+
+    public async Task<byte[]> ExportTextAsync(string owner, Guid id, long version, CancellationToken token)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+        var conversation = await Conversations(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token)
+            ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
+        CheckVersion(conversation, version);
+        using var output = new MemoryStream();
+        Write(conversation.Title + "\n\n");
+        var messages = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted)
+            .OrderBy(row => row.Position).ThenBy(row => row.Id)
+            .Select(row => new { row.Speaker, row.Text });
+        await foreach (var message in messages.AsAsyncEnumerable().WithCancellation(token))
+        {
+            var name = message.Speaker == "user" ? "我" : conversation.CharacterName;
+            Write(name + "\n" + message.Text + "\n\n");
+        }
+        await transaction.CommitAsync(token);
+        return output.ToArray();
+
+        void Write(string text)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text);
+            if (output.Length + bytes.Length > TavernConversations.TextExportLimit)
+                throw new ArgumentException("TAVERN_CHAT_EXPORT_TOO_LARGE");
+            output.Write(bytes);
+        }
+    }
 
     public async Task<TavernConversationPage> ListAsync(string owner, Guid? character, int offset, int take,
         CancellationToken token)
