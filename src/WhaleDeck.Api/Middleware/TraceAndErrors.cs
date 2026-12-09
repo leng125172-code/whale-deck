@@ -93,6 +93,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_LIBRARY_LAYOUT_INVALID", "Use distinct tag names, valid folder states, and six-digit hexadecimal colors."),
             ArgumentException { Message: "TAVERN_PERSONA_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_PERSONA_INVALID", "Use bounded personas with distinct IDs and valid selections, roles and positions."),
+            ArgumentException { Message: "TAVERN_PERSONA_AVATAR_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_PERSONA_AVATAR_INVALID", "Choose a valid PNG image and current persona version."),
+            ArgumentException { Message: "TAVERN_PERSONA_AVATAR_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_PERSONA_AVATAR_LIMIT", "The persona image exceeds 8 MiB."),
             InvalidOperationException { Message: "TAVERN_PERSONA_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "TAVERN_PERSONA_CHANGED", "Reload the persona settings before changing this identity."),
             KeyNotFoundException { Message: "TAVERN_PERSONA_NOT_FOUND" } =>

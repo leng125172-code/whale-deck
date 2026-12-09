@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
 import TavernPromptSettings from '@/components/TavernPromptSettings.vue'
 import TavernPersonaSettings from '@/components/TavernPersonaSettings.vue'
+import TavernPersonaAvatar from '@/components/TavernPersonaAvatar.vue'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
 import { promptModes } from '@/services/tavernPrompts'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
@@ -31,6 +32,7 @@ const roleId = computed(() => {
   const candidate = route.query.characterId
   return typeof candidate === 'string' && uuid.test(candidate) ? candidate : null
 })
+const personaAvatarIds = ref<string[]>([])
 const personasReady = ref(false)
 const personaSelection = ref<TavernPersonaSelection | null>(null)
 const roleName = ref('')
@@ -103,6 +105,7 @@ function chatLink(id?: string) {
 }
 
 function clearPrivateState() {
+  personaAvatarIds.value = []
   personaSelection.value = null
   personasReady.value = false
   context.value = null
@@ -120,7 +123,8 @@ function clearPrivateState() {
   selected.value = []
 }
 
-function personasSaved(selection: TavernPersonaSelection | null) {
+function personasSaved(selection: TavernPersonaSelection | null, avatars: string[]) {
+  personaAvatarIds.value = avatars
   personaSelection.value = selection
   personasReady.value = true
   context.value = null
@@ -807,6 +811,14 @@ async function removeMessages(ids: string[]) {
               class="tavern-chat__message"
             >
               <div class="tavern-chat__actions">
+                <TavernPersonaAvatar
+                  v-if="message.identity?.id && personaAvatarIds.includes(message.identity.id)"
+                  :id="message.identity.id"
+                  :version="personaSelection?.settingsVersion ?? 0"
+                  :enabled="true"
+                  :name="message.identity.name"
+                  :alt="`发言头像 ${message.identity.name}`"
+                />
                 <strong>{{
                   message.speaker === 'user'
                     ? message.identity?.name || '我'

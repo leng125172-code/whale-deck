@@ -35,7 +35,7 @@ export async function verifyInstalledPersonas({ page, read, lab }) {
   await save()
   await page.getByRole('button', { name: '我的 Persona：实装旅人', exact: true }).waitFor()
   await append('第一种身份保存')
-  const first = record.getByRole('listitem').filter({ hasText: '第一种身份保存' })
+  const first = record.getByRole('listitem').filter({ hasText: '第一种身份保存', has: page.getByRole('checkbox', { name: /选择消息/ }) })
   assert.equal(await first.locator('strong').first().innerText(), '实装旅人')
   await page.getByRole('button', { name: /^我的 Persona/ }).click()
   await select('当前 Persona', '实装记录者')

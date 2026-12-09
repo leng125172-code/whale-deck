@@ -10561,6 +10561,30 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernPersonaAvatarRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("PersonaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("persona_id");
+
+                    b.Property<byte[]>("Image")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("image");
+
+                    b.HasKey("OwnerSubject", "PersonaId");
+
+                    b.ToTable("tavern_persona_avatars", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_persona_avatars_bytes", "octet_length(image) > 0 AND octet_length(image) <= 8388608");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernPersonaSettingsRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11438,6 +11462,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernConversationRecord", null)
                         .WithMany()
                         .HasForeignKey("OwnerSubject", "ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernPersonaAvatarRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernPersonaSettingsRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

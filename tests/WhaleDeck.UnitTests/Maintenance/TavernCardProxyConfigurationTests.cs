@@ -32,6 +32,9 @@ public sealed class TavernCardProxyConfigurationTests
         Assert.Equal(8192, routes[2].MaxRequestBodySize);
         Assert.Equal(TavernCharxCard.MaximumBytes, routes[3].MaxRequestBodySize);
         Assert.Equal(TavernPngCard.MaximumImageBytes, routes[4].MaxRequestBodySize);
+        Assert.Equal(TavernPngCard.MaximumImageBytes, routes[5].MaxRequestBodySize);
+        Assert.Equal("tavern-avatar.png", routes[4].RouteId);
+        Assert.Equal("tavern-persona-avatar.png", routes[5].RouteId);
         var cluster = TavernCardProxyConfiguration.CreateCluster() with
         {
             Destinations = new Dictionary<string, DestinationConfig> { ["owned"] = new() { Address = Assert.Single(upstream.Urls) } }
@@ -45,7 +48,8 @@ public sealed class TavernCardProxyConfigurationTests
         await proxy.StartAsync();
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
         {
-            BaseAddress = new Uri(Assert.Single(proxy.Urls)), Timeout = TimeSpan.FromSeconds(20)
+            BaseAddress = new Uri(Assert.Single(proxy.Urls)),
+            Timeout = TimeSpan.FromSeconds(20)
         };
         const string path = "/api/v1/tavern/characters/aa0a8865-343e-49bd-b01a-72680131bf39/card";
         var bytes = new byte[TavernCharacterCard.MaximumBytes + 1];
@@ -83,6 +87,24 @@ public sealed class TavernCardProxyConfigurationTests
         oversized.Headers.ExpectContinue = true;
         using var oversizedAvatar = await client.SendAsync(oversized);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversizedAvatar.StatusCode);
+        var personaAvatar = avatar.Replace("/characters/", "/personas/", StringComparison.Ordinal);
+        using var personaBody = new ByteArrayContent(bytes);
+        using var personaRequest = new HttpRequestMessage(HttpMethod.Put, personaAvatar) { Content = personaBody };
+        personaRequest.Headers.Host = "panel.invalid:8080";
+        using var personaUploaded = await client.SendAsync(personaRequest);
+        Assert.Equal(HttpStatusCode.OK, personaUploaded.StatusCode);
+        var personaReceived = (await personaUploaded.Content.ReadFromJsonAsync<ReceivedCard>())!;
+        Assert.Equal(bytes.LongLength, personaReceived.Length);
+        Assert.Equal("panel.invalid:8080", personaReceived.Host);
+        using var personaDeleted = await client.DeleteAsync(personaAvatar);
+        Assert.Equal(HttpStatusCode.OK, personaDeleted.StatusCode);
+        using var oversizedPersona = new HttpRequestMessage(HttpMethod.Put, personaAvatar)
+        { Content = new ByteArrayContent(new byte[TavernPngCard.MaximumImageBytes + 1]) };
+        oversizedPersona.Headers.ExpectContinue = true;
+        using var personaRejected = await client.SendAsync(oversizedPersona);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, personaRejected.StatusCode);
+        using var personaExtra = await client.PutAsync(personaAvatar + "/extra", null);
+        Assert.Equal(HttpStatusCode.NotFound, personaExtra.StatusCode);
     }
 
     private static WebApplicationBuilder Builder()

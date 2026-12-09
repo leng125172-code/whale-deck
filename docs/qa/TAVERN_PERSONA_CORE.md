@@ -31,8 +31,16 @@ EF 迁移 `20261209054941_TavernPersonaIdentity` 增加私有配置表和消息 
 
 `deploy/validation/installed_tavern_personas.mjs` 为独立来宾准备真实网页、持久化读回、上下文、显式同步、导出及删除保留检查；脚本语法通过不算已执行。没有模型调用或物理工作站证据。
 
+## 96e0dca5 的安装态失败与定位
+
+准确提交 `96e0dca5f328861c3a07c8a0b2096b8b943b1387` 的完整 CI 通过，独立包校验 732 文件。新 KVM 来宾完成基线离线升级与服务健康，真实 Authentik owner 通过既有角色库、聊天、9 MiB JSONL、候选、上下文、私有提示词与角色覆盖，随后进入 Persona 业务。
+
+Persona 已完成两项保存、切换/改名、刷新、旧名称保留及描述深度/角色检查，但在取消历史同步后的 `installed_tavern_personas.mjs:71` 断言失败。此时检查面板仍打开，脚本按相同正文查找全部 listitem，把上下文项目的 strong 标签也匹配为聊天身份；本地原流程没有同时打开检查面板。请求记录中同步写入为 0；450 个 API 响应样本没有 5xx，六项有界容器诊断均健康，客户端有界异常记录为空。驱动退出 1，来宾正常关机，失败现场保留。
+
+修复验收脚本的定位，要求候选消息同时包含消息选择复选框，并给生产构建回归加入“打开上下文后取消/确认同步”的相同流程。旧包仍不记通过，需新冻结提交再次完整实装；此轮后续 peer、denied 和即时撤权也未执行，不能继承旧版本作为当前提交成功。新的头像代码尚未包含在该失败版本中。
+
 ## 剩余范围
 
-继续头像、聊天/角色绑定与自动选择、临时选择、多连接、Persona 世界书、完整配置备份/恢复、角色转 Persona、作者注和最终模型协议。Quick Persona 仍按[固定源码审计](TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)独立迁移及验收，不能把本批管理入口当作扩展完成。
+头像已补充[独立实现与验证](TAVERN_PERSONA_AVATARS.md)，安装态仍待完成。继续聊天/角色绑定与自动选择、临时选择、多连接、Persona 世界书、完整配置备份/恢复、角色转 Persona、作者注和最终模型协议。Quick Persona 仍按[固定源码审计](TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)独立迁移及验收，不能把本批管理入口当作扩展完成。
 
 行为基线参照[官方 Persona 文档](https://docs.sillytavern.app/usage/core-concepts/personas/)和[逐项账本](../AI_TAVERN_ACCEPTANCE.md)。配置、历史快照和显示名称均由本项目 C#/Vue 实现；不执行上游脚本。

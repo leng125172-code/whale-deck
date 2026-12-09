@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import TavernPersonaAvatar from '@/components/TavernPersonaAvatar.vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
   personaPositions,
+  personaAvatarLimit,
   tavernPersonas,
   type TavernPersonaSettings,
   type TavernPersonaSelection,
@@ -10,7 +12,7 @@ import {
 
 defineProps<{ disabled: boolean; canSync: boolean }>()
 const emit = defineEmits<{
-  saved: [selection: TavernPersonaSelection | null]
+  saved: [selection: TavernPersonaSelection | null, avatars: string[]]
   error: [reason: unknown]
   sync: [selection: TavernPersonaSelection]
 }>()
@@ -19,6 +21,14 @@ const busy = ref(false)
 const settings = ref<TavernPersonaSettings | null>(null)
 const saved = ref<TavernPersonaSettings | null>(null)
 const error = ref('')
+const avatarInput = ref<HTMLInputElement | null>(null)
+const avatarTarget = ref<string | null>(null)
+const dirty = computed(
+  () =>
+    !!settings.value &&
+    !!saved.value &&
+    JSON.stringify(settings.value.draft) !== JSON.stringify(saved.value.draft),
+)
 const scope = new AbortController()
 const selected = computed(() =>
   saved.value?.draft.personas.find(
@@ -73,7 +83,7 @@ function reload() {
     if (signal.aborted) return
     settings.value = clone(result)
     saved.value = result
-    emit('saved', selection.value)
+    emit('saved', selection.value, saved.value?.avatarIds ?? [])
   })
 }
 function save() {
@@ -84,8 +94,40 @@ function save() {
     if (signal.aborted) return
     saved.value = result
     settings.value = clone(result)
-    emit('saved', selection.value)
+    emit('saved', selection.value, saved.value?.avatarIds ?? [])
     open.value = false
+  })
+}
+function chooseAvatar(id: string) {
+  if (dirty.value || !saved.value?.draft.personas.some((item) => item.id === id)) return
+  avatarTarget.value = id
+  avatarInput.value?.click()
+}
+function uploadAvatar(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const id = avatarTarget.value
+  avatarTarget.value = null
+  if (!file || !id) return
+  if (file.size > personaAvatarLimit) {
+    error.value = 'Persona 头像须在 8 MiB 以内。'
+    return
+  }
+  return changeAvatar(
+    id,
+    file.slice(0, file.size, file.type === 'image/apng' ? 'image/apng' : 'image/png'),
+  )
+}
+function changeAvatar(id: string, image: Blob | null) {
+  if (dirty.value || !saved.value) return
+  const version = saved.value.version
+  return run(async (signal) => {
+    const result = await tavernPersonas.updateAvatar(id, version, image, signal)
+    if (signal.aborted) return
+    saved.value = result
+    settings.value = clone(result)
+    emit('saved', selection.value, result.avatarIds ?? [])
   })
 }
 function add() {
@@ -127,6 +169,15 @@ function show() {
   >
     <p>Persona 是你在聊天中的角色，不改变登录账户。切换后，过去的发言仍保留原来的身份。</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <input
+      ref="avatarInput"
+      type="file"
+      accept="image/png,image/apng"
+      hidden
+      aria-label="Persona 头像文件"
+      @change="uploadAvatar"
+    />
+    <p>头像支持 PNG / APNG，最多 8 MiB。请先保存文字与选择，再替换头像。</p>
     <el-form
       v-if="settings"
       :disabled="busy || disabled"
@@ -173,6 +224,26 @@ function show() {
         class="persona-entry"
       >
         <h3>Persona {{ index + 1 }}</h3>
+        <div class="persona-entry__avatar">
+          <TavernPersonaAvatar
+            :id="item.id"
+            :version="saved?.version ?? 0"
+            :enabled="open && !!saved?.avatarIds?.includes(item.id)"
+            :name="item.name"
+            :alt="`Persona 头像 ${index + 1}`"
+          />
+          <el-button
+            :disabled="dirty || !saved?.draft.personas.some((persona) => persona.id === item.id)"
+            @click="chooseAvatar(item.id)"
+            >替换 Persona 头像 {{ index + 1 }}</el-button
+          >
+          <el-button
+            v-if="saved?.avatarIds?.includes(item.id)"
+            :disabled="dirty"
+            @click="changeAvatar(item.id, null)"
+            >移除 Persona 头像 {{ index + 1 }}</el-button
+          >
+        </div>
         <el-form-item label="名称"
           ><el-input v-model="item.name" :aria-label="`Persona 名称 ${index + 1}`" maxlength="120"
         /></el-form-item>
@@ -239,6 +310,13 @@ function show() {
 </template>
 
 <style scoped>
+.persona-entry__avatar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block-end: 1rem;
+}
 .persona-entry {
   margin-block: 1rem;
   padding: 1rem;

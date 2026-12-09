@@ -7,7 +7,7 @@ namespace WhaleDeck.Application.Services;
 public sealed record TavernPersona(Guid Id, string? Name, string? Title, string? Description,
     string? Position, int Depth, string? Role);
 public sealed record TavernPersonaDraft(TavernPersona[]? Personas, Guid? ActiveId, Guid? DefaultId);
-public sealed record TavernPersonaSettings(long Version, TavernPersonaDraft Draft);
+public sealed record TavernPersonaSettings(long Version, TavernPersonaDraft Draft, Guid[]? AvatarIds = null);
 public sealed record SaveTavernPersonas(long ExpectedVersion, TavernPersonaDraft? Draft);
 public sealed record TavernPersonaIdentity(Guid? Id, string Name, long SettingsVersion = 0);
 public sealed record TavernPersonaSelection(Guid? Id, long SettingsVersion);
@@ -16,6 +16,9 @@ public sealed record SyncTavernPersona(long ExpectedVersion, TavernPersonaSelect
 public interface ITavernPersonaRepository
 {
     Task<TavernPersonaSettings> ReadAsync(string owner, CancellationToken token);
+    Task<byte[]?> ReadAvatarAsync(string owner, Guid id, CancellationToken token);
+    Task<TavernPersonaSettings> SaveAvatarAsync(TerminalActor actor, Guid id, long version, byte[]? image,
+        DateTimeOffset now, CancellationToken token);
     Task<TavernPersonaSettings> SaveAsync(TerminalActor actor, SaveTavernPersonas command,
         DateTimeOffset now, CancellationToken token);
 }
@@ -24,6 +27,44 @@ public sealed class TavernPersonas(TavernCharacters access, ITavernPersonaReposi
 {
     public const int MaximumBytes = 256 * 1024;
     public static TavernPersonaSettings Empty => new(0, new([], null, null));
+
+    public async Task<byte[]?> ReadAvatarAsync(TerminalActor actor, Guid id, bool still, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        var image = await repository.ReadAvatarAsync(actor.Subject, id, token);
+        await access.RequireAccessAsync(actor, token);
+        return image is not null && still ? TavernPngCard.StillImage(image) : image;
+    }
+
+    public async Task<TavernPersonaSettings> SaveAvatarAsync(TerminalActor actor, Guid id, long version,
+        Stream? input, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || version < 1) throw new ArgumentException("TAVERN_PERSONA_AVATAR_INVALID");
+        var current = await repository.ReadAsync(actor.Subject, token);
+        if (!current.Draft.Personas!.Any(item => item.Id == id)) throw new KeyNotFoundException("TAVERN_PERSONA_NOT_FOUND");
+        if (current.Version != version) throw new InvalidOperationException("TAVERN_PERSONA_CHANGED");
+        byte[]? image = null;
+        if (input is not null)
+        {
+            using var output = new MemoryStream();
+            var buffer = new byte[16384];
+            int count;
+            while ((count = await input.ReadAsync(buffer, token)) != 0)
+            {
+                if (output.Length + count > TavernPngCard.MaximumImageBytes)
+                    throw new ArgumentException("TAVERN_PERSONA_AVATAR_LIMIT");
+                output.Write(buffer, 0, count);
+            }
+            try { image = TavernPngCard.ReadImage(output.ToArray(), token); }
+            catch (ArgumentException error) when (error.Message == "TAVERN_CHARACTER_PNG_INVALID")
+            { throw new ArgumentException("TAVERN_PERSONA_AVATAR_INVALID", error); }
+        }
+        await access.RequireAccessAsync(actor, token);
+        var result = await repository.SaveAvatarAsync(actor, id, version, image, time.GetUtcNow(), token);
+        await access.RequireAccessAsync(actor, token);
+        return result;
+    }
 
     public async Task<TavernPersonaSettings> ReadAsync(TerminalActor actor, CancellationToken token)
     {

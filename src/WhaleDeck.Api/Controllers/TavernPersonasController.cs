@@ -16,4 +16,19 @@ public sealed class TavernPersonasController(TavernPersonas personas, TerminalCo
     [HttpPut, Consumes("application/json")]
     public async Task<TavernPersonaSettings> Save(SaveTavernPersonas command, CancellationToken token) =>
         await personas.SaveAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
+
+    [HttpGet("{id:guid}/avatar.png")]
+    public async Task<IActionResult> ReadAvatar(Guid id, [FromQuery] bool still, CancellationToken token)
+    {
+        var image = await personas.ReadAvatarAsync((await identity.ReadAsync(HttpContext)).Actor, id, still, token);
+        return image is null ? NoContent() : File(image, "image/png");
+    }
+
+    [HttpPut("{id:guid}/avatar.png"), Consumes("image/png", "image/apng"), RequestSizeLimit(TavernPngCard.MaximumImageBytes)]
+    public async Task<TavernPersonaSettings> UploadAvatar(Guid id, [FromQuery] long expectedVersion, CancellationToken token) =>
+        await personas.SaveAvatarAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, Request.Body, token);
+
+    [HttpDelete("{id:guid}/avatar.png")]
+    public async Task<TavernPersonaSettings> RemoveAvatar(Guid id, [FromQuery] long expectedVersion, CancellationToken token) =>
+        await personas.SaveAvatarAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, null, token);
 }

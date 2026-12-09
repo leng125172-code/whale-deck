@@ -21,6 +21,7 @@ async function fixture(page: Page, allowed: boolean) {
   >()
   const now = new Date().toISOString()
   const candidates = new Map<string, string[]>()
+  const personaImages = new Map<string, Buffer>()
   let chatRequests = 0
   let personas: TavernPersonaSettings = {
     version: 0,
@@ -49,6 +50,32 @@ async function fixture(page: Page, allowed: boolean) {
         version: 1,
         updatedAtUtc: now,
       })
+    const imageMatch = /^tavern\/personas\/([a-f0-9-]{36})\/avatar\.png$/.exec(path)
+    if (imageMatch) {
+      if (!allowed) return respond({}, 403)
+      const id = imageMatch[1]!
+      if (!personas.draft.personas.some((item) => item.id === id)) return respond({}, 404)
+      if (method === 'GET') {
+        const image = personaImages.get(id)
+        return image
+          ? route.fulfill({
+              body: image,
+              contentType: 'image/png',
+              headers: { 'Cache-Control': 'no-store' },
+            })
+          : route.fulfill({ status: 204 })
+      }
+      if (Number(new URL(request.url()).searchParams.get('expectedVersion')) !== personas.version)
+        return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
+      if (method === 'PUT') personaImages.set(id, request.postDataBuffer()!)
+      else personaImages.delete(id)
+      personas = {
+        ...personas,
+        version: personas.version + 1,
+        avatarIds: [...personaImages.keys()],
+      }
+      return respond(personas)
+    }
     if (path === 'tavern/personas') {
       if (!allowed) return respond({}, 403)
       if (method === 'PUT') {
@@ -58,7 +85,13 @@ async function fixture(page: Page, allowed: boolean) {
         }
         if (command.expectedVersion !== personas.version)
           return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
-        personas = { version: personas.version + 1, draft: command.draft }
+        for (const id of personaImages.keys())
+          if (!command.draft.personas.some((item) => item.id === id)) personaImages.delete(id)
+        personas = {
+          version: personas.version + 1,
+          draft: command.draft,
+          avatarIds: [...personaImages.keys()],
+        }
       }
       return respond(personas)
     }
@@ -875,7 +908,9 @@ test('keeps past persona names and requires explicit history synchronization', a
   const record = page.getByRole('region', { name: '聊天记录' })
   await record.getByLabel('发言', { exact: true }).fill('第一种身份的记录')
   await record.getByRole('button', { name: '保存发言', exact: true }).click()
-  const original = record.getByRole('listitem').filter({ hasText: '第一种身份的记录' })
+  const original = record
+    .getByRole('listitem')
+    .filter({ hasText: '第一种身份的记录', has: page.getByRole('checkbox', { name: /选择消息/ }) })
   await expect(original.locator('strong').first()).toHaveText('旅人')
   await page.getByRole('button', { name: /^我的 Persona/ }).click()
   const currentPersona = panel.getByRole('combobox', { name: '当前 Persona', exact: true })
@@ -895,6 +930,8 @@ test('keeps past persona names and requires explicit history synchronization', a
   ).toHaveText('记录者')
   await page.reload()
   await expect(original.locator('strong').first()).toHaveText('旅人')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(record.getByRole('region', { name: '基础上下文检查', exact: true })).toBeVisible()
   await page.getByRole('button', { name: /^我的 Persona/ }).click()
   await panel.getByRole('button', { name: '将历史发言归属到已保存 Persona', exact: true }).click()
   const confirm = page.getByRole('dialog', { name: '同步历史身份', exact: true })
@@ -908,4 +945,67 @@ test('keeps past persona names and requires explicit history synchronization', a
   await expect(
     record.getByRole('listitem').filter({ hasText: '欢迎回来' }).locator('strong').first(),
   ).toHaveText(characterName)
+})
+
+test('private persona images preserve drafts and render saved message identities', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('带头像的聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('戴帽的旅人')
+  await expect(
+    panel.getByRole('button', { name: '替换 Persona 头像 1', exact: true }),
+  ).toBeDisabled()
+  await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await panel.getByLabel('Persona 描述 1', { exact: true }).fill('待保存的描述')
+  const upload = panel.getByRole('button', { name: '替换 Persona 头像 1', exact: true })
+  await expect(upload).toBeDisabled()
+  await panel.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await expect(panel.getByLabel('Persona 描述 1', { exact: true })).toHaveValue('待保存的描述')
+  await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const choosing = page.waitForEvent('filechooser')
+  await upload.click()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQsUn5DwAC0AG0vqck9wAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await (await choosing).setFiles({ name: 'persona.png', mimeType: 'image/png', buffer: png })
+  const image = panel.getByRole('img', { name: 'Persona 头像 1', exact: true })
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  expect(await image.getAttribute('src')).toContain('still=true')
+  await expect(panel.getByLabel('Persona 描述 1', { exact: true })).toHaveValue('待保存的描述')
+  await panel.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  await record.getByLabel('发言', { exact: true }).fill('头像与名字都已保存')
+  await record.getByRole('button', { name: '保存发言', exact: true }).click()
+  await expect(
+    record.getByRole('img', { name: '发言头像 戴帽的旅人', exact: true }),
+  ).toHaveJSProperty('naturalWidth', 1)
+  await page.reload()
+  await expect(
+    record.getByRole('img', { name: '发言头像 戴帽的旅人', exact: true }),
+  ).toHaveJSProperty('naturalWidth', 1)
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await panel.getByRole('button', { name: '移除 Persona 头像 1', exact: true }).click()
+  await expect(image).toHaveCount(0)
+  await expect(panel.getByLabel('Persona 描述 1', { exact: true })).toHaveValue('待保存的描述')
+  await panel.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  await expect(record.getByRole('img', { name: '发言头像 戴帽的旅人', exact: true })).toHaveCount(0)
+  await expect(
+    record
+      .getByRole('listitem')
+      .filter({ hasText: '头像与名字都已保存' })
+      .locator('strong')
+      .first(),
+  ).toHaveText('戴帽的旅人')
 })

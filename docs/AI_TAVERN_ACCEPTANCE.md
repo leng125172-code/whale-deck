@@ -61,12 +61,12 @@
 | ST-CHAR-13 | 角色转换为用户 Persona。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-14 | 角色关联图库与媒体资源【随包 Gallery】。 | DEV-AI-002 + DEV-AI-004 / C-CHAR | 待实现；无验收 |
 | ST-PER-01 | 多 Persona 创建、切换、编辑与删除。 | DEV-AI-002 / C-PER | 已接通账号私有的多项创建/编辑/移除、当前选择和版本保存，历史快照不随移除丢失。原生 HTTP/PostgreSQL 及窄屏浏览器已验证基础流程，完整绑定切换、头像与安装态待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
-| ST-PER-02 | 各自的名称、头像、描述与管理标题。 | DEV-AI-002 / C-PER | 名称、描述和独立管理标题已持久化，管理标题不注入基础上下文。头像及完整安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
+| ST-PER-02 | 各自的名称、头像、描述与管理标题。 | DEV-AI-002 / C-PER | 名称、描述和独立管理标题已持久化，管理标题不注入基础上下文。私有 PNG/APNG 头像已接通，原生验证账号隔离/同 UUID、规范化、并发和删除，窄屏验证上传/刷新/聊天显示；准确包与完整安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)及[头像记录](qa/TAVERN_PERSONA_AVATARS.md)。 |
 | ST-PER-03 | 指定描述注入位置、深度及消息角色。 | DEV-AI-002 / C-PER | 已接通设定区、历史深度及消息角色、禁用位置的一致快照组合；作者注不存在时不注入其顶部/底部描述。作者注本体、宏、最终模型协议和安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
 | ST-PER-04 | 默认 Persona。 | DEV-AI-002 / C-PER | 已持久化默认项并支持当前项为空时回退。聊天/角色锁及进入聊天的默认自动选择规则尚未接通，不能签收此项。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
 | ST-PER-05 | 绑定当前聊天或指定角色。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-PER-06 | Persona 专属世界书。 | DEV-AI-002 / C-PER | 待实现；无验收 |
-| ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 已将当时名称/Persona/配置版本保存为用户消息快照，复制及分支保留，支持版本化显式同步且不改角色消息。原生 HTTP/PostgreSQL 与生产构建窄屏流程已通过；头像、绑定及真实安装态矩阵待补齐。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
+| ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 已将当时名称/Persona/配置版本保存为用户消息快照，复制及分支保留，支持版本化显式同步且不改角色消息。原生 HTTP/PostgreSQL 与生产构建窄屏流程已通过；私有头像已接通当前 Persona 显示，绑定及真实安装态矩阵待补齐。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
 | ST-PER-08 | Persona 配置备份与恢复；图片和聊天绑定并非全部包含在该配置备份中。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-CHAT-01 | 发送文本与接收回复。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-02 | 流式显示、停止生成【外部：后端支持】。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
