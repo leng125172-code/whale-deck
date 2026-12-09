@@ -17,6 +17,11 @@ public sealed partial class PlatformDbContext
                 table.HasCheckConstraint("ck_tavern_conversations_version", "version > 0");
                 table.HasCheckConstraint("ck_tavern_conversations_title",
                     "(deleted AND title = '' AND character_name = '') OR (NOT deleted AND title <> '')");
+                table.HasCheckConstraint("ck_tavern_conversations_origin",
+                    "(parent_id IS NULL AND parent_message_id IS NULL AND parent_version IS NULL AND branch_kind IS NULL) OR " +
+                    "(parent_id IS NOT NULL AND parent_id <> id AND parent_message_id IS NOT NULL AND " +
+                    "parent_version IS NOT NULL AND parent_version > 0 AND branch_kind IS NOT NULL " +
+                    "AND branch_kind IN ('branch', 'checkpoint'))");
             });
             entity.HasKey(row => new { row.OwnerSubject, row.Id });
             entity.HasIndex(row => new { row.OwnerSubject, row.Deleted, row.UpdatedAtUtc, row.Id });
@@ -24,8 +29,11 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.OwnerSubject).HasMaxLength(256);
             entity.Property(row => row.Title).HasMaxLength(Application.Services.TavernConversations.TitleLimit);
             entity.Property(row => row.CharacterName).HasMaxLength(120);
+            entity.Property(row => row.BranchKind).HasMaxLength(10);
             entity.Property(row => row.Version).IsConcurrencyToken();
             entity.HasOne<TavernCharacterRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.CharacterId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<TavernConversationRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.ParentId })
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -53,6 +61,10 @@ internal sealed class TavernConversationRecord
     public required string OwnerSubject { get; init; }
     public Guid Id { get; init; }
     public Guid CharacterId { get; init; }
+    public Guid? ParentId { get; init; }
+    public Guid? ParentMessageId { get; init; }
+    public long? ParentVersion { get; init; }
+    public string? BranchKind { get; init; }
     public required string CharacterName { get; set; }
     public required string Title { get; set; }
     public long Version { get; set; } = 1;
@@ -61,7 +73,10 @@ internal sealed class TavernConversationRecord
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public DateTimeOffset LastActivityAtUtc { get; set; }
 
-    internal TavernConversation View() => new(Id, CharacterId, CharacterName, Title, Version, CreatedAtUtc, UpdatedAtUtc);
+    internal TavernConversationOrigin? Origin() => ParentId is { } parent && ParentMessageId is { } message && BranchKind is { } kind
+        ? new(parent, message, kind) : null;
+
+    internal TavernConversation View() => new(Id, CharacterId, CharacterName, Title, Version, CreatedAtUtc, UpdatedAtUtc, Origin());
 }
 
 internal sealed class TavernMessageRecord

@@ -32,9 +32,12 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted);
         if (before is { } cutoff) rows = rows.Where(row => row.Position < cutoff);
         var page = await rows.OrderByDescending(row => row.Position).Take(MessagePageSize + 1).ToArrayAsync(token);
+        bool? parentAvailable = conversation.ParentId is { } parent
+            ? await Conversations(owner).AnyAsync(row => row.Id == parent, token)
+            : null;
         await transaction.CommitAsync(token);
         var messages = page.Take(MessagePageSize).Reverse().Select(row => row.View()).ToArray();
-        return new(conversation.View(), messages, page.Length > MessagePageSize ? messages[0].Position : null);
+        return new(conversation.View(), messages, page.Length > MessagePageSize ? messages[0].Position : null, parentAvailable);
     }
 
     public async Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, Guid character, string title,
@@ -44,7 +47,8 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
             .SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject && row.Id == id, token);
         if (existing is not null)
         {
-            if (!existing.Deleted && existing.CharacterId == character && existing.Title == title) return existing.View();
+            if (!existing.Deleted && existing.ParentId is null && existing.CharacterId == character && existing.Title == title)
+                return existing.View();
             throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
         }
 
@@ -68,6 +72,51 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
         await SaveAsync(token);
         await transaction.CommitAsync(token);
         return conversation.View();
+    }
+
+    public async Task<TavernConversation> CreateBranchAsync(TerminalActor actor, Guid id, TavernConversationOrigin origin,
+        long expectedVersion, string title, DateTimeOffset now, CancellationToken token)
+    {
+        var existing = await db.TavernConversations.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject && row.Id == id, token);
+        if (existing is not null)
+        {
+            if (!existing.Deleted && existing.Origin() == origin && existing.ParentVersion == expectedVersion && existing.Title == title)
+                return existing.View();
+            throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        // Keep the verified transcript stable against versioned writes until the new archive commits.
+        var parents = await db.TavernConversations.FromSqlInterpolated($"""
+            SELECT *
+            FROM tavern_conversations
+            WHERE owner_subject = {actor.Subject} AND id = {origin.ParentId} AND NOT deleted
+            FOR SHARE
+            """).AsNoTracking().ToArrayAsync(token);
+        var parent = parents.SingleOrDefault() ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
+        CheckVersion(parent, expectedVersion);
+        var cutoff = await FindMessageAsync(actor.Subject, parent.Id, origin.MessageId, token);
+        var branch = new TavernConversationRecord
+        {
+            OwnerSubject = actor.Subject, Id = id, CharacterId = parent.CharacterId, CharacterName = parent.CharacterName,
+            ParentId = parent.Id, ParentMessageId = cutoff.Id, ParentVersion = expectedVersion, BranchKind = origin.Kind,
+            Title = title, CreatedAtUtc = now, UpdatedAtUtc = now, LastActivityAtUtc = now
+        };
+        db.TavernConversations.Add(branch);
+        Audit(actor, id, $"create-{origin.Kind}", now);
+        await SaveAsync(token);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO tavern_messages
+                (owner_subject, conversation_id, id, position, speaker, text, excluded, deleted, created_at_utc, updated_at_utc)
+            SELECT owner_subject, {id}, gen_random_uuid(), row_number() OVER (ORDER BY position, id),
+                speaker, text, excluded, false, created_at_utc, updated_at_utc
+            FROM tavern_messages
+            WHERE owner_subject = {actor.Subject} AND conversation_id = {parent.Id}
+                AND NOT deleted AND position <= {cutoff.Position}
+            """, token);
+        await transaction.CommitAsync(token);
+        return branch.View();
     }
 
     public async Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, long version, string title,
@@ -105,7 +154,8 @@ public sealed class TavernConversationRepository(PlatformDbContext db) : ITavern
             throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
         }
         CheckVersion(conversation, version);
-        db.TavernMessages.Add(NewMessage(conversation, message, checked(conversation.Version + 1), "user", text, now));
+        var lastPosition = await Messages(actor.Subject, id).MaxAsync(row => (long?)row.Position, token) ?? 0;
+        db.TavernMessages.Add(NewMessage(conversation, message, checked(lastPosition + 1), "user", text, now));
         conversation.LastActivityAtUtc = now;
         return await CommitChangeAsync(actor, conversation, "append", now, token);
     }

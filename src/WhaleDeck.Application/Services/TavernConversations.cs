@@ -1,14 +1,19 @@
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Services;
 
 public sealed record TavernConversation(Guid Id, Guid CharacterId, string CharacterName, string Title, long Version,
-    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernConversationOrigin? Origin = null);
+public sealed record TavernConversationOrigin(Guid ParentId, Guid MessageId, string Kind);
 public sealed record TavernConversationPage(TavernConversation[] Items, int? NextOffset);
 public sealed record TavernChatMessage(Guid Id, long Position, string Speaker, string Text, bool Excluded,
     DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
-public sealed record TavernConversationDetail(TavernConversation Conversation, TavernChatMessage[] Messages, long? Before);
+public sealed record TavernConversationDetail(TavernConversation Conversation, TavernChatMessage[] Messages, long? Before,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ParentAvailable = null);
 public sealed record CreateTavernConversation(Guid CharacterId, string? Title);
+public sealed record CreateTavernBranch(long ExpectedVersion, Guid MessageId, string? Title, string? Kind);
 public sealed record RenameTavernConversation(long ExpectedVersion, string? Title);
 public sealed record AppendTavernMessage(Guid Id, long ExpectedVersion, string? Text);
 public sealed record EditTavernMessage(long ExpectedVersion, string? Text, bool Excluded);
@@ -22,6 +27,8 @@ public interface ITavernConversationRepository
     Task<TavernConversationDetail?> ReadAsync(string owner, Guid id, long? before, long? version, CancellationToken token);
     Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, Guid character, string title,
         DateTimeOffset now, CancellationToken token);
+    Task<TavernConversation> CreateBranchAsync(TerminalActor actor, Guid id, TavernConversationOrigin origin,
+        long expectedVersion, string title, DateTimeOffset now, CancellationToken token);
     Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, long version, string title,
         DateTimeOffset now, CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, CancellationToken token);
@@ -67,6 +74,18 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         if (id == Guid.Empty || command.CharacterId == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
         return await repository.CreateAsync(actor, id, command.CharacterId, Title(command.Title), Now(), token);
+    }
+
+    public async Task<TavernConversation> CreateBranchAsync(TerminalActor actor, Guid parent, Guid id,
+        CreateTavernBranch command, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        if (parent == Guid.Empty || id == Guid.Empty || id == parent || command.MessageId == Guid.Empty ||
+            command.Kind is not ("branch" or "checkpoint"))
+            throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await repository.CreateBranchAsync(actor, id, new(parent, command.MessageId, command.Kind),
+            command.ExpectedVersion, Title(command.Title), Now(), token);
     }
 
     public async Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, RenameTavernConversation command,

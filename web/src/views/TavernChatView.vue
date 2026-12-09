@@ -8,6 +8,7 @@ import { authSession } from '@/services/authSession'
 import { tavernCharacterPath, tavernCharacters } from '@/services/tavernCharacters'
 import { tavernConversations, tavernMessageLimit } from '@/services/tavernConversations'
 import type {
+  TavernBranchKind,
   TavernChatMessage,
   TavernConversation,
   TavernConversationDetail,
@@ -34,6 +35,14 @@ const error = ref('')
 const notice = ref('')
 const newTitle = ref('')
 const rename = ref<string | null>(null)
+const branchDraft = ref<{
+  messageId: string
+  version: number
+  title: string
+  kind: TavernBranchKind
+  request?: { id: string; title: string }
+} | null>(null)
+const createdCheckpoint = ref<TavernConversation | null>(null)
 const draft = ref('')
 const editor = ref<{ id: string; text: string } | null>(null)
 const selected = ref<string[]>([])
@@ -58,6 +67,8 @@ function clearPrivateState() {
   nextOffset.value = null
   editor.value = null
   rename.value = null
+  branchDraft.value = null
+  createdCheckpoint.value = null
   selected.value = []
 }
 
@@ -220,6 +231,48 @@ function changeTitle() {
   })
 }
 
+function startBranch(message: TavernChatMessage, kind: TavernBranchKind) {
+  const chat = archive.value
+  if (!chat) return
+  const suffix = kind === 'checkpoint' ? ' · 检查点' : ' · 分支'
+  branchDraft.value = {
+    messageId: message.id,
+    version: chat.version,
+    kind,
+    title: chat.title.slice(0, 120 - suffix.length) + suffix,
+  }
+}
+
+function createBranch() {
+  const chat = archive.value
+  const pending = branchDraft.value
+  const title = pending?.title.trim()
+  if (!chat || !pending || !title) return
+  if (pending.request?.title !== title) pending.request = { id: createIdempotencyKey(), title }
+  const id = pending.request.id
+  return run(async (signal) => {
+    const saved = await tavernConversations.branch(
+      chat.id,
+      id,
+      {
+        expectedVersion: pending.version,
+        messageId: pending.messageId,
+        title,
+        kind: pending.kind,
+      },
+      signal,
+    )
+    if (signal.aborted) return
+    branchDraft.value = null
+    if (pending.kind === 'branch') {
+      await router.push(chatLink(saved.id))
+      return
+    }
+    createdCheckpoint.value = saved
+    await loadList(signal)
+  })
+}
+
 async function confirmAction(message: string) {
   const { signal } = scope
   try {
@@ -236,7 +289,7 @@ async function confirmAction(message: string) {
 
 async function deleteArchive() {
   const chat = archive.value
-  if (!chat || !(await confirmAction('删除此聊天及其全部消息？'))) return
+  if (!chat || !(await confirmAction('删除此聊天及其全部消息？已从它创建的档案会保留。'))) return
   return run(async (signal) => {
     await tavernConversations.delete(chat, signal)
     if (!signal.aborted) {
@@ -353,7 +406,13 @@ async function removeMessages(ids: string[]) {
                 :to="chatLink(chat.id)"
                 :aria-current="archive?.id === chat.id ? 'page' : undefined"
               >
-                {{ chat.title }} <small>{{ chat.characterName }}</small>
+                {{ chat.title }}
+                <small>
+                  {{ chat.characterName }}
+                  <template v-if="chat.origin">
+                    · {{ chat.origin.kind === 'checkpoint' ? '检查点' : '分支' }}</template
+                  >
+                </small>
               </router-link>
             </li>
           </ul>
@@ -369,12 +428,31 @@ async function removeMessages(ids: string[]) {
           <div class="tavern-chat__actions">
             <h2>{{ archive.title }}</h2>
             <small>{{ archive.characterName }}</small>
+            <el-tag v-if="archive.origin" type="info">{{
+              archive.origin.kind === 'checkpoint' ? '检查点' : '分支'
+            }}</el-tag>
+            <template v-if="archive.origin">
+              <el-button
+                v-if="detail.parentAvailable"
+                tag="router-link"
+                :to="chatLink(archive.origin.parentId)"
+              >
+                返回父聊天
+              </el-button>
+              <small v-else>父聊天已删除</small>
+            </template>
             <el-button :disabled="busy" @click="rename = archive.title">重命名</el-button>
             <el-button :disabled="busy" @click="() => run(refresh)">重新载入</el-button>
             <el-button :disabled="busy" type="danger" text @click="deleteArchive"
               >删除聊天</el-button
             >
           </div>
+          <p v-if="createdCheckpoint" role="status">
+            检查点已保存。
+            <router-link :to="chatLink(createdCheckpoint.id)">{{
+              createdCheckpoint.title
+            }}</router-link>
+          </p>
           <el-form v-if="rename !== null" :disabled="busy" @submit.prevent="changeTitle">
             <el-input v-model="rename" aria-label="聊天标题" maxlength="120" />
             <el-button native-type="submit" :disabled="!rename.trim()">保存标题</el-button>
@@ -445,6 +523,15 @@ async function removeMessages(ids: string[]) {
                   <el-button size="small" :disabled="busy" @click="copyMessage(message)"
                     >复制</el-button
                   >
+                  <el-button size="small" :disabled="busy" @click="startBranch(message, 'branch')"
+                    >从此分支</el-button
+                  >
+                  <el-button
+                    size="small"
+                    :disabled="busy"
+                    @click="startBranch(message, 'checkpoint')"
+                    >保存检查点</el-button
+                  >
                   <el-button
                     size="small"
                     :disabled="busy || (!index && detail.before === null)"
@@ -474,6 +561,26 @@ async function removeMessages(ids: string[]) {
                   >
                 </div>
               </template>
+              <el-form
+                v-if="branchDraft?.messageId === message.id"
+                label-position="top"
+                :disabled="busy"
+                @submit.prevent="createBranch"
+              >
+                <el-form-item
+                  :label="branchDraft.kind === 'checkpoint' ? '检查点名称' : '分支名称'"
+                >
+                  <el-input v-model="branchDraft.title" aria-label="新档案名称" maxlength="120" />
+                </el-form-item>
+                <el-button
+                  type="primary"
+                  native-type="submit"
+                  :disabled="!branchDraft.title.trim()"
+                >
+                  {{ branchDraft.kind === 'checkpoint' ? '创建检查点' : '创建并打开分支' }}
+                </el-button>
+                <el-button @click="branchDraft = null">取消</el-button>
+              </el-form>
             </li>
           </ol>
           <el-form

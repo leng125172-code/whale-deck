@@ -10378,6 +10378,11 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BranchKind")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("branch_kind");
+
                     b.Property<Guid>("CharacterId")
                         .HasColumnType("uuid")
                         .HasColumnName("character_id");
@@ -10400,6 +10405,18 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at_utc");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<Guid?>("ParentMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_message_id");
+
+                    b.Property<long?>("ParentVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("parent_version");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -10417,12 +10434,16 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.HasKey("OwnerSubject", "Id");
 
+                    b.HasIndex("OwnerSubject", "ParentId");
+
                     b.HasIndex("OwnerSubject", "CharacterId", "Deleted", "LastActivityAtUtc");
 
                     b.HasIndex("OwnerSubject", "Deleted", "UpdatedAtUtc", "Id");
 
                     b.ToTable("tavern_conversations", null, t =>
                         {
+                            t.HasCheckConstraint("ck_tavern_conversations_origin", "(parent_id IS NULL AND parent_message_id IS NULL AND parent_version IS NULL AND branch_kind IS NULL) OR (parent_id IS NOT NULL AND parent_id <> id AND parent_message_id IS NOT NULL AND parent_version IS NOT NULL AND parent_version > 0 AND branch_kind IS NOT NULL AND branch_kind IN ('branch', 'checkpoint'))");
+
                             t.HasCheckConstraint("ck_tavern_conversations_title", "(deleted AND title = '' AND character_name = '') OR (NOT deleted AND title <> '')");
 
                             t.HasCheckConstraint("ck_tavern_conversations_version", "version > 0");
@@ -11338,6 +11359,11 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OwnerSubject", "CharacterId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernConversationRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernMessageRecord", b =>

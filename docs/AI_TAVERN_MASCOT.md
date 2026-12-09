@@ -104,7 +104,9 @@ Valkey只存可重建快照、去重/租约/限流/连接心跳，锁丢失不�
 
 角色列表和编辑器位于 `/ai/characters`，早期入口 `/tavern/characters` 跳转至该页面。配置项 `WHALEDECK_TAVERN_USE_GROUP_IDS` 接受以逗号分隔的 Authentik 组 UUID，空值时酒馆不开放。请求经现有 BFF 会话、实时身份和组授权检查，按照本人身份查找角色。创建和复制使用客户端固定 UUID，修改、复制及删除核对版本。删除清除正文，保留编号墓碑以拒绝迟到的创建。操作审计仅记录资源标识等操作事实。
 
-酒馆聊天位于 `/ai/chat/:conversationId?`，角色编辑器可打开该角色的聊天档案。档案和消息均按 Authentik Subject 隔离，数据库以同时包含所有者与编号的外键核对归属。角色开场白在新建档案时保存为首条角色消息。用户可重开或改名单角色档案，保存发言，对消息编辑、复制、移动、删除和排除出上下文。档案删除会清除标题和消息，保留编号以拒绝迟到的重试。聊天写入核对档案版本，读取较早消息时也核对原版本。审计记录操作者、操作和档案编号。聊天页现在保存历史及排除标记，实际生成、群组和分支后续接入。[上游聊天操作](https://docs.sillytavern.app/usage/chatting/) · [上游聊天档案](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/)
+酒馆聊天位于 `/ai/chat/:conversationId?`，角色编辑器可打开该角色的聊天档案。档案和消息均按 Authentik Subject 隔离，数据库以同时包含所有者与编号的外键核对归属。角色开场白在新建档案时保存为首条角色消息。用户可重开或改名单角色档案，保存发言，对消息编辑、复制、移动、删除和排除出上下文。档案删除会清除标题和消息，保留编号以拒绝迟到的重试。聊天写入核对档案版本，读取较早消息时也核对原版本。审计记录操作者、操作和档案编号。聊天页现在保存历史及排除标记，实际生成和群组后续接入。[上游聊天操作](https://docs.sillytavern.app/usage/chatting/)
+
+在单角色聊天中从指定消息创建分支，会复制截至该消息的已保存历史并打开新档案。命名检查点使用同一复制规则，保存后仍留在父聊天。分支和检查点的父档案编号绑定同一账号，父聊天改名后仍可返回。派生档案拥有独立消息编号及排序，保留内容、时间和排除标记。删除父聊天后，派生档案仍可打开，页面显示父聊天已删除。创建操作会核对源版本，整个复制在同一事务内提交。[上游分支与检查点](https://docs.sillytavern.app/usage/core-concepts/chatfilemanagement/#checkpoints)
 
 JSON 角色卡支持 V1、V2 和 V3.0 导入。V1 和自建角色导出为 V2，V3.0 保留版本。角色编辑字段存入现有列，原卡其余字段单独保留，供复制和导出恢复。JSON 文件上限为 2 MiB，保留的卡片元数据上限为 512 KiB。替换需要确认并核对原角色版本，删除同时清除卡片元数据。配置项 `WHALEDECK_TAVERN_TRANSFER_GROUP_IDS` 授权导入和导出，调用者同时需要酒馆使用权限。保留的元数据在当前阶段用于往返传输，后续生成和世界书流程再按各自条目接入。[角色卡 V1 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md) · [角色卡 V2 规范](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) · [角色卡 V3 规范](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md)
 

@@ -3,6 +3,8 @@ import { apiRequest } from '@/services/apiClient'
 export const tavernChatPath = '/ai/chat'
 export const tavernMessageLimit = 16000
 
+export type TavernBranchKind = 'branch' | 'checkpoint'
+
 export interface TavernConversation {
   id: string
   characterId: string
@@ -11,6 +13,7 @@ export interface TavernConversation {
   version: number
   createdAtUtc: string
   updatedAtUtc: string
+  origin?: { parentId: string; messageId: string; kind: TavernBranchKind }
 }
 
 export interface TavernChatMessage {
@@ -27,6 +30,7 @@ export interface TavernConversationDetail {
   conversation: TavernConversation
   messages: TavernChatMessage[]
   before: number | null
+  parentAvailable?: boolean
 }
 
 const endpoint = 'ai/conversations'
@@ -53,6 +57,19 @@ export const tavernConversations = {
   },
   create(id: string, characterId: string, title: string, signal: AbortSignal) {
     return write(endpoint + '/' + id, 'PUT', { characterId, title }, signal)
+  },
+  branch(
+    parent: string,
+    id: string,
+    request: {
+      expectedVersion: number
+      messageId: string
+      title: string
+      kind: TavernBranchKind
+    },
+    signal: AbortSignal,
+  ) {
+    return write(endpoint + '/' + parent + '/branches/' + id, 'PUT', request, signal)
   },
   rename(chat: TavernConversation, title: string, signal: AbortSignal) {
     return write(

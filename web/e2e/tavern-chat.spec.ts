@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { TavernChatMessage, TavernConversation } from '../src/services/tavernConversations'
+import type {
+  TavernBranchKind,
+  TavernChatMessage,
+  TavernConversation,
+} from '../src/services/tavernConversations'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 const characterId = '43b65c9a-c701-477a-ad69-282cf3656134'
@@ -69,7 +73,14 @@ async function fixture(page: Page, allowed: boolean) {
     }
     const row = rows.get(id)
     if (!row) return respond({}, 404)
-    if (method === 'GET') return respond({ ...row, before: null })
+    if (method === 'GET')
+      return respond({
+        ...row,
+        before: null,
+        parentAvailable: row.conversation.origin
+          ? rows.has(row.conversation.origin.parentId)
+          : undefined,
+      })
     if (method === 'DELETE') {
       rows.delete(id)
       return route.fulfill({ status: 204 })
@@ -81,18 +92,38 @@ async function fixture(page: Page, allowed: boolean) {
       ids: string[]
       excluded: boolean
       title: string
+      kind: TavernBranchKind
+      messageId: string
     }
     if (
       request.headers()['x-xsrf-token'] !== 'local-browser' ||
       payload.expectedVersion !== row.conversation.version
     )
       return respond({}, 409)
+    if (section === 'branches' && message && method === 'PUT') {
+      const cutoff = row.messages.findIndex((item) => item.id === payload.messageId)
+      if (cutoff < 0) return respond({}, 404)
+      const conversation = {
+        ...row.conversation,
+        id: message,
+        title: payload.title,
+        version: 1,
+        origin: { parentId: id, messageId: payload.messageId, kind: payload.kind },
+      }
+      const prefix = row.messages.slice(0, cutoff + 1).map((item, index) => ({
+        ...item,
+        id: crypto.randomUUID(),
+        position: index + 1,
+      }))
+      rows.set(message, { conversation, messages: prefix })
+      return respond(conversation)
+    }
     row.conversation.version++
     if (section === 'title') row.conversation.title = payload.title
     if (section === 'messages' && !message) {
       row.messages.push({
         id: payload.id,
-        position: row.conversation.version,
+        position: (row.messages.at(-1)?.position ?? 0) + 1,
         speaker: 'user',
         text: payload.text,
         excluded: false,
@@ -175,4 +206,65 @@ test('denied chat deep link never fetches any conversation', async ({ page }) =>
   await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: '聊天记录', exact: true })).toHaveCount(0)
   expect(control.requests()).toBe(0)
+})
+
+test('checkpoints stay in the parent while branches open and retain a working parent link', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('故事的开始')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const record = page.getByRole('region', { name: '聊天记录' })
+  const list = page.getByRole('region', { name: '聊天档案' })
+  await expect(record.getByRole('heading', { name: '故事的开始' })).toBeVisible()
+  const parentUrl = page.url()
+  for (const text of ['经过岔路口', '只在父聊天出现']) {
+    await record.getByLabel('发言', { exact: true }).fill(text)
+    await record.getByRole('button', { name: '保存发言', exact: true }).click()
+    await expect(record.getByText(text, { exact: true })).toBeVisible()
+  }
+
+  const cutoff = record.getByRole('listitem').filter({ hasText: '经过岔路口' })
+  await cutoff.getByRole('button', { name: '保存检查点', exact: true }).click()
+  await cutoff.getByLabel('新档案名称', { exact: true }).fill('路标')
+  await cutoff.getByRole('button', { name: '创建检查点', exact: true }).click()
+  await expect(
+    record.getByRole('status').getByRole('link', { name: '路标', exact: true }),
+  ).toBeVisible()
+  await expect(page).toHaveURL(parentUrl)
+
+  await cutoff.getByRole('button', { name: '从此分支', exact: true }).click()
+  await cutoff.getByLabel('新档案名称', { exact: true }).fill('走向另一边')
+  await cutoff.getByRole('button', { name: '创建并打开分支', exact: true }).click()
+  await expect(record.getByRole('heading', { name: '走向另一边' })).toBeVisible()
+  await expect(record.getByText('只在父聊天出现', { exact: true })).toHaveCount(0)
+  await record.getByLabel('发言', { exact: true }).fill('仅在分支出现')
+  await record.getByRole('button', { name: '保存发言', exact: true }).click()
+  await expect(record.getByText('仅在分支出现', { exact: true })).toBeVisible()
+  await record.getByRole('link', { name: '返回父聊天', exact: true }).click()
+  await expect(page).toHaveURL(parentUrl)
+  await expect(record.getByText('仅在分支出现', { exact: true })).toHaveCount(0)
+  await record.getByRole('button', { name: '重命名', exact: true }).click()
+  await record.getByLabel('聊天标题', { exact: true }).fill('改名的父聊天')
+  await record.getByRole('button', { name: '保存标题', exact: true }).click()
+  await expect(record.getByRole('heading', { name: '改名的父聊天' })).toBeVisible()
+
+  await list.getByRole('link', { name: /^路标/ }).click()
+  await expect(record.getByRole('heading', { name: '路标' })).toBeVisible()
+  await page.reload()
+  await expect(record.getByText('经过岔路口', { exact: true })).toBeVisible()
+  await expect(record.getByText('只在父聊天出现', { exact: true })).toHaveCount(0)
+  await record.getByRole('link', { name: '返回父聊天', exact: true }).click()
+  await expect(record.getByRole('heading', { name: '改名的父聊天' })).toBeVisible()
+  await record.getByRole('button', { name: '删除聊天', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '确认删除' })
+    .getByRole('button', { name: '删除', exact: true })
+    .click()
+  await expect(record).toHaveCount(0)
+  await list.getByRole('link', { name: /^路标/ }).click()
+  await expect(record.getByText('父聊天已删除', { exact: true })).toBeVisible()
+  await expect(record.getByRole('link', { name: '返回父聊天', exact: true })).toHaveCount(0)
+  await expect(record.getByText('经过岔路口', { exact: true })).toBeVisible()
 })
