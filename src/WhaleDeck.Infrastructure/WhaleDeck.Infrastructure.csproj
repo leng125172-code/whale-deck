@@ -20,6 +20,8 @@
     <PackageReference Include="Microsoft.ML.Tokenizers.Data.O200kBase" Version="3.0.0" />
     <PackageReference Include="Valkey.Glide" Version="1.1.0" />
     <PackageReference Include="MailKit" Version="4.18.1" />
+    <PackageReference Include="Jint" Version="4.18.2" />
+    <PackageReference Include="Acornima" Version="1.9.1" />
     <!-- MimeKit's minimum is vulnerable; retain the explicit patched floor for all consumers. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
   </ItemGroup>
@@ -31,6 +33,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="licenses/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Persistence/Sql/MetricPartitions.*.sql" />
     <EmbeddedResource Include="Persistence/Sql/MetricAggregation.*.sql" />
     <None Include="$(PkgMicrosoft_ML_Tokenizers)/LICENSE" Link="licenses/Microsoft.ML.Tokenizers/LICENSE"

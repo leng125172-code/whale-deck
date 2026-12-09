@@ -1547,3 +1547,65 @@ test('character world book links preserve the separate unsaved character draft',
   await expect(page.getByLabel('人物描述', { exact: true })).toHaveValue('尚未保存的角色描述')
   expect(control.writes).toHaveLength(1)
 })
+
+test('installed card import reads the persisted resource when captured response bodies are unavailable', async ({
+  page,
+}) => {
+  await fixture(page, true, true)
+  await page.goto(routePath)
+  const { prepareInstalledCardImport, importInstalledWorldBookCard } =
+    await import('../../deploy/validation/installed_tavern_character_worldbook.mjs')
+  await prepareInstalledCardImport({ page, expect })
+  let capturedBodyReads = 0
+  const observedPage = new Proxy(page, {
+    get(target, key) {
+      if (key === 'waitForResponse')
+        return async (...args: Parameters<Page['waitForResponse']>) => {
+          const response = await target.waitForResponse(...args)
+          return {
+            status: () => response.status(),
+            url: () => response.url(),
+            json: async () => {
+              capturedBodyReads++
+              throw Error('Captured response body unavailable')
+            },
+          }
+        }
+      const value = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const read = (target: Page, path: string) =>
+    target.evaluate(async (path) => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      return { status: response.status, data: await response.json() }
+    }, path)
+  const card = {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name: '持久读取导入角色',
+      description: 'persisted body',
+      personality: '',
+      scenario: '',
+      first_mes: '',
+      alternate_greetings: [],
+      mes_example: '',
+    },
+  }
+  const result = await importInstalledWorldBookCard({
+    page: observedPage,
+    read,
+    expect,
+    expectedName: card.data.name,
+    file: {
+      name: 'persisted-card.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(card)),
+    },
+  })
+  expect(result.draft.name).toBe(card.data.name)
+  expect(result.draft.description).toBe('persisted body')
+  expect(capturedBodyReads).toBe(0)
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue(card.data.name)
+})

@@ -13,7 +13,8 @@ public interface ITavernTextTokenizer
 }
 
 public sealed record TavernContextCharacter(Guid Id, long Version, string Name, string Description,
-    string Personality, string Scenario, string Examples, string? SystemPrompt = null, string? PostHistoryInstructions = null);
+    string Personality, string Scenario, string Examples, string? SystemPrompt = null, string? PostHistoryInstructions = null,
+    string? CreatorNotes = null, string? DepthPrompt = null);
 public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text, string? Name = null);
 public sealed record TavernContextSource(TavernConversation Conversation, TavernContextCharacter Character,
     TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null, TavernPersonaSettings? Personas = null,

@@ -11,6 +11,24 @@ export async function prepareInstalledCardImport({ page, expect }) {
   await expect(input).not.toBeChecked()
 }
 
+export async function importInstalledWorldBookCard({ page, read, expect, file, expectedName }) {
+  const pending = page.waitForResponse(response => response.request().method() === 'PUT' && /^\/api\/v1\/tavern\/characters\/[a-f0-9-]{36}\/card(?:\.png|\.charx)?$/.test(new URL(response.url()).pathname))
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入角色卡', exact: true }).click()
+  await (await chooser).setFiles(file)
+  const response = await pending
+  assert.equal(response.status(), 201)
+  const resource = new URL(response.url()).pathname.replace(/\/card(?:\.png|\.charx)?$/, '')
+  await expect(page.getByLabel('名称', { exact: true })).toHaveValue(expectedName)
+  await expect(page.getByRole('link', { name: '聊天档案', exact: true })).toHaveAttribute('href',
+    new RegExp('(?:\\?|&)characterId=' + resource.split('/').at(-1) + '(?:&|$)'))
+  const stored = await read(page, resource)
+  assert.equal(stored.status, 200)
+  assert.equal(stored.data.id, resource.split('/').at(-1))
+  assert.equal(stored.data.draft.name, expectedName)
+  return stored.data
+}
+
 export async function verifyInstalledCharacterWorldBook({ page, read, lab, additionalBookId, expect }) {
   const returnUrl = page.url(), origin = new URL(returnUrl).origin
   const endpoint = '/api/v1/tavern/characters'
@@ -107,14 +125,7 @@ export async function verifyInstalledCharacterWorldBook({ page, read, lab, addit
     copiedBindings: true, finalModelPromptVerified: false }
 
   async function upload(file) {
-    const pending = page.waitForResponse(response => response.request().method() === 'PUT' && /^\/api\/v1\/tavern\/characters\/[a-f0-9-]{36}\/card(?:\.png|\.charx)?$/.test(new URL(response.url()).pathname))
-    const chooser = page.waitForEvent('filechooser')
-    await page.getByRole('button', { name: '导入角色卡', exact: true }).click()
-    await (await chooser).setFiles(file)
-    const response = await pending; assert.equal(response.status(), 201)
-    const value = await response.json()
-    await expect(page.getByLabel('名称', { exact: true })).toHaveValue(value.draft.name)
-    return value
+    return importInstalledWorldBookCard({ page, read, expect, file, expectedName: card.data.name })
   }
   function verifyCard(value) {
     const data = value.data, book = data.character_book

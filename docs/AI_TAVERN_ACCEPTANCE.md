@@ -102,11 +102,11 @@
 | ST-WI-01 | 世界书与条目创建、编辑、排序、导入、导出。 | DEV-AI-003 / C-WI | C#/Vue已接私有世界书及条目创建、编辑、复制/排序、标准entries对象JSON导入导出、未知字段保留；版本/预算/墓碑、明确替换及草稿恢复。真实PostgreSQL/Kestrel Tavern103项、生产构建世界书/布局28场景及最终世界书5场景通过；准确CI/包/实装、其他导入格式和完整矩阵继续，未签收。[记录](qa/TAVERN_WORLDBOOK_MANAGEMENT.md) |
 | ST-WI-02 | 全局、角色、Persona、单次聊天四类绑定范围。 | DEV-AI-003 / C-WI | C#/Vue已接全局、角色、Persona和聊天私有连接、双版本、主书独立选择、删除清理、Persona重建不恢复旧引用及分支/检查点/JSONL保留。四类来源及主书已进入同一RepeatableRead上下文快照，去重、摘要和16MiB组合预算已接；111真实原生及3生产浏览器专项通过。扫描/激活、准确CI/包/实装及完整矩阵继续，未签收。[绑定](qa/TAVERN_WORLDBOOK_BINDINGS.md)、[来源快照](qa/TAVERN_WORLDBOOK_CONTEXT.md) |
 | ST-WI-03 | 条目内容、标题/备注、启用开关。 | DEV-AI-003 / C-WI | C#/Vue已保存条目内容、标题、启用开关，真实数据库与生产构建浏览器验证持久化、编辑/导出和冲突草稿。扫描应用与准确安装态继续，未签收。[记录](qa/TAVERN_WORLDBOOK_MANAGEMENT.md) |
-| ST-WI-04 | 多个关键词、正则表达式关键词。 | DEV-AI-003 / C-WI | 待实现；无验收 |
-| ST-WI-05 | 辅助过滤词及 AND/ALL/NOT 等匹配逻辑。 | DEV-AI-003 / C-WI | 待实现；无验收 |
-| ST-WI-06 | 常驻条目、关键词激活及概率触发。 | DEV-AI-003 / C-WI | 待实现；无验收 |
-| ST-WI-07 | 大小写与完整词匹配。 | DEV-AI-003 / C-WI | 待实现；无验收 |
-| ST-WI-08 | 扫描消息深度、是否包含名字、附加匹配来源。 | DEV-AI-003 / C-WI | 待实现；无验收 |
+| ST-WI-04 | 多个关键词、正则表达式关键词。 | DEV-AI-003 / C-WI | C#初始多关键词/ECMAScript正则检查已接同一私有快照及Vue单独检查；39关键词+10缓冲固定上游黄金结果、135原生及73生产浏览器通过。宏展开、完整激活/注入和准确CI/包/实装继续，未签收。[记录](qa/TAVERN_WORLD_KEYWORD_SCAN.md) |
+| ST-WI-05 | 辅助过滤词及 AND/ALL/NOT 等匹配逻辑。 | DEV-AI-003 / C-WI | C#初始扫描已区分AND ANY、NOT ALL、NOT ANY、AND ALL，并在真实HTTP/生产UI显示命中与辅助条件未满足。135原生/73浏览器通过；完整激活与实装继续，未签收。[记录](qa/TAVERN_WORLD_KEYWORD_SCAN.md) |
+| ST-WI-06 | 常驻条目、关键词激活及概率触发。 | DEV-AI-003 / C-WI | 初始检查区分禁用、常驻标记和关键词条件，不将其当作最终激活；概率与后续完整激活尚待实现/验收。[记录](qa/TAVERN_WORLD_KEYWORD_SCAN.md) |
+| ST-WI-07 | 大小写与完整词匹配。 | DEV-AI-003 / C-WI | 全局私有配置与条目继承/覆盖已接C#/Vue，ECMAScript大小写及完整词经固定上游黄金结果、135原生及73生产浏览器通过；完整管线与准确实装继续，未签收。[记录](qa/TAVERN_WORLD_KEYWORD_SCAN.md) |
+| ST-WI-08 | 扫描消息深度、是否包含名字、附加匹配来源。 | DEV-AI-003 / C-WI | 消息深度0–1000、名称和六类附加来源已接私有配置、条目覆盖及同一RR快照。135原生含设置/书并发一致读取及扫描租约、73浏览器通过；递归/完整生成与准确实装继续，未签收。[记录](qa/TAVERN_WORLD_KEYWORD_SCAN.md) |
 | ST-WI-09 | 递归激活、最大递归步骤。 | DEV-AI-003 / C-WI | 待实现；无验收 |
 | ST-WI-10 | 插入顺序、位置、深度及 system/user/assistant 角色。 | DEV-AI-003 / C-WI | 待实现；无验收 |
 | ST-WI-11 | Outlet 命名插槽注入。 | DEV-AI-003 / C-WI | 待实现；无验收 |

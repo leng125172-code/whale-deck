@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TavernWorldKeywordScan from '@/components/TavernWorldKeywordScan.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElMessageBox, ElPagination } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -801,6 +802,13 @@ async function removeMessages(ids: string[]) {
                   </li>
                 </ul>
               </section>
+              <TavernWorldKeywordScan
+                v-if="archive"
+                :conversation="archive"
+                :persona-selection="personaSelection"
+                :disabled="busy"
+                @error="report"
+              />
               <el-alert
                 v-if="!context.fitsTextBudget"
                 title="文本 token 已超过本次检查上限。"

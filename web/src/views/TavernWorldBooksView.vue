@@ -5,6 +5,8 @@ import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { tavernCharacters } from '@/services/tavernCharacters'
 import TavernWorldBookBindings from '@/components/TavernWorldBookBindings.vue'
+import TavernWorldScanSettings from '@/components/TavernWorldScanSettings.vue'
+import TavernWorldEntryScanOptions from '@/components/TavernWorldEntryScanOptions.vue'
 import {
   tavernWorldBooks,
   worldBookByteLimit,
@@ -362,6 +364,7 @@ onBeforeUnmount(() => {
           :disabled="busy"
           @error="bindingError"
         />
+        <TavernWorldScanSettings :disabled="busy" @error="bindingError" />
         <el-button :disabled="busy" @click="chooseImport(false)">导入世界书</el-button
         ><el-button type="primary" :disabled="busy" @click="startNew">新建世界书</el-button>
       </div>
@@ -506,6 +509,11 @@ onBeforeUnmount(() => {
                       :value="value"
                       :label="label" /></el-select></el-form-item
               ></template>
+              <TavernWorldEntryScanOptions
+                v-model:source="entry.source"
+                :index="index + 1"
+                :disabled="busy"
+              />
               <div class="worldbooks-actions">
                 <el-button :disabled="busy || index === 0" @click="moveEntry(index, -1)"
                   >上移条目 {{ index + 1 }}</el-button

@@ -19,6 +19,7 @@ using WhaleDeck.Api.Middleware;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Services;
+using WhaleDeck.Infrastructure;
 using WhaleDeck.Infrastructure.Identity;
 using WhaleDeck.Infrastructure.Persistence;
 
@@ -37,6 +38,7 @@ public sealed partial class NativeTavernCharacterTests
         var directory = new Directory();
         var links = new CardLinkFixture();
         var previewClock = new ImportPreviewClock();
+        var keywordScanGate = new WorldKeywordReadGate();
         var protection = new EphemeralDataProtectionProvider();
         var storage = new MemoryBffSessionStorage(TimeProvider.System);
         var tickets = new ServerSideTicketStore(storage, protection, TimeProvider.System);
@@ -45,7 +47,7 @@ public sealed partial class NativeTavernCharacterTests
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddDbContext<PlatformDbContext>(options =>
-            options.UseNpgsql(Connection(), npgsql => npgsql.EnableRetryOnFailure(3)));
+            options.UseNpgsql(Connection(), npgsql => npgsql.EnableRetryOnFailure(3)).AddInterceptors(keywordScanGate));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
         builder.Services.AddSingleton<ILoginSessionRegistry>(storage);
@@ -65,6 +67,10 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernWorldBooks>();
         builder.Services.AddScoped<ITavernWorldBookBindingRepository, TavernWorldBookBindingRepository>();
         builder.Services.AddScoped<TavernWorldBookBindings>();
+        builder.Services.AddScoped<ITavernWorldScanSettingsRepository, TavernWorldScanSettingsRepository>();
+        builder.Services.AddScoped<TavernWorldScanSettingsService>();
+        builder.Services.AddSingleton<ITavernWorldKeywordRuntimeFactory, TavernWorldKeywordRuntimeFactory>();
+        builder.Services.AddScoped<TavernWorldKeywordScan>();
         builder.Services.AddScoped<ITavernCharacterWorldBookRepository, TavernCharacterWorldBookRepository>();
         builder.Services.AddScoped<TavernCharacterWorldBooks>();
         builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
@@ -206,6 +212,8 @@ public sealed partial class NativeTavernCharacterTests
             await VerifyCharacterWorldBooks(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaWorldBookBackups(owner, other, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyWorldKeywordScan(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>(), keywordScanGate);
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())

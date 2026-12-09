@@ -355,6 +355,10 @@ public static class DependencyInjection
         services.AddScoped<TavernWorldBooks>();
         services.AddScoped<ITavernWorldBookBindingRepository, TavernWorldBookBindingRepository>();
         services.AddScoped<TavernWorldBookBindings>();
+        services.AddScoped<ITavernWorldScanSettingsRepository, TavernWorldScanSettingsRepository>();
+        services.AddScoped<TavernWorldScanSettingsService>();
+        services.AddSingleton<ITavernWorldKeywordRuntimeFactory, TavernWorldKeywordRuntimeFactory>();
+        services.AddScoped<TavernWorldKeywordScan>();
         services.AddScoped<ITavernCharacterWorldBookRepository, TavernCharacterWorldBookRepository>();
         services.AddScoped<TavernCharacterWorldBooks>();
         services.AddSingleton<TavernCardImportPreviews>();

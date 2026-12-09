@@ -15,6 +15,14 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_WORLD_SCAN_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_WORLD_SCAN_INVALID", "Use valid saved scan settings and bounded inspection parameters."),
+            InvalidOperationException { Message: "TAVERN_WORLD_SCAN_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_WORLD_SCAN_CHANGED", "Reload the saved world book scan settings before saving."),
+            InvalidOperationException { Message: "TAVERN_WORLD_SCAN_BUSY" } =>
+                (StatusCodes.Status429TooManyRequests, "TAVERN_WORLD_SCAN_BUSY", "Wait for the current keyword scan before retrying."),
+            ArgumentException { Message: "TAVERN_WORLD_SCAN_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_WORLD_SCAN_LIMIT", "The keyword scan exceeds its bounded work budget."),
             ArgumentException { Message: "TAVERN_WORLDBOOK_BINDING_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_WORLDBOOK_BINDING_INVALID", "Use a valid scope, target and ordered distinct world book selection."),
             InvalidOperationException { Message: "TAVERN_WORLDBOOK_BINDING_CHANGED" } =>

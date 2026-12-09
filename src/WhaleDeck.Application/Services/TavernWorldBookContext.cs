@@ -1,7 +1,8 @@
 namespace WhaleDeck.Application.Services;
 
 public sealed record TavernWorldBookContextScope(string Scope, Guid? TargetId, long Version, Guid[] BookIds, Guid? PrimaryBookId = null);
-public sealed record TavernWorldBookContextSource(TavernWorldBookContextScope[] Scopes, TavernWorldBook[] Books);
+public sealed record TavernWorldBookContextSource(TavernWorldBookContextScope[] Scopes, TavernWorldBook[] Books,
+    TavernWorldScanSettings? ScanSettings = null);
 public sealed record TavernContextWorldBook(Guid Id, long Version, string Name, int Entries, string[] Scopes, bool CharacterPrimary);
 
 public static class TavernWorldBookContext

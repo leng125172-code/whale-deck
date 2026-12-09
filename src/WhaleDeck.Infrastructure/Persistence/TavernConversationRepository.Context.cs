@@ -32,11 +32,13 @@ public sealed partial class TavernConversationRepository
                 ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
             var metadata = TavernCharacterCard.ReadMetadata(selected.SourceCardJson);
             var character = new TavernContextCharacter(selected.Id, selected.Version, selected.Name, selected.Description,
-                selected.Personality, selected.Scenario, selected.ExampleDialogue, metadata?.SystemPrompt, metadata?.PostHistoryInstructions);
+                selected.Personality, selected.Scenario, selected.ExampleDialogue, metadata?.SystemPrompt, metadata?.PostHistoryInstructions,
+                metadata?.CreatorNotes, DepthPrompt(selected.SourceCardJson));
             var bytes = Encoding.UTF8.GetByteCount(character.Name) + Encoding.UTF8.GetByteCount(character.Description) +
                 Encoding.UTF8.GetByteCount(character.Personality) + Encoding.UTF8.GetByteCount(character.Scenario) +
                 Encoding.UTF8.GetByteCount(character.Examples) + Encoding.UTF8.GetByteCount(character.SystemPrompt ?? "") +
-                Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "");
+                Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "") + Encoding.UTF8.GetByteCount(character.CreatorNotes ?? "") +
+                Encoding.UTF8.GetByteCount(character.DepthPrompt ?? "");
             var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
                 ?? TavernPrompts.Empty;
             var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
@@ -65,4 +67,15 @@ public sealed partial class TavernConversationRepository
             await transaction.CommitAsync(token);
             return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source);
         }, token);
+
+    private static string? DepthPrompt(string? source)
+    {
+        if (source is null) return null;
+        using var document = JsonDocument.Parse(source);
+        var card = document.RootElement;
+        var data = card.TryGetProperty("spec", out _) ? card.GetProperty("data") : card;
+        return data.TryGetProperty("extensions", out var extensions) && extensions.ValueKind == JsonValueKind.Object &&
+            extensions.TryGetProperty("depth_prompt", out var depth) && depth.ValueKind == JsonValueKind.Object &&
+            depth.TryGetProperty("prompt", out var prompt) && prompt.ValueKind == JsonValueKind.String ? prompt.GetString() : null;
+    }
 }

@@ -453,3 +453,117 @@ test('installed world book helper exercises the complete editor and returns to i
   expect(proof.scannerVerified).toBe(false)
   expect(new URL(page.url()).pathname).toBe('/ai/chat/' + conversation.id)
 })
+
+test('private world book scan settings preserve conflict drafts and clear on revocation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page)
+  let settings = {
+    version: 7,
+    draft: { depth: 2, includeNames: true, caseSensitive: false, wholeWords: false },
+  }
+  let reads = 0,
+    writes = 0,
+    forbidden = false
+  await page.route('**/api/v1/tavern/worldbook-scan-settings', (route) => {
+    if (forbidden) return route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } })
+    if (route.request().method() === 'GET') {
+      reads++
+      return route.fulfill({ json: settings })
+    }
+    writes++
+    const command = route.request().postDataJSON()
+    if (command.expectedVersion !== settings.version)
+      return route.fulfill({ status: 409, json: { code: 'TAVERN_WORLD_SCAN_CHANGED' } })
+    settings = { version: settings.version + 1, draft: command.draft }
+    return route.fulfill({ json: settings })
+  })
+  await page.goto('/ai/worlds')
+  await expect(page.getByRole('button', { name: '世界书扫描设置', exact: true })).toBeVisible()
+  expect(reads).toBe(0)
+  await page.getByRole('button', { name: '世界书扫描设置', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '世界书扫描设置', exact: true })
+  const depth = panel.getByRole('spinbutton', { name: '消息扫描深度', exact: true })
+  await expect(depth).toHaveValue('2')
+  await depth.fill('3')
+  await depth.press('Tab')
+  await panel.getByText('匹配完整词', { exact: true }).click()
+  await panel.getByRole('button', { name: '保存扫描设置', exact: true }).click()
+  await expect(panel.getByText('世界书扫描设置已保存。', { exact: true })).toBeVisible()
+  expect(settings).toEqual({
+    version: 8,
+    draft: { depth: 3, includeNames: true, caseSensitive: false, wholeWords: true },
+  })
+  await depth.fill('4')
+  await depth.press('Tab')
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('button', { name: '世界书扫描设置', exact: true }).click()
+  await expect(depth).toHaveValue('4')
+  settings = { ...settings, version: 9 }
+  await panel.getByRole('button', { name: '保存扫描设置', exact: true }).click()
+  await expect(
+    panel.getByText('扫描设置已变化。草稿保留，请重新读取后核对。', { exact: true }),
+  ).toBeVisible()
+  await expect(depth).toHaveValue('4')
+  expect(writes).toBe(2)
+  await panel.getByRole('button', { name: '重新读取并放弃扫描草稿', exact: true }).click()
+  await expect(depth).toHaveValue('3')
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  forbidden = true
+  await panel.getByRole('button', { name: '重新读取并放弃扫描草稿', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+})
+
+test('world book entry scan overrides preserve vendor fields and persist only explicit edits', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  const id = '4142b520-5cf0-4f22-aeb3-d7789153f2dc'
+  control.books.set(id, {
+    id,
+    version: 1,
+    updatedAtUtc: new Date().toISOString(),
+    draft: {
+      name: '扫描规则书',
+      description: '',
+      entries: [
+        { ...emptyEntry(0, '正文'), source: { vendor: { preserved: true }, caseSensitive: 'bad' } },
+      ],
+    },
+  })
+  await page.goto('/ai/worlds')
+  await page.getByRole('button', { name: '扫描规则书', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await editor.getByRole('button', { name: '条目扫描选项 1', exact: true }).click()
+  await expect(
+    editor.getByText('导入的扫描选项含无效值，原字段仍保留；请明确修改后保存。', { exact: true }),
+  ).toBeVisible()
+  const select = editor.getByRole('combobox', { name: '大小写规则 1', exact: true })
+  await select.focus()
+  await select.press('ArrowDown')
+  await page.getByRole('option', { name: '开启', exact: true }).click()
+  await editor.getByText('自定义消息扫描深度 1', { exact: true }).click()
+  const depth = editor.getByRole('spinbutton', { name: '消息扫描深度 1', exact: true })
+  await depth.fill('3')
+  await depth.press('Tab')
+  await editor.getByText('Persona 描述 1', { exact: true }).click()
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  expect(control.books.get(id)?.draft.entries[0]?.source).toEqual({
+    vendor: { preserved: true },
+    caseSensitive: true,
+    scanDepth: 3,
+    matchPersonaDescription: true,
+  })
+  await page.reload()
+  await page.getByRole('button', { name: '扫描规则书', exact: true }).click()
+  await editor.getByRole('button', { name: '条目扫描选项 1', exact: true }).click()
+  await expect(editor.getByRole('spinbutton', { name: '消息扫描深度 1', exact: true })).toHaveValue(
+    '3',
+  )
+  await expect(editor.getByRole('checkbox', { name: 'Persona 描述 1', exact: true })).toBeChecked()
+})

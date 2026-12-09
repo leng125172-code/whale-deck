@@ -1,0 +1,387 @@
+{
+  "source": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "sha256": "111c7f47945839e75b021e09bdbb112a54f0a9b7857d2b95435f573efc7cd9a5",
+  "cases": [
+    {
+      "text": "The CAT sat",
+      "key": "cat",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "The CAT sat",
+      "key": "cat",
+      "caseSensitive": true,
+      "wholeWords": false,
+      "expected": false
+    },
+    {
+      "text": "concatenate",
+      "key": "cat",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "concatenate",
+      "key": "cat",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": false
+    },
+    {
+      "text": "a cat!",
+      "key": "cat",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "a_cat_",
+      "key": "cat",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": false
+    },
+    {
+      "text": "ab cd ef",
+      "key": "b cd",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "sea bay shore",
+      "key": "bay",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "岸边海湾景色",
+      "key": "海湾",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "上海湾",
+      "key": "海湾",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "",
+      "key": "",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "abc",
+      "key": "",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": false
+    },
+    {
+      "text": "a!b",
+      "key": "",
+      "caseSensitive": false,
+      "wholeWords": true,
+      "expected": false
+    },
+    {
+      "text": "İSTANBUL",
+      "key": "i̇stan",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "ΟΣ",
+      "key": "ος",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "AΣ B",
+      "key": "aς",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "Straße",
+      "key": "STRASSE",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": false
+    },
+    {
+      "text": "K",
+      "key": "K",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "ſ",
+      "key": "S",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": false
+    },
+    {
+      "text": "abc CAT",
+      "key": "/cat/i",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "abc CAT",
+      "key": "/cat/",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": false
+    },
+    {
+      "text": "a\nb",
+      "key": "/a.b/s",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "a\nb",
+      "key": "/^b/m",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "a\r\nb",
+      "key": "/a$/m",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "abc",
+      "key": "/b/g",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "abc",
+      "key": "/b/y",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": false
+    },
+    {
+      "text": "abc",
+      "key": "/a/y",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "😀",
+      "key": "/^.$/u",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "😀",
+      "key": "/^.$/",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": false
+    },
+    {
+      "text": "海湾",
+      "key": "/^\\p{L}+$/u",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "K",
+      "key": "/k/iu",
+      "caseSensitive": true,
+      "wholeWords": true,
+      "expected": true
+    },
+    {
+      "text": "x /[/ y",
+      "key": "/[/",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "x /cat/ii y",
+      "key": "/cat/ii",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "x /a/b/ y",
+      "key": "/a/b/",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "a/b/c",
+      "key": "/a\\/b\\/c/",
+      "caseSensitive": true,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "literal /x/q",
+      "key": "/x/q",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "(?i)cat",
+      "key": "/(?i)cat/",
+      "caseSensitive": false,
+      "wholeWords": false,
+      "expected": false
+    },
+    {
+      "text": "x /(?i)cat/ y",
+      "key": "/(?i)cat/",
+      "caseSensitive": true,
+      "wholeWords": false,
+      "expected": true
+    },
+    {
+      "text": "cat",
+      "key": "/(?<name>cat)/",
+      "caseSensitive": true,
+      "wholeWords": false,
+      "expected": true
+    }
+  ],
+  "buffers": [
+    {
+      "messages": [
+        " new ",
+        " old "
+      ],
+      "depth": 1,
+      "options": {},
+      "key": "old",
+      "expected": false
+    },
+    {
+      "messages": [
+        " new ",
+        " old "
+      ],
+      "depth": 2,
+      "options": {},
+      "key": "old",
+      "expected": true
+    },
+    {
+      "messages": [
+        "new"
+      ],
+      "depth": 0,
+      "options": {
+        "matchCharacterDescription": true
+      },
+      "key": "description",
+      "expected": false
+    },
+    {
+      "messages": [],
+      "depth": 2,
+      "options": {
+        "matchCharacterDescription": true
+      },
+      "key": "description",
+      "expected": true
+    },
+    {
+      "messages": [
+        "new"
+      ],
+      "depth": 2,
+      "options": {
+        "scanDepth": 1,
+        "matchPersonaDescription": true
+      },
+      "key": "persona",
+      "expected": true
+    },
+    {
+      "messages": [
+        "new"
+      ],
+      "depth": 2,
+      "options": {
+        "matchCharacterPersonality": true
+      },
+      "key": "personality",
+      "expected": true
+    },
+    {
+      "messages": [
+        "new"
+      ],
+      "depth": 2,
+      "options": {
+        "matchCharacterDepthPrompt": true
+      },
+      "key": "depth-prompt",
+      "expected": true
+    },
+    {
+      "messages": [
+        "new"
+      ],
+      "depth": 2,
+      "options": {
+        "matchScenario": true
+      },
+      "key": "scenario",
+      "expected": true
+    },
+    {
+      "messages": [
+        "new"
+      ],
+      "depth": 2,
+      "options": {
+        "matchCreatorNotes": true
+      },
+      "key": "creator-notes",
+      "expected": true
+    },
+    {
+      "messages": [
+        "﻿new﻿"
+      ],
+      "depth": 2,
+      "options": {},
+      "key": "/^\\x01new$/",
+      "expected": true
+    }
+  ],
+  "utilsSha256": "2a2cfe240d5a84ce2e09ba053db6c0c71473b6406173f614f3521d89f50ada61"
+}

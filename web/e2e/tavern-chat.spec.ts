@@ -1559,3 +1559,75 @@ test('Persona backup review fixes current world book versions and distinguishes 
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390)
 })
+
+test('world book keyword inspection paginates one snapshot and clears private results after changes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  let failure = 0
+  const queries: URLSearchParams[] = []
+  await page.route('**/api/v1/ai/conversations/*/worldbook-scan?*', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    queries.push(query)
+    if (failure)
+      return route.fulfill({
+        status: failure,
+        json: { code: failure === 409 ? 'TAVERN_WORLD_SCAN_CHANGED' : 'TAVERN_USE_NOT_GRANTED' },
+      })
+    const offset = Number(query.get('offset'))
+    return route.fulfill({
+      json: {
+        settingsVersion: 7,
+        settings: { depth: 2, includeNames: true, caseSensitive: false, wholeWords: false },
+        entries: 31,
+        matched: 30,
+        unresolved: 1,
+        workBytes: 1000,
+        nextOffset: offset ? null : 30,
+        snapshotHash: 'FIXED_SCAN_SNAPSHOT',
+        activationEvaluated: false,
+        promptApplied: false,
+        items: Array.from({ length: offset ? 1 : 30 }, (_, index) => ({
+          bookId: 'book',
+          bookVersion: 3,
+          uid: offset + index,
+          title: offset ? '<img src=x onerror=alert(1)>' : '关键词条目 ' + index,
+          status: offset ? 'regex-timeout' : 'matched',
+          depth: 2,
+        })),
+      },
+    })
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('关键词检查聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  const panel = page.getByRole('region', { name: '世界书关键词检查', exact: true })
+  await panel.getByRole('button', { name: '检查已保存世界书关键词', exact: true }).click()
+  await expect(panel.getByRole('listitem')).toHaveCount(30)
+  await expect(panel.getByText(/最终激活与注入尚未执行/)).toBeVisible()
+  await panel.getByRole('button', { name: '下一页扫描结果', exact: true }).click()
+  await expect(panel.getByRole('listitem')).toHaveCount(1)
+  await expect(panel.getByRole('listitem')).toContainText('<img src=x onerror=alert(1)>')
+  await expect(panel.locator('img')).toHaveCount(0)
+  await expect(panel.getByRole('listitem')).toContainText('正则达到时限，尚未判定')
+  expect(queries[1]?.get('snapshot')).toBe('FIXED_SCAN_SNAPSHOT')
+  failure = 409
+  await panel.getByRole('button', { name: '上一页扫描结果', exact: true }).click()
+  await expect(
+    panel.getByText('扫描来源已变化，请重新检查全部条目。', { exact: true }),
+  ).toBeVisible()
+  await expect(panel.getByRole('listitem')).toHaveCount(0)
+  failure = 0
+  await panel.getByRole('button', { name: '检查已保存世界书关键词', exact: true }).click()
+  await expect(panel.getByRole('listitem')).toHaveCount(30)
+  expect(queries.at(-1)?.has('snapshot')).toBe(false)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  failure = 403
+  await panel.getByRole('button', { name: '下一页扫描结果', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+})

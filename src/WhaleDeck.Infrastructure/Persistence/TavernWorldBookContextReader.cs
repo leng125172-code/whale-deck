@@ -23,8 +23,10 @@ internal static class TavernWorldBookContextReader
         }).ToArray();
         var ids = scopes.SelectMany(scope => scope.BookIds).Distinct().ToArray();
         if (ids.Length > TavernWorldBooks.MaximumBooks) throw Limit();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(scopes).Length;
-        if (ids.Length == 0) return (new(scopes, []), bytes <= remainingBytes ? bytes : throw Limit());
+        var settings = (await db.TavernWorldScanSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
+            ?? TavernWorldScanSettingsService.Empty;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(scopes).Length + JsonSerializer.SerializeToUtf8Bytes(settings).Length;
+        if (ids.Length == 0) return (new(scopes, [], settings), bytes <= remainingBytes ? bytes : throw Limit());
         // Check stored sizes before loading or deserializing any world-book body.
         var sizes = await db.Database.SqlQuery<BookSize>($"""
             SELECT id AS "Id", version AS "Version", octet_length(draft_json::text)::bigint AS "Bytes"
@@ -38,7 +40,7 @@ internal static class TavernWorldBookContextReader
             .OrderBy(row => row.Id).ToArrayAsync(token);
         var books = rows.Select(row => row.View()).ToArray();
         foreach (var book in books) TavernWorldBooks.Validate(book.Draft);
-        return (new(scopes, books), checked((int)total));
+        return (new(scopes, books, settings), checked((int)total));
     }
 
     private static ArgumentException Limit() => new("TAVERN_CONTEXT_LIMIT");
