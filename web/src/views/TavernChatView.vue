@@ -392,12 +392,21 @@ function addMessage() {
 
 function editMessage(message: TavernChatMessage, text: string, excluded: boolean) {
   const chat = archive.value
-  if (!chat || !text.trim()) return
+  if (!chat) return
   return run(async (signal) => {
     await tavernConversations.edit(chat, message.id, text, excluded, signal)
     if (signal.aborted) return
     editor.value = null
     await refresh(signal)
+  })
+}
+
+function selectSwipe(message: TavernChatMessage, index: number) {
+  const chat = archive.value
+  if (!chat) return
+  return run(async (signal) => {
+    await tavernConversations.selectSwipe(chat, message.id, index, signal)
+    if (!signal.aborted) await refresh(signal)
   })
 }
 
@@ -629,11 +638,33 @@ async function removeMessages(ids: string[]) {
                   :maxlength="tavernMessageLimit"
                   :rows="4"
                 />
-                <el-button native-type="submit" :disabled="!editor.text.trim()">保存消息</el-button>
+                <el-button native-type="submit">保存消息</el-button>
                 <el-button @click="editor = null">取消</el-button>
               </el-form>
               <template v-else>
                 <TavernSafeMarkdown label="消息正文" :source="message.text" />
+                <div
+                  v-if="message.swipes && message.swipes.count > 1"
+                  class="tavern-chat__actions"
+                  role="group"
+                  aria-label="候选回复"
+                >
+                  <el-button
+                    size="small"
+                    :disabled="busy || message.swipes.selected === 0"
+                    @click="selectSwipe(message, message.swipes.selected - 1)"
+                    >上一个候选</el-button
+                  >
+                  <span role="status"
+                    >候选 {{ message.swipes.selected + 1 }} / {{ message.swipes.count }}</span
+                  >
+                  <el-button
+                    size="small"
+                    :disabled="busy || message.swipes.selected + 1 >= message.swipes.count"
+                    @click="selectSwipe(message, message.swipes.selected + 1)"
+                    >下一个候选</el-button
+                  >
+                </div>
                 <div class="tavern-chat__actions">
                   <el-button
                     size="small"

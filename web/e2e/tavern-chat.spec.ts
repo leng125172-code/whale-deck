@@ -18,6 +18,7 @@ async function fixture(page: Page, allowed: boolean) {
     { conversation: TavernConversation; messages: TavernChatMessage[] }
   >()
   const now = new Date().toISOString()
+  const candidates = new Map<string, string[]>()
   let chatRequests = 0
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
@@ -47,7 +48,7 @@ async function fixture(page: Page, allowed: boolean) {
     if (!allowed) return respond({}, 403)
     if (path === 'ai/conversations')
       return respond({ items: [...rows.values()].map((row) => row.conversation), nextOffset: null })
-    const [, , id, section, message] = path.split('/')
+    const [, , id, section, message, action] = path.split('/')
     if (!id) return respond({}, 404)
     if (section === 'archive.jsonl' && method === 'PUT') {
       const query = new URL(request.url()).searchParams
@@ -80,15 +81,23 @@ async function fixture(page: Page, allowed: boolean) {
       }
       rows.set(id, {
         conversation,
-        messages: data.slice(1).map((item, index) => ({
-          id: crypto.randomUUID(),
-          position: index + 1,
-          speaker: item.is_user ? 'user' : 'character',
-          text: item.mes,
-          excluded: item.extra?.isSmallSys === true,
-          createdAtUtc: now,
-          updatedAtUtc: now,
-        })),
+        messages: data.slice(1).map((item, index) => {
+          const messageId = crypto.randomUUID()
+          if (!item.is_user && item.swipes) candidates.set(messageId, [...item.swipes])
+          return {
+            id: messageId,
+            position: index + 1,
+            speaker: item.is_user ? 'user' : 'character',
+            text: item.mes,
+            excluded: item.extra?.isSmallSys === true,
+            createdAtUtc: now,
+            updatedAtUtc: now,
+            swipes:
+              !item.is_user && item.swipes
+                ? { count: item.swipes.length, selected: item.swipe_id ?? 0 }
+                : undefined,
+          }
+        }),
       })
       return respond(conversation)
     }
@@ -129,6 +138,9 @@ async function fixture(page: Page, allowed: boolean) {
           is_user: item.speaker === 'user',
           mes: item.text,
           extra: { isSmallSys: item.excluded },
+          ...(item.swipes
+            ? { swipes: candidates.get(item.id), swipe_id: item.swipes.selected }
+            : {}),
         })),
       ]
       return route.fulfill({
@@ -177,6 +189,7 @@ async function fixture(page: Page, allowed: boolean) {
       title: string
       kind: TavernBranchKind
       messageId: string
+      index: number
     }
     if (
       request.headers()['x-xsrf-token'] !== 'local-browser' ||
@@ -218,8 +231,14 @@ async function fixture(page: Page, allowed: boolean) {
     } else if (message && method === 'PUT') {
       const entry = row.messages.find((item) => item.id === message)
       if (!entry) return respond({}, 404)
-      entry.text = payload.text
-      entry.excluded = payload.excluded
+      if (action === 'swipe' && entry.swipes) {
+        entry.swipes.selected = payload.index
+        entry.text = candidates.get(entry.id)![payload.index]!
+      } else {
+        entry.text = payload.text
+        entry.excluded = payload.excluded
+        if (entry.swipes) candidates.get(entry.id)![entry.swipes.selected] = payload.text
+      }
     }
     return respond(row.conversation)
   })
@@ -385,6 +404,56 @@ test('foreign JSON import retries keep the original source, history, file and re
   expect(new URL(attempts[0]!.url).searchParams.get('sourceFormat')).toBe('cai')
   expect(new URL(attempts[0]!.url).searchParams.get('historyIndex')).toBe('1')
   expect(attempts[0]!.type).toBe('application/json')
+})
+
+test('switches saved candidates, preserves edits and manages an empty candidate at mobile width', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('选择聊天 JSONL 文件', { exact: true }).setInputFiles({
+    name: 'swipes.jsonl',
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from(
+      [
+        { chat_metadata: { whaledeck: { title: '候选档案' } } },
+        { is_user: false, mes: '第一候选', swipes: ['第一候选', '第二候选', ''], swipe_id: 0 },
+      ]
+        .map((value) => JSON.stringify(value))
+        .join('\n') + '\n',
+    ),
+  })
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  const controls = record.getByRole('group', { name: '候选回复', exact: true })
+  await expect(controls.getByText('候选 1 / 3', { exact: true })).toBeVisible()
+  await expect(controls.getByRole('button', { name: '上一个候选', exact: true })).toBeDisabled()
+  await controls.getByRole('button', { name: '下一个候选', exact: true }).click()
+  await expect(record.getByText('第二候选', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(controls.getByText('候选 2 / 3', { exact: true })).toBeVisible()
+  await record.getByRole('button', { name: '编辑', exact: true }).click()
+  await record.getByLabel('编辑消息正文', { exact: true }).fill('编辑后的第二候选')
+  await record.getByRole('button', { name: '保存消息', exact: true }).click()
+  await controls.getByRole('button', { name: '上一个候选', exact: true }).click()
+  await expect(record.getByText('第一候选', { exact: true })).toBeVisible()
+  await controls.getByRole('button', { name: '下一个候选', exact: true }).click()
+  await expect(record.getByText('编辑后的第二候选', { exact: true })).toBeVisible()
+  await controls.getByRole('button', { name: '下一个候选', exact: true }).click()
+  await expect(controls.getByText('候选 3 / 3', { exact: true })).toBeVisible()
+  await expect(controls.getByRole('button', { name: '下一个候选', exact: true })).toBeDisabled()
+  await record.getByRole('button', { name: '排除出上下文', exact: true }).click()
+  await expect(record.getByText('已排除出上下文', { exact: true })).toBeVisible()
+  const downloading = page.waitForEvent('download')
+  await record.getByRole('button', { name: '下载 JSONL', exact: true }).click()
+  const download = await downloading
+  const saved = JSON.parse(
+    (await readFile((await download.path())!, 'utf8')).trim().split('\n')[1]!,
+  )
+  expect(saved.mes).toBe('')
+  expect(saved.swipe_id).toBe(2)
+  expect(saved.swipes).toEqual(['第一候选', '编辑后的第二候选', ''])
+  expect(saved.extra.isSmallSys).toBe(true)
 })
 
 test('checkpoints stay in the parent while branches open and retain a working parent link', async ({

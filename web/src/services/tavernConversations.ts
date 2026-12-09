@@ -29,6 +29,7 @@ export interface TavernChatMessage {
   excluded: boolean
   createdAtUtc: string
   updatedAtUtc: string
+  swipes?: { count: number; selected: number }
 }
 
 export interface TavernConversationDetail {
@@ -154,6 +155,14 @@ export const tavernConversations = {
         text,
         excluded,
       },
+      signal,
+    )
+  },
+  selectSwipe(chat: TavernConversation, message: string, index: number, signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/messages/' + message + '/swipe',
+      'PUT',
+      { expectedVersion: chat.version, index },
       signal,
     )
   },

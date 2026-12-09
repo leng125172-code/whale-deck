@@ -11,7 +11,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
 {
     private const int MessagePageSize = 30;
 
-    private sealed record CharacterOpening(string Name, string Greeting);
+    private sealed record CharacterOpening(string Name, string Greeting, string[] AlternateGreetings);
 
     public Task<byte[]> ExportTextAsync(string owner, Guid id, long version, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<byte[]>(async _ =>
@@ -89,7 +89,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
 
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             var openings = await db.Database.SqlQuery<CharacterOpening>($"""
-                SELECT name AS "Name", greeting AS "Greeting"
+                SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings"
                 FROM tavern_characters
                 WHERE owner_subject = {actor.Subject} AND id = {character} AND NOT deleted
                 FOR SHARE
@@ -97,12 +97,22 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             var opening = openings.SingleOrDefault() ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
             var conversation = new TavernConversationRecord
             {
-                OwnerSubject = actor.Subject, Id = id, CharacterId = character, CharacterName = opening.Name,
-                Title = title, CreatedAtUtc = now, UpdatedAtUtc = now, LastActivityAtUtc = now
+                OwnerSubject = actor.Subject,
+                Id = id,
+                CharacterId = character,
+                CharacterName = opening.Name,
+                Title = title,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+                LastActivityAtUtc = now
             };
             db.TavernConversations.Add(conversation);
-            if (!string.IsNullOrWhiteSpace(opening.Greeting))
-                db.TavernMessages.Add(NewMessage(conversation, Guid.NewGuid(), 1, "character", opening.Greeting, now));
+            if (!string.IsNullOrWhiteSpace(opening.Greeting) || opening.AlternateGreetings.Any(value => !string.IsNullOrWhiteSpace(value)))
+            {
+                var greeting = NewMessage(conversation, Guid.NewGuid(), 1, "character", opening.Greeting, now);
+                greeting.SourceJson = TavernChatSwipes.GreetingSource(opening.Greeting, opening.AlternateGreetings, opening.Name, now);
+                db.TavernMessages.Add(greeting);
+            }
             Audit(actor, id, "create", now);
             await SaveAsync(token);
             await transaction.CommitAsync(token);
@@ -136,10 +146,19 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             var cutoff = await FindMessageAsync(actor.Subject, parent.Id, origin.MessageId, token);
             var branch = new TavernConversationRecord
             {
-                OwnerSubject = actor.Subject, Id = id, CharacterId = parent.CharacterId, CharacterName = parent.CharacterName,
-                ParentId = parent.Id, ParentMessageId = cutoff.Id, ParentVersion = expectedVersion, BranchKind = origin.Kind,
+                OwnerSubject = actor.Subject,
+                Id = id,
+                CharacterId = parent.CharacterId,
+                CharacterName = parent.CharacterName,
+                ParentId = parent.Id,
+                ParentMessageId = cutoff.Id,
+                ParentVersion = expectedVersion,
+                BranchKind = origin.Kind,
                 HeaderJson = parent.HeaderJson,
-                Title = title, CreatedAtUtc = now, UpdatedAtUtc = now, LastActivityAtUtc = now
+                Title = title,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+                LastActivityAtUtc = now
             };
             db.TavernConversations.Add(branch);
             Audit(actor, id, $"create-{origin.Kind}", now);
@@ -208,10 +227,27 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
         CheckVersion(conversation, version);
         var row = await FindMessageAsync(actor.Subject, id, message, token);
         if (row.Text == text && row.Excluded == excluded) return conversation.View();
+        if (row.Text != text) row.SourceJson = TavernChatSwipes.Edit(row.SourceJson, row.Speaker, row.Text, text);
         row.Text = text;
         row.Excluded = excluded;
         row.UpdatedAtUtc = now;
         return await CommitChangeAsync(actor, conversation, "edit-message", now, token);
+    }
+
+    public async Task<TavernConversation> SelectSwipeAsync(TerminalActor actor, Guid id, Guid message, long version,
+        int index, DateTimeOffset now, CancellationToken token)
+    {
+        var conversation = await FindAsync(actor.Subject, id, token);
+        CheckVersion(conversation, version);
+        var row = await FindMessageAsync(actor.Subject, id, message, token);
+        if (TavernChatSwipes.Describe(row.SourceJson, row.Speaker, row.Text)?.Selected == index)
+            return conversation.View();
+        var selection = TavernChatSwipes.Select(row.SourceJson, row.Speaker, row.Text, index);
+        if (selection.Source == row.SourceJson && selection.Text == row.Text) return conversation.View();
+        row.SourceJson = selection.Source;
+        row.Text = selection.Text;
+        row.UpdatedAtUtc = now;
+        return await CommitChangeAsync(actor, conversation, "select-swipe", now, token);
     }
 
     public Task<TavernConversation> CopyAsync(TerminalActor actor, Guid id, Guid source, Guid destination, long version,
@@ -292,11 +328,18 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
 
     private static TavernMessageRecord NewMessage(TavernConversationRecord conversation, Guid id, long position,
         string speaker, string text, DateTimeOffset now, bool excluded = false, Guid? source = null) => new()
-    {
-        OwnerSubject = conversation.OwnerSubject, ConversationId = conversation.Id, Id = id,
-        Position = position, Speaker = speaker, Text = text, Excluded = excluded, CopiedFromId = source,
-        CreatedAtUtc = now, UpdatedAtUtc = now
-    };
+        {
+            OwnerSubject = conversation.OwnerSubject,
+            ConversationId = conversation.Id,
+            Id = id,
+            Position = position,
+            Speaker = speaker,
+            Text = text,
+            Excluded = excluded,
+            CopiedFromId = source,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
 
     private static void CheckVersion(TavernConversationRecord conversation, long version)
     {
@@ -317,7 +360,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
     {
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_conversations" or "PK_tavern_messages" })
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_conversations" or "PK_tavern_messages" })
         {
             throw new InvalidOperationException("TAVERN_CHAT_ID_USED", error);
         }
@@ -326,7 +369,12 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
     private void Audit(TerminalActor actor, Guid id, string action, DateTimeOffset now) =>
         db.AuditEvents.Add(new()
         {
-            ActorSubject = actor.Subject, Action = $"tavern.chat.{action}", TargetType = "tavern-conversation",
-            TargetId = id.ToString("D"), TraceId = actor.TraceId, SourceIp = actor.SourceIp, OccurredAtUtc = now
+            ActorSubject = actor.Subject,
+            Action = $"tavern.chat.{action}",
+            TargetType = "tavern-conversation",
+            TargetId = id.ToString("D"),
+            TraceId = actor.TraceId,
+            SourceIp = actor.SourceIp,
+            OccurredAtUtc = now
         });
 }

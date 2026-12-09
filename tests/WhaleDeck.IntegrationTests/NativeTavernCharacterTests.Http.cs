@@ -150,6 +150,7 @@ public sealed partial class NativeTavernCharacterTests
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await VerifyChatArchives(owner, secondOwnerSession, other, anonymous, denied);
         await VerifyForeignChatImports(owner, other);
+        await VerifySwipes(owner, secondOwnerSession, other);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

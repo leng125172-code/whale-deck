@@ -99,5 +99,6 @@ internal sealed class TavernMessageRecord
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
-    internal TavernChatMessage View() => new(Id, Position, Speaker, Text, Excluded, CreatedAtUtc, UpdatedAtUtc);
+    internal TavernChatMessage View() => new(Id, Position, Speaker, Text, Excluded, CreatedAtUtc, UpdatedAtUtc,
+        TavernChatSwipes.Describe(SourceJson, Speaker, Text));
 }

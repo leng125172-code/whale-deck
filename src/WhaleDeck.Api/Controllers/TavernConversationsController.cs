@@ -63,6 +63,10 @@ public sealed class TavernConversationsController(TavernConversations conversati
     public async Task<TavernConversation> Edit(Guid id, Guid message, EditTavernMessage command, CancellationToken token) =>
         await conversations.EditAsync((await identity.ReadAsync(HttpContext)).Actor, id, message, command, token);
 
+    [HttpPut("{id:guid}/messages/{message:guid}/swipe"), Consumes("application/json"), RequestSizeLimit(1024)]
+    public async Task<TavernConversation> SelectSwipe(Guid id, Guid message, SelectTavernSwipe command, CancellationToken token) =>
+        await conversations.SelectSwipeAsync((await identity.ReadAsync(HttpContext)).Actor, id, message, command, token);
+
     [HttpPost("{id:guid}/messages/{message:guid}/copies"), Consumes("application/json"), RequestSizeLimit(1024)]
     public async Task<TavernConversation> Copy(Guid id, Guid message, CopyTavernMessage command, CancellationToken token) =>
         await conversations.CopyAsync((await identity.ReadAsync(HttpContext)).Actor, id, message, command, token);

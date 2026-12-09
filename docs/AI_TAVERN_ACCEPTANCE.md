@@ -50,7 +50,7 @@
 | ST-CHAR-02 | 角色卡文件导入、导出、替换更新，以及支持来源的链接导入。 | DEV-AI-002 / C-CHAR | JSON V1/V2/V3.0、PNG/APNG 与 CHARX 已接通导入、明确替换及下载。原生 HTTP/PostgreSQL 验证双帧 APNG、交错 PNG、内嵌文件往返、换卡失败保留旧版本、复制和删除后的私有访问。GitHub Raw、Catbox 和 Discord CDN 直链使用同一流程，原生 HTTP 验证了下载中撤权，实际 GitHub Raw 官方样例经出站代理通过格式校验。原生产品实测从 Chub、RisuRealm、Pygmalion 和 Perchance 下载并重导出角色。AI Character Cards 的实际 PNG 样例通过解析和重导出，应用出站请求收到 429。`032f68ec` 的真实 Authentik 来宾通过约 13 MiB CHARX 上传、附件摘要、损坏替换拒绝和撤权。`5b581470` 的首条安装态下载失败，后续 `4504e17f` 的真实 Authentik 来宾验证五个社区来源均可下载、导入并重新导出，覆盖账号隔离和已登录会话撤权。原生 HTTP 验证可选标签预览、选定导入、取消及按会话隔离，链接确认使用一次下载。该改动的安装态及物理工作站验收继续进行。[CHARX 回执](qa/INSTALLATION_HEADLESS_VM.md#charx-大文件与角色卡权限) · [社区来宾记录](qa/INSTALLATION_HEADLESS_VM.md#角色社区来源导入) |
 | ST-CHAR-03 | 角色头像与名称管理。 | DEV-AI-002 / C-CHAR | 私有角色支持改名、复制和 PNG/APNG 头像预览、上传及移除。头像使用独立于角色卡传输的使用权限和同一角色版本。原生测试覆盖减弱动态效果的静帧。`f96f8d15` 的真实 Authentik 来宾通过大头像上传、损坏拒绝与原版本保留、复制和移除、账号隔离及会话撤权。物理工作站安装态待验收。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#私有角色头像上传) |
 | ST-CHAR-04 | 人物描述、性格摘要、场景设定。 | DEV-AI-002 / C-CHAR | 字段编辑及持久化已实现。生成上下文和安装态待验收。 |
-| ST-CHAR-05 | 开场白及多条备选开场白。 | DEV-AI-002 / C-CHAR | 字段编辑、有序持久化和复制已验证。对话初始化和安装态待验收。 |
+| ST-CHAR-05 | 开场白及多条备选开场白。 | DEV-AI-002 / C-CHAR | 字段编辑、有序持久化和复制已验证。新聊天快照主开场白及全部备选，支持有序切换，改卡后旧聊天保留原快照，新聊天读取最新卡片。原生 HTTP/PostgreSQL 验证空主开场白、选择及改卡隔离。安装态复验待完成，详见 [候选记录](qa/CHAT_SWIPE_CANDIDATES.md)。 |
 | ST-CHAR-06 | 示例对话。 | DEV-AI-002 / C-CHAR | 字段编辑及持久化已实现。提示构造和安装态待验收。 |
 | ST-CHAR-07 | 角色备注及其插入深度、消息角色。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-08 | 角色级主提示词、历史后指令覆盖。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
@@ -70,7 +70,7 @@
 | ST-PER-08 | Persona 配置备份与恢复；图片和聊天绑定并非全部包含在该配置备份中。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-CHAT-01 | 发送文本与接收回复。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-02 | 流式显示、停止生成【外部：后端支持】。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
-| ST-CHAT-03 | 重新生成与多候选答案 swipe 切换。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
+| ST-CHAT-03 | 重新生成与多候选答案 swipe 切换。 | DEV-AI-002 / C-CHAT | 已保存/导入的字符串候选支持 C# 权威切换、选中候选编辑及 JSONL 往返。原生 HTTP/PostgreSQL 验证版本并发、账号隔离、复制/分支快照及元数据保留；生产构建 Chromium 验证手机页面选择、刷新和空候选。重新生成管线及安装态复验待完成，详见 [候选记录](qa/CHAT_SWIPE_CANDIDATES.md)。 |
 | ST-CHAT-04 | 继续未完成的回复。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-05 | 让模型代写用户发言（Impersonate）。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-06 | 编辑、复制、删除、移动消息。 | DEV-AI-002 / C-CHAT | 单角色聊天页已接通四种消息操作。原生 HTTP/PostgreSQL 验证复制插入原消息之后、移动后顺序持久化、旧版本拒绝和重试只写一次。安装态复验待完成。 |

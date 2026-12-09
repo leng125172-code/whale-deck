@@ -53,16 +53,23 @@ public sealed partial class TavernConversationRepository
             }
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             var characters = await db.Database.SqlQuery<CharacterOpening>($"""
-                SELECT name AS "Name", greeting AS "Greeting" FROM tavern_characters
+                SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings" FROM tavern_characters
                 WHERE owner_subject = {actor.Subject} AND id = {character} AND NOT deleted
                 FOR SHARE
                 """).ToArrayAsync(token);
             var selected = characters.SingleOrDefault() ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
             var chat = new TavernConversationRecord
             {
-                OwnerSubject = actor.Subject, Id = id, CharacterId = character, CharacterName = selected.Name,
-                Title = archive.Title, CreatedAtUtc = archive.CreatedAtUtc, UpdatedAtUtc = now, LastActivityAtUtc = now,
-                HeaderJson = archive.HeaderJson, ImportDigest = archive.Digest
+                OwnerSubject = actor.Subject,
+                Id = id,
+                CharacterId = character,
+                CharacterName = selected.Name,
+                Title = archive.Title,
+                CreatedAtUtc = archive.CreatedAtUtc,
+                UpdatedAtUtc = now,
+                LastActivityAtUtc = now,
+                HeaderJson = archive.HeaderJson,
+                ImportDigest = archive.Digest
             };
             db.TavernConversations.Add(chat);
             long position = 0;
