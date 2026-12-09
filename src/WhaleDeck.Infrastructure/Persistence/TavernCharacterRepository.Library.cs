@@ -21,18 +21,20 @@ public sealed partial class TavernCharacterRepository
         return saved;
     }
 
-    public async Task<TavernLibraryBackup> ReadLibraryBackupAsync(string owner, CancellationToken token)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
-        var layout = await ReadLayoutAsync(owner, token);
-        var characters = await Visible(owner).AsNoTracking().OrderBy(row => row.Id)
-            .Take(TavernCharacters.MaximumLibraryBackupCharacters + 1)
-            .Select(row => new TavernLibraryAssignment(row.Id, row.Favorite, row.LibraryTags)).ToArrayAsync(token);
-        if (characters.Length > TavernCharacters.MaximumLibraryBackupCharacters)
-            throw new ArgumentException("TAVERN_LIBRARY_BACKUP_LIMIT");
-        await transaction.CommitAsync(token);
-        return new(1, layout.FoldersEnabled, layout.Tags, characters);
-    }
+    public Task<TavernLibraryBackup> ReadLibraryBackupAsync(string owner, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernLibraryBackup>(async _ =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+            var layout = await ReadLayoutAsync(owner, token);
+            var characters = await Visible(owner).AsNoTracking().OrderBy(row => row.Id)
+                .Take(TavernCharacters.MaximumLibraryBackupCharacters + 1)
+                .Select(row => new TavernLibraryAssignment(row.Id, row.Favorite, row.LibraryTags)).ToArrayAsync(token);
+            if (characters.Length > TavernCharacters.MaximumLibraryBackupCharacters)
+                throw new ArgumentException("TAVERN_LIBRARY_BACKUP_LIMIT");
+            await transaction.CommitAsync(token);
+            return new(1, layout.FoldersEnabled, layout.Tags, characters);
+        }, token);
 
     public async Task<TavernLibraryRestoreResult> RestoreLibraryAsync(TerminalActor actor, RestoreTavernLibrary command,
         DateTimeOffset now, CancellationToken token)

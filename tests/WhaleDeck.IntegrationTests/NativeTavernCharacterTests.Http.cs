@@ -44,7 +44,8 @@ public sealed partial class NativeTavernCharacterTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
-        builder.Services.AddDbContext<PlatformDbContext>(options => options.UseNpgsql(Connection()));
+        builder.Services.AddDbContext<PlatformDbContext>(options =>
+            options.UseNpgsql(Connection(), npgsql => npgsql.EnableRetryOnFailure(3)));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
         builder.Services.AddSingleton<ILoginSessionRegistry>(storage);
