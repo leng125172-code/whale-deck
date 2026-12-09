@@ -53,7 +53,7 @@
 | ST-CHAR-05 | 开场白及多条备选开场白。 | DEV-AI-002 / C-CHAR | 字段编辑、有序持久化和复制已验证。新聊天快照主开场白及全部备选，支持有序切换，改卡后旧聊天保留原快照，新聊天读取最新卡片。原生 HTTP/PostgreSQL 验证空主开场白、选择及改卡隔离。安装态复验待完成，详见 [候选记录](qa/CHAT_SWIPE_CANDIDATES.md)。 |
 | ST-CHAR-06 | 示例对话。 | DEV-AI-002 / C-CHAR | 字段编辑及持久化已实现。提示构造和安装态待验收。 |
 | ST-CHAR-07 | 角色备注及其插入深度、消息角色。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
-| ST-CHAR-08 | 角色级主提示词、历史后指令覆盖。 | DEV-AI-002 / C-CHAR | C# 与 Vue 已接通角色卡两字段、独立私有偏好、默认回退和有界 original 嵌入。原生 HTTP/PostgreSQL 验证选择、原文导出与复制、清空、版本及超限拒绝，Chromium 验证编辑及偏好。安装态与实际生成待验收。见[角色提示词覆盖](qa/TAVERN_CHARACTER_PROMPT_OVERRIDES.md)。 |
+| ST-CHAR-08 | 角色级主提示词、历史后指令覆盖。 | DEV-AI-002 / C-CHAR | C# 与 Vue 已接通角色卡两字段、独立私有偏好、默认回退和有界 original 嵌入。原生 HTTP/PostgreSQL 验证选择、原文导出与复制、清空、版本及超限拒绝，Chromium 验证编辑及偏好。e4f49f2e 真实 Authentik 来宾通过覆盖、原模板导出和独立回退；异常矩阵、物理工作站及实际生成继续验收。见[角色提示词覆盖](qa/TAVERN_CHARACTER_PROMPT_OVERRIDES.md)。 |
 | ST-CHAR-09 | 创作者、版本、备注等卡片元数据。 | DEV-AI-002 / C-CHAR | Vue 和私有角色 API 已接通创作者、卡片版本、创作者备注和内嵌标签。原生 HTTP/PostgreSQL 验证旧客户端编辑保留资料、显式清空、标签校验、复制及 JSON/PNG/CHARX 导出。生产构建浏览器验证编辑、重开、复制和按需格式化预览，并确认外部图片发起的请求为 0。`b963cf47` 的真实 Authentik 来宾已验证格式化预览、原始备注持久化、复制和 JSON 导出。物理工作站复验待完成。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#创作者备注格式预览) |
 | ST-CHAR-10 | 角色收藏、标签、筛选、搜索与排序。 | DEV-AI-002 / C-CHAR | 私有角色库已支持收藏、标签、按名称或标签搜索、组合筛选和十一种排序。卡片 token、聊天档案数和最近聊天均在服务端先对筛选结果排序，再分页。批量分类支持跨页选择、清除全部或共有标签、采纳全部或已存在的内嵌标签。标签支持全库重命名、合并、移除、自定义颜色、顺序和两种文件夹。获传输权限的用户可备份并恢复分类。原生 HTTP/PostgreSQL 验证账号隔离、并发、批量超限整批拒绝、文件夹符号匹配、过期恢复拒绝、异主角色跳过，以及两种词表使用不同排序结果。浏览器验证跨页选择、草稿保留、筛选更新、备份往返和切换排序词表。`69f1f183` 的真实 Authentik 来宾验证收藏、标签、筛选、排序和便携 JSON 导出。角色卡导入时的标签选择已通过真实 PostgreSQL/HTTP 和浏览器测试。`bccf9bdd` 的真实 Authentik 来宾也通过批量分类、标签管理和撤权。跨页标签动作、布局、备份、标签导入、卡片 token 和聊天排序的安装态复验继续进行。物理工作站验收待完成。[来宾记录](qa/INSTALLATION_HEADLESS_VM.md#私有角色库分类) |
 | ST-CHAR-11 | 角色与世界书绑定、角色卡内嵌主世界书。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
@@ -117,11 +117,11 @@
 | ST-WI-16 | 持续、冷却、延迟等时效规则。 | DEV-AI-003 / C-WI | 待实现；无验收 |
 | ST-WI-17 | 向量相似度激活【随包 Vector Storage + 外部 embedding】。 | DEV-AI-003 + DEV-AI-004 / C-WI | 待实现；无验收 |
 | ST-WI-18 | Automation ID 触发 Quick Reply 脚本【随包联动】。 | DEV-AI-003 + DEV-AI-004 / C-WI | 待实现；无验收 |
-| ST-PROMPT-01 | 主提示词、辅助提示词、历史后指令。 | DEV-AI-003 / C-PROMPT | C# 与 Vue 已实现账号私有配置、版本保存及上下文组合，原生 HTTP/PostgreSQL 与 Chromium 已验证，角色级覆盖已接入检查。完整模型请求及本批安装态待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)和[角色覆盖](qa/TAVERN_CHARACTER_PROMPT_OVERRIDES.md)。 |
-| ST-PROMPT-02 | 角色、Persona、世界书、示例对话、历史的组合。 | DEV-AI-003 / C-PROMPT | C# 已实现当前角色设定、示例对话及已纳入历史的一致快照，支持版本及归属核验、有界读取和源指纹。原生 HTTP/PostgreSQL 验证跨页、排除、选中候选及角色版本变化。提示词模块已接入一致快照；此前基础上下文在 cfea1de7 来宾通过，本批模块安装态、Persona、世界书及最终生成请求待完成。详见 [基础上下文记录](qa/CHAT_CONTEXT_INSPECTION.md)。 |
-| ST-PROMPT-03 | 提示词模块添加、编辑、启停和排序。 | DEV-AI-003 / C-PROMPT | 已接通私有持久配置与网页增删改、启停和排序，原生验证版本冲突与同时保存，Chromium 验证草稿保留和权限清理。安装态与最终生成接入待完成。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
-| ST-PROMPT-04 | 模块消息角色、插入深度与相同深度排序。 | DEV-AI-003 / C-PROMPT | C# 一致快照按 system/user/assistant、深度和列表顺序组合，原生 HTTP/PostgreSQL 验证末尾、同深度、超出历史长度和重排。网页可编辑，安装态及模型请求待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
-| ST-PROMPT-05 | 按普通生成、继续、代写、swipe、重生成等场景配置触发。 | DEV-AI-003 / C-PROMPT | 已实现六种场景配置与上下文模块过滤，原生 HTTP 逐场景验证，Chromium 验证触发项保存。实际各生成流程和安装态仍待接入验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
+| ST-PROMPT-01 | 主提示词、辅助提示词、历史后指令。 | DEV-AI-003 / C-PROMPT | C# 与 Vue 已实现账号私有配置、版本保存及上下文组合，原生 HTTP/PostgreSQL 与 Chromium 已验证。e4f49f2e 真实 Authentik 来宾通过三段设置、刷新读回和角色覆盖。完整模型请求、其余故障矩阵和物理工作站待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)和[角色覆盖](qa/TAVERN_CHARACTER_PROMPT_OVERRIDES.md)。 |
+| ST-PROMPT-02 | 角色、Persona、世界书、示例对话、历史的组合。 | DEV-AI-003 / C-PROMPT | C# 已实现当前角色设定、示例对话、提示词模块及已纳入历史的一致快照，支持版本、归属、有界读取和源指纹。原生 HTTP/PostgreSQL 验证跨页、排除、选中候选及角色版本变化。基础上下文在 cfea1de7 来宾通过，模块和角色覆盖在 e4f49f2e 来宾通过；Persona、世界书及最终生成请求仍待完成。详见[基础上下文记录](qa/CHAT_CONTEXT_INSPECTION.md)和[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
+| ST-PROMPT-03 | 提示词模块添加、编辑、启停和排序。 | DEV-AI-003 / C-PROMPT | 已接通私有持久配置与网页增删改、启停和排序，原生验证版本冲突与同时保存，Chromium 验证草稿保留和权限清理。e4f49f2e 实装通过三模块保存、停用、重排和刷新；删除、并发及恢复等安装态矩阵和最终生成接入继续完成。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
+| ST-PROMPT-04 | 模块消息角色、插入深度与相同深度排序。 | DEV-AI-003 / C-PROMPT | C# 一致快照按 system/user/assistant、深度和列表顺序组合，原生 HTTP/PostgreSQL 验证末尾、同深度、超出历史长度和重排。e4f49f2e 实装通过角色/深度配置与独立场景组合；完整同深度活跃排序等矩阵、物理及模型请求待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
+| ST-PROMPT-05 | 按普通生成、继续、代写、swipe、重生成等场景配置触发。 | DEV-AI-003 / C-PROMPT | 已实现六种场景配置与上下文模块过滤，原生 HTTP 逐场景验证，Chromium 验证触发项保存。e4f49f2e 实装通过 normal/continue/quiet 过滤；其他场景安装态及实际各生成流程仍待接入验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
 | ST-PROMPT-06 | 场景、性格、世界书等内容的格式包装。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
 | ST-PROMPT-07 | 新聊天、群聊、示例对话的分隔提示。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
 | ST-PROMPT-08 | 群聊发言者引导、继续提示与后缀。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
@@ -148,7 +148,7 @@
 | ST-DEBUG-01 | 后端返回的推理内容或摘要显示、折叠和计时；不保证能取得隐藏推理。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-DEBUG-02 | 推理格式解析、手动添加、编辑与上下文处理设置。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-DEBUG-03 | Reasoning effort 等提供商特定选项。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
-| ST-DEBUG-04 | Prompt Itemization，检查最终提示词组成和 token。 | DEV-AI-003 / C-DEBUG | 已提供基础上下文检查，逐项显示角色设定、示例对话和已纳入历史的原文及真实文本 token，保留草稿。原生 HTTP/PostgreSQL 验证两种随包分词器及预算边界，生产构建 Chromium 验证查看、分词器切换和权限拒绝清理。提示词模块已接入检查并补齐分页，基础上下文在 cfea1de7 来宾通过；本批模块安装态及完整模型协议组成后的最终提示词检查仍待完成。 |
+| ST-DEBUG-04 | Prompt Itemization，检查最终提示词组成和 token。 | DEV-AI-003 / C-DEBUG | 已提供基础上下文检查，逐项显示角色设定、示例对话、模块和已纳入历史的原文及真实文本 token，保留草稿。原生 HTTP/PostgreSQL 验证两种词表及预算，Chromium 验证查看、切换、分页与权限清理。e4f49f2e 通过模块、角色覆盖及 token 合计的真实来宾检查；完整模型协议组成后的最终提示词和物理复验仍待完成。 |
 | ST-DEBUG-05 | Logprobs/候选 token 概率及受支持的局部续写操作。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-DEBUG-06 | 生成与扩展的调试工具、缓存和统计检查。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-API-01 | 本地模型服务器、云模型服务及聚合服务适配。 | DEV-AI-002 / C-API | 待实现；无验收 |
@@ -280,7 +280,7 @@
 | ST-ADDON-19 | EmulatorJS；[仓库](https://github.com/SillyTavern/SillyTavern-EmulatorJS) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |
 | ST-ADDON-20 | Variable Viewer；[仓库](https://github.com/LenAnderson/SillyTavern-Variable-Viewer) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |
 | ST-ADDON-21 | VRM；[仓库](https://github.com/SillyTavern/Extension-VRM) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |
-| ST-ADDON-22 | Quick Persona；[仓库](https://github.com/SillyTavern/Extension-QuickPersona) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |
+| ST-ADDON-22 | Quick Persona；[仓库](https://github.com/SillyTavern/Extension-QuickPersona) | DEV-AI-005 / C-ADDON | 已固定 `5509fb6b`（manifest 1.0.0），核对五文件摘要、AGPL-3.0 与 Persona/头像、事件和浮层依赖。未执行或分发上游脚本；核心 Persona、Vue/C# 原生迁移、生命周期及真实安装态仍待实现验收。见[固定源码审计](qa/TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)。 |
 | ST-ADDON-23 | Silence Player；[仓库](https://github.com/SillyTavern/Extension-Silence) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |
 | ST-ADDON-24 | Code Runner；[仓库](https://github.com/SillyTavern/Extension-CodeRunner) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |
 | ST-ADDON-25 | Push Notifications；[仓库](https://github.com/SillyTavern/SillyTavern-PushNotifications) | DEV-AI-005 / C-ADDON | 待源码审计/迁移；无验收 |

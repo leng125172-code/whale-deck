@@ -38,3 +38,19 @@
 根因为模块创建直接调用只在安全上下文可用的 `crypto.randomUUID()`；普通 HTTP/IP 来源没有该方法，localhost 预览没有暴露这个问题。见 [MDN API 约束](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID)。现改用项目既有 `createIdempotencyKey()`，在普通 HTTP 下使用 `crypto.getRandomValues` 生成规范 UUID，不使用弱随机数。
 
 新增生产构建 Chromium 回归保留非 loopback 的 HTTP 页面来源，将静态构建资源转到本地预览，接口使用夹具。实际断言 `isSecureContext=false`、`randomUUID` 不存在，未模拟或启用该 API。修复前点击添加后模块字段缺失，修复后可创建两个不同的 v4 UUID 并保存，10 个聊天场景全部通过，lint/格式/构建通过。该回归证明浏览器行为，修复版本的真实 Authentik 实装仍待执行。
+
+## HTTP 修复版本的安装态通过
+
+2026-12-09，`e4f49f2e457a22023e42fae63bc9ce0b0dbee667` 的完整 CI 全部通过，独立包校验 732 文件。新无桌面 KVM 来宾从原已验证基线执行产品离线升级，完成迁移、11 容器与宿主 Agent 就绪。业务辅助脚本固定在同一冻结提交，QA 依赖清单与锁文件摘要核验一致。
+
+真实 Authentik owner 在 HTTP/IP 入口创建三个模块，保存三段提示，重排、停用、刷新读回，并核对 normal/continue/quiet 的实际上下文组成及 token 合计。配置版本 1 的通过回执包含 `ordered`、`disabledExcluded` 和 `persistedAfterReload`；未再出现模块创建失败。
+
+同轮继续通过角色覆盖、五类外部聊天格式、peer 私有隔离和传输拒绝、denied 组外拒绝，以及已登录 owner 的即时撤权和页面清理。脚本 PASS、驱动退出 0、串口正常 power down。493 个有界 API 响应样本没有 5xx；有界 pageerror 及 UUID 相关 console 异常记录为空。
+
+| 私有回执文件 | SHA-256 |
+| --- | --- |
+| installed-receipt.json | `5695aa789cf60dad8d4250b22c57647411b248b193e7507dc7aeec51ddc5b717` |
+| prompts-receipt.json | `87a8d17e4b5daaeff192a3dc52f998e65cd60fac94c3fea85d66e0a442ca38bd` |
+| role-prompts-receipt.json | `7b9498138a811d3f50c5cae4f08e90d74112fc80ac7c742debddf6976bd1775d` |
+
+现场保留在 `tavern-prompts-http-installed.p4awz1ic`，旧失败保持。此次使用受限网络与指定社区卡片中继，属于既有基线离线升级；不计作无网卡首次离线安装、物理工作站验收或整个酒馆完成。配置/组合的正常流程已取到实装证据，删除模块、并发和异常恢复等其余适用矩阵继续核验；实际生成和其他场景依赖仍待完成。两个提示词回执均明确 `finalModelPromptVerified=false`。

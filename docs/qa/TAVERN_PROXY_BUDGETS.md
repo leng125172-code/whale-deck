@@ -30,3 +30,5 @@
 私有现场为 `tavern-proxy-installed.fbd7nuoo`。423 个有界 API 响应样本中没有 5xx；其中包含预期的匿名、权限、归属及非法请求拒绝。计时包含浏览器验收脚本的请求节流，不能作为服务端处理时间。此轮未复发既有 503，不据单轮通过断言历史所有 503 的唯一来源。
 
 主回执 `installed-receipt.json` 的 SHA-256 为 `b46a734eb1cb8c9a79d5fcfc8e5bffe21160770e435fef3922037b8ef9361323`。独立保留 `swipes-receipt.json`、`foreign-chat-receipt.json` 和 `context-receipt.json` 等 11 份业务回执、截图、串口及浏览器记录。此轮使用受限网络及指定社区资源中继，属于既有基线的离线升级验收，不算无网卡首次离线安装或整个 P4/P0–P5 完成。
+
+后续 `e4f49f2e` 的准确提交 CI、独立包校验及新来宾离线升级通过，完成新增的私有提示词、角色覆盖和原三账号流程。493 个 API 响应样本无 5xx，驱动退出 0、正常关机；此前 `abdf9687` 的前端 HTTP UUID 失败保留并单独闭环，见[提示词实装记录](TAVERN_PROMPT_SETTINGS.md#http-修复版本的安装态通过)。两轮通过仍不能证明所有未来时限或上游故障已被消除。
