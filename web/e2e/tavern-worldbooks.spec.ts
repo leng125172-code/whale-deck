@@ -1021,3 +1021,119 @@ for (const width of [1440, 390]) {
     await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
   })
 }
+
+for (const width of [1440, 390]) {
+  for (const legacy of [false, true]) {
+    test(`installed activation settings helper restores ${legacy ? 'legacy defaults' : 'existing activation rules'} at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 })
+      await fixture(page)
+      const original = {
+        depth: 3,
+        includeNames: false,
+        caseSensitive: true,
+        wholeWords: true,
+        insertionStrategy: 'global-first',
+        ...(legacy
+          ? {}
+          : {
+              recursive: false,
+              maximumSteps: 3,
+              minimumActivations: 0,
+              minimumDepthMaximum: 5,
+              budgetPercent: 9.75,
+              budgetCap: 99,
+              useGroupScoring: true,
+              notifyOnOverflow: false,
+            }),
+      }
+      let settings = { version: 7, draft: structuredClone(original) },
+        writes = 0
+      await page.route('**/api/v1/tavern/worldbook-scan-settings', (route) => {
+        if (route.request().method() === 'GET')
+          return route.fulfill({ headers: { 'cache-control': 'no-store' }, json: settings })
+        const command = route.request().postDataJSON()
+        expect(command.expectedVersion).toBe(settings.version)
+        expect(command.draft.maximumSteps > 0 && command.draft.minimumActivations > 0).toBe(false)
+        settings = { version: settings.version + 1, draft: command.draft }
+        writes++
+        return route.fulfill({ headers: { 'cache-control': 'no-store' }, json: settings })
+      })
+      await page.goto('/ai/worlds')
+      const lab = testInfo.outputPath('installed-helper')
+      await mkdir(lab, { recursive: true })
+      const read = (target: Page, path: string) =>
+        target.evaluate(async (path) => {
+          const response = await fetch(path, { credentials: 'same-origin' })
+          return { status: response.status, data: await response.json() }
+        }, path)
+      const { verifyInstalledWorldActivationSettings } =
+        await import('../../deploy/validation/installed_tavern_world_activation_settings.mjs')
+      const proof = await verifyInstalledWorldActivationSettings({ page, read, expect, lab })
+      expect(proof.originalDraftRestored).toBe(true)
+      expect(proof.configurationPersisted).toBe(true)
+      expect(proof.runtimeActivationVerified).toBe(false)
+      expect(proof.finalModelPromptVerified).toBe(false)
+      expect(writes).toBe(2)
+      expect(settings.version).toBe(9)
+      expect(settings.draft).toEqual({
+        recursive: false,
+        maximumSteps: 0,
+        minimumActivations: 0,
+        minimumDepthMaximum: 0,
+        budgetPercent: 25,
+        budgetCap: 0,
+        useGroupScoring: false,
+        notifyOnOverflow: false,
+        ...original,
+      })
+    })
+  }
+}
+
+test('installed source order helper exercises all three strategies and restores four nonempty bindings', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000)
+  const pageErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const books = await fixture(page)
+  const { worldSourceOrderFixture } = await import('./fixtures/worldSourceOrder')
+  const control = await worldSourceOrderFixture(page, books.books)
+  await page.goto('/ai/chat/' + control.targets.chat)
+  await expect(page.getByRole('region', { name: '聊天记录', exact: true })).toBeVisible()
+  const read = (target: Page, path: string) =>
+    target.evaluate(async (path) => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      return { status: response.status, data: await response.json() }
+    }, path)
+  const lab = testInfo.outputPath('installed-helper')
+  await mkdir(lab, { recursive: true })
+  const { verifyInstalledWorldSourceOrder } =
+    await import('../../deploy/validation/installed_tavern_world_source_order.mjs')
+  const proof = await verifyInstalledWorldSourceOrder({
+    page,
+    read,
+    expect,
+    lab,
+    targetIds: control.targets,
+  })
+  expect(proof.allThreeStrategies).toBe(true)
+  expect(proof.stableUidOrder).toBe(true)
+  expect(proof.duplicateBookDedup).toBe(true)
+  expect(proof.sameSnapshotPagination).toBe(true)
+  expect(proof.staleSnapshotRejected).toBe(true)
+  expect(proof.originalBindingsRestored).toBe(true)
+  expect(proof.originalSettingsRestored).toBe(true)
+  expect(proof.temporaryBooksDeleted).toBe(true)
+  expect(proof.activationEvaluated).toBe(false)
+  expect(proof.finalModelPromptVerified).toBe(false)
+  expect(books.books.size).toBe(1)
+  expect(books.books.has(control.originalBook)).toBe(true)
+  expect(control.settingWrites).toHaveLength(4)
+  expect(pageErrors).toEqual([])
+  expect(control.settings().draft).toEqual(control.originalDraft)
+  for (const row of control.bindings.values()) expect(row.bookIds).toEqual([control.originalBook])
+})
