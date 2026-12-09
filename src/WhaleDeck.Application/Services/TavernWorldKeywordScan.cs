@@ -182,10 +182,10 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
         static bool Word(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
     }
 
-    private sealed record ScanOptions(int Depth, bool CaseSensitive, bool WholeWords, bool Persona, bool Description,
+    internal sealed record ScanOptions(int Depth, bool CaseSensitive, bool WholeWords, bool Persona, bool Description,
         bool Personality, bool DepthPrompt, bool Scenario, bool Creator);
 
-    private static ScanOptions Options(TavernWorldEntry entry, TavernWorldScanDraft defaults)
+    internal static ScanOptions Options(TavernWorldEntry entry, TavernWorldScanDraft defaults)
     {
         var source = entry.Source;
         JsonElement? Field(string key) => source is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty(key, out var value) ? value : null;
@@ -203,7 +203,7 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
 
     private static bool IsJsWhitespace(char c) => c is >= '\u0009' and <= '\u000d' or '\u0020' or '\u00a0' or '\u1680' or
         >= '\u2000' and <= '\u200a' or '\u2028' or '\u2029' or '\u202f' or '\u205f' or '\u3000' or '\ufeff';
-    private static string Trim(string text)
+    internal static string Trim(string text)
     {
         var first = 0; var last = text.Length;
         while (first < last && IsJsWhitespace(text[first])) first++;

@@ -82,6 +82,17 @@ public sealed partial class NativeTavernCharacterTests
         using (var response = await peer.PostAsJsonAsync(resolveRoles, new[] { role, second }))
             Assert.Empty((await response.Content.ReadFromJsonAsync<TavernWorldCharacterReference[]>())!);
         var deniedCsrf = (await denied.GetFromJsonAsync<CsrfToken>("/test/csrf"))!;
+        var ownerCsrf = owner.DefaultRequestHeaders.GetValues(CsrfHeader).ToArray();
+        Assert.True(owner.DefaultRequestHeaders.Remove(CsrfHeader));
+        try
+        {
+            // The production AutoValidateAntiforgeryToken filter rejects the authenticated,
+            // same-origin request with 400. Permission denial remains a separate 403 path.
+            foreach (var endpoint in new[] { resolve, resolveRoles })
+                using (var response = await owner.PostAsJsonAsync(endpoint, new[] { role }))
+                    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        finally { owner.DefaultRequestHeaders.Add(CsrfHeader, ownerCsrf); }
         foreach (var (client, status) in new[] { (anonymous, HttpStatusCode.Unauthorized), (denied, HttpStatusCode.Forbidden) })
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, resolve) { Content = JsonContent.Create(new[] { aid }) };
