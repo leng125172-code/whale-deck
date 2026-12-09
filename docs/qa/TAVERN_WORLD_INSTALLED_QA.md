@@ -48,4 +48,19 @@ helper返回配置保存/恢复、草稿及分数预算的证据，同时明确r
 
 随后同一来宾的来源三策略共享helper实际通过，world-source-order-receipt.json SHA-256为`744823a1d6f277e7e97b7f54256f45fbb1ed713a135d24a96e442929d660e56f`，helper摘要为`4cb7d2c366e2a46777a4d79570a053a4dde53852a2cf5d2c83e6bee355b10bd5`。三策略配置版本6、7、8，各10条，稳定UID、重复书去重、同快照分页及过期拒绝均通过；四范围原绑定和原设置恢复，5本临时书逐个删除。activationEvaluated及finalModelPromptVerified仍为false；角色主书三格式、基础宏亦已经取得后续分项回执，过滤及多账号整轮终态继续。
 
+## efa6a655 产品与 4214e574 QA 的实际整轮通过
+
+该同一来宾于2026-12-10 07:53:37结束，驱动实际退出0，从启动计2884.321353秒。串口记录systemd-poweroff及2872.450318秒Power down，原QEMU PID已不存在，正常关闭后磁盘和截图保留，没有为取得通过而重启或替换来宾。state.json、完整回执、19份冻结helper及来源摘要重新逐一核对，结果存于私有terminal-verified.json。
+
+除新增全局激活设置和来源三策略外，既有聊天、9MiB以上600消息JSONL、提示词、角色覆盖、Persona及其图片/绑定/备份/转换、四范围世界书、初始关键词、角色主书三格式、基础宏、过滤六场景及五种外来JSON均通过。真实Authentik owner/peer/denied三账号完成自己的操作、跨账号拒绝及无酒馆权限拒绝；撤销owner组权限后，原会话被立即拒绝，角色和世界书的可见私有数据清除。私有引用带CSRF读取200、缺CSRF精确400沿用既有独立helper契约；不放宽为泛化状态断言。
+
+| 私有证据 | SHA-256 |
+| --- | --- |
+| installed-receipt.json | c94b8d5263ba95ce0013d0a8796d37a0dced726318e02ff10c5c2905a5918642 |
+| world-filters-receipt.json | 2212f07be7dde07884b617ceed364c814a8b5b87f8c370952d444acddf2f3d99 |
+| browser-proof.log | 4fa74af694267d051595d1a96afd199f4d12f6255376d7d5f2e74f8c29578005 |
+| qa-provenance.json | 846cb683d94536cd02ace01a24f022e41fde4e4873f4729734859fc391c16337 |
+
+本轮仅证明固定efa6a655产品与4214e574独立QA的离线升级及上述安装态操作。freshInstallation=false、fullActivationPromptVerified=false保持，不回填干净在线/无网卡离线首装、完整时效/生成、物理工作站，亦不回填后续86add92d条目配置组件实装。原所有失败来宾继续保留，实际master未提升。
+
 全部59主任务、272ST、6PET及16供应商/Live2D门槛、采购单托管、同版本在线/无网卡离线首装、真实工作站和最终可部署master范围保持。
