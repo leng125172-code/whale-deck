@@ -28,3 +28,7 @@ Vue提供搜索、分页、条目复制/移动、保存和下载；搜索和更�
 开发失败保留：UTF-8 BOM集合表达式类型推断CS9174改为明确ReadOnlySpan；迁移CreateIndex CA1861改用集合表达式；测试Entries可空由CS8602捕获并修正；Vue行内多语句@click被格式工具改写后解析失败，移入命名函数。普通全量单测先有16项本机localStorage异常，采用Node官方关闭原生WebStorage开关后仍有8项并发计时器/超时失败，最后限制worker后1500项通过，未修改断言或放宽超时。原始两次失败日志保留，产品代码没有为宿主测试环境改写。见[Node CLI开关](https://nodejs.org/api/cli.html#--no-experimental-webstorage)。
 
 `installed_tavern_worldbooks.mjs` 已在生产构建夹具执行全流程，后续必须在准确提交安装包、真实Authentik来宾中验证相同正常流程，以及异主、无权和撤权。当前没有世界书安装态回执，不记ST完成；物理工作站、无网卡首次离线、扫描与最终生成继续。
+
+## 9f82c24d 的准确发布进程
+
+准确提交9f82c24d784c25cd63783d67c836e4a759aa6f0e已推送，宿主708项、两项10.0.13自包含运行时和完整732文件包通过，新来宾已经开机。完整CI的浏览器依赖安装有字体候选缺失失败，尚未运行该分片业务，见[CI源恢复](CI_BROWSER_UBUNTU26_SOURCES.md)。来宾正常流程与最终权限回执继续，不据发布包通过签收世界书。

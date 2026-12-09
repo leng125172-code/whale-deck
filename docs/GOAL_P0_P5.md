@@ -37,6 +37,8 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-09，世界书9f82c24d已推送，标准宿主708项/10.0.13、镜像与完整732文件包通过，新KVM已开机。准确CI在Ubuntu26分片的浏览器字体依赖候选缺失，尚未执行该分片测试，不记CI成功；补一次性GitHub托管runner的签名官方源核对/恢复，保留全部六分片，真实新CI继续。旧失败保留，世界书/Persona实装回执与完整目标继续。[CI故障与修正](qa/CI_BROWSER_UBUNTU26_SOURCES.md)。
+
 2026-12-09，e3893a4b完整CI、标准宿主708项/10.0.13及完整732文件包通过，保留签名APT索引不一致后同阶段镜像重试记录。ae8a491c和e3893a4b实装分别在下拉及单选脚本失败，均驱动1、正常关机；后者延迟enter已本地复现旧helper失败，启用radio等待后通过，准确来宾继续。世界书管理、标准JSON往返及正式迁移已接C#/Vue，103原生、1500前端单测、28布局/世界书及最终5世界书场景通过，尚无该版实装回执。全59项、272ST、PET/供应商/Live2D和可部署master保持。[世界书](qa/TAVERN_WORLDBOOK_MANAGEMENT.md)、[实装失败](qa/TAVERN_PERSONA_BINDINGS.md#ae8a491c-与-e3893a4b-的后续实装失败)。
 
 2026-12-09，78bc4e5b实际宿主构建发现tmpfs默认noexec使protoc EACCES，宿主失败；排队来宾开机前取消，镜像构建保留。显式exec后同固定SDK/普通UID实际执行临时原生程序通过，仍保留nosuid/nodev/6GiB，12项宿主校验和shell语法通过。继续新准确提交的完整发布与来宾，备份原实例保持；未记打包或实装通过。[故障与修正](qa/HOST_PUBLISH_TMPFS.md#真实构建发现的-noexec-修正)。

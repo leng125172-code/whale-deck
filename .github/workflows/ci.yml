@@ -601,6 +601,8 @@ jobs:
       - name: Install pinned frontend dependencies with bounded download retry
         run: bash ../deploy/ci/install-frontend-dependencies.sh
       - run: corepack pnpm build
+      - name: Verify signed Ubuntu browser system dependency sources
+        run: bash ../deploy/ci/prepare-browser-apt.sh
       - name: Install Chromium for complete production preview regression
         run: corepack pnpm exec playwright install chromium --with-deps
       - name: Run original complete browser suite shard
