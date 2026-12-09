@@ -37,7 +37,7 @@ internal sealed class TavernPersonaSettingsRecord
     public required string OwnerSubject { get; init; }
     public long Version { get; set; }
     public required string SettingsJson { get; set; }
-    internal TavernPersonaSettings View() => new(Version, JsonSerializer.Deserialize<TavernPersonaDraft>(SettingsJson)!);
+    internal TavernPersonaSettings View() => new(Version, TavernPersonaBindings.Normalize(JsonSerializer.Deserialize<TavernPersonaDraft>(SettingsJson)!));
 }
 
 internal sealed class TavernPersonaAvatarRecord

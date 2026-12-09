@@ -7,7 +7,7 @@ using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
-public sealed class TavernPersonaRepository(PlatformDbContext db) : ITavernPersonaRepository
+public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITavernPersonaRepository
 {
     public Task<TavernPersonaSettings> ReadAsync(string owner, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<TavernPersonaSettings>(async _ =>
@@ -34,37 +34,55 @@ public sealed class TavernPersonaRepository(PlatformDbContext db) : ITavernPerso
         }, token);
 
     public Task<TavernPersonaSettings> SaveAsync(TerminalActor actor, SaveTavernPersonas command,
-        DateTimeOffset now, CancellationToken token) =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<TavernPersonaSettings>(async _ =>
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
-            var record = await db.TavernPersonaSettings.SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject, token);
+            var record = await LockSettingsAsync(actor.Subject, token);
             if ((record?.Version ?? 0) != command.ExpectedVersion) throw Changed();
+            var previous = record?.View().Draft ?? TavernPersonas.Empty.Draft;
+            var draft = TavernPersonaBindings.Merge(command.Draft!, previous);
+            draft = await ValidateConnectionsAsync(actor.Subject, draft, previous, token);
+            TavernPersonas.Validate(draft);
+            TavernConversationRecord? chat = null;
+            if (command.ConversationId is { } chatId)
+            {
+                chat = await LockChatAsync(actor.Subject, chatId, token);
+                CheckChatVersion(chat, command.ConversationVersion!.Value);
+                var selected = draft.ActiveId ?? draft.DefaultId;
+                var target = draft.AutoLock == true && selected.HasValue ? selected : chat.PersonaId;
+                if (target.HasValue && !draft.Personas!.Any(item => item.Id == target)) target = null;
+                ChangeChat(chat, target, now);
+            }
             if (record is null)
             {
                 record = new() { OwnerSubject = actor.Subject, SettingsJson = "{}" };
                 db.TavernPersonaSettings.Add(record);
             }
-            record.SettingsJson = JsonSerializer.Serialize(command.Draft);
+            record.SettingsJson = JsonSerializer.Serialize(draft);
             record.Version = checked(command.ExpectedVersion + 1);
             Audit(actor, "save", "settings", now);
             await SaveChangesAsync(token);
-            var ids = command.Draft!.Personas!.Select(item => item.Id).ToArray();
+            var ids = draft.Personas!.Select(item => item.Id).ToArray();
+            await db.TavernConversations.Where(row => row.OwnerSubject == actor.Subject && row.PersonaId.HasValue && !ids.Contains(row.PersonaId.Value))
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.PersonaId, (Guid?)null)
+                    .SetProperty(row => row.Version, row => row.Version + 1).SetProperty(row => row.UpdatedAtUtc, now), token);
             await db.TavernPersonaAvatars.Where(row => row.OwnerSubject == actor.Subject && !ids.Contains(row.PersonaId))
                 .ExecuteDeleteAsync(token);
             var result = await ViewAsync(record, token);
+            await authorize(token);
             await transaction.CommitAsync(token);
             return result;
         }, token);
 
     public Task<TavernPersonaSettings> SaveAvatarAsync(TerminalActor actor, Guid id, long version, byte[]? image,
-        DateTimeOffset now, CancellationToken token) =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<TavernPersonaSettings>(async _ =>
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
-            var record = await db.TavernPersonaSettings.SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject, token);
+            var record = await LockSettingsAsync(actor.Subject, token);
             RequirePersona(record, id);
             if (record!.Version != version) throw Changed();
             var avatar = await db.TavernPersonaAvatars.SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject && row.PersonaId == id, token);
@@ -78,6 +96,7 @@ public sealed class TavernPersonaRepository(PlatformDbContext db) : ITavernPerso
             Audit(actor, image is null ? "avatar-remove" : "avatar-replace", id.ToString("D"), now);
             await SaveChangesAsync(token);
             var result = await ViewAsync(record, token);
+            await authorize(token);
             await transaction.CommitAsync(token);
             return result;
         }, token);
@@ -89,7 +108,10 @@ public sealed class TavernPersonaRepository(PlatformDbContext db) : ITavernPerso
         var avatars = await db.TavernPersonaAvatars.AsNoTracking()
             .Where(row => row.OwnerSubject == record.OwnerSubject && ids.Contains(row.PersonaId))
             .OrderBy(row => row.PersonaId).Select(row => row.PersonaId).ToArrayAsync(token);
-        return result with { AvatarIds = avatars };
+        var characters = result.Draft.CharacterConnections!.Select(item => item.CharacterId).Distinct().ToArray();
+        var names = await db.TavernCharacters.AsNoTracking().Where(row => row.OwnerSubject == record.OwnerSubject && !row.Deleted && characters.Contains(row.Id))
+            .Select(row => new TavernPersonaCharacterName(row.Id, row.Name)).ToArrayAsync(token);
+        return result with { AvatarIds = avatars, CharacterNames = names };
     }
 
     private static void RequirePersona(TavernPersonaSettingsRecord? record, Guid id)
@@ -111,7 +133,7 @@ public sealed class TavernPersonaRepository(PlatformDbContext db) : ITavernPerso
     {
         ActorSubject = actor.Subject,
         Action = "tavern.persona." + action,
-        TargetType = "tavern-persona",
+        TargetType = action is "enter" or "chat-bind" ? "tavern-conversation" : "tavern-persona",
         TargetId = target,
         TraceId = actor.TraceId,
         SourceIp = actor.SourceIp,

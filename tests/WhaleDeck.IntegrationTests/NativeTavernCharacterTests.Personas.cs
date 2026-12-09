@@ -51,7 +51,7 @@ public sealed partial class NativeTavernCharacterTests
         }
         var saved = (await second.GetFromJsonAsync<TavernPersonaSettings>(endpoint))!;
         Assert.Equal(2, saved.Version);
-        Assert.Equal(JsonSerializer.Serialize(draft), JsonSerializer.Serialize(saved.Draft));
+        Assert.Equal(JsonSerializer.Serialize(TavernPersonaBindings.Normalize(draft)), JsonSerializer.Serialize(saved.Draft));
         Assert.Empty((await other.GetFromJsonAsync<TavernPersonaSettings>(endpoint))!.Draft.Personas!);
         foreach (var invalid in new[]
         {
@@ -83,7 +83,7 @@ public sealed partial class NativeTavernCharacterTests
         var message = Guid.NewGuid();
         var original = new AppendTavernMessage(message, 1, "First speaker", new(first.Id, 2));
         using (var response = await owner.PostAsJsonAsync(path + "/messages", original)) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var initial = (await second.GetFromJsonAsync<TavernContextInspection>(path + "/context?expectedVersion=2"))!;
+        var initial = (await second.GetFromJsonAsync<TavernContextInspection>(path + $"/context?expectedVersion=2&personaSettingsVersion=2&personaId={first.Id:D}"))!;
         Assert.Equal(first.Id, initial.PersonaId);
         Assert.Equal(2, initial.PersonaSettingsVersion);
         Assert.Equal("First description", Assert.Single(initial.Items, item => item.Kind == "persona.description").Content);
@@ -105,7 +105,7 @@ public sealed partial class NativeTavernCharacterTests
         var detail = (await second.GetFromJsonAsync<TavernConversationDetail>(path))!;
         Assert.Equal("旅人", detail.Messages.Single(item => item.Id == message).Identity!.Name);
         Assert.Equal("记录者", detail.Messages.Single(item => item.Id == secondMessage).Identity!.Name);
-        var changed = (await second.GetFromJsonAsync<TavernContextInspection>(path + "/context?expectedVersion=3"))!;
+        var changed = (await second.GetFromJsonAsync<TavernContextInspection>(path + $"/context?expectedVersion=3&personaSettingsVersion=3&personaId={last.Id:D}"))!;
         var insertion = Assert.Single(changed.Items, item => item.Kind == "persona.description");
         Assert.Equal("assistant", insertion.Role);
         Assert.Equal("Second description", insertion.Content);

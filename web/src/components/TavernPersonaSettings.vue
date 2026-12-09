@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ElRadio, ElRadioGroup } from 'element-plus'
+import type { TavernConversation } from '@/services/tavernConversations'
 import TavernPersonaAvatar from '@/components/TavernPersonaAvatar.vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
@@ -10,13 +12,23 @@ import {
   type TavernPersonaSelection,
 } from '@/services/tavernPersonas'
 
-defineProps<{ disabled: boolean; canSync: boolean }>()
+const props = defineProps<{
+  disabled: boolean
+  canSync: boolean
+  conversation?: TavernConversation | null
+  characterId?: string | null
+  characterName?: string
+}>()
 const emit = defineEmits<{
-  saved: [selection: TavernPersonaSelection | null, avatars: string[]]
+  saved: [selection: TavernPersonaSelection | null, avatars: string[], ready: boolean]
+  changed: []
   error: [reason: unknown]
   sync: [selection: TavernPersonaSelection]
 }>()
 const open = ref(false)
+const choices = ref<string[]>([])
+const choice = ref('')
+const entryPreferred = ref<string | null>(null)
 const busy = ref(false)
 const settings = ref<TavernPersonaSettings | null>(null)
 const saved = ref<TavernPersonaSettings | null>(null)
@@ -36,7 +48,23 @@ const selected = computed(() =>
   ),
 )
 const selection = computed<TavernPersonaSelection | null>(() =>
-  saved.value ? { id: selected.value?.id ?? null, settingsVersion: saved.value.version } : null,
+  saved.value && !choices.value.length
+    ? { id: selected.value?.id ?? null, settingsVersion: saved.value.version }
+    : null,
+)
+const preferred = computed(() => {
+  const draft = saved.value?.draft
+  if (!draft) return null
+  if (props.conversation?.personaId) return props.conversation.personaId
+  const links = (draft.characterConnections ?? []).filter(
+    (item) => item.characterId === props.characterId,
+  )
+  if (links.length === 1) return links[0]!.personaId
+  if (links.length > 1) return entryPreferred.value
+  return draft.defaultId
+})
+const temporary = computed(
+  () => !!selected.value && !!preferred.value && selected.value.id !== preferred.value,
 )
 const valid = computed(() =>
   settings.value?.draft.personas.every(
@@ -77,26 +105,128 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
     busy.value = false
   }
 }
+function adopt(value: TavernPersonaSettings) {
+  const result = clone(value)
+  result.draft.characterConnections ??= []
+  result.draft.allowMultipleCharacterConnections ??= false
+  result.draft.autoLock ??= false
+  saved.value = result
+  settings.value = clone(result)
+  emit('saved', selection.value, result.avatarIds ?? [], !choices.value.length)
+}
 function reload() {
   return run(async (signal) => {
     const result = await tavernPersonas.read(signal)
     if (signal.aborted) return
-    settings.value = clone(result)
-    saved.value = result
-    emit('saved', selection.value, saved.value?.avatarIds ?? [])
+    if (props.conversation) {
+      const entry = await tavernPersonas.enter(props.conversation.id, result.version, null, signal)
+      if (signal.aborted) return
+      choices.value = entry.choices
+      choice.value = ''
+      entryPreferred.value = entry.selectedId
+      adopt(entry.settings)
+      if (entry.choices.length) open.value = true
+      if (entry.conversation.version !== props.conversation.version) emit('changed')
+    } else {
+      choices.value = []
+      adopt(result)
+    }
+  })
+}
+function choose() {
+  if (
+    !props.conversation ||
+    !saved.value ||
+    !choice.value ||
+    dirty.value ||
+    !choices.value.includes(choice.value)
+  )
+    return
+  const id = choice.value
+  return run(async (signal) => {
+    const entry = await tavernPersonas.enter(
+      props.conversation!.id,
+      saved.value!.version,
+      id,
+      signal,
+    )
+    if (signal.aborted) return
+    choices.value = entry.choices
+    entryPreferred.value = entry.selectedId
+    adopt(entry.settings)
+    if (entry.conversation.version !== props.conversation!.version) emit('changed')
+    open.value = false
   })
 }
 function save() {
   if (!settings.value) return
   const snapshot = clone(settings.value)
   return run(async (signal) => {
-    const result = await tavernPersonas.save(snapshot, signal)
+    const pendingChoice = choices.value.length > 0
+    const result = await tavernPersonas.save(
+      snapshot,
+      signal,
+      pendingChoice ? null : props.conversation,
+    )
     if (signal.aborted) return
-    saved.value = result
-    settings.value = clone(result)
-    emit('saved', selection.value, saved.value?.avatarIds ?? [])
-    open.value = false
+    if (pendingChoice && props.conversation) {
+      const entry = await tavernPersonas.enter(props.conversation.id, result.version, null, signal)
+      if (signal.aborted) return
+      choices.value = entry.choices
+      choice.value = ''
+      entryPreferred.value = entry.selectedId
+      adopt(entry.settings)
+    } else {
+      choices.value = []
+      adopt(result)
+    }
+    emit('changed')
+    open.value = choices.value.length > 0
   })
+}
+function bindChat() {
+  const chat = props.conversation
+  if (!chat || !selection.value?.id || !saved.value || dirty.value) return
+  const id = chat.personaId === selection.value.id ? null : selection.value.id
+  return run(async (signal) => {
+    const entry = await tavernPersonas.bind(chat, saved.value!.version, id, signal)
+    if (signal.aborted) return
+    adopt(entry.settings)
+    emit('changed')
+  })
+}
+function bindCharacter() {
+  const draft = settings.value?.draft
+  const characterId = props.characterId
+  const personaId = draft?.activeId ?? draft?.defaultId
+  if (!draft || !characterId || !personaId) return
+  const links = draft.characterConnections ?? []
+  const linked = links.some(
+    (item) => item.characterId === characterId && item.personaId === personaId,
+  )
+  draft.characterConnections = links.filter(
+    (item) =>
+      !(
+        item.characterId === characterId &&
+        (draft.allowMultipleCharacterConnections !== true || item.personaId === personaId)
+      ),
+  )
+  if (!linked) draft.characterConnections.push({ characterId, personaId })
+}
+function removeConnection(index: number) {
+  settings.value?.draft.characterConnections?.splice(index, 1)
+}
+function characterNameFor(id: string) {
+  return (
+    saved.value?.characterNames?.find((item) => item.id === id)?.name ||
+    (id === props.characterId
+      ? (props.characterName ?? props.conversation?.characterName)
+      : null) ||
+    '已不可用的角色'
+  )
+}
+function personaName(id: string) {
+  return settings.value?.draft.personas.find((item) => item.id === id)?.name || '已移除的 Persona'
 }
 function chooseAvatar(id: string) {
   if (dirty.value || !saved.value?.draft.personas.some((item) => item.id === id)) return
@@ -125,9 +255,7 @@ function changeAvatar(id: string, image: Blob | null) {
   return run(async (signal) => {
     const result = await tavernPersonas.updateAvatar(id, version, image, signal)
     if (signal.aborted) return
-    saved.value = result
-    settings.value = clone(result)
-    emit('saved', selection.value, result.avatarIds ?? [])
+    adopt(result)
   })
 }
 function add() {
@@ -147,6 +275,9 @@ function add() {
 function remove(id: string) {
   const draft = settings.value?.draft
   if (!draft) return
+  draft.characterConnections = (draft.characterConnections ?? []).filter(
+    (item) => item.personaId !== id,
+  )
   draft.personas = draft.personas.filter((item) => item.id !== id)
   if (draft.activeId === id) draft.activeId = null
   if (draft.defaultId === id) draft.defaultId = null
@@ -159,7 +290,7 @@ function show() {
 
 <template>
   <el-button :disabled="disabled || busy" @click="show"
-    >我的 Persona{{ selected ? `：${selected.name}` : '' }}</el-button
+    >我的 Persona{{ choices.length ? '：请选择' : selected ? `：${selected.name}` : '' }}</el-button
   >
   <el-dialog
     v-model="open"
@@ -168,6 +299,16 @@ function show() {
     :close-on-click-modal="false"
   >
     <p>Persona 是你在聊天中的角色，不改变登录账户。切换后，过去的发言仍保留原来的身份。</p>
+    <p v-if="temporary" role="status">当前为临时 Persona，重新进入聊天时会恢复绑定或默认选择。</p>
+    <section v-if="choices.length" aria-label="选择聊天 Persona">
+      <p>此角色连接了多个 Persona，请选择本次聊天使用的身份。修改了设置时，请先保存或放弃修改。</p>
+      <el-radio-group v-model="choice" aria-label="本次聊天的 Persona" :disabled="busy || disabled">
+        <el-radio v-for="id in choices" :key="id" :value="id">{{ personaName(id) }}</el-radio>
+      </el-radio-group>
+      <el-button :disabled="busy || disabled || !choice || dirty" @click="choose"
+        >使用所选 Persona</el-button
+      >
+    </section>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <input
       ref="avatarInput"
@@ -215,9 +356,35 @@ function show() {
         </el-select>
       </el-form-item>
       <p>
-        未选当前 Persona
-        时使用默认项。管理标题仅供整理，不注入上下文。作者注顶部/底部只在聊天存在作者注时生效。
+        进入聊天时依次使用聊天绑定、角色绑定、默认 Persona，再保留当前选择。
+        手动切换可临时覆盖，重新进入聊天时恢复。管理标题不注入上下文；作者注描述只在存在作者注时生效。
       </p>
+      <el-checkbox v-model="settings.draft.allowMultipleCharacterConnections"
+        >允许一个角色连接多个 Persona</el-checkbox
+      >
+      <el-checkbox v-model="settings.draft.autoLock">自动把选择绑定到聊天</el-checkbox>
+      <p>自动绑定后，重新进入聊天会保留该身份。关闭多连接前，请先移除多余的角色连接。</p>
+      <div class="persona-entry__avatar">
+        <el-button :disabled="!conversation || !selection?.id || dirty" @click="bindChat">{{
+          conversation?.personaId === selection?.id && !!selection?.id
+            ? '解除当前聊天绑定'
+            : '绑定当前聊天到已保存 Persona'
+        }}</el-button>
+        <el-button
+          :disabled="!characterId || !(settings.draft.activeId ?? settings.draft.defaultId)"
+          @click="bindCharacter"
+          >切换当前角色与所选 Persona 的连接</el-button
+        >
+      </div>
+      <ul aria-label="角色与 Persona 连接">
+        <li
+          v-for="(link, index) in settings.draft.characterConnections"
+          :key="link.characterId + link.personaId"
+        >
+          {{ characterNameFor(link.characterId) }} · {{ personaName(link.personaId) }}
+          <el-button @click="removeConnection(index)">移除角色连接 {{ index + 1 }}</el-button>
+        </li>
+      </ul>
       <section
         v-for="(item, index) in settings.draft.personas"
         :key="item.id"

@@ -60,13 +60,13 @@
 | ST-CHAR-12 | 角色 token 占用和使用统计查看。 | DEV-AI-002 / C-CHAR | 角色编辑器可查看已保存卡片的常驻文本、开场白、备选问候及示例对话的 token，小计由 `cl100k_base` 或 `o200k_base` 本地词表计算。原生 HTTP/PostgreSQL 验证文字更新后重新计数、历史记录回填不改变内容版本、异主访问及无效词表拒绝。浏览器验证词表切换和统计查看保留草稿。隔离网络容器中的两种词表计数与独立 tiktoken 对照结果一致。角色编辑器可查询该角色现存聊天档案数和最近活动，档案删除后从统计移除。实际生成的消息 token 用量、供应商计量和此改动的安装态验收待完成。 |
 | ST-CHAR-13 | 角色转换为用户 Persona。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-14 | 角色关联图库与媒体资源【随包 Gallery】。 | DEV-AI-002 + DEV-AI-004 / C-CHAR | 待实现；无验收 |
-| ST-PER-01 | 多 Persona 创建、切换、编辑与删除。 | DEV-AI-002 / C-PER | 已接通账号私有的多项创建/编辑/移除、当前选择和版本保存，历史快照不随移除丢失。原生 HTTP/PostgreSQL 及窄屏浏览器已验证基础流程，完整绑定切换、头像与安装态待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
-| ST-PER-02 | 各自的名称、头像、描述与管理标题。 | DEV-AI-002 / C-PER | 名称、描述和独立管理标题已持久化，管理标题不注入基础上下文。私有 PNG/APNG 头像已接通，原生验证账号隔离/同 UUID、规范化、并发和删除，窄屏验证上传/刷新/聊天显示；准确包与完整安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)及[头像记录](qa/TAVERN_PERSONA_AVATARS.md)。 |
+| ST-PER-01 | 多 Persona 创建、切换、编辑与删除。 | DEV-AI-002 / C-PER | 已接通私有多项创建/编辑/移除、当前选择和历史快照。1b738eb7 的真实 Authentik 来宾通过基础管理；后续聊天/角色绑定已另接 C#/Vue，原生及窄屏复验继续，完整安装矩阵待闭合。见[核心](qa/TAVERN_PERSONA_CORE.md)和[绑定](qa/TAVERN_PERSONA_BINDINGS.md)。 |
+| ST-PER-02 | 各自的名称、头像、描述与管理标题。 | DEV-AI-002 / C-PER | 名称、描述、管理标题与私有 PNG/APNG 头像已持久化。原生验证规范化、同 UUID 隔离、并发和删除；1b738eb7 实装通过上传、消息显示、刷新及移除。其余安装故障矩阵与物理工作站继续。见[头像记录](qa/TAVERN_PERSONA_AVATARS.md)。 |
 | ST-PER-03 | 指定描述注入位置、深度及消息角色。 | DEV-AI-002 / C-PER | 已接通设定区、历史深度及消息角色、禁用位置的一致快照组合；作者注不存在时不注入其顶部/底部描述。作者注本体、宏、最终模型协议和安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
-| ST-PER-04 | 默认 Persona。 | DEV-AI-002 / C-PER | 已持久化默认项并支持当前项为空时回退。聊天/角色锁及进入聊天的默认自动选择规则尚未接通，不能签收此项。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
-| ST-PER-05 | 绑定当前聊天或指定角色。 | DEV-AI-002 / C-PER | 待实现；无验收 |
+| ST-PER-04 | 默认 Persona。 | DEV-AI-002 / C-PER | C# 已按聊天绑定、角色连接、默认、当前项自动选择；多连接先选择，自动绑定后再进入保持。原生验证优先级与版本，窄屏验证刷新及临时选择恢复；准确版本安装态待完成。见[绑定记录](qa/TAVERN_PERSONA_BINDINGS.md)。 |
+| ST-PER-05 | 绑定当前聊天或指定角色。 | DEV-AI-002 / C-PER | 聊天版本化绑定、角色连接、多个候选选择和自动绑定已接通，分支/检查点携带绑定，删除 Persona 清理并防止同 UUID 复活。原生及窄屏验证，准确版本 CI/实装和完整故障矩阵继续。见[绑定记录](qa/TAVERN_PERSONA_BINDINGS.md)。 |
 | ST-PER-06 | Persona 专属世界书。 | DEV-AI-002 / C-PER | 待实现；无验收 |
-| ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 已将当时名称/Persona/配置版本保存为用户消息快照，复制及分支保留，支持版本化显式同步且不改角色消息。原生 HTTP/PostgreSQL 与生产构建窄屏流程已通过；私有头像已接通当前 Persona 显示，绑定及真实安装态矩阵待补齐。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
+| ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 已保存身份快照，复制/分支保留，支持版本化显式同步；1b738eb7 实装通过改名、切换、取消/确认同步、导出、头像与删除后名称保留。后续绑定携带和清理已另接原生，安装态及完整矩阵继续。见[核心](qa/TAVERN_PERSONA_CORE.md)和[绑定](qa/TAVERN_PERSONA_BINDINGS.md)。 |
 | ST-PER-08 | Persona 配置备份与恢复；图片和聊天绑定并非全部包含在该配置备份中。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-CHAT-01 | 发送文本与接收回复。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-02 | 流式显示、停止生成【外部：后端支持】。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |

@@ -181,6 +181,16 @@ public sealed partial class NativeTavernCharacterTests
             Assert.All(audit, row => { Assert.Null(row.DetailJson); Assert.True(Guid.TryParse(row.TargetId, out _)); });
             Assert.Equal(0, await db.Database.SqlQuery<int>($"SELECT count(*)::integer AS \"Value\" FROM tavern_persona_avatars WHERE owner_subject = 'tavern-http-other'").SingleAsync());
         }
+        await VerifyPersonaBindings(owner, other, anonymous, denied);
+        await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyPersonaCommitDenial(scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var audit = await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().AuditEvents.AsNoTracking()
+                .Where(row => row.Action == "tavern.persona.enter" || row.Action == "tavern.persona.chat-bind").ToArrayAsync();
+            Assert.NotEmpty(audit);
+            Assert.All(audit, row => { Assert.Equal("tavern-conversation", row.TargetType); Assert.Null(row.DetailJson); Assert.True(Guid.TryParse(row.TargetId, out _)); });
+        }
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

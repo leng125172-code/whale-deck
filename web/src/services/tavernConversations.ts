@@ -23,6 +23,7 @@ export interface TavernConversation {
   id: string
   characterId: string
   characterName: string
+  personaId?: string | null
   title: string
   version: number
   createdAtUtc: string
@@ -87,6 +88,7 @@ export const tavernConversations = {
     maximumTextTokens: number,
     signal: AbortSignal,
     generationMode = 'normal',
+    persona?: TavernPersonaSelection | null,
   ) {
     return apiRequest<TavernContextInspection>(
       endpoint +
@@ -98,6 +100,12 @@ export const tavernConversations = {
           tokenizer,
           maximumTextTokens: String(maximumTextTokens),
           generationMode,
+          ...(persona
+            ? {
+                personaSettingsVersion: String(persona.settingsVersion),
+                ...(persona.id ? { personaId: persona.id } : {}),
+              }
+            : {}),
         }),
       { signal },
     )

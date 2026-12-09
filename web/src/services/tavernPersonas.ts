@@ -1,3 +1,4 @@
+import type { TavernConversation } from '@/services/tavernConversations'
 import { apiRequest } from '@/services/apiClient'
 
 export interface TavernPersona {
@@ -11,8 +12,23 @@ export interface TavernPersona {
 }
 export interface TavernPersonaSettings {
   version: number
-  draft: { personas: TavernPersona[]; activeId: string | null; defaultId: string | null }
+  draft: {
+    personas: TavernPersona[]
+    activeId: string | null
+    defaultId: string | null
+    characterConnections?: { characterId: string; personaId: string }[] | null
+    allowMultipleCharacterConnections?: boolean | null
+    autoLock?: boolean | null
+  }
+  characterNames?: { id: string; name: string }[] | null
   avatarIds?: string[] | null
+}
+export interface TavernPersonaEntry {
+  settings: TavernPersonaSettings
+  conversation: TavernConversation
+  selectedId: string | null
+  reason: string
+  choices: string[]
 }
 export interface TavernPersonaSelection {
   id: string | null
@@ -31,13 +47,51 @@ export const tavernPersonas = {
   read(signal: AbortSignal) {
     return apiRequest<TavernPersonaSettings>(endpoint, { signal, timeoutMs: 30_000 })
   },
-  save(settings: TavernPersonaSettings, signal: AbortSignal) {
+  save(
+    settings: TavernPersonaSettings,
+    signal: AbortSignal,
+    conversation?: TavernConversation | null,
+  ) {
     return apiRequest<TavernPersonaSettings>(endpoint, {
       method: 'PUT',
       signal,
       timeoutMs: 30_000,
-      body: JSON.stringify({ expectedVersion: settings.version, draft: settings.draft }),
+      body: JSON.stringify({
+        expectedVersion: settings.version,
+        draft: settings.draft,
+        ...(conversation
+          ? { conversationId: conversation.id, conversationVersion: conversation.version }
+          : {}),
+      }),
     })
+  },
+  enter(id: string, version: number, choice: string | null, signal: AbortSignal) {
+    return apiRequest<TavernPersonaEntry>(endpoint + '/conversations/' + id + '/enter', {
+      method: 'POST',
+      signal,
+      timeoutMs: 30_000,
+      body: JSON.stringify({ expectedVersion: version, choice }),
+    })
+  },
+  bind(
+    conversation: TavernConversation,
+    version: number,
+    personaId: string | null,
+    signal: AbortSignal,
+  ) {
+    return apiRequest<TavernPersonaEntry>(
+      endpoint + '/conversations/' + conversation.id + '/binding',
+      {
+        method: 'PUT',
+        signal,
+        timeoutMs: 30_000,
+        body: JSON.stringify({
+          expectedVersion: version,
+          conversationVersion: conversation.version,
+          personaId,
+        }),
+      },
+    )
   },
   updateAvatar(id: string, version: number, image: Blob | null, signal: AbortSignal) {
     return apiRequest<TavernPersonaSettings>(

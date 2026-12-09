@@ -29,7 +29,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
     public const int MaximumMessages = 10000;
 
     public async Task<TavernContextInspection> InspectAsync(TerminalActor actor, Guid id, long version,
-        string? requestedEncoding, int maximumTextTokens, string generationMode, CancellationToken token)
+        string? requestedEncoding, int maximumTextTokens, string generationMode, CancellationToken token, TavernPersonaSelection? selection = null)
     {
         await access.RequireAccessAsync(actor, token);
         var encoding = requestedEncoding switch
@@ -40,13 +40,13 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         };
         if (id == Guid.Empty || version < 1 || maximumTextTokens is < 1 or > 1000000 || !TavernPrompts.IsMode(generationMode))
             throw new ArgumentException("TAVERN_CONTEXT_INVALID");
-        var source = await repository.ReadContextAsync(actor.Subject, id, version, token)
+        var source = await repository.ReadContextAsync(actor.Subject, id, version, token, selection)
             ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
         var items = new List<TavernContextItem>();
         var compiledBytes = 0;
         var prompts = source.Prompts ?? TavernPrompts.Empty;
         var personas = source.Personas ?? TavernPersonas.Empty;
-        var persona = TavernPersonas.Resolve(personas);
+        var persona = TavernPersonaBindings.Resolve(personas, source.Conversation, selection);
         var roleMain = prompts.Draft.PreferCharacterMain && !string.IsNullOrEmpty(source.Character.SystemPrompt);
         Add(roleMain ? "character.main-prompt" : "prompt.main", "system",
             TavernPromptOverride.Resolve(roleMain, source.Character.SystemPrompt, prompts.Draft.Main!, TavernPromptOverride.MaximumExpandedBytes, token));

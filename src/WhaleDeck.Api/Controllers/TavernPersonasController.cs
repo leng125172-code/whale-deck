@@ -17,6 +17,14 @@ public sealed class TavernPersonasController(TavernPersonas personas, TerminalCo
     public async Task<TavernPersonaSettings> Save(SaveTavernPersonas command, CancellationToken token) =>
         await personas.SaveAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
 
+    [HttpPost("conversations/{id:guid}/enter"), Consumes("application/json"), RequestSizeLimit(4096)]
+    public async Task<TavernPersonaEntry> Enter(Guid id, EnterTavernPersona command, CancellationToken token) =>
+        await personas.EnterAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
+
+    [HttpPut("conversations/{id:guid}/binding"), Consumes("application/json"), RequestSizeLimit(4096)]
+    public async Task<TavernPersonaEntry> BindChat(Guid id, BindTavernChatPersona command, CancellationToken token) =>
+        await personas.BindChatAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
+
     [HttpGet("{id:guid}/avatar.png")]
     public async Task<IActionResult> ReadAvatar(Guid id, [FromQuery] bool still, CancellationToken token)
     {

@@ -99,6 +99,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_PERSONA_AVATAR_LIMIT", "The persona image exceeds 8 MiB."),
             InvalidOperationException { Message: "TAVERN_PERSONA_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "TAVERN_PERSONA_CHANGED", "Reload the persona settings before changing this identity."),
+            InvalidOperationException { Message: "TAVERN_PERSONA_CHOICE_REQUIRED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_PERSONA_CHOICE_REQUIRED", "Choose a connected persona for this chat."),
             KeyNotFoundException { Message: "TAVERN_PERSONA_NOT_FOUND" } =>
                 (StatusCodes.Status404NotFound, "TAVERN_PERSONA_NOT_FOUND", "This persona is unavailable."),
             ArgumentException { Message: "TAVERN_PROMPT_INVALID" } =>

@@ -89,6 +89,8 @@ public static class TavernChatJsonl
         var details = local?.DeepClone().AsObject() ?? new JsonObject();
         details["format_version"] = 1;
         details["title"] = conversation.Title;
+        if (conversation.PersonaId is { } persona) details["persona_id"] = persona.ToString("D");
+        else details.Remove("persona_id");
         if (conversation.Origin is { } origin)
             details["origin"] = JsonSerializer.SerializeToNode(origin);
         ((JsonObject)header["chat_metadata"]!)["whaledeck"] = details;
@@ -108,6 +110,13 @@ public static class TavernChatJsonl
         message["extra"] = extra.DeepClone();
         ((JsonObject)message["extra"]!)["isSmallSys"] = excluded;
         return message.ToJsonString();
+    }
+
+    public static Guid? StoredPersonaId(string source)
+    {
+        var value = ReadRecord(source)["chat_metadata"]?["whaledeck"]?["persona_id"];
+        return value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) && id != Guid.Empty
+            ? id : null;
     }
 
     public static TavernPersonaIdentity? ReadIdentity(string? source)

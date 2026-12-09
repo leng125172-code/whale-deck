@@ -95,6 +95,7 @@ let createRequest: { title: string; id: string } | null = null
 let appendRequest: { text: string; id: string; persona: TavernPersonaSelection | null } | null =
   null
 let scope = new AbortController()
+let pendingPersonaRefresh = false
 
 function chatLink(id?: string) {
   return {
@@ -105,6 +106,7 @@ function chatLink(id?: string) {
 }
 
 function clearPrivateState() {
+  pendingPersonaRefresh = false
   personaAvatarIds.value = []
   personaSelection.value = null
   personasReady.value = false
@@ -123,10 +125,10 @@ function clearPrivateState() {
   selected.value = []
 }
 
-function personasSaved(selection: TavernPersonaSelection | null, avatars: string[]) {
+function personasSaved(selection: TavernPersonaSelection | null, avatars: string[], ready = true) {
   personaAvatarIds.value = avatars
   personaSelection.value = selection
-  personasReady.value = true
+  personasReady.value = ready
   context.value = null
 }
 
@@ -149,6 +151,20 @@ async function syncPersona(selection: TavernPersonaSelection) {
     notice.value = '历史发言的身份已更新。'
   })
 }
+
+function personaChatChanged() {
+  if (busy.value) {
+    pendingPersonaRefresh = true
+    return
+  }
+  void run(refresh)
+}
+watch(busy, (value) => {
+  if (!value && pendingPersonaRefresh && access.value === 'allowed') {
+    pendingPersonaRefresh = false
+    void run(refresh)
+  }
+})
 
 function promptsSaved() {
   context.value = null
@@ -324,6 +340,7 @@ function inspectContext() {
       contextBudget.value,
       signal,
       contextMode.value,
+      personaSelection.value,
     )
     if (signal.aborted) return
     context.value = inspected
@@ -558,10 +575,14 @@ async function removeMessages(ids: string[]) {
     <header class="page-heading">
       <div><h1>酒馆聊天</h1></div>
       <TavernPersonaSettings
-        v-if="access === 'allowed'"
+        v-if="access === 'allowed' && (!requestedChat || archive)"
         :key="requestedChat + (authSession.user.value?.subject || '')"
         :disabled="busy"
         :can-sync="!!archive"
+        :conversation="archive"
+        :character-id="archive?.characterId ?? roleId"
+        :character-name="archive?.characterName ?? roleName"
+        @changed="personaChatChanged"
         @error="report"
         @saved="personasSaved"
         @sync="syncPersona"

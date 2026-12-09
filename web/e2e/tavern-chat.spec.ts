@@ -50,6 +50,79 @@ async function fixture(page: Page, allowed: boolean) {
         version: 1,
         updatedAtUtc: now,
       })
+    const entryMatch = /^tavern\/personas\/conversations\/([a-f0-9-]{36})\/(enter|binding)$/.exec(
+      path,
+    )
+    if (entryMatch) {
+      if (!allowed) return respond({}, 403)
+      const row = rows.get(entryMatch[1]!)
+      if (!row) return respond({}, 404)
+      const payload = request.postDataJSON() as {
+        expectedVersion: number
+        conversationVersion?: number
+        personaId?: string | null
+        choice?: string | null
+      }
+      if (payload.expectedVersion !== personas.version)
+        return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
+      if (entryMatch[2] === 'binding') {
+        if (payload.conversationVersion !== row.conversation.version) return respond({}, 409)
+        if (row.conversation.personaId !== payload.personaId) {
+          row.conversation.personaId = payload.personaId
+          row.conversation.version++
+        }
+        return respond({
+          settings: personas,
+          conversation: row.conversation,
+          selectedId: personas.draft.activeId,
+          reason: 'manual',
+          choices: [],
+        })
+      }
+      const connections = (personas.draft.characterConnections ?? []).filter(
+        (item) => item.characterId === row.conversation.characterId,
+      )
+      const locked = row.conversation.personaId
+      if (!locked && connections.length > 1 && !payload.choice)
+        return respond({
+          settings: personas,
+          conversation: row.conversation,
+          selectedId: null,
+          reason: 'choice',
+          choices: connections.map((item) => item.personaId),
+        })
+      const selectedId =
+        locked ??
+        (connections.length
+          ? (payload.choice ?? connections[0]!.personaId)
+          : (personas.draft.defaultId ?? personas.draft.activeId))
+      const reason = locked
+        ? 'chat'
+        : connections.length
+          ? 'character'
+          : personas.draft.defaultId
+            ? 'default'
+            : selectedId
+              ? 'current'
+              : 'none'
+      if (personas.draft.activeId !== selectedId)
+        personas = {
+          ...personas,
+          version: personas.version + 1,
+          draft: { ...personas.draft, activeId: selectedId },
+        }
+      if (personas.draft.autoLock && selectedId && row.conversation.personaId !== selectedId) {
+        row.conversation.personaId = selectedId
+        row.conversation.version++
+      }
+      return respond({
+        settings: personas,
+        conversation: row.conversation,
+        selectedId,
+        reason,
+        choices: [],
+      })
+    }
     const imageMatch = /^tavern\/personas\/([a-f0-9-]{36})\/avatar\.png$/.exec(path)
     if (imageMatch) {
       if (!allowed) return respond({}, 403)
@@ -87,10 +160,33 @@ async function fixture(page: Page, allowed: boolean) {
           return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
         for (const id of personaImages.keys())
           if (!command.draft.personas.some((item) => item.id === id)) personaImages.delete(id)
+        for (const row of rows.values()) {
+          const target = row.conversation.personaId
+          if (target && !command.draft.personas.some((item) => item.id === target)) {
+            row.conversation.personaId = null
+            row.conversation.version++
+          }
+        }
+        const context = request.postDataJSON() as { conversationId?: string }
+        const current = context.conversationId ? rows.get(context.conversationId) : null
+        const selectedId = command.draft.activeId ?? command.draft.defaultId
+        if (
+          current &&
+          command.draft.autoLock &&
+          selectedId &&
+          current.conversation.personaId !== selectedId
+        ) {
+          current.conversation.personaId = selectedId
+          current.conversation.version++
+        }
         personas = {
           version: personas.version + 1,
           draft: command.draft,
           avatarIds: [...personaImages.keys()],
+          characterNames: (command.draft.characterConnections ?? []).map((item) => ({
+            id: item.characterId,
+            name: characterName,
+          })),
         }
       }
       return respond(personas)
@@ -1008,4 +1104,131 @@ test('private persona images preserve drafts and render saved message identities
       .locator('strong')
       .first(),
   ).toHaveText('戴帽的旅人')
+})
+
+test('restores persona bindings and asks before choosing among multiple connections', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('绑定聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  const show = () => page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const close = () => panel.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  async function select(name: string) {
+    const input = panel.getByRole('combobox', { name: '当前 Persona', exact: true })
+    await input.focus()
+    await input.press('ArrowDown')
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  async function save() {
+    await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+    await expect(panel).toBeHidden()
+  }
+  await show()
+  for (const [index, name] of ['旅人', '默认记录者', '角色联络人'].entries()) {
+    await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+    await panel.getByLabel('Persona 名称 ' + (index + 1), { exact: true }).fill(name)
+  }
+  const fallback = panel.getByRole('combobox', { name: '默认 Persona', exact: true })
+  await fallback.focus()
+  await fallback.press('ArrowDown')
+  await page.getByRole('option', { name: '默认记录者', exact: true }).click()
+  await save()
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  await record.getByLabel('发言', { exact: true }).fill('保留旅人的旧身份')
+  await record.getByRole('button', { name: '保存发言', exact: true }).click()
+  await expect(record.getByText('保留旅人的旧身份', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: '我的 Persona：默认记录者', exact: true }),
+  ).toBeVisible()
+  await show()
+  await select('角色联络人')
+  await panel
+    .getByRole('button', { name: '切换当前角色与所选 Persona 的连接', exact: true })
+    .click()
+  await save()
+  await show()
+  await panel.getByRole('button', { name: '绑定当前聊天到已保存 Persona', exact: true }).click()
+  await expect(panel.getByRole('button', { name: '解除当前聊天绑定', exact: true })).toBeVisible()
+  await select('旅人')
+  await save()
+  await show()
+  await expect(
+    panel.getByText('当前为临时 Persona，重新进入聊天时会恢复绑定或默认选择。', { exact: true }),
+  ).toBeVisible()
+  await close()
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: '我的 Persona：角色联络人', exact: true }),
+  ).toBeVisible()
+  await show()
+  await panel.getByRole('button', { name: '解除当前聊天绑定', exact: true }).click()
+  await expect(
+    panel.getByRole('button', { name: '绑定当前聊天到已保存 Persona', exact: true }),
+  ).toBeVisible()
+  await panel
+    .getByRole('button', { name: '切换当前角色与所选 Persona 的连接', exact: true })
+    .click()
+  await save()
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: '我的 Persona：默认记录者', exact: true }),
+  ).toBeVisible()
+  await show()
+  await select('旅人')
+  await panel
+    .getByRole('button', { name: '切换当前角色与所选 Persona 的连接', exact: true })
+    .click()
+  await save()
+  await show()
+  await select('角色联络人')
+  await panel.getByText('允许一个角色连接多个 Persona', { exact: true }).click()
+  await panel
+    .getByRole('button', { name: '切换当前角色与所选 Persona 的连接', exact: true })
+    .click()
+  await save()
+  await page.reload()
+  const choosing = panel.getByRole('region', { name: '选择聊天 Persona', exact: true })
+  await expect(choosing).toBeVisible()
+  await expect(record.getByRole('button', { name: '保存发言', exact: true })).toBeDisabled()
+  await panel.getByText('自动把选择绑定到聊天', { exact: true }).click()
+  await expect(
+    choosing.getByRole('button', { name: '使用所选 Persona', exact: true }),
+  ).toBeDisabled()
+  await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+  await expect(choosing).toBeVisible()
+  const initialChoice = choosing.getByRole('radio', { name: '角色联络人', exact: true })
+  await initialChoice.focus()
+  await initialChoice.press('Space')
+  await choosing.getByRole('button', { name: '使用所选 Persona', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await show()
+  await panel.getByRole('button', { name: '解除当前聊天绑定', exact: true }).click()
+  await close()
+  await page.reload()
+  await expect(choosing).toBeVisible()
+  const radio = choosing.getByRole('radio', { name: '旅人', exact: true })
+  await radio.focus()
+  await radio.press('Space')
+  await choosing.getByRole('button', { name: '使用所选 Persona', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '我的 Persona：旅人', exact: true })).toBeVisible()
+  await expect(choosing).toHaveCount(0)
+  await expect(
+    record
+      .getByRole('listitem')
+      .filter({
+        hasText: '保留旅人的旧身份',
+        has: page.getByRole('checkbox', { name: /选择消息/ }),
+      })
+      .locator('strong')
+      .first(),
+  ).toHaveText('旅人')
 })

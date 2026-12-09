@@ -89,6 +89,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             }
 
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
             var openings = await db.Database.SqlQuery<CharacterOpening>($"""
                 SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings"
                 FROM tavern_characters
@@ -107,6 +108,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 UpdatedAtUtc = now,
                 LastActivityAtUtc = now
             };
+            AutoLockPersona(conversation, personas);
             db.TavernConversations.Add(conversation);
             if (!string.IsNullOrWhiteSpace(opening.Greeting) || opening.AlternateGreetings.Any(value => !string.IsNullOrWhiteSpace(value)))
             {
@@ -135,6 +137,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             }
 
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await ReadPersonaForWriteAsync(actor.Subject, token);
             // Keep the verified transcript stable against versioned writes until the new archive commits.
             var parents = await db.TavernConversations.FromSqlInterpolated($"""
                 SELECT *
@@ -151,6 +154,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 Id = id,
                 CharacterId = parent.CharacterId,
                 CharacterName = parent.CharacterName,
+                PersonaId = parent.PersonaId,
                 ParentId = parent.Id,
                 ParentMessageId = cutoff.Id,
                 ParentVersion = expectedVersion,
@@ -198,6 +202,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             conversation.Title = "";
             conversation.CharacterName = "";
             conversation.HeaderJson = null;
+            conversation.PersonaId = null;
             await CommitChangeAsync(actor, conversation, "delete", now, token);
             await Messages(actor.Subject, id).ExecuteDeleteAsync(token);
             await transaction.CommitAsync(token);
@@ -221,7 +226,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             }
             CheckVersion(conversation, version);
             var settings = await ReadPersonaForWriteAsync(actor.Subject, token);
-            var selected = TavernPersonas.Resolve(settings, persona);
+            var selected = TavernPersonaBindings.Resolve(settings, conversation.View(), persona);
             var lastPosition = await Messages(actor.Subject, id).MaxAsync(row => (long?)row.Position, token) ?? 0;
             var row = NewMessage(conversation, message, checked(lastPosition + 1), "user", text, now);
             row.IdentityJson = JsonSerializer.Serialize(new TavernPersonaIdentity(selected?.Id, selected?.Name ?? "我", settings.Version));
@@ -250,6 +255,13 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             await transaction.CommitAsync(token);
             return result;
         }, token);
+
+    private static void AutoLockPersona(TavernConversationRecord chat, TavernPersonaSettings settings)
+    {
+        if (settings.Draft.AutoLock != true || chat.PersonaId.HasValue) return;
+        var preference = TavernPersonaBindings.Prefer(settings.Draft, chat.View());
+        if (preference.Choices.Length == 0) chat.PersonaId = preference.Id;
+    }
 
     private async Task<TavernPersonaSettings> ReadPersonaForWriteAsync(string owner, CancellationToken token)
     {

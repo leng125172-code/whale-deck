@@ -6,9 +6,12 @@ namespace WhaleDeck.Application.Services;
 
 public sealed record TavernPersona(Guid Id, string? Name, string? Title, string? Description,
     string? Position, int Depth, string? Role);
-public sealed record TavernPersonaDraft(TavernPersona[]? Personas, Guid? ActiveId, Guid? DefaultId);
-public sealed record TavernPersonaSettings(long Version, TavernPersonaDraft Draft, Guid[]? AvatarIds = null);
-public sealed record SaveTavernPersonas(long ExpectedVersion, TavernPersonaDraft? Draft);
+public sealed record TavernPersonaDraft(TavernPersona[]? Personas, Guid? ActiveId, Guid? DefaultId,
+    TavernPersonaCharacterConnection[]? CharacterConnections = null, bool? AllowMultipleCharacterConnections = null, bool? AutoLock = null);
+public sealed record TavernPersonaSettings(long Version, TavernPersonaDraft Draft, Guid[]? AvatarIds = null,
+    TavernPersonaCharacterName[]? CharacterNames = null);
+public sealed record SaveTavernPersonas(long ExpectedVersion, TavernPersonaDraft? Draft,
+    Guid? ConversationId = null, long? ConversationVersion = null);
 public sealed record TavernPersonaIdentity(Guid? Id, string Name, long SettingsVersion = 0);
 public sealed record TavernPersonaSelection(Guid? Id, long SettingsVersion);
 public sealed record SyncTavernPersona(long ExpectedVersion, TavernPersonaSelection? Persona);
@@ -16,17 +19,37 @@ public sealed record SyncTavernPersona(long ExpectedVersion, TavernPersonaSelect
 public interface ITavernPersonaRepository
 {
     Task<TavernPersonaSettings> ReadAsync(string owner, CancellationToken token);
+    Task<TavernPersonaEntry> EnterAsync(TerminalActor actor, Guid id, EnterTavernPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<TavernPersonaEntry> BindChatAsync(TerminalActor actor, Guid id, BindTavernChatPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<byte[]?> ReadAvatarAsync(string owner, Guid id, CancellationToken token);
     Task<TavernPersonaSettings> SaveAvatarAsync(TerminalActor actor, Guid id, long version, byte[]? image,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaSettings> SaveAsync(TerminalActor actor, SaveTavernPersonas command,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
 }
 
 public sealed class TavernPersonas(TavernCharacters access, ITavernPersonaRepository repository, TimeProvider time)
 {
     public const int MaximumBytes = 256 * 1024;
-    public static TavernPersonaSettings Empty => new(0, new([], null, null));
+    public static TavernPersonaSettings Empty => new(0, new([], null, null, [], false, false));
+
+    public async Task<TavernPersonaEntry> EnterAsync(TerminalActor actor, Guid id, EnterTavernPersona command, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || command.ExpectedVersion < 0 || command.Choice == Guid.Empty) throw Invalid();
+        var result = await repository.EnterAsync(actor, id, command, time.GetUtcNow(), current => access.RequireAccessAsync(actor, current), token);
+        await access.RequireAccessAsync(actor, token);
+        return result;
+    }
+
+    public async Task<TavernPersonaEntry> BindChatAsync(TerminalActor actor, Guid id, BindTavernChatPersona command, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        if (id == Guid.Empty || command.ExpectedVersion < 0 || command.ConversationVersion < 1 || command.PersonaId == Guid.Empty) throw Invalid();
+        var result = await repository.BindChatAsync(actor, id, command, time.GetUtcNow(), current => access.RequireAccessAsync(actor, current), token);
+        await access.RequireAccessAsync(actor, token);
+        return result;
+    }
 
     public async Task<byte[]?> ReadAvatarAsync(TerminalActor actor, Guid id, bool still, CancellationToken token)
     {
@@ -61,7 +84,7 @@ public sealed class TavernPersonas(TavernCharacters access, ITavernPersonaReposi
             { throw new ArgumentException("TAVERN_PERSONA_AVATAR_INVALID", error); }
         }
         await access.RequireAccessAsync(actor, token);
-        var result = await repository.SaveAvatarAsync(actor, id, version, image, time.GetUtcNow(), token);
+        var result = await repository.SaveAvatarAsync(actor, id, version, image, time.GetUtcNow(), currentToken => access.RequireAccessAsync(actor, currentToken), token);
         await access.RequireAccessAsync(actor, token);
         return result;
     }
@@ -78,8 +101,10 @@ public sealed class TavernPersonas(TavernCharacters access, ITavernPersonaReposi
     {
         await access.RequireAccessAsync(actor, token);
         if (command.ExpectedVersion < 0 || command.Draft is not { } draft) throw Invalid();
+        if (command.ConversationId == Guid.Empty || command.ConversationVersion < 1 ||
+            (command.ConversationId.HasValue != command.ConversationVersion.HasValue)) throw Invalid();
         Validate(draft);
-        var result = await repository.SaveAsync(actor, command, time.GetUtcNow(), token);
+        var result = await repository.SaveAsync(actor, command, time.GetUtcNow(), current => access.RequireAccessAsync(actor, current), token);
         await access.RequireAccessAsync(actor, token);
         return result;
     }
@@ -100,6 +125,13 @@ public sealed class TavernPersonas(TavernCharacters access, ITavernPersonaReposi
         if ((draft.ActiveId is { } active && !ids.Contains(active)) ||
             (draft.DefaultId is { } fallback && !ids.Contains(fallback)) ||
             Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(draft)) > MaximumBytes) throw Invalid();
+        if (draft.CharacterConnections is { } connections)
+        {
+            if (connections.Length > 1024 || connections.Any(item => item is null || item.CharacterId == Guid.Empty || !ids.Contains(item.PersonaId)) ||
+                connections.Distinct().Count() != connections.Length ||
+                (draft.AllowMultipleCharacterConnections == false && connections.Select(item => item.CharacterId).Distinct().Count() != connections.Length))
+                throw Invalid();
+        }
     }
 
     public static TavernPersona? Resolve(TavernPersonaSettings settings, TavernPersonaSelection? selection = null)

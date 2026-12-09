@@ -53,7 +53,7 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var result = (await response.Content.ReadFromJsonAsync<TavernPersonaSettings>())!;
             Assert.Equal(++version, result.Version);
-            Assert.Equal(JsonSerializer.Serialize(draft), JsonSerializer.Serialize(result.Draft));
+            Assert.Equal(JsonSerializer.Serialize(TavernPersonaBindings.Normalize(draft)), JsonSerializer.Serialize(result.Draft));
             Assert.Equal([first.Id], result.AvatarIds!);
         }
         var animated = await editor.GetByteArrayAsync(path);

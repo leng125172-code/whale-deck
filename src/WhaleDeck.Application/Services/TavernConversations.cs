@@ -5,7 +5,8 @@ namespace WhaleDeck.Application.Services;
 
 public sealed record TavernConversation(Guid Id, Guid CharacterId, string CharacterName, string Title, long Version,
     DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernConversationOrigin? Origin = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernConversationOrigin? Origin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PersonaId = null);
 public sealed record TavernConversationOrigin(Guid ParentId, Guid MessageId, string Kind);
 public sealed record TavernConversationPage(TavernConversation[] Items, int? NextOffset);
 public sealed record TavernChatMessage(Guid Id, long Position, string Speaker, string Text, bool Excluded,
@@ -26,7 +27,7 @@ public sealed record RemoveTavernMessages(long ExpectedVersion, Guid[]? Ids);
 
 public interface ITavernConversationRepository
 {
-    Task<TavernContextSource?> ReadContextAsync(string owner, Guid id, long version, CancellationToken token);
+    Task<TavernContextSource?> ReadContextAsync(string owner, Guid id, long version, CancellationToken token, TavernPersonaSelection? selection = null);
     Task<byte[]> ExportJsonlAsync(string owner, Guid id, long version, CancellationToken token);
     Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character, TavernChatArchive archive,
         DateTimeOffset now, CancellationToken token);

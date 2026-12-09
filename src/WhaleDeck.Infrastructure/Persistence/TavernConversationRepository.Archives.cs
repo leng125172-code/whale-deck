@@ -52,6 +52,7 @@ public sealed partial class TavernConversationRepository
                 throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
             }
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
             var characters = await db.Database.SqlQuery<CharacterOpening>($"""
                 SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings" FROM tavern_characters
                 WHERE owner_subject = {actor.Subject} AND id = {character} AND NOT deleted
@@ -71,6 +72,9 @@ public sealed partial class TavernConversationRepository
                 HeaderJson = archive.HeaderJson,
                 ImportDigest = archive.Digest
             };
+            var linked = TavernChatJsonl.StoredPersonaId(archive.HeaderJson);
+            if (linked.HasValue && personas.Draft.Personas!.Any(item => item.Id == linked)) chat.PersonaId = linked;
+            AutoLockPersona(chat, personas);
             db.TavernConversations.Add(chat);
             long position = 0;
             foreach (var source in archive.Messages)

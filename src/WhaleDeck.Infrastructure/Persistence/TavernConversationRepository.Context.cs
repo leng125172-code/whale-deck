@@ -8,7 +8,7 @@ namespace WhaleDeck.Infrastructure.Persistence;
 
 public sealed partial class TavernConversationRepository
 {
-    public Task<TavernContextSource?> ReadContextAsync(string owner, Guid id, long version, CancellationToken token) =>
+    public Task<TavernContextSource?> ReadContextAsync(string owner, Guid id, long version, CancellationToken token, TavernPersonaSelection? selection = null) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<TavernContextSource?>(async _ =>
         {
             db.ChangeTracker.Clear();
@@ -41,7 +41,7 @@ public sealed partial class TavernConversationRepository
                 ?? TavernPrompts.Empty;
             var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
                 ?? TavernPersonas.Empty;
-            var persona = TavernPersonas.Resolve(personas);
+            var persona = TavernPersonaBindings.Resolve(personas, conversation.View(), selection);
             bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
                 Encoding.UTF8.GetByteCount(persona?.Description ?? ""));
             if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");

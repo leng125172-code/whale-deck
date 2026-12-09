@@ -39,8 +39,22 @@ Persona 已完成两项保存、切换/改名、刷新、旧名称保留及描�
 
 修复验收脚本的定位，要求候选消息同时包含消息选择复选框，并给生产构建回归加入“打开上下文后取消/确认同步”的相同流程。旧包仍不记通过，需新冻结提交再次完整实装；此轮后续 peer、denied 和即时撤权也未执行，不能继承旧版本作为当前提交成功。新的头像代码尚未包含在该失败版本中。
 
+## 1b738eb7 的真实来宾通过
+
+`1b738eb76c647f5b3178264ce597bd3431677ba1` 的完整 CI、732 文件准确包及新的无桌面 KVM 基线离线升级通过。完整浏览器脚本 PASS、驱动退出 0，来宾正常关机。512 个 API 响应样本无 5xx，有界客户端异常记录为空。该轮使用真实 Authentik owner/peer/denied，完成原业务、Persona/头像及即时撤权，不是原生身份夹具。
+
+Persona 回执验证刷新读回、改名后旧身份、描述深度/角色、管理标题排除、取消同步、显式同步、导出名称及移除后保留历史。此前 `96e0dca5` 的错误消息定位已在本地同场景回归和本轮实装闭环，旧失败保持。图片另验证实际解码、保存消息头像、静态图请求、刷新、移除不丢描述及旧名称。
+
+| 私有回执 | SHA-256 |
+| --- | --- |
+| installed-receipt.json | `5e0a9a69ad57aaa530a82cce74ada87e52e68b05d15d76823ff26aee2452e8e5` |
+| personas-receipt.json | `daecae6ef5d619e7e7503d9c6176b12bb52275e4fd03c7517d992338ed9e29d2` |
+| persona-avatars-receipt.json | `bbd5c529754bc0c1e47c28a5934662df7ef1a0b48cb862e772a390fe8293572b` |
+
+现场 `tavern-persona-avatars-installed.inayzvg8` 保留磁盘、截图和日志；网络受限并有指定公共卡片中继，属于既有基线升级。不是无网卡首次离线安装、物理工作站或模型生成。两个专用回执均明确 `finalModelPromptVerified=false`。本轮不含后续[聊天/角色绑定](TAVERN_PERSONA_BINDINGS.md)，也不覆盖所有故障矩阵。
+
 ## 剩余范围
 
-头像已补充[独立实现与验证](TAVERN_PERSONA_AVATARS.md)，安装态仍待完成。继续聊天/角色绑定与自动选择、临时选择、多连接、Persona 世界书、完整配置备份/恢复、角色转 Persona、作者注和最终模型协议。Quick Persona 仍按[固定源码审计](TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)独立迁移及验收，不能把本批管理入口当作扩展完成。
+头像的正常实装已通过，[其他矩阵](TAVERN_PERSONA_AVATARS.md)继续。聊天/角色绑定与自动选择已接入[新一批实现](TAVERN_PERSONA_BINDINGS.md)，准确包验收继续。后续仍包括 Persona 世界书、完整配置备份/恢复、角色转 Persona、作者注和最终模型协议。Quick Persona 仍按[固定源码审计](TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)独立迁移及验收，不能把本批管理入口当作扩展完成。
 
 行为基线参照[官方 Persona 文档](https://docs.sillytavern.app/usage/core-concepts/personas/)和[逐项账本](../AI_TAVERN_ACCEPTANCE.md)。配置、历史快照和显示名称均由本项目 C#/Vue 实现；不执行上游脚本。
