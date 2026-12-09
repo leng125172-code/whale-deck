@@ -48,6 +48,8 @@ export interface TavernConversationDetail {
 }
 
 export interface TavernContextInspection {
+  promptVersion?: number
+  generationMode?: string
   conversationId: string
   conversationVersion: number
   characterId: string
@@ -64,6 +66,7 @@ export interface TavernContextInspection {
     content: string
     textTokens: number
     messageId: string | null
+    name?: string | null
   }[]
 }
 
@@ -79,6 +82,7 @@ export const tavernConversations = {
     tokenizer: string,
     maximumTextTokens: number,
     signal: AbortSignal,
+    generationMode = 'normal',
   ) {
     return apiRequest<TavernContextInspection>(
       endpoint +
@@ -89,6 +93,7 @@ export const tavernConversations = {
           expectedVersion: String(chat.version),
           tokenizer,
           maximumTextTokens: String(maximumTextTokens),
+          generationMode,
         }),
       { signal },
     )

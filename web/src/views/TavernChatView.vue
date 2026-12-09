@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, ElPagination } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
+import TavernPromptSettings from '@/components/TavernPromptSettings.vue'
+import { promptModes } from '@/services/tavernPrompts'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { tavernCharacterPath, tavernCharacters } from '@/services/tavernCharacters'
@@ -36,6 +38,7 @@ const context = shallowRef<TavernContextInspection | null>(null)
 const contextOpen = ref(false)
 const contextTokenizer = ref('cl100k_base')
 const contextBudget = ref(8192)
+const contextMode = ref('normal')
 const contextPage = ref(1)
 const contextKindLabels: Record<string, string> = {
   'character.name': '角色名称',
@@ -43,6 +46,10 @@ const contextKindLabels: Record<string, string> = {
   'character.personality': '性格',
   'character.scenario': '场景',
   'character.examples': '示例对话',
+  'prompt.main': '主提示词',
+  'prompt.auxiliary': '辅助提示词',
+  'prompt.post-history': '历史后指令',
+  'prompt.module': '提示词模块',
   history: '聊天消息',
 }
 const contextItems = computed(
@@ -101,6 +108,11 @@ function clearPrivateState() {
   branchDraft.value = null
   createdCheckpoint.value = null
   selected.value = []
+}
+
+function promptsSaved() {
+  context.value = null
+  notice.value = '提示词设置已保存。'
 }
 
 function report(reason: unknown) {
@@ -250,7 +262,7 @@ async function refresh(signal: AbortSignal) {
   await Promise.all([loadChat(signal), loadList(signal)])
 }
 
-watch([contextTokenizer, contextBudget], () => {
+watch([contextTokenizer, contextBudget, contextMode], () => {
   context.value = null
 })
 
@@ -264,6 +276,7 @@ function inspectContext() {
       contextTokenizer.value,
       contextBudget.value,
       signal,
+      contextMode.value,
     )
     if (signal.aborted) return
     context.value = inspected
@@ -496,6 +509,12 @@ async function removeMessages(ids: string[]) {
   <div class="tavern-chat">
     <header class="page-heading">
       <div><h1>酒馆聊天</h1></div>
+      <TavernPromptSettings
+        v-if="access === 'allowed'"
+        :disabled="busy"
+        @error="report"
+        @saved="promptsSaved"
+      />
       <el-button tag="router-link" :to="tavernCharacterPath">角色库</el-button>
     </header>
     <el-alert
@@ -631,8 +650,18 @@ async function removeMessages(ids: string[]) {
               <h3>基础上下文</h3>
               <el-button :disabled="busy" text @click="contextOpen = false">收起上下文</el-button>
             </div>
-            <p>检查当前角色资料和已纳入的聊天正文，此检查不会发送模型请求。</p>
+            <p>检查提示词、当前角色资料和已纳入的聊天正文，此检查不会发送模型请求。</p>
             <el-form :disabled="busy" label-position="top" @submit.prevent="inspectContext">
+              <el-form-item label="生成场景">
+                <el-select v-model="contextMode" aria-label="上下文生成场景">
+                  <el-option
+                    v-for="[value, label] in promptModes"
+                    :key="value"
+                    :value="value"
+                    :label="label"
+                  />
+                </el-select>
+              </el-form-item>
               <el-form-item label="上下文分词器">
                 <el-select v-model="contextTokenizer" aria-label="上下文分词器">
                   <el-option label="cl100k_base" value="cl100k_base" />
@@ -660,7 +689,8 @@ async function removeMessages(ids: string[]) {
               </p>
               <p>
                 使用 {{ context.tokenizer }}，聊天版本 {{ context.conversationVersion }}，角色版本
-                {{ context.characterVersion }}。计数不含模型协议开销及回复额度。
+                {{ context.characterVersion }}，提示词版本
+                {{ context.promptVersion ?? 0 }}。计数不含模型协议开销及回复额度。
               </p>
               <el-alert
                 v-if="!context.fitsTextBudget"
@@ -672,7 +702,7 @@ async function removeMessages(ids: string[]) {
                 <li v-for="(item, index) in contextItems" :key="index">
                   <strong
                     >{{ contextKindLabels[item.kind] ?? item.kind }} · {{ item.role }} ·
-                    {{ item.textTokens }} token</strong
+                    {{ item.textTokens }} token {{ item.name ?? '' }}</strong
                   >
                   <pre>{{ item.content }}</pre>
                 </li>

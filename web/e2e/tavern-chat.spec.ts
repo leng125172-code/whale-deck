@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import type { TavernPromptSettings } from '../src/services/tavernPrompts'
 import type {
   TavernBranchKind,
   TavernChatMessage,
@@ -550,6 +551,142 @@ test('inspects saved context without drafts and clears private inspection after 
   await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
   await expect(context).toHaveCount(0)
   await expect(page.getByLabel('发言', { exact: true })).toHaveCount(0)
+})
+
+test('prompt modules preserve conflict drafts, ordering and privacy at mobile width', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  let current: TavernPromptSettings = {
+    version: 0,
+    draft: { main: '', auxiliary: '', postHistory: '', modules: [] },
+  }
+  let writes = 0
+  let denied = false
+  await page.route('**/api/v1/tavern/prompts', async (route) => {
+    if (denied) return route.fulfill({ status: 403, json: {} })
+    if (route.request().method() === 'GET') return route.fulfill({ json: current })
+    writes++
+    const command = route.request().postDataJSON()
+    if (writes === 1) {
+      expect(command.draft.modules.map((module: { name: string }) => module.name)).toEqual([
+        '第二模块',
+        '角色约束',
+      ])
+      expect(command.draft.modules[0].enabled).toBe(false)
+      expect(command.draft.modules[1].depth).toBe(2)
+      current = {
+        version: 1,
+        draft: { main: '另一个会话的设置', auxiliary: '', postHistory: '', modules: [] },
+      }
+      return route.fulfill({ status: 409, json: { code: 'TAVERN_PROMPT_CHANGED' } })
+    }
+    expect(command.expectedVersion).toBe(1)
+    current = { version: 2, draft: command.draft }
+    return route.fulfill({ json: current })
+  })
+  await page.goto('/ai/chat')
+  const button = page.getByRole('button', { name: '提示词设置', exact: true })
+  await button.click()
+  const dialog = page.getByRole('dialog', { name: '我的提示词设置', exact: true })
+  await dialog.getByLabel('主提示词', { exact: true }).fill('私有主提示词')
+  await dialog.getByLabel('辅助提示词', { exact: true }).fill('私有辅助')
+  await dialog.getByLabel('历史后指令', { exact: true }).fill('私有历史后指令')
+  await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
+  await dialog.getByLabel('模块名称 1', { exact: true }).fill('角色约束')
+  await dialog.getByLabel('模块正文 1', { exact: true }).fill('<img src=x onerror=alert(1)>')
+  await dialog.getByRole('spinbutton', { name: '模块插入深度 1', exact: true }).fill('2')
+  await dialog.getByRole('spinbutton', { name: '模块插入深度 1', exact: true }).blur()
+  await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
+  await dialog.getByLabel('模块名称 2', { exact: true }).fill('第二模块')
+  await dialog.getByRole('switch', { name: '启用模块 2', exact: true }).press('Space')
+  await dialog.getByRole('button', { name: '上移模块 2', exact: true }).click()
+  await expect(dialog.getByLabel('模块名称 1', { exact: true })).toHaveValue('第二模块')
+  await dialog.getByRole('button', { name: '保存提示词', exact: true }).click()
+  await expect(
+    dialog.getByText('提示词已被另一个会话修改。当前草稿已保留，请核对后决定是否重新加载。', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  expect(writes).toBe(1)
+  await expect(dialog.getByLabel('主提示词', { exact: true })).toHaveValue('私有主提示词')
+  await dialog.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  await button.click()
+  await expect(dialog.getByLabel('模块正文 2', { exact: true })).toHaveValue(
+    '<img src=x onerror=alert(1)>',
+  )
+  await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
+  await expect(dialog.getByLabel('主提示词', { exact: true })).toHaveValue('另一个会话的设置')
+  await dialog.getByLabel('主提示词', { exact: true }).fill('最终私有主提示词')
+  await dialog.getByRole('button', { name: '添加提示词模块', exact: true }).click()
+  const roles = dialog.getByRole('combobox', { name: '模块消息角色 1', exact: true })
+  await roles.focus()
+  await roles.press('ArrowDown')
+  await page.getByRole('option', { name: '助手', exact: true }).click()
+  const triggers = dialog.getByRole('group', { name: '模块触发场景 1', exact: true })
+  await triggers.getByText('普通生成', { exact: true }).click()
+  await expect(triggers.getByRole('checkbox', { name: '普通生成', exact: true })).not.toBeChecked()
+  await triggers.getByText('继续', { exact: true }).click()
+  await expect(triggers.getByRole('checkbox', { name: '继续', exact: true })).toBeChecked()
+  await dialog.getByRole('button', { name: '保存提示词', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(writes).toBe(2)
+  expect(current.draft.modules[0]?.role).toBe('assistant')
+  expect(current.draft.modules[0]?.triggers).toEqual(['continue'])
+  await page.reload()
+  await button.click()
+  await expect(dialog.getByLabel('主提示词', { exact: true })).toHaveValue('最终私有主提示词')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  denied = true
+  await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await expect(button).toHaveCount(0)
+})
+
+test('context inspection paginates every saved item through a working control', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  await page.route('**/api/v1/ai/conversations/*/context?**', (route) =>
+    route.fulfill({
+      json: {
+        conversationId: 'fixture',
+        conversationVersion: 1,
+        characterId,
+        characterVersion: 1,
+        tokenizer: 'cl100k_base',
+        maximumTextTokens: 8192,
+        textTokens: 25,
+        fitsTextBudget: true,
+        excludedMessages: 0,
+        snapshotHash: 'A'.repeat(64),
+        promptVersion: 1,
+        generationMode: 'normal',
+        items: Array.from({ length: 25 }, (_, index) => ({
+          kind: 'prompt.module',
+          role: 'system',
+          content: '分页项目 ' + (index + 1),
+          textTokens: 1,
+          messageId: null,
+        })),
+      },
+    }),
+  )
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('分页检查')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  const context = record.getByRole('region', { name: '基础上下文检查', exact: true })
+  await expect(context.getByText('分页项目 1', { exact: true })).toBeVisible()
+  await expect(context.getByText('分页项目 25', { exact: true })).toHaveCount(0)
+  await context.getByRole('button', { name: 'Go to next page', exact: true }).click()
+  await expect(context.getByText('分页项目 25', { exact: true })).toBeVisible()
+  await expect(context.getByText('分页项目 1', { exact: true })).toHaveCount(0)
+  await context.getByRole('button', { name: 'Go to previous page', exact: true }).click()
+  await expect(context.getByText('分页项目 1', { exact: true })).toBeVisible()
 })
 
 test('checkpoints stay in the parent while branches open and retain a working parent link', async ({

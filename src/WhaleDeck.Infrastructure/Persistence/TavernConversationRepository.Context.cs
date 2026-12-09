@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WhaleDeck.Application.Services;
 
@@ -23,6 +24,10 @@ public sealed partial class TavernConversationRepository
             var bytes = Encoding.UTF8.GetByteCount(character.Name) + Encoding.UTF8.GetByteCount(character.Description) +
                 Encoding.UTF8.GetByteCount(character.Personality) + Encoding.UTF8.GetByteCount(character.Scenario) +
                 Encoding.UTF8.GetByteCount(character.Examples);
+            var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
+                ?? TavernPrompts.Empty;
+            bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)));
+            if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
             var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted);
             var excluded = await rows.CountAsync(row => row.Excluded, token);
             var included = rows.Where(row => !row.Excluded).OrderBy(row => row.Position).ThenBy(row => row.Id)
@@ -36,6 +41,6 @@ public sealed partial class TavernConversationRepository
                 messages.Add(message);
             }
             await transaction.CommitAsync(token);
-            return new(conversation.View(), character, messages.ToArray(), excluded);
+            return new(conversation.View(), character, messages.ToArray(), excluded, prompts);
         }, token);
 }

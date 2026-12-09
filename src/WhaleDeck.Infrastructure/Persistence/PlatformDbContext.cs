@@ -133,6 +133,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureDevelopmentWorkspaces(modelBuilder);
         ConfigureTavernCharacters(modelBuilder);
         ConfigureTavernConversations(modelBuilder);
+        ConfigureTavernPrompts(modelBuilder);
         ConfigureWorkspaceLifecycle(modelBuilder);
         ConfigureWorkspaceArchives(modelBuilder);
         ConfigureWorkspaceRetirements(modelBuilder);

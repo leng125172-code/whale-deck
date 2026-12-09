@@ -57,6 +57,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernConversations>();
         builder.Services.AddSingleton<ITavernTextTokenizer, TavernTextTokenizer>();
         builder.Services.AddScoped<TavernContext>();
+        builder.Services.AddScoped<ITavernPromptRepository, TavernPromptRepository>();
+        builder.Services.AddScoped<TavernPrompts>();
         builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
         builder.Services.AddScoped<TerminalCookieIdentity>();
         builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
@@ -156,10 +158,13 @@ public sealed partial class NativeTavernCharacterTests
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyContext(owner, secondOwnerSession, other, anonymous, denied,
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/ai/conversations"))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using (var response = await owner.GetAsync("/api/v1/tavern/prompts"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 

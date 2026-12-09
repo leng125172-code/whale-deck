@@ -12,9 +12,10 @@ public sealed class TavernConversationsController(TavernConversations conversati
 {
     [HttpGet("{id:guid}/context")]
     public async Task<TavernContextInspection> InspectContext(Guid id, [FromQuery] long expectedVersion,
-        [FromQuery] string? tokenizer = null, [FromQuery] int maximumTextTokens = 8192, CancellationToken token = default) =>
+        [FromQuery] string? tokenizer = null, [FromQuery] int maximumTextTokens = 8192,
+        [FromQuery] string generationMode = "normal", CancellationToken token = default) =>
         await context.InspectAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, tokenizer,
-            maximumTextTokens, token);
+            maximumTextTokens, generationMode, token);
 
     [HttpGet]
     public async Task<TavernConversationPage> List([FromQuery] Guid? characterId,

@@ -23,3 +23,7 @@ JSONL 中角色消息的字符串 `swipes` 可作为候选列表，`swipe_id` �
 - 前端构建、代码检查和格式检查通过。真实 Authentik 实装用的候选操作脚本已添加，尚未取得该脚本的实装通过回执。
 
 持久化沿用现有消息 source_json，不增加数据库字段。新增 API 为 `PUT /api/v1/ai/conversations/{id}/messages/{message}/swipe`，参数包含 expectedVersion 和从 0 开始的 index，继续使用 BFF/CSRF/Origin、即时权限和账号归属检查。审计只记录操作类型和档案编号，不记录正文或候选内容。
+
+## 安装态复验
+
+2026-12-09，`cfea1de7` 准确提交离线升级后，真实 Authentik owner 在来宾网页验证三项候选、刷新读回、修改后切回、空候选排除，以及 JSONL 的选中位置和原候选正文。实际新聊天的备用开场白初始化及切回主开场白也通过。`swipes-receipt.json` 的 SHA-256 为 `873e7af51e1e9a80cc567d7b3680cbf1574a45750ee756301584821967db0f33`。完整三类账号及撤权流程返回 PASS，来宾正常关机，见[代理预算复验](TAVERN_PROXY_BUDGETS.md#修复版本的安装态复验)。真实模型生成新候选仍未验收。

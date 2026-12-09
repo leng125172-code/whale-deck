@@ -15,11 +15,12 @@ public sealed record TavernContextCharacter(Guid Id, long Version, string Name, 
     string Personality, string Scenario, string Examples);
 public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text);
 public sealed record TavernContextSource(TavernConversation Conversation, TavernContextCharacter Character,
-    TavernContextMessage[] Messages, int ExcludedMessages);
-public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null);
+    TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null);
+public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
+    string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,
     long CharacterVersion, string Tokenizer, int MaximumTextTokens, int TextTokens, bool FitsTextBudget,
-    int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items);
+    int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items, long PromptVersion = 0, string GenerationMode = "normal");
 
 public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer)
 {
@@ -27,7 +28,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
     public const int MaximumMessages = 10000;
 
     public async Task<TavernContextInspection> InspectAsync(TerminalActor actor, Guid id, long version,
-        string? requestedEncoding, int maximumTextTokens, CancellationToken token)
+        string? requestedEncoding, int maximumTextTokens, string generationMode, CancellationToken token)
     {
         await access.RequireAccessAsync(actor, token);
         var encoding = requestedEncoding switch
@@ -36,40 +37,54 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
             "o200k_base" => TavernTokenizer.O200kBase,
             _ => throw new ArgumentException("TAVERN_CONTEXT_INVALID")
         };
-        if (id == Guid.Empty || version < 1 || maximumTextTokens is < 1 or > 1000000)
+        if (id == Guid.Empty || version < 1 || maximumTextTokens is < 1 or > 1000000 || !TavernPrompts.IsMode(generationMode))
             throw new ArgumentException("TAVERN_CONTEXT_INVALID");
         var source = await repository.ReadContextAsync(actor.Subject, id, version, token)
             ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
         var items = new List<TavernContextItem>();
+        var prompts = source.Prompts ?? TavernPrompts.Empty;
+        Add("prompt.main", "system", prompts.Draft.Main!);
         Add("character.name", "system", source.Character.Name);
         Add("character.description", "system", source.Character.Description);
         Add("character.personality", "system", source.Character.Personality);
         Add("character.scenario", "system", source.Character.Scenario);
         Add("character.examples", "system", source.Character.Examples);
-        foreach (var message in source.Messages)
+        Add("prompt.auxiliary", "system", prompts.Draft.Auxiliary!);
+        var modules = prompts.Draft.Modules!.Where(module => module.Enabled && module.Triggers!.Contains(generationMode, StringComparer.Ordinal))
+            .GroupBy(module => Math.Max(0, source.Messages.Length - module.Depth)).ToDictionary(group => group.Key, group => group.ToArray());
+        for (var position = 0; position <= source.Messages.Length; position++)
+        {
+            if (modules.TryGetValue(position, out var insertions))
+                foreach (var module in insertions)
+                    Add("prompt.module", module.Role!, module.Content!, name: module.Name);
+            if (position == source.Messages.Length) break;
+            var message = source.Messages[position];
             Add("history", message.Speaker == "user" ? "user" : "assistant", message.Text, message.Id);
+        }
+        Add("prompt.post-history", "system", prompts.Draft.PostHistory!);
         var name = encoding == TavernTokenizer.Cl100kBase ? "cl100k_base" : "o200k_base";
         var total = items.Sum(item => item.TextTokens);
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v1", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
-            source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name
+            "WhaleDeck.Context.v2", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
+            prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode
         }) Hash(value);
         foreach (var item in items)
         {
-            Hash(item.Kind); Hash(item.Role); Hash(item.Content); Hash(item.MessageId?.ToString("D") ?? "");
+            Hash(item.Kind); Hash(item.Role); Hash(item.Content); Hash(item.MessageId?.ToString("D") ?? ""); Hash(item.Name ?? "");
         }
         var hash = Convert.ToHexString(digest.GetHashAndReset());
         await access.RequireAccessAsync(actor, token);
         return new(id, source.Conversation.Version, source.Character.Id, source.Character.Version, name,
-            maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray());
+            maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode);
 
-        void Add(string kind, string role, string content, Guid? messageId = null)
+        void Add(string kind, string role, string content, Guid? messageId = null, string? name = null)
         {
             token.ThrowIfCancellationRequested();
             if (content.Length == 0 && messageId is null) return;
-            items.Add(new(kind, role, content, tokenizer.Count(content, encoding), messageId));
+            items.Add(new(kind, role, content, tokenizer.Count(content, encoding), messageId, name));
         }
 
         void Hash(string value)

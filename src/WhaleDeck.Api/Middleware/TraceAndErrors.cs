@@ -91,6 +91,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_SELECTION_INVALID", "Choose a change and 1–100 distinct current characters."),
             ArgumentException { Message: "TAVERN_LIBRARY_LAYOUT_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_LIBRARY_LAYOUT_INVALID", "Use distinct tag names, valid folder states, and six-digit hexadecimal colors."),
+            ArgumentException { Message: "TAVERN_PROMPT_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_PROMPT_INVALID", "Use bounded prompt text and distinct modules with valid roles, depths and triggers."),
+            InvalidOperationException { Message: "TAVERN_PROMPT_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_PROMPT_CHANGED", "Reload the prompt settings and review the current version before saving."),
             ArgumentException { Message: "TAVERN_LIBRARY_BACKUP_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_LIBRARY_BACKUP_INVALID", "Choose a valid version 1 character library backup."),
             ArgumentException { Message: "TAVERN_LIBRARY_BACKUP_LIMIT" } =>
@@ -115,6 +119,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status503ServiceUnavailable, "WORKSPACE_PIPELINE_PARALLEL_UNAVAILABLE", "The workspace Agent does not support isolated parallel steps."),
             InvalidOperationException { Message: "WORKSPACE_PIPELINE_KEY_CONFLICT" } =>
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_KEY_CONFLICT", "The submission key is already bound to another request."),
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
+                (StatusCodes.Status413PayloadTooLarge, "REQUEST_TOO_LARGE", "The request exceeds its size limit."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),
             NotificationSnapshotUnavailableException => (StatusCodes.Status404NotFound, "NOTIFICATION_READ_SNAPSHOT_UNAVAILABLE", "The notification read snapshot is unavailable. Prepare a new snapshot."),
             KeyNotFoundException => (StatusCodes.Status404NotFound, "RESOURCE_NOT_FOUND", "The requested resource was not found."),
