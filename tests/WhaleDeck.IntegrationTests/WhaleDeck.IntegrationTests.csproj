@@ -2,6 +2,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/TavernWorldScan.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernWorldFilters.upstream.json" />
+    <EmbeddedResource Include="Fixtures/TavernWorldSourceOrder.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernIdentityMacros.upstream.json" />
   </ItemGroup>
 

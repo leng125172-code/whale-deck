@@ -18,7 +18,7 @@ public interface ITavernWorldKeywordRuntimeFactory
 {
     ITavernWorldKeywordRuntime Create(CancellationToken token);
 }
-public sealed record TavernWorldKeywordDecision(Guid BookId, long BookVersion, int Uid, string Title, string Status, int Depth);
+public sealed record TavernWorldKeywordDecision(Guid BookId, long BookVersion, int Uid, string Title, string Status, int Depth, string? SourceScope = null);
 public sealed record TavernWorldKeywordScanResult(long SettingsVersion, TavernWorldScanDraft Settings,
     int Entries, int Matched, int Unresolved, long WorkBytes, TavernWorldKeywordDecision[] Items, int? NextOffset,
     string SnapshotHash, bool ActivationEvaluated = false, bool PromptApplied = false, string GenerationMode = "normal");
@@ -69,78 +69,79 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
         var results = new List<TavernWorldKeywordDecision>();
         var buffers = new Dictionary<string, string>(StringComparer.Ordinal);
         var cachedBytes = 0;
-        foreach (var book in books)
-            foreach (var entry in book.Draft.Entries!)
+        foreach (var candidate in TavernWorldSourceOrder.Entries(source.WorldBooks ?? new([], []), settings.Draft.InsertionStrategy))
+        {
+            var book = candidate.Book;
+            var entry = candidate.Entry;
+            Check();
+            var depth = settings.Draft.Depth;
+            string status;
+            if (!entry.Enabled) status = "disabled";
+            else if (filter(entry.Source) is { } filtered) status = filtered;
+            else if (entry.Constant) status = "constant";
+            else if (entry.Keys!.Length == 0) status = "no-keys";
+            else
             {
-                Check();
-                var depth = settings.Draft.Depth;
-                string status;
-                if (!entry.Enabled) status = "disabled";
-                else if (filter(entry.Source) is { } filtered) status = filtered;
-                else if (entry.Constant) status = "constant";
-                else if (entry.Keys!.Length == 0) status = "no-keys";
-                else
+                try
                 {
-                    try
+                    var options = Options(entry, settings.Draft);
+                    depth = options.Depth;
+                    var keys = entry.Keys.Select(key => macros.Expand(key, Check)).ToArray();
+                    var secondaryKeys = entry.Selective ? entry.SecondaryKeys!.Select(key => macros.Expand(key, Check)).ToArray() : [];
+                    if (keys.Concat(secondaryKeys).Any(TavernIdentityMacros.HasUnresolved)) status = "requires-macros";
+                    else
                     {
-                        var options = Options(entry, settings.Draft);
-                        depth = options.Depth;
-                        var keys = entry.Keys.Select(key => macros.Expand(key, Check)).ToArray();
-                        var secondaryKeys = entry.Selective ? entry.SecondaryKeys!.Select(key => macros.Expand(key, Check)).ToArray() : [];
-                        if (keys.Concat(secondaryKeys).Any(TavernIdentityMacros.HasUnresolved)) status = "requires-macros";
-                        else
+                        var signature = JsonSerializer.Serialize(options);
+                        if (!buffers.TryGetValue(signature, out var text))
                         {
-                            var signature = JsonSerializer.Serialize(options);
-                            if (!buffers.TryGetValue(signature, out var text))
-                            {
-                                // Depth zero deliberately excludes every additional source, matching the upstream initial buffer.
-                                text = depth == 0 ? "" : "\u0001" + string.Join("\n\u0001", messages.Take(depth));
-                                if (depth > 0)
-                                    foreach (var extra in new[] {
+                            // Depth zero deliberately excludes every additional source, matching the upstream initial buffer.
+                            text = depth == 0 ? "" : "\u0001" + string.Join("\n\u0001", messages.Take(depth));
+                            if (depth > 0)
+                                foreach (var extra in new[] {
                                         options.Persona ? persona?.Description : null,
                                         options.Description ? source.Character.Description : null,
                                         options.Personality ? source.Character.Personality : null,
                                         options.DepthPrompt ? source.Character.DepthPrompt : null,
                                         options.Scenario ? source.Character.Scenario : null,
                                         options.Creator ? source.Character.CreatorNotes : null })
-                                        if (!string.IsNullOrEmpty(extra)) text += "\n\u0001" + macros.Expand(extra, Check);
-                                var textBytes = Encoding.UTF8.GetByteCount(text);
-                                work = checked(work + textBytes);
-                                if (work > 128 * 1024 * 1024) throw Limit();
-                                if ((long)cachedBytes + textBytes <= 16 * 1024 * 1024)
-                                {
-                                    buffers.Add(signature, text);
-                                    cachedBytes += textBytes;
-                                }
-                            }
-                            bool Match(string key)
+                                    if (!string.IsNullOrEmpty(extra)) text += "\n\u0001" + macros.Expand(extra, Check);
+                            var textBytes = Encoding.UTF8.GetByteCount(text);
+                            work = checked(work + textBytes);
+                            if (work > 128 * 1024 * 1024) throw Limit();
+                            if ((long)cachedBytes + textBytes <= 16 * 1024 * 1024)
                             {
-                                Check();
-                                work = checked(work + Encoding.UTF8.GetByteCount(text));
-                                if (work > 128 * 1024 * 1024) throw Limit();
-                                return key.Length > 0 && MatchKey(text, Trim(key), options.CaseSensitive, options.WholeWords, runtime);
-                            }
-                            if (!keys.Any(Match)) status = "no-match";
-                            else if (!entry.Selective || secondaryKeys.Length == 0) status = "matched";
-                            else
-                            {
-                                var matched = entry.SelectiveLogic switch
-                                {
-                                    0 => secondaryKeys.Any(Match),
-                                    1 => secondaryKeys.Any(key => !Match(key)),
-                                    2 => !secondaryKeys.Any(Match),
-                                    3 => secondaryKeys.All(Match),
-                                    _ => false
-                                };
-                                status = matched ? "matched" : "secondary-miss";
+                                buffers.Add(signature, text);
+                                cachedBytes += textBytes;
                             }
                         }
+                        bool Match(string key)
+                        {
+                            Check();
+                            work = checked(work + Encoding.UTF8.GetByteCount(text));
+                            if (work > 128 * 1024 * 1024) throw Limit();
+                            return key.Length > 0 && MatchKey(text, Trim(key), options.CaseSensitive, options.WholeWords, runtime);
+                        }
+                        if (!keys.Any(Match)) status = "no-match";
+                        else if (!entry.Selective || secondaryKeys.Length == 0) status = "matched";
+                        else
+                        {
+                            var matched = entry.SelectiveLogic switch
+                            {
+                                0 => secondaryKeys.Any(Match),
+                                1 => secondaryKeys.Any(key => !Match(key)),
+                                2 => !secondaryKeys.Any(Match),
+                                3 => secondaryKeys.All(Match),
+                                _ => false
+                            };
+                            status = matched ? "matched" : "secondary-miss";
+                        }
                     }
-                    catch (ArgumentException error) when (error.Message == "TAVERN_WORLD_SCAN_ENTRY_INVALID") { status = "invalid-options"; }
-                    catch (TimeoutException) { status = "regex-timeout"; }
                 }
-                results.Add(new(book.Id, book.Version, entry.Uid, entry.Title!, status, depth));
+                catch (ArgumentException error) when (error.Message == "TAVERN_WORLD_SCAN_ENTRY_INVALID") { status = "invalid-options"; }
+                catch (TimeoutException) { status = "regex-timeout"; }
             }
+            results.Add(new(book.Id, book.Version, entry.Uid, entry.Title!, status, depth, candidate.Scope));
+        }
         Check();
         return new(settings.Version, settings.Draft, results.Count, results.Count(row => row.Status is "matched" or "constant"),
             results.Count(row => row.Status is "requires-macros" or "invalid-options" or "regex-timeout" or "invalid-filter" or "requires-filter-mapping"),
@@ -213,7 +214,7 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
     private static string Fingerprint(TavernContextSource source, TavernPersonaSelection? selection, string generationMode)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var text in new[] { "WhaleDeck.WorldScan.v3", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+        foreach (var text in new[] { "WhaleDeck.WorldScan.v4", generationMode, JsonSerializer.Serialize(source.WorldFilters),
             TavernIdentityMacros.Profile, source.Conversation.Id.ToString("D"),
             source.Conversation.Version.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(source.Character),
             JsonSerializer.Serialize(source.Personas), JsonSerializer.Serialize(selection), JsonSerializer.Serialize(source.WorldBooks) }) Append(text);

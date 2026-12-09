@@ -4,7 +4,13 @@ import type { TavernPersonaSelection } from '@/services/tavernPersonas'
 
 export interface TavernWorldScanSettings {
   version: number
-  draft: { depth: number; includeNames: boolean; caseSensitive: boolean; wholeWords: boolean }
+  draft: {
+    depth: number
+    includeNames: boolean
+    caseSensitive: boolean
+    wholeWords: boolean
+    insertionStrategy?: 'character-first' | 'global-first' | 'evenly'
+  }
 }
 export interface TavernWorldKeywordScanResult {
   settingsVersion: number
@@ -20,6 +26,7 @@ export interface TavernWorldKeywordScanResult {
     title: string
     status: string
     depth: number
+    sourceScope?: string
   }[]
   nextOffset: number | null
   snapshotHash: string

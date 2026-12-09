@@ -100,7 +100,7 @@ public sealed partial class NativeTavernCharacterTests
             try
             {
                 await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
-                var later = await Save(settings.Version, new(2));
+                var later = await Save(settings.Version, new(2, InsertionStrategy: "global-first"));
                 using (var response = await owner.PutAsJsonAsync(booksPath + $"/{book:D}", new SaveTavernWorldBook(1, draft with { Description = "later" }))) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 gate.Continue.TrySetResult();
                 var snapshot = (await reading)!;
@@ -116,7 +116,7 @@ public sealed partial class NativeTavernCharacterTests
         var actor = Actor("tavern-http-owner") with { TraceId = "world-scan-settings-commit-denied" };
         static Task Refuse(CancellationToken _) => Task.FromException(new UnauthorizedAccessException("TAVERN_USE_NOT_GRANTED"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new TavernWorldScanSettingsRepository(db).SaveAsync(actor,
-            new(settings.Version, new(0)), DateTimeOffset.UtcNow, Refuse, CancellationToken.None));
+            new(settings.Version, new(0, InsertionStrategy: "evenly")), DateTimeOffset.UtcNow, Refuse, CancellationToken.None));
         Assert.Equal(settings, await new TavernWorldScanSettingsRepository(db).ReadAsync(actor.Subject, CancellationToken.None));
         Assert.False(await db.AuditEvents.AnyAsync(row => row.TraceId == actor.TraceId));
         var competing = await Task.WhenAll(owner.PutAsJsonAsync(path, new SaveTavernWorldScanSettings(settings.Version, new(3))),

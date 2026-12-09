@@ -216,6 +216,13 @@ public sealed partial class NativeTavernCharacterTests
             await VerifyWorldKeywordScan(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>(), keywordScanGate);
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyWorldFilters(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        using (var sourceOrderOwner = await TavernClient(origin, "tavern-http-source-order", tickets, format))
+        {
+            sourceOrderOwner.DefaultRequestHeaders.Add("Origin", origin.GetLeftPart(UriPartial.Authority));
+            var orderCsrf = (await sourceOrderOwner.GetFromJsonAsync<CsrfToken>("/test/csrf"))!;
+            sourceOrderOwner.DefaultRequestHeaders.Add(CsrfHeader, orderCsrf.Token);
+            await VerifyWorldSourceOrder(sourceOrderOwner);
+        }
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())

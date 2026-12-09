@@ -1705,6 +1705,7 @@ test('world scan follows every saved context generation mode and clears results 
           title: mode + '-' + uid,
           status,
           depth: 2,
+          sourceScope: ['global', 'character', 'persona', 'chat', 'global'][uid],
         })),
       },
     })
@@ -1743,6 +1744,10 @@ test('world scan follows every saved context generation mode and clears results 
     await expect(panel.getByRole('listitem')).toHaveCount(5)
     await expect(panel.getByRole('listitem').first()).toContainText(mode + '-0')
     await expect(panel.getByRole('listitem').nth(0)).toContainText('当前生成场景不适用')
+    await expect(panel.getByRole('listitem').nth(0)).toContainText('全局来源')
+    await expect(panel.getByRole('listitem').nth(1)).toContainText('角色来源')
+    await expect(panel.getByRole('listitem').nth(2)).toContainText('Persona来源')
+    await expect(panel.getByRole('listitem').nth(3)).toContainText('聊天来源')
     await expect(panel.getByRole('listitem').nth(1)).toContainText('当前角色不符合过滤条件')
     await expect(panel.getByRole('listitem').nth(2)).toContainText('当前角色标签不符合过滤条件')
     await expect(panel.getByRole('listitem').nth(3)).toContainText(

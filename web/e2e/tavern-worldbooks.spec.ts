@@ -728,14 +728,28 @@ test('private world book scan settings preserve conflict drafts and clear on rev
   const panel = page.getByRole('dialog', { name: '世界书扫描设置', exact: true })
   const depth = panel.getByRole('spinbutton', { name: '消息扫描深度', exact: true })
   await expect(depth).toHaveValue('2')
+  await expect(panel.getByText('角色优先', { exact: true })).toBeVisible()
   await depth.fill('3')
   await depth.press('Tab')
   await panel.getByText('匹配完整词', { exact: true }).click()
+  const strategy = panel.getByRole('combobox', { name: '角色与全局世界书优先策略', exact: true })
+  for (const label of ['全局优先', '角色优先', '统一按插入顺序']) {
+    await strategy.focus()
+    await strategy.press('ArrowDown')
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await strategy.press('Escape')
+  }
   await panel.getByRole('button', { name: '保存扫描设置', exact: true }).click()
   await expect(panel.getByText('世界书扫描设置已保存。', { exact: true })).toBeVisible()
   expect(settings).toEqual({
     version: 8,
-    draft: { depth: 3, includeNames: true, caseSensitive: false, wholeWords: true },
+    draft: {
+      depth: 3,
+      includeNames: true,
+      caseSensitive: false,
+      wholeWords: true,
+      insertionStrategy: 'evenly',
+    },
   })
   await depth.fill('4')
   await depth.press('Tab')
@@ -748,12 +762,18 @@ test('private world book scan settings preserve conflict drafts and clear on rev
     panel.getByText('扫描设置已变化。草稿保留，请重新读取后核对。', { exact: true }),
   ).toBeVisible()
   await expect(depth).toHaveValue('4')
+  await expect(panel.getByText('统一按插入顺序', { exact: true })).toBeVisible()
   expect(writes).toBe(2)
   await panel.getByRole('button', { name: '重新读取并放弃扫描草稿', exact: true }).click()
   await expect(depth).toHaveValue('3')
+  await expect(panel.getByText('统一按插入顺序', { exact: true })).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390)
+  await test.info().attach('world-source-strategy-390', {
+    body: await panel.screenshot({ path: test.info().outputPath('world-source-strategy-390.png') }),
+    contentType: 'image/png',
+  })
   forbidden = true
   await panel.getByRole('button', { name: '重新读取并放弃扫描草稿', exact: true }).click()
   await expect(panel).toBeHidden()

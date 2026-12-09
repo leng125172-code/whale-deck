@@ -11,7 +11,7 @@ export async function verifyInstalledWorldKeywordScan({ page, read, lab, bookId,
   assert.equal(book.status, 200)
   const key = book.data.draft.entries.find(entry => entry.uid === 0).keys[0]
   let inspectedPath = ''
-  let saved = await settings({ depth: 1, includeNames: true, caseSensitive: false, wholeWords: false })
+  let saved = await settings({ ...initial.draft, depth: 1, includeNames: true, caseSensitive: false, wholeWords: false })
   await page.goto(origin + '/ai/chat/' + conversationId)
   const record = page.getByRole('region', { name: '聊天记录', exact: true })
   await record.getByLabel('发言', { exact: true }).fill('实装关键词检查：' + key)
@@ -36,7 +36,7 @@ export async function verifyInstalledWorldKeywordScan({ page, read, lab, bookId,
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.screenshot({ path: lab + '/installed-world-keyword-scan-390-dark.png' })
   await page.setViewportSize({ width: 1440, height: 900 })
-  saved = await settings({ depth: 0, includeNames: true, caseSensitive: false, wholeWords: false })
+  saved = await settings({ ...initial.draft, depth: 0, includeNames: true, caseSensitive: false, wholeWords: false })
   await page.goto(origin + '/ai/chat/' + conversationId)
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
   const second = await inspect()

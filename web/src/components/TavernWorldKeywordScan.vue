@@ -59,6 +59,12 @@ const statuses: Record<string, string> = {
   'requires-filter-mapping': '角色或标签引用需要明确映射，尚未判定',
   'invalid-filter': '条目过滤字段无效，尚未判定',
 }
+const scopes: Record<string, string> = {
+  global: '全局',
+  chat: '聊天',
+  persona: 'Persona',
+  character: '角色',
+}
 async function scan(page = 0) {
   if (busy.value || props.disabled || controller.signal.aborted) return
   const signal = controller.signal,
@@ -117,6 +123,7 @@ async function scan(page = 0) {
         <li v-for="item in result.items" :key="`${item.bookId}:${item.uid}`">
           {{ item.title || `条目 ${item.uid}` }} · 书籍版本 {{ item.bookVersion }} ·
           {{ statuses[item.status] ?? '尚未判定' }} · 扫描深度 {{ item.depth }}
+          <span v-if="item.sourceScope"> · {{ scopes[item.sourceScope] ?? '未知' }}来源</span>
         </li>
       </ol>
       <el-button v-if="offset" :disabled="busy || disabled" @click="scan(Math.max(0, offset - 30))"

@@ -56,7 +56,7 @@ public sealed class TavernWorldFilterTests
             new(1, [], [], "mode", "", Constant: true, Source: restricted),
             new(2, [], [], "unmapped", "", Constant: true, Source: imported)]), now);
         var source = new TavernContextSource(new(Guid.NewGuid(), role, "role", "chat", 1, now, now), new(role, 1, "role", "", "", "", ""), [], 0,
-            WorldBooks: new([], [book]));
+            WorldBooks: new([new("global", Guid.Empty, 1, [book.Id])], [book]));
         var result = TavernWorldKeywordScan.Evaluate(source, null, runtime, CancellationToken.None);
         Assert.Equal(["disabled", "generation-filtered", "requires-filter-mapping"], result.Items.Select(item => item.Status));
         Assert.Equal(0, result.Matched); Assert.Equal(1, result.Unresolved);

@@ -102,6 +102,21 @@ function save() {
       <el-checkbox v-model="draft.draft.includeNames">扫描发言者名称</el-checkbox>
       <el-checkbox v-model="draft.draft.caseSensitive">区分关键词大小写</el-checkbox>
       <el-checkbox v-model="draft.draft.wholeWords">匹配完整词</el-checkbox>
+      <el-form-item label="角色与全局世界书优先策略">
+        <el-select
+          :model-value="draft.draft.insertionStrategy ?? 'character-first'"
+          aria-label="角色与全局世界书优先策略"
+          @update:model-value="draft.draft.insertionStrategy = $event"
+        >
+          <el-option label="角色优先" value="character-first" />
+          <el-option label="全局优先" value="global-first" />
+          <el-option label="统一按插入顺序" value="evenly" />
+        </el-select>
+      </el-form-item>
+      <p>
+        聊天专属、Persona 专属条目先排，随后使用所选角色与全局策略；各来源按插入顺序从高到低检查。
+        同一本书只检查一次，重复绑定时依次归入全局、聊天、Persona、角色来源。
+      </p>
       <p>
         深度 0
         不读取消息和附加来源；常驻标记单独列出。正则关键词使用自己的标志，覆盖大小写和完整词设置。

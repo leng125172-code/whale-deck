@@ -76,11 +76,12 @@ public sealed class TavernIdentityMacroTests
     {
         var persona = new TavernPersona(Guid.NewGuid(), "identity", "", "{{user}} persona", "prompt", 0, "system");
         var source = Source(new(Guid.NewGuid(), 1, "role", "{{char}} knows {{user}}", "", "", ""));
+        var book = Guid.NewGuid();
         source = source with
         {
             Personas = new(1, new([persona], persona.Id, null)),
             Messages = [new(Guid.NewGuid(), 1, "user", "{{char}}")],
-            WorldBooks = new([], [new(Guid.NewGuid(), 1, new("book", "", [
+            WorldBooks = new([new("global", Guid.Empty, 1, [book])], [new(book, 1, new("book", "", [
                 new(0, ["{{user}}"], [], "name", ""),
                 new(1, ["{{description}}"], ["{{char}}"], "field", "", Source: JsonSerializer.SerializeToElement(new { matchCharacterDescription = true })),
                 new(2, ["{{persona}}"], [], "persona", "", Source: JsonSerializer.SerializeToElement(new { matchPersonaDescription = true })),

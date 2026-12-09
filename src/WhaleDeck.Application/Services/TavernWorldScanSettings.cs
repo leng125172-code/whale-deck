@@ -3,7 +3,7 @@ using WhaleDeck.Application.Models;
 namespace WhaleDeck.Application.Services;
 
 public sealed record TavernWorldScanDraft(int Depth = 2, bool IncludeNames = true,
-    bool CaseSensitive = false, bool WholeWords = false);
+    bool CaseSensitive = false, bool WholeWords = false, string InsertionStrategy = "character-first");
 public sealed record TavernWorldScanSettings(long Version, TavernWorldScanDraft Draft);
 public sealed record SaveTavernWorldScanSettings(long ExpectedVersion, TavernWorldScanDraft? Draft);
 
@@ -29,7 +29,8 @@ public sealed class TavernWorldScanSettingsService(TavernCharacters access, ITav
     public async Task<TavernWorldScanSettings> SaveAsync(TerminalActor actor, SaveTavernWorldScanSettings command, CancellationToken token)
     {
         await access.RequireAccessAsync(actor, token);
-        if (command.ExpectedVersion < 0 || command.Draft is not { Depth: >= 0 and <= 1000 })
+        if (command.ExpectedVersion < 0 || command.Draft is not { Depth: >= 0 and <= 1000 } ||
+            !TavernWorldSourceOrder.IsStrategy(command.Draft.InsertionStrategy))
             throw new ArgumentException("TAVERN_WORLD_SCAN_INVALID");
         var result = await repository.SaveAsync(actor, command, time.GetUtcNow(), current => access.RequireAccessAsync(actor, current), token);
         await access.RequireAccessAsync(actor, token);

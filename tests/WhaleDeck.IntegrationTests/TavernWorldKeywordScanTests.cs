@@ -96,6 +96,6 @@ public sealed class TavernWorldKeywordScanTests
             new(role, 1, "role", "description", "personality", "scenario", "", CreatorNotes: "creator-notes", DepthPrompt: "depth-prompt"),
             messages.Select((text, index) => new TavernContextMessage(Guid.NewGuid(), index, "user", text)).ToArray(), 0,
             Personas: new(1, new([new(persona, "identity", "", "persona", "prompt", 4, "system")], persona, null)),
-            WorldBooks: new([], [new(book, 1, new("book", "", entries), now)], new(1, settings ?? new(2, false))));
+            WorldBooks: new([new("global", Guid.Empty, 1, [book])], [new(book, 1, new("book", "", entries), now)], new(1, settings ?? new(2, false))));
     }
 }
