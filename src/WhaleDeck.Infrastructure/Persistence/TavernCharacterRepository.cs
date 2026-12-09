@@ -63,8 +63,12 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
             LIMIT 100
             """).ToArrayAsync(token);
         var layout = await ReadLayoutAsync(owner, token);
+        var registered = await db.TavernWorldTagReferences.AsNoTracking()
+            .Where(row => row.OwnerSubject == owner && row.Active && EF.Functions.ILike(row.Name, pattern, "\\"))
+            .Select(row => row.Name).Distinct().OrderBy(name => name).Take(100).ToArrayAsync(token);
         return layout.Tags.Where(tag => tag.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
-            .Select(tag => tag.Name).Union(matching, StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
+            .Select(tag => tag.Name).Union(registered, StringComparer.OrdinalIgnoreCase)
+            .Union(matching, StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
     }
 
     public async Task<TavernCharacter?> FindAsync(string owner, Guid id, CancellationToken token) =>
@@ -108,7 +112,10 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
                 authorize ?? throw new InvalidOperationException("TAVERN_COPY_AUTHORIZATION_REQUIRED"), token);
         var row = new TavernCharacterRecord
         {
-            OwnerSubject = actor.Subject, Id = id, CreatedAtUtc = now, Favorite = organization?.Favorite ?? false,
+            OwnerSubject = actor.Subject,
+            Id = id,
+            CreatedAtUtc = now,
+            Favorite = organization?.Favorite ?? false,
             LibraryTags = organization?.Tags.ToArray() ?? []
         };
         row.SetDraft(draft, now);
@@ -119,7 +126,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         Audit(actor, id, action, now);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_characters" })
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_characters" })
         {
             throw new InvalidOperationException("TAVERN_CHARACTER_ID_ALREADY_USED", error);
         }
@@ -161,36 +168,66 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         return saved;
     }
 
-    public async Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
-        TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token)
-    {
-        var pattern = LikeLiteral(tag);
-        var candidates = Visible(actor.Subject).AsNoTracking()
-            .Where(row => row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
-        var rows = await Summaries(candidates).ToArrayAsync(token);
-        var layoutRecord = await db.TavernLibraryLayouts.SingleOrDefaultAsync(item => item.OwnerSubject == actor.Subject, token);
-        var layout = Layout(layoutRecord);
-        var updatedLayout = ChangeLayoutTag(layout, tag, replacement);
-        updatedLayout = SetLayout(actor, layoutRecord, layout, updatedLayout, "tavern.library.change-tag", now);
-        var comparer = StringComparer.OrdinalIgnoreCase;
-        var affected = 0;
-        TavernCharacterSummary? updatedCharacter = null;
-        foreach (var row in rows)
+    public Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
+        TavernCharacterReference? openCharacter, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernLibraryTagResult>(async _ =>
         {
-            var tags = replacement is null
-                ? row.Organization.Tags.Where(value => !comparer.Equals(value, tag)).ToArray()
-                : row.Organization.Tags.Select(value => comparer.Equals(value, tag) ? replacement : value)
-                    .Distinct(comparer).ToArray();
-            if (tags.SequenceEqual(row.Organization.Tags)) continue;
-            var saved = WriteOrganization(actor, row, row.Organization with { Tags = tags },
-                replacement is null ? "tavern.character.remove-library-tag" : "tavern.character.rename-library-tag", now);
-            affected++;
-            if (openCharacter?.Id == row.Id && openCharacter.ExpectedVersion == row.Version)
-                updatedCharacter = saved;
-        }
-        await SaveLibraryChangesAsync(token);
-        return new(affected, updatedCharacter, updatedLayout);
-    }
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
+            var pattern = LikeLiteral(tag);
+            var candidates = Visible(actor.Subject).AsNoTracking()
+                .Where(row => row.LibraryTags.Any(value => EF.Functions.ILike(value, pattern, "\\")));
+            var rows = await Summaries(candidates).ToArrayAsync(token);
+            var layoutRecord = await db.TavernLibraryLayouts.SingleOrDefaultAsync(item => item.OwnerSubject == actor.Subject, token);
+            var layout = Layout(layoutRecord);
+            var updatedLayout = ChangeLayoutTag(layout, tag, replacement);
+            updatedLayout = SetLayout(actor, layoutRecord, layout, updatedLayout, "tavern.library.change-tag", now);
+            var comparer = StringComparer.OrdinalIgnoreCase;
+            var affected = 0;
+            TavernCharacterSummary? updatedCharacter = null;
+            foreach (var row in rows)
+            {
+                var tags = replacement is null
+                    ? row.Organization.Tags.Where(value => !comparer.Equals(value, tag)).ToArray()
+                    : row.Organization.Tags.Select(value => comparer.Equals(value, tag) ? replacement : value)
+                        .Distinct(comparer).ToArray();
+                if (tags.SequenceEqual(row.Organization.Tags)) continue;
+                var saved = WriteOrganization(actor, row, row.Organization with { Tags = tags },
+                    replacement is null ? "tavern.character.remove-library-tag" : "tavern.character.rename-library-tag", now);
+                affected++;
+                if (openCharacter?.Id == row.Id && openCharacter.ExpectedVersion == row.Version)
+                    updatedCharacter = saved;
+            }
+            var references = await db.TavernWorldTagReferences.Where(row => row.OwnerSubject == actor.Subject && row.Active)
+                .Take(TavernWorldFilters.MaximumRegistryRows + 1).ToArrayAsync(token);
+            if (references.Length > TavernWorldFilters.MaximumRegistryRows) throw new ArgumentException("TAVERN_WORLD_FILTER_LIMIT");
+            var changedReferences = 0;
+            foreach (var reference in references.Where(row => comparer.Equals(row.Name, tag)))
+            {
+                reference.Active = replacement is not null;
+                reference.Name = replacement ?? "";
+                reference.NameKey = replacement?.ToUpperInvariant() ?? "";
+                reference.Version = checked(reference.Version + 1);
+                reference.UpdatedAtUtc = now;
+                changedReferences++;
+            }
+            if (changedReferences > 0)
+                db.AuditEvents.Add(new()
+                {
+                    ActorSubject = actor.Subject,
+                    Action = "tavern.library.tag-reference-change",
+                    TargetType = "tavern-library",
+                    TargetId = "tag-references",
+                    TraceId = actor.TraceId,
+                    SourceIp = actor.SourceIp,
+                    OccurredAtUtc = now
+                });
+            await SaveLibraryChangesAsync(token);
+            await authorize(token);
+            await transaction.CommitAsync(token);
+            return new(affected, updatedCharacter, updatedLayout);
+        }, token);
 
     public async Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion,
         byte[]? image, DateTimeOffset now, CancellationToken token)
@@ -204,7 +241,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         Audit(actor, id, image is null ? "tavern.character.remove-avatar" : "tavern.character.set-avatar", now);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_character_images" })
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_character_images" })
         {
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED", error);
         }
@@ -230,7 +267,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         Audit(actor, id, card is null ? "tavern.character.edit" : "tavern.character.replace-card", now);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_character_images" or "PK_tavern_character_assets" })
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_character_images" or "PK_tavern_character_assets" })
         {
             throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED", error);
         }
@@ -275,8 +312,11 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         // Attach only the organization columns so bulk changes do not load card bodies or archives.
         var record = new TavernCharacterRecord
         {
-            OwnerSubject = actor.Subject, Id = original.Id, Version = original.Version,
-            Favorite = original.Organization.Favorite, LibraryTags = original.Organization.Tags
+            OwnerSubject = actor.Subject,
+            Id = original.Id,
+            Version = original.Version,
+            Favorite = original.Organization.Favorite,
+            LibraryTags = original.Organization.Tags
         };
         db.TavernCharacters.Attach(record);
         record.Favorite = organization.Favorite;
@@ -328,7 +368,12 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
     private void Audit(TerminalActor actor, Guid id, string action, DateTimeOffset now) =>
         db.AuditEvents.Add(new()
         {
-            ActorSubject = actor.Subject, Action = action, TargetType = "tavern-character", TargetId = id.ToString("D"),
-            TraceId = actor.TraceId, SourceIp = actor.SourceIp, OccurredAtUtc = now
+            ActorSubject = actor.Subject,
+            Action = action,
+            TargetType = "tavern-character",
+            TargetId = id.ToString("D"),
+            TraceId = actor.TraceId,
+            SourceIp = actor.SourceIp,
+            OccurredAtUtc = now
         });
 }

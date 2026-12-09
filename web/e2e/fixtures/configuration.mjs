@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './platformSession.mjs'
 export const configurationSnapshot = {
   resourceId: 'application:demo',
   fingerprint: 'a'.repeat(64),
@@ -25,6 +26,7 @@ export const configurationSnapshot = {
 }
 export function configurationResponse(path) {
   const key = path.split('/api/v1/')[1]?.split('?')[0] || ''
+  if (key === 'auth/me') return platformSessionResponse(path)
   if (key === 'auth/csrf') return { headerName: 'X-CSRF-TOKEN', token: 'synthetic-csrf' }
   if (key === 'applications/popular') return { applications: [], isStale: false }
   if (key === 'applications')

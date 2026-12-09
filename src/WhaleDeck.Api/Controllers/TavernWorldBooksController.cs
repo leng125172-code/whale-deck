@@ -13,6 +13,14 @@ public sealed class TavernWorldBooksController(TavernWorldBooks books, TerminalC
     public async Task<TavernWorldBookPage> List([FromQuery] string? search, [FromQuery] int offset = 0, [FromQuery] int take = 30, CancellationToken token = default) =>
         await books.ListAsync((await identity.ReadAsync(HttpContext)).Actor, search, offset, take, token);
 
+    [HttpPost("tag-references/resolve"), Consumes("application/json"), RequestSizeLimit(16384)]
+    public async Task<TavernWorldTagReference[]> ResolveTags([FromBody] Guid[] ids, CancellationToken token) =>
+        await books.ResolveTagReferencesAsync((await identity.ReadAsync(HttpContext)).Actor, ids, token);
+
+    [HttpPost("character-references/resolve"), Consumes("application/json"), RequestSizeLimit(16384)]
+    public async Task<TavernWorldCharacterReference[]> ResolveCharacters([FromBody] Guid[] ids, CancellationToken token) =>
+        await books.ResolveCharacterReferencesAsync((await identity.ReadAsync(HttpContext)).Actor, ids, token);
+
     [HttpGet("{id:guid}")]
     public async Task<TavernWorldBook> Read(Guid id, CancellationToken token) =>
         await books.ReadAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);

@@ -119,8 +119,13 @@ public sealed partial class TavernCharacterRepository
         record.TagsJson = JsonSerializer.Serialize(saved.Tags);
         db.AuditEvents.Add(new()
         {
-            ActorSubject = actor.Subject, Action = action, TargetType = "tavern-library", TargetId = "layout",
-            TraceId = actor.TraceId, SourceIp = actor.SourceIp, OccurredAtUtc = now
+            ActorSubject = actor.Subject,
+            Action = action,
+            TargetType = "tavern-library",
+            TargetId = "layout",
+            TraceId = actor.TraceId,
+            SourceIp = actor.SourceIp,
+            OccurredAtUtc = now
         });
         return saved;
     }
@@ -146,8 +151,12 @@ public sealed partial class TavernCharacterRepository
         {
             throw new InvalidOperationException("TAVERN_LIBRARY_LAYOUT_CHANGED", error);
         }
+        catch (DbUpdateConcurrencyException error) when (error.Entries.Any(entry => entry.Entity is TavernWorldTagReferenceRecord or TavernCharacterRecord))
+        {
+            throw new InvalidOperationException("TAVERN_WORLD_FILTER_CHANGED", error);
+        }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_library_layouts" })
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_tavern_library_layouts" })
         {
             throw new InvalidOperationException("TAVERN_LIBRARY_LAYOUT_CHANGED", error);
         }

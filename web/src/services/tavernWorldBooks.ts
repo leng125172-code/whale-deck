@@ -13,6 +13,23 @@ export interface TavernWorldBookBinding {
   availableBooks: TavernWorldBookSummary[]
 }
 export const worldBookByteLimit = 1024 * 1024
+export interface TavernWorldFilterSelection {
+  isExclude: boolean
+  characterIds: string[]
+  tagIds: string[]
+  tagNames: string[]
+  mapImported: boolean
+}
+export interface TavernWorldTagReference {
+  id: string
+  name: string | null
+  active: boolean
+}
+export interface TavernWorldCharacterReference {
+  id: string
+  name: string | null
+  available: boolean
+}
 export interface TavernWorldEntry {
   uid: number
   keys: string[]
@@ -28,6 +45,7 @@ export interface TavernWorldEntry {
   depth: number
   role: number
   source?: Record<string, unknown> | null
+  filterSelection?: TavernWorldFilterSelection
 }
 export interface TavernWorldBookDraft {
   name: string
@@ -89,11 +107,36 @@ export const tavernWorldBooks = {
     return apiRequest<TavernWorldBook>(endpoint + '/' + id, { signal })
   },
   save(id: string, version: number, draft: TavernWorldBookDraft, signal: AbortSignal) {
+    const filterBindings = draft.entries.flatMap((entry) =>
+      entry.filterSelection ? [{ uid: entry.uid, ...entry.filterSelection }] : [],
+    )
+    const persistedDraft = {
+      ...draft,
+      entries: draft.entries.map((entry) => {
+        const persisted = { ...entry }
+        delete persisted.filterSelection
+        return persisted
+      }),
+    }
     return apiRequest<TavernWorldBook>(endpoint + '/' + id, {
       method: 'PUT',
       signal,
       timeoutMs: 30_000,
-      body: JSON.stringify({ expectedVersion: version, draft }),
+      body: JSON.stringify({ expectedVersion: version, draft: persistedDraft, filterBindings }),
+    })
+  },
+  resolveTags(ids: string[], signal: AbortSignal) {
+    return apiRequest<TavernWorldTagReference[]>(endpoint + '/tag-references/resolve', {
+      method: 'POST',
+      body: JSON.stringify(ids),
+      signal,
+    })
+  },
+  resolveCharacters(ids: string[], signal: AbortSignal) {
+    return apiRequest<TavernWorldCharacterReference[]>(endpoint + '/character-references/resolve', {
+      method: 'POST',
+      body: JSON.stringify(ids),
+      signal,
     })
   },
   import(id: string, version: number, name: string, file: File, signal: AbortSignal) {

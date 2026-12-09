@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test } from '@playwright/test'
 
 const longTitle = 'database-platform-' + 'very-long-resource-name-'.repeat(12)
@@ -11,6 +12,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     )
     await page.route('**/api/v1/**', (route) => {
       const endpoint = new URL(route.request().url()).pathname.replace('/api/v1/', '')
+      const session = platformSessionResponse(route.request().url())
+      if (session) return route.fulfill({ json: session })
       return route.fulfill({
         json:
           endpoint === 'search'

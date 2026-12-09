@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test } from '@playwright/test'
 
 const channel = {
@@ -25,6 +26,8 @@ for (const width of [320, 1440])
       await page.route('**/api/v1/**', (route) => {
         const request = route.request()
         const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+        if (path === 'auth/me')
+          return route.fulfill({ json: platformSessionResponse(route.request().url()) })
         if (path === 'auth/csrf')
           return route.fulfill({ json: { headerName: 'X-CSRF', token: 'fixture-only' } })
         if (path.startsWith('notifications/manage/channels') && request.method() === 'PUT') {
@@ -149,6 +152,8 @@ for (const width of [320, 1440])
       await page.route('**/api/v1/**', (route) => {
         const request = route.request()
         const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+        if (path === 'auth/me')
+          return route.fulfill({ json: platformSessionResponse(route.request().url()) })
         if (path === 'auth/csrf')
           return route.fulfill({ json: { headerName: 'X-CSRF', token: 'fixture-only' } })
         if (path.startsWith('notifications/manage/') && request.method() === 'POST') {

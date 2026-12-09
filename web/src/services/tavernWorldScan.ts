@@ -25,6 +25,7 @@ export interface TavernWorldKeywordScanResult {
   snapshotHash: string
   activationEvaluated: boolean
   promptApplied: boolean
+  generationMode: string
 }
 const endpoint = '/tavern/worldbook-scan-settings'
 export const tavernWorldScan = {
@@ -45,11 +46,13 @@ export const tavernWorldScan = {
     offset: number,
     snapshot: string | null,
     signal: AbortSignal,
+    generationMode = 'normal',
   ) {
     const query = new URLSearchParams({
       expectedVersion: String(chat.version),
       offset: String(offset),
       take: '30',
+      generationMode,
     })
     if (snapshot) query.set('snapshot', snapshot)
     if (persona) {

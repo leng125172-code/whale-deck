@@ -80,7 +80,7 @@ public interface ITavernCharacterRepository
     Task<TavernCharacterSummary[]> OrganizeAsync(TerminalActor actor, TavernCharacterReference[] characters,
         TavernCharacterBatchChange change, DateTimeOffset now, CancellationToken token);
     Task<TavernLibraryTagResult> ChangeTagAsync(TerminalActor actor, string tag, string? replacement,
-        TavernCharacterReference? openCharacter, DateTimeOffset now, CancellationToken token);
+        TavernCharacterReference? openCharacter, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernLibraryLayout> ReadLayoutAsync(string owner, CancellationToken token);
     Task<Dictionary<string, string>> ReadExistingTagsAsync(string owner, CancellationToken token);
     Task<TavernLibraryLayout> SaveLayoutAsync(TerminalActor actor, TavernLibraryLayout layout, DateTimeOffset now, CancellationToken token);
@@ -211,7 +211,10 @@ public sealed partial class TavernCharacters(
             throw new ArgumentException("TAVERN_CHARACTER_SELECTION_INVALID");
         var tag = NormalizeTags([command.Tag ?? ""])[0];
         var replacement = command.Replacement is null ? null : NormalizeTags([command.Replacement])[0];
-        return await repository.ChangeTagAsync(actor, tag, replacement, command.OpenCharacter, clock.GetUtcNow(), token);
+        var result = await repository.ChangeTagAsync(actor, tag, replacement, command.OpenCharacter, clock.GetUtcNow(),
+            current => RequireAccessAsync(actor, current), token);
+        await RequireAccessAsync(actor, token);
+        return result;
     }
 
     public async Task<TavernCharacter> GetAsync(TerminalActor actor, Guid id, CancellationToken token)

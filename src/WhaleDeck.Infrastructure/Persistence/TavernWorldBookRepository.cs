@@ -6,7 +6,7 @@ using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
-public sealed class TavernWorldBookRepository(PlatformDbContext db) : ITavernWorldBookRepository
+public sealed partial class TavernWorldBookRepository(PlatformDbContext db) : ITavernWorldBookRepository
 {
     public async Task<TavernWorldBookPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token)
     {
@@ -42,10 +42,12 @@ public sealed class TavernWorldBookRepository(PlatformDbContext db) : ITavernWor
                 db.TavernWorldBooks.Add(row);
             }
             CheckVersion(row, command.ExpectedVersion);
+            var draft = await ResolveFiltersAsync(actor.Subject, command.Draft!, command.FilterBindings, now, token);
+            TavernWorldBookJson.Write(draft);
             row.Version = checked(command.ExpectedVersion + 1);
-            row.Name = command.Draft!.Name!;
-            row.EntryCount = command.Draft.Entries!.Length;
-            row.DraftJson = JsonSerializer.Serialize(command.Draft);
+            row.Name = draft.Name!;
+            row.EntryCount = draft.Entries!.Length;
+            row.DraftJson = JsonSerializer.Serialize(draft);
             row.UpdatedAtUtc = now;
             Audit(actor, id, action, now);
             await db.SaveChangesAsync(token);

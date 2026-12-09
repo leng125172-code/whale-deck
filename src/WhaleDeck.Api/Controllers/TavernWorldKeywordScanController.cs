@@ -12,9 +12,10 @@ public sealed class TavernWorldKeywordScanController(TavernWorldKeywordScan scan
     [HttpGet]
     public async Task<TavernWorldKeywordScanResult> Inspect(Guid id, [FromQuery] long expectedVersion,
         [FromQuery] int offset = 0, [FromQuery] int take = 30, [FromQuery] string? snapshot = null,
-        [FromQuery] Guid? personaId = null, [FromQuery] long? personaSettingsVersion = null, CancellationToken token = default) =>
+        [FromQuery] Guid? personaId = null, [FromQuery] long? personaSettingsVersion = null,
+        [FromQuery] string generationMode = "normal", CancellationToken token = default) =>
         await scan.InspectAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion,
             personaSettingsVersion.HasValue ? new(personaId, personaSettingsVersion.Value) : personaId.HasValue
                 ? throw new ArgumentException("TAVERN_PERSONA_INVALID") : null,
-            offset, take, snapshot, token);
+            offset, take, snapshot, token, generationMode);
 }

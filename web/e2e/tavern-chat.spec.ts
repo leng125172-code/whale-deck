@@ -419,6 +419,7 @@ async function fixture(page: Page, allowed: boolean) {
         fitsTextBudget: items.length <= maximumTextTokens,
         excludedMessages: row.messages.filter((message) => message.excluded).length,
         snapshotHash: 'a'.repeat(64),
+        generationMode: query.get('generationMode') ?? 'normal',
         macroProfile: 'identity-v1',
         unresolvedMacroItems: 1,
         worldBooksApplied: false,
@@ -1628,6 +1629,121 @@ test('Persona backup review fixes current world book versions and distinguishes 
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390)
+})
+
+test('context inspection waits for automatic Persona entry before enabling a stable inspection', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  let release!: () => void,
+    entered!: () => void,
+    calls = 0
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const started = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  await page.route('**/api/v1/tavern/personas/conversations/*/enter', async (route) => {
+    entered()
+    await held
+    await route.fallback()
+  })
+  await page.route('**/api/v1/ai/conversations/*/context?**', async (route) => {
+    calls++
+    await route.fallback()
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('等待身份进入的上下文')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await started
+  const inspect = page.getByRole('button', { name: '检查基础上下文', exact: true })
+  try {
+    await expect(inspect).toBeDisabled()
+    expect(calls).toBe(0)
+  } finally {
+    release()
+  }
+  await expect(inspect).toBeEnabled()
+  await inspect.click()
+  const panel = page.getByRole('region', { name: '基础上下文检查', exact: true })
+  await expect(panel.getByRole('region', { name: '世界书来源快照', exact: true })).toBeVisible()
+  expect(calls).toBe(1)
+})
+
+test('world scan follows every saved context generation mode and clears results between modes', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  const queries: string[] = []
+  await page.route('**/api/v1/ai/conversations/*/worldbook-scan?*', (route) => {
+    const mode = new URL(route.request().url()).searchParams.get('generationMode')!
+    queries.push(mode)
+    return route.fulfill({
+      json: {
+        settingsVersion: 1,
+        settings: { depth: 2, includeNames: true, caseSensitive: false, wholeWords: false },
+        entries: 5,
+        matched: 0,
+        unresolved: 2,
+        workBytes: 0,
+        nextOffset: null,
+        snapshotHash: mode,
+        activationEvaluated: false,
+        promptApplied: false,
+        generationMode: mode,
+        items: [
+          'generation-filtered',
+          'character-filtered',
+          'tag-filtered',
+          'requires-filter-mapping',
+          'invalid-filter',
+        ].map((status, uid) => ({
+          bookId: 'filter-book',
+          bookVersion: 1,
+          uid,
+          title: mode + '-' + uid,
+          status,
+          depth: 2,
+        })),
+      },
+    })
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('过滤生成场景')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  const context = page.getByRole('region', { name: '基础上下文检查', exact: true })
+  const panel = page.getByRole('region', { name: '世界书关键词检查', exact: true })
+  const promptModes = [
+    ['normal', '普通生成'],
+    ['continue', '继续'],
+    ['impersonate', '代写'],
+    ['swipe', '候选回复'],
+    ['regenerate', '重新生成'],
+    ['quiet', '静默生成'],
+  ] as const
+  for (const [mode, label] of promptModes) {
+    if (mode !== 'normal') {
+      const select = context.getByRole('combobox', { name: '上下文生成场景', exact: true })
+      await select.focus()
+      await select.press('ArrowDown')
+      await page.getByRole('option', { name: label, exact: true }).click()
+      await expect(panel).toHaveCount(0)
+      await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+    }
+    await panel.getByRole('button', { name: '检查已保存世界书关键词', exact: true }).click()
+    await expect(panel.getByRole('listitem')).toHaveCount(5)
+    await expect(panel.getByRole('listitem').first()).toContainText(mode + '-0')
+    await expect(panel.getByRole('listitem').nth(0)).toContainText('当前生成场景不适用')
+    await expect(panel.getByRole('listitem').nth(1)).toContainText('当前角色不符合过滤条件')
+    await expect(panel.getByRole('listitem').nth(2)).toContainText('当前角色标签不符合过滤条件')
+    await expect(panel.getByRole('listitem').nth(3)).toContainText(
+      '角色或标签引用需要明确映射，尚未判定',
+    )
+    await expect(panel.getByRole('listitem').nth(4)).toContainText('条目过滤字段无效，尚未判定')
+  }
+  expect(queries).toEqual(promptModes.map(([mode]) => mode))
 })
 
 test('world book keyword inspection paginates one snapshot and clears private results after changes', async ({

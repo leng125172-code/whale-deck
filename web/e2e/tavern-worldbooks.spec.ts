@@ -8,6 +8,247 @@ import type {
 } from '../src/services/tavernWorldBooks'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
+
+test('world filters preserve stable deleted tag IDs, explicit imported mapping and conflict drafts at 390px', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  const id = '11111111-3333-4333-8333-111111111111',
+    role = '22222222-3333-4333-8333-222222222222',
+    tag = '33333333-3333-4333-8333-333333333333'
+  const initial = {
+    vendor: { keep: '<img src=x onerror=alert(1)>' },
+    triggers: ['future-mode'],
+    characterFilter: { names: ['avatar-stem'], tags: ['upstream-id'] },
+    whaledeckCharacterFilter: {
+      version: 1,
+      isExclude: false,
+      characterIds: [],
+      tagIds: [tag],
+      mappedUpstream: false,
+      future: 42,
+    },
+  }
+  control.books.set(id, {
+    id,
+    version: 1,
+    updatedAtUtc: new Date().toISOString(),
+    draft: {
+      name: '角色过滤书',
+      description: '',
+      entries: [{ ...emptyEntry(0), source: structuredClone(initial) }],
+    },
+  })
+  await page.route('**/api/v1/tavern/characters?*', (route) =>
+    route.fulfill({
+      json: {
+        items: [{ id: role, version: 1, name: '筛选旅人', updatedAtUtc: new Date().toISOString() }],
+        nextOffset: null,
+      },
+    }),
+  )
+  await page.route('**/api/v1/tavern/characters/tags?*', (route) =>
+    route.fulfill({ json: ['同名重新创建的标签'] }),
+  )
+  let deny = false,
+    writes = 0
+  await page.route('**/api/v1/tavern/worldbooks/tag-references/resolve', (route) => {
+    expect(route.request().postDataJSON()).toEqual([tag])
+    return route.fulfill({ json: [{ id: tag, name: null, active: false }] })
+  })
+  await page.route('**/api/v1/tavern/worldbooks/' + id, (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    writes++
+    const command = route.request().postDataJSON()
+    expect(command.draft.entries[0]).not.toHaveProperty('filterSelection')
+    expect(command.draft.entries[0].source).toEqual(initial)
+    expect(command.filterBindings).toEqual([
+      {
+        uid: 0,
+        isExclude: false,
+        characterIds: [role],
+        tagIds: [tag],
+        tagNames: [],
+        mapImported: true,
+      },
+    ])
+    if (deny) return route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } })
+    if (writes === 1)
+      return route.fulfill({ status: 409, json: { code: 'TAVERN_WORLDBOOK_CHANGED' } })
+    if (writes === 2)
+      return route.fulfill({ status: 400, json: { code: 'TAVERN_WORLD_FILTER_INVALID' } })
+    if (writes === 3)
+      return route.fulfill({ status: 413, json: { code: 'TAVERN_WORLD_FILTER_LIMIT' } })
+    const saved = { ...control.books.get(id)!, version: 2, draft: command.draft }
+    saved.draft.entries[0].source.whaledeckCharacterFilter = {
+      ...initial.whaledeckCharacterFilter,
+      characterIds: [role],
+      mappedUpstream: true,
+    }
+    control.books.set(id, saved)
+    return route.fulfill({ json: saved })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/ai/worlds')
+  await page.getByRole('button', { name: '角色过滤书', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await editor.getByRole('button', { name: '角色、标签与生成场景过滤 1', exact: true }).click()
+  await expect(editor.getByText(/导入的角色名是头像文件标识/)).toBeVisible()
+  await expect(editor.getByText('已删除或未映射标签 ' + tag, { exact: true })).toBeVisible()
+  await expect(editor.getByText('导入值：future-mode', { exact: true })).toBeVisible()
+  const roleSelect = editor.getByRole('combobox', { name: '过滤角色 1', exact: true })
+  await roleSelect.focus()
+  await roleSelect.press('ArrowDown')
+  await page.getByRole('option', { name: '筛选旅人', exact: true }).click()
+  await roleSelect.press('Escape')
+  await editor.getByText('我已核对，使用以上本地条件映射导入过滤 1', { exact: true }).click()
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(
+    page.getByText('世界书已变化。草稿和文件保留，请核对已保存结果后重试。', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    editor.getByRole('checkbox', { name: '我已核对，使用以上本地条件映射导入过滤 1', exact: true }),
+  ).toBeChecked()
+  await expect(editor.getByText('筛选旅人', { exact: true })).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  await test.info().attach('world-filter-390', {
+    body: await editor
+      .locator('.el-collapse')
+      .filter({
+        has: page.getByRole('button', { name: '角色、标签与生成场景过滤 1', exact: true }),
+      })
+      .screenshot({ path: test.info().outputPath('world-filter-390.png') }),
+    contentType: 'image/png',
+  })
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(
+    page.getByText('角色或标签引用无效或已变化。草稿保留，请重新读取候选并核对选择。', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(editor.getByText('筛选旅人', { exact: true })).toBeVisible()
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(
+    page.getByText('过滤引用达到上限，请使用已有标签或减少本次选择。草稿保留。', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    editor.getByRole('checkbox', { name: '我已核对，使用以上本地条件映射导入过滤 1', exact: true }),
+  ).toBeChecked()
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  expect(writes).toBe(4)
+  expect(control.books.get(id)?.draft.entries[0]?.source?.characterFilter).toEqual(
+    initial.characterFilter,
+  )
+  expect(control.books.get(id)?.draft.entries[0]?.source?.triggers).toEqual(['future-mode'])
+  expect(control.books.get(id)?.draft.entries[0]?.source?.vendor).toEqual(initial.vendor)
+  // Explicit changes create a transient command again; a current refusal must clear every private draft.
+  await expect(editor.getByText('排除所选角色和标签 1', { exact: true })).toBeVisible()
+  await editor.getByText('排除所选角色和标签 1', { exact: true }).click()
+  deny = true
+  await page.unroute('**/api/v1/tavern/worldbooks/' + id)
+  await page.route('**/api/v1/tavern/worldbooks/' + id, (route) =>
+    route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } }),
+  )
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(page.getByText('角色过滤书', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('筛选旅人', { exact: true })).toHaveCount(0)
+})
+
+test('invalid world filters need explicit rebuild and new catalog tags become saved stable references', async ({
+  page,
+}) => {
+  const control = await fixture(page)
+  const id = '55555555-5555-4555-8555-555555555555',
+    tag = '66666666-6666-4666-8666-666666666666'
+  const source = {
+    whaledeckCharacterFilter: 3,
+    triggers: 'bad-import',
+    vendor: { preserved: true },
+  }
+  control.books.set(id, {
+    id,
+    version: 1,
+    updatedAtUtc: new Date().toISOString(),
+    draft: { name: '修复过滤书', description: '', entries: [{ ...emptyEntry(0), source }] },
+  })
+  await page.route('**/api/v1/tavern/characters?*', (route) =>
+    route.fulfill({ json: { items: [], nextOffset: null } }),
+  )
+  await page.route('**/api/v1/tavern/characters/tags?*', (route) =>
+    route.fulfill({ json: ['新过滤标签'] }),
+  )
+  await page.route('**/api/v1/tavern/worldbooks/tag-references/resolve', (route) =>
+    route.fulfill({ json: [{ id: tag, name: '新过滤标签', active: true }] }),
+  )
+  let writes = 0
+  await page.route('**/api/v1/tavern/worldbooks/' + id, (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    const command = route.request().postDataJSON()
+    expect(command.draft.entries[0].source).toEqual({ ...source, triggers: ['quiet'] })
+    expect(command.draft.entries[0]).not.toHaveProperty('filterSelection')
+    expect(command.filterBindings).toEqual([
+      {
+        uid: 0,
+        isExclude: false,
+        characterIds: [],
+        tagIds: [],
+        tagNames: ['新过滤标签'],
+        mapImported: false,
+      },
+    ])
+    const saved = { ...control.books.get(id)!, version: 2, draft: command.draft }
+    saved.draft.entries[0].source.whaledeckCharacterFilter = {
+      version: 1,
+      isExclude: false,
+      characterIds: [],
+      tagIds: [tag],
+      mappedUpstream: false,
+    }
+    control.books.set(id, saved)
+    writes++
+    return route.fulfill({ json: saved })
+  })
+  await page.goto('/ai/worlds')
+  await page.getByRole('button', { name: '修复过滤书', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await editor.getByRole('button', { name: '角色、标签与生成场景过滤 1', exact: true }).click()
+  await expect(
+    editor.getByText('导入的本地过滤字段无效，原字段仍保留。', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    editor.getByText('导入的生成场景字段无效，原值仍保留。', { exact: true }),
+  ).toBeVisible()
+  expect(writes).toBe(0)
+  await editor.getByRole('button', { name: '重建本地过滤 1', exact: true }).click()
+  await editor.getByRole('button', { name: '重置生成场景过滤 1', exact: true }).click()
+  const tags = editor.getByRole('combobox', { name: '过滤标签 1', exact: true })
+  await tags.focus()
+  await tags.press('ArrowDown')
+  await page.getByRole('option', { name: '新过滤标签', exact: true }).click()
+  await tags.press('Escape')
+  const modes = editor.getByRole('combobox', { name: '生成场景过滤 1', exact: true })
+  await modes.focus()
+  await modes.press('ArrowDown')
+  await page.getByRole('option', { name: '静默生成', exact: true }).click()
+  await modes.press('Escape')
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  expect(writes).toBe(1)
+  await page.reload()
+  await page.getByRole('button', { name: '修复过滤书', exact: true }).click()
+  await editor.getByRole('button', { name: '角色、标签与生成场景过滤 1', exact: true }).click()
+  await expect(editor.getByText('新过滤标签', { exact: true })).toBeVisible()
+  await expect(editor.getByText('静默生成', { exact: true })).toBeVisible()
+  await expect(
+    editor.getByText('导入的本地过滤字段无效，原字段仍保留。', { exact: true }),
+  ).toHaveCount(0)
+  expect(writes).toBe(1)
+})
+
 const emptyEntry = (uid: number, content = ''): TavernWorldEntry => ({
   uid,
   title: '',

@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test, type Page } from '@playwright/test'
 
 const containers = [
@@ -69,11 +70,13 @@ async function setup(page: Page) {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
   await page.route('**/api/v1/**', (route) =>
     route.fulfill({
-      json: new URL(route.request().url()).pathname.endsWith('/containers/usage')
-        ? usage()
-        : new URL(route.request().url()).pathname.endsWith('/containers')
-          ? containers
-          : [],
+      json:
+        platformSessionResponse(route.request().url()) ??
+        (new URL(route.request().url()).pathname.endsWith('/containers/usage')
+          ? usage()
+          : new URL(route.request().url()).pathname.endsWith('/containers')
+            ? containers
+            : []),
     }),
   )
 }

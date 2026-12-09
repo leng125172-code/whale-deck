@@ -340,7 +340,7 @@ watch([contextTokenizer, contextBudget, contextMode], () => {
 
 function inspectContext() {
   const chat = archive.value
-  if (!chat) return
+  if (!chat || !personasReady.value) return
   contextOpen.value = true
   return run(async (signal) => {
     context.value = null
@@ -735,7 +735,9 @@ async function removeMessages(ids: string[]) {
             <el-button :disabled="busy" @click="rename = archive.title">重命名</el-button>
             <el-button :disabled="busy" @click="downloadArchive('txt')">下载纯文本</el-button>
             <el-button :disabled="busy" @click="downloadArchive('jsonl')">下载 JSONL</el-button>
-            <el-button :disabled="busy" @click="inspectContext">检查基础上下文</el-button>
+            <el-button :disabled="busy || !personasReady" @click="inspectContext"
+              >检查基础上下文</el-button
+            >
             <el-button :disabled="busy" @click="() => run(refresh)">重新载入</el-button>
             <el-button :disabled="busy" type="danger" text @click="deleteArchive"
               >删除聊天</el-button
@@ -786,7 +788,9 @@ async function removeMessages(ids: string[]) {
                   :value-on-clear="8192"
                 />
               </el-form-item>
-              <el-button native-type="submit">重新检查上下文</el-button>
+              <el-button native-type="submit" :disabled="busy || !personasReady"
+                >重新检查上下文</el-button
+              >
             </el-form>
             <template v-if="context">
               <p role="status">
@@ -818,6 +822,7 @@ async function removeMessages(ids: string[]) {
                 v-if="archive"
                 :conversation="archive"
                 :persona-selection="personaSelection"
+                :generation-mode="context.generationMode"
                 :disabled="busy"
                 @error="report"
               />

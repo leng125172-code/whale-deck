@@ -1,7 +1,7 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using WhaleDeck.Domain.Entities;
 using WhaleDeck.Application.Services;
+using WhaleDeck.Domain.Entities;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
@@ -138,6 +138,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureTavernWorldBooks(modelBuilder);
         ConfigureTavernWorldBookBindings(modelBuilder);
         ConfigureTavernWorldScan(modelBuilder);
+        ConfigureTavernWorldFilters(modelBuilder);
         ConfigureWorkspaceLifecycle(modelBuilder);
         ConfigureWorkspaceArchives(modelBuilder);
         ConfigureWorkspaceRetirements(modelBuilder);

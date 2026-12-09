@@ -9,6 +9,7 @@ const props = defineProps<{
   conversation: TavernConversation
   personaSelection: TavernPersonaSelection | null
   disabled: boolean
+  generationMode?: string
 }>()
 const emit = defineEmits<{ error: [reason: unknown] }>()
 const result = ref<TavernWorldKeywordScanResult | null>(null),
@@ -27,6 +28,7 @@ watch(
     () => props.conversation.version,
     () => props.personaSelection?.id,
     () => props.personaSelection?.settingsVersion,
+    () => props.generationMode,
     () => authSession.user.value?.subject,
     () => authSession.user.value?.canUseTavern,
   ],
@@ -51,6 +53,11 @@ const statuses: Record<string, string> = {
   'requires-macros': '需要宏展开，尚未判定',
   'invalid-options': '条目扫描选项无效，尚未判定',
   'regex-timeout': '正则达到时限，尚未判定',
+  'generation-filtered': '当前生成场景不适用',
+  'character-filtered': '当前角色不符合过滤条件',
+  'tag-filtered': '当前角色标签不符合过滤条件',
+  'requires-filter-mapping': '角色或标签引用需要明确映射，尚未判定',
+  'invalid-filter': '条目过滤字段无效，尚未判定',
 }
 async function scan(page = 0) {
   if (busy.value || props.disabled || controller.signal.aborted) return
@@ -66,6 +73,7 @@ async function scan(page = 0) {
       page,
       snapshot,
       signal,
+      props.generationMode ?? 'normal',
     )
     if (!signal.aborted) {
       result.value = value
@@ -95,7 +103,7 @@ async function scan(page = 0) {
   <section aria-label="世界书关键词检查">
     <h4>世界书关键词检查</h4>
     <p>
-      仅检查已保存消息的初始关键词条件。递归、概率、组、时效及最终激活与注入尚未执行，不计入基础上下文
+      按本次生成场景检查角色、标签及已保存消息的初始关键词条件。递归、概率、组、时效及最终激活与注入尚未执行，不计入基础上下文
       token。
     </p>
     <el-button :disabled="busy || disabled" @click="scan()">检查已保存世界书关键词</el-button>

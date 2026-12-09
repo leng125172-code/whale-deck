@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './platformSession.mjs'
 export const relationshipInspect = {
   id: 'demo',
   name: 'demo-web',
@@ -138,6 +139,8 @@ export const relationshipResources = {
 }
 export function relationshipResponse(path) {
   const key = path.split('/api/v1/')[1]?.split('?')[0] || ''
+  const session = platformSessionResponse(path)
+  if (session) return session
   if (key === 'containers') return relationshipContainers
   if (key === 'applications/popular') return { applications: [], isStale: false }
   if (key === 'containers/usage')

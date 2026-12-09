@@ -11,12 +11,14 @@ public sealed record TavernWorldBookDraft(string? Name, string? Description, Tav
 public sealed record TavernWorldBook(Guid Id, long Version, TavernWorldBookDraft Draft, DateTimeOffset UpdatedAtUtc);
 public sealed record TavernWorldBookSummary(Guid Id, long Version, string Name, int Entries, DateTimeOffset UpdatedAtUtc);
 public sealed record TavernWorldBookPage(TavernWorldBookSummary[] Items, int? NextOffset);
-public sealed record SaveTavernWorldBook(long ExpectedVersion, TavernWorldBookDraft? Draft);
+public sealed record SaveTavernWorldBook(long ExpectedVersion, TavernWorldBookDraft? Draft, TavernWorldFilterBinding[]? FilterBindings = null);
 
 public interface ITavernWorldBookRepository
 {
     Task<TavernWorldBookPage> ListAsync(string owner, string search, int offset, int take, CancellationToken token);
     Task<TavernWorldBook?> ReadAsync(string owner, Guid id, CancellationToken token);
+    Task<TavernWorldTagReference[]> ResolveTagReferencesAsync(string owner, Guid[] ids, CancellationToken token);
+    Task<TavernWorldCharacterReference[]> ResolveCharacterReferencesAsync(string owner, Guid[] ids, CancellationToken token);
     Task<TavernWorldBook> SaveAsync(TerminalActor actor, Guid id, SaveTavernWorldBook command, string action,
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
@@ -54,9 +56,34 @@ public sealed class TavernWorldBooks(TavernCharacters access, ITavernWorldBookRe
         await access.RequireAccessAsync(actor, token);
         if (id == Guid.Empty || command.ExpectedVersion < 0 || command.Draft is null) throw Invalid();
         TavernWorldBookJson.Write(command.Draft);
+        command = command with { FilterBindings = TavernWorldFilters.NormalizeBindings(command.Draft, command.FilterBindings) };
         var result = await repository.SaveAsync(actor, id, command, "save", time.GetUtcNow(), current => access.RequireAccessAsync(actor, current), token);
         await access.RequireAccessAsync(actor, token);
         return result;
+    }
+
+    public async Task<TavernWorldTagReference[]> ResolveTagReferencesAsync(TerminalActor actor, Guid[] ids, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        CheckReferences(ids);
+        var result = await repository.ResolveTagReferencesAsync(actor.Subject, ids, token);
+        await access.RequireAccessAsync(actor, token);
+        return result;
+    }
+
+    public async Task<TavernWorldCharacterReference[]> ResolveCharacterReferencesAsync(TerminalActor actor, Guid[] ids, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        CheckReferences(ids);
+        var result = await repository.ResolveCharacterReferencesAsync(actor.Subject, ids, token);
+        await access.RequireAccessAsync(actor, token);
+        return result;
+    }
+
+    private static void CheckReferences(Guid[] ids)
+    {
+        if (ids is not { Length: <= TavernWorldFilters.MaximumReferences } || ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
+            throw TavernWorldFilters.Invalid();
     }
 
     public async Task<TavernWorldBook> ImportAsync(TerminalActor actor, Guid id, long version, string? name, Stream input, CancellationToken token)

@@ -19,7 +19,8 @@ public static class TavernCharacterBook
         ("automationId", "automation_id"), ("vectorized", "vectorized"), ("sticky", "sticky"), ("cooldown", "cooldown"), ("delay", "delay"),
         ("matchPersonaDescription", "match_persona_description"), ("matchCharacterDescription", "match_character_description"),
         ("matchCharacterPersonality", "match_character_personality"), ("matchCharacterDepthPrompt", "match_character_depth_prompt"),
-        ("matchScenario", "match_scenario"), ("matchCreatorNotes", "match_creator_notes"), ("triggers", "triggers"), ("ignoreBudget", "ignore_budget")
+        ("matchScenario", "match_scenario"), ("matchCreatorNotes", "match_creator_notes"), ("triggers", "triggers"), ("ignoreBudget", "ignore_budget"),
+        ("characterFilter", "character_filter"), ("whaledeckCharacterFilter", "whaledeck_character_filter")
     ];
 
     public static JsonElement? Embedded(string? source)

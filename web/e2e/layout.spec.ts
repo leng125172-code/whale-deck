@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test, type Page } from '@playwright/test'
 
 const now = '2026-10-12T03:00:00Z'
@@ -37,16 +38,18 @@ for (const width of [1100, 390]) {
     let failed = false
     await page.route('**/api/v1/**', (route) =>
       route.fulfill(
-        failed
-          ? {
-              status: 503,
-              json: {
-                title: '服务暂时不可用',
-                code: 'DEPENDENCY_UNAVAILABLE',
-                traceId: 'layout-trace',
-              },
-            }
-          : { json: [] },
+        platformSessionResponse(route.request().url())
+          ? { json: platformSessionResponse(route.request().url()) }
+          : failed
+            ? {
+                status: 503,
+                json: {
+                  title: '服务暂时不可用',
+                  code: 'DEPENDENCY_UNAVAILABLE',
+                  traceId: 'layout-trace',
+                },
+              }
+            : { json: [] },
       ),
     )
     await page.goto('/host/logs')
@@ -237,7 +240,9 @@ for (const width of [1920, 1280, 1100, 1046, 1045, 900, 760, 600, 390, 320]) {
       )
       await page.route('**/api/v1/**', (route) => {
         const endpoint = new URL(route.request().url()).pathname.replace('/api/v1/', '')
-        return route.fulfill({ json: fixtures[endpoint] ?? [] })
+        return route.fulfill({
+          json: platformSessionResponse(route.request().url()) ?? fixtures[endpoint] ?? [],
+        })
       })
       await page.goto('/host/logs')
       await expect(page.locator('.app-shell')).toBeVisible()

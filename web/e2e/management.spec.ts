@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test } from '@playwright/test'
 
 const action =
@@ -114,7 +115,10 @@ for (const width of [1440, 320]) {
       )
       await page.route('**/api/v1/**', (route) =>
         route.fulfill({
-          json: fixtures[new URL(route.request().url()).pathname.replace('/api/v1/', '')] ?? [],
+          json:
+            platformSessionResponse(route.request().url()) ??
+            fixtures[new URL(route.request().url()).pathname.replace('/api/v1/', '')] ??
+            [],
         }),
       )
       await page.goto('/applications')

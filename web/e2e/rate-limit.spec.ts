@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 1440])
@@ -13,6 +14,8 @@ for (const width of [320, 1440])
       let writes = 0
       await page.route('**/api/v1/**', (route) => {
         const path = new URL(route.request().url()).pathname.replace('/api/v1/', '')
+        if (path === 'auth/me')
+          return route.fulfill({ json: platformSessionResponse(route.request().url()) })
         if (path === 'auth/csrf')
           return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'fixture-only' } })
         if (path === 'notifications/summary')

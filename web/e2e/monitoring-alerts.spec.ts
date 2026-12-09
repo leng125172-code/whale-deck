@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test } from '@playwright/test'
 
 const rule = {
@@ -25,6 +26,8 @@ for (const width of [320, 1440])
       let saved: Record<string, unknown> | null = null
       await page.route('**/api/v1/**', (route) => {
         const endpoint = new URL(route.request().url()).pathname.replace('/api/v1/', '')
+        const session = platformSessionResponse(route.request().url())
+        if (session) return route.fulfill({ json: session })
         if (endpoint === 'alerts/rules') {
           if (route.request().method() === 'POST') saved = route.request().postDataJSON()
           return route.fulfill({ json: route.request().method() === 'POST' ? rule : [rule] })

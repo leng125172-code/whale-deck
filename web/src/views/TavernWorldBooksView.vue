@@ -7,6 +7,7 @@ import { tavernCharacters } from '@/services/tavernCharacters'
 import TavernWorldBookBindings from '@/components/TavernWorldBookBindings.vue'
 import TavernWorldScanSettings from '@/components/TavernWorldScanSettings.vue'
 import TavernWorldEntryScanOptions from '@/components/TavernWorldEntryScanOptions.vue'
+import TavernWorldEntryFilters from '@/components/TavernWorldEntryFilters.vue'
 import {
   tavernWorldBooks,
   worldBookByteLimit,
@@ -75,6 +76,14 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
       clearPrivate()
       access.value = 'denied'
+    } else if (
+      reason instanceof ApiError &&
+      reason.problem.code?.startsWith('TAVERN_WORLD_FILTER_')
+    ) {
+      error.value =
+        reason.status === 413
+          ? '过滤引用达到上限，请使用已有标签或减少本次选择。草稿保留。'
+          : '角色或标签引用无效或已变化。草稿保留，请重新读取候选并核对选择。'
     } else if (reason instanceof ApiError && reason.status === 409) {
       error.value =
         reason.problem.code === 'TAVERN_WORLDBOOK_BUDGET'
@@ -513,6 +522,13 @@ onBeforeUnmount(() => {
                 v-model:source="entry.source"
                 :index="index + 1"
                 :disabled="busy"
+              />
+              <TavernWorldEntryFilters
+                v-model:source="entry.source"
+                v-model:selection="entry.filterSelection"
+                :index="index + 1"
+                :disabled="busy"
+                @error="bindingError"
               />
               <div class="worldbooks-actions">
                 <el-button :disabled="busy || index === 0" @click="moveEntry(index, -1)"

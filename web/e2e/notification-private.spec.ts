@@ -1,3 +1,4 @@
+import { platformSessionResponse } from './fixtures/platformSession.mjs'
 import { expect, test, type Page } from '@playwright/test'
 
 const pageErrors = new WeakMap<Page, string[]>()
@@ -42,6 +43,8 @@ async function fixture(
         key: request.headers()['idempotency-key'] || '',
         body: request.postData() || '',
       })
+    if (path === 'auth/me')
+      return route.fulfill({ json: platformSessionResponse(route.request().url()) })
     if (path === 'auth/csrf')
       return route.fulfill({ json: { headerName: 'X-CSRF', token: 'fixture-only' } })
     if (path === privatePath + '/status') {

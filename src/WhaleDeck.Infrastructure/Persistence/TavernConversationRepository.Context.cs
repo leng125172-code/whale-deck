@@ -27,6 +27,7 @@ public sealed partial class TavernConversationRepository
                     row.Personality,
                     row.Scenario,
                     row.ExampleDialogue,
+                    row.LibraryTags,
                     row.SourceCardJson
                 }).SingleOrDefaultAsync(token)
                 ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
@@ -38,7 +39,8 @@ public sealed partial class TavernConversationRepository
                 Encoding.UTF8.GetByteCount(character.Personality) + Encoding.UTF8.GetByteCount(character.Scenario) +
                 Encoding.UTF8.GetByteCount(character.Examples) + Encoding.UTF8.GetByteCount(character.SystemPrompt ?? "") +
                 Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "") + Encoding.UTF8.GetByteCount(character.CreatorNotes ?? "") +
-                Encoding.UTF8.GetByteCount(character.DepthPrompt ?? "") + Encoding.UTF8.GetByteCount(character.CardVersion ?? "");
+                Encoding.UTF8.GetByteCount(character.DepthPrompt ?? "") + Encoding.UTF8.GetByteCount(character.CardVersion ?? "") +
+                selected.LibraryTags.Sum(Encoding.UTF8.GetByteCount);
             var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
                 ?? TavernPrompts.Empty;
             var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
@@ -50,6 +52,9 @@ public sealed partial class TavernConversationRepository
             var worldBooks = await TavernWorldBookContextReader.ReadAsync(db, owner, character.Id, id, persona?.Id,
                 TavernContext.MaximumBytes - bytes, token);
             bytes = checked(bytes + worldBooks.Bytes);
+            var filters = await TavernWorldFilterContextReader.ReadAsync(db, owner, worldBooks.Source, selected.LibraryTags, token);
+            bytes = checked(bytes + JsonSerializer.SerializeToUtf8Bytes(filters).Length);
+            if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
             var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted);
             var excluded = await rows.CountAsync(row => row.Excluded, token);
             var included = MessageSnapshots(owner, id, includedOnly: true).Take(TavernContext.MaximumMessages + 1);
@@ -65,7 +70,7 @@ public sealed partial class TavernConversationRepository
                 messages.Add(new(message.Id, message.Position, message.Speaker, message.Text, name));
             }
             await transaction.CommitAsync(token);
-            return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source);
+            return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters);
         }, token);
 
     private static string? DepthPrompt(string? source)

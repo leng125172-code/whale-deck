@@ -1,8 +1,8 @@
+using Grpc.Core;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Grpc.Core;
 using WhaleDeck.Application.Development;
 using WhaleDeck.Application.Models;
 
@@ -15,6 +15,12 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_WORLD_FILTER_INVALID" or "TAVERN_WORLD_FILTER_REFERENCE_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_WORLD_FILTER_INVALID", "Select bounded references from your current character and tag catalog."),
+            ArgumentException { Message: "TAVERN_WORLD_FILTER_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_WORLD_FILTER_LIMIT", "The private world book filter reference budget has been reached."),
+            InvalidOperationException { Message: "TAVERN_WORLD_FILTER_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_WORLD_FILTER_CHANGED", "Reload the current tag and character references before saving."),
             ArgumentException { Message: "TAVERN_WORLD_SCAN_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_WORLD_SCAN_INVALID", "Use valid saved scan settings and bounded inspection parameters."),
             InvalidOperationException { Message: "TAVERN_WORLD_SCAN_CHANGED" } =>

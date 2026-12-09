@@ -68,6 +68,8 @@ public sealed partial class TavernCharacterRepository
             GROUP BY lower(assigned.tag)
             """).ToArrayAsync(token);
         var saved = (await ReadLayoutAsync(owner, token)).Tags.Select(tag => tag.Name);
-        return saved.Union(assigned, comparer).ToDictionary(tag => tag, comparer);
+        var registered = await db.TavernWorldTagReferences.AsNoTracking()
+            .Where(row => row.OwnerSubject == owner && row.Active).Select(row => row.Name).ToArrayAsync(token);
+        return saved.Union(assigned, comparer).Union(registered, comparer).ToDictionary(tag => tag, comparer);
     }
 }
