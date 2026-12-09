@@ -32,6 +32,8 @@ public sealed class MaintenanceUnavailableResponseTests
     [InlineData("authentik", 502, "GET")]
     [InlineData("authentik", 504, "POST")]
     [InlineData("gateway", 502, "HEAD")]
+    [InlineData(TavernApiProxyConfiguration.ClusterId, 502, "GET")]
+    [InlineData(TavernApiProxyConfiguration.ArchiveClusterId, 504, "PUT")]
     public async Task HtmlGatewayFailureBecomesMaintenanceBeforeItsExistingBodyStarts(string cluster, int status, string method)
     {
         await using var fixture = await Fixture.Start(cluster, status, "text/html", UpstreamBody);
@@ -56,6 +58,8 @@ public sealed class MaintenanceUnavailableResponseTests
     [InlineData("gateway", 401, "text/html")]
     [InlineData("gateway", 200, "text/html")]
     [InlineData("host-terminal", 502, "text/html")]
+    [InlineData(TavernApiProxyConfiguration.ClusterId, 503, "application/problem+json")]
+    [InlineData(TavernApiProxyConfiguration.ArchiveClusterId, 502, "application/problem+json")]
     public async Task ApplicationProblemsAndDedicatedStreamsKeepTheirOriginalResponse(string cluster, int status, string mediaType)
     {
         await using var fixture = await Fixture.Start(cluster, status, mediaType, "original-response");

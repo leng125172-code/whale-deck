@@ -1,4 +1,12 @@
-import { apiRequest } from '@/services/apiClient'
+import { apiRequest as baseRequest } from '@/services/apiClient'
+
+function apiRequest<T>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+  read?: (response: Response) => Promise<T>,
+) {
+  return baseRequest<T>(path, { ...options, timeoutMs: options.timeoutMs ?? 30_000 }, read)
+}
 
 export const tavernChatPath = '/ai/chat'
 export const tavernMessageLimit = 16000
@@ -92,7 +100,7 @@ export const tavernConversations = {
         chat.id +
         '/archive.jsonl?' +
         new URLSearchParams({ expectedVersion: String(chat.version) }),
-      { signal },
+      { signal, timeoutMs: 120_000 },
       (response) => response.blob(),
     )
   },
@@ -113,6 +121,7 @@ export const tavernConversations = {
           options.sourceFormat === 'jsonl' ? 'application/x-ndjson' : 'application/json',
       },
       signal,
+      timeoutMs: 120_000,
     })
   },
   exportText(chat: TavernConversation, signal: AbortSignal) {

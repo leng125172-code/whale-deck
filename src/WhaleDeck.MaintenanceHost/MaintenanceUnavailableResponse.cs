@@ -11,6 +11,7 @@ public static class MaintenanceUnavailableResponse
     public static void Configure(TransformBuilderContext context, IConfiguration configuration)
     {
         if (context.Route.ClusterId is not ("gateway" or "authentik" or LivenessProxyConfiguration.ClusterId
+            or TavernApiProxyConfiguration.ClusterId or TavernApiProxyConfiguration.ArchiveClusterId
             or OidcCallbackProxyConfiguration.ClusterId or OidcAuthorizationProxyConfiguration.ClusterId)) return;
         var statusPath = configuration["Maintenance:StatusPath"] ?? "/run/whaledeck/maintenance/status.json";
         context.AddResponseTransform(async transform =>

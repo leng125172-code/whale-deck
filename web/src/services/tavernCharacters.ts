@@ -1,4 +1,12 @@
-import { apiRequest } from '@/services/apiClient'
+import { apiRequest as baseRequest } from '@/services/apiClient'
+
+function apiRequest<T>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+  read?: (response: Response) => Promise<T>,
+) {
+  return baseRequest<T>(path, { ...options, timeoutMs: options.timeoutMs ?? 30_000 }, read)
+}
 
 export interface TavernCardMetadata {
   creator?: string | null
