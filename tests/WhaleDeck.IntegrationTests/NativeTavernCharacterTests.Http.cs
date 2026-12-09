@@ -61,6 +61,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernPrompts>();
         builder.Services.AddScoped<ITavernPersonaRepository, TavernPersonaRepository>();
         builder.Services.AddScoped<TavernPersonas>();
+        builder.Services.AddScoped<ITavernWorldBookRepository, TavernWorldBookRepository>();
+        builder.Services.AddScoped<TavernWorldBooks>();
         builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
         builder.Services.AddScoped<TerminalCookieIdentity>();
         builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
@@ -193,6 +195,8 @@ public sealed partial class NativeTavernCharacterTests
         }
         await VerifyPersonaBackups(owner, other, anonymous, denied);
         await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyWorldBooks(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())
         {
@@ -210,6 +214,8 @@ public sealed partial class NativeTavernCharacterTests
         using (var response = await owner.GetAsync("/api/v1/tavern/personas"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/tavern/personas/backup"))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using (var response = await owner.GetAsync("/api/v1/tavern/worldbooks"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/tavern/prompts"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

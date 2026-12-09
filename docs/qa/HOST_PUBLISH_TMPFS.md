@@ -17,3 +17,11 @@ Shell 语法和12项宿主运行时校验测试通过。后续必须以包含 tm
 78bc4e5b 的真实发布容器已核对普通1000:1000、只读源码及6GiB实际 tmpfs 挂载，但在编译Contracts时 `grpc.tools/2.84.0/tools/linux_x64/protoc` 以 EACCES 失败。Docker 为该tmpfs默认附加noexec，先前只核对容量和挂载不足以证明编译器能运行。旧宿主失败及镜像构建继续保留，排队来宾在开机前取消，未记通过。
 
 显式增加exec，保留rw/nosuid/nodev、6GiB和1777。在相同固定摘要SDK镜像、1000:1000和同组选项中，把/bin/true复制到/tmp后实际执行成功；读取/proc/mounts确认没有noexec、仍有nosuid/nodev，df确认6GiB上限。Shell语法和12项宿主校验测试再次通过。后续以新准确提交执行完整宿主发布及镜像/包/来宾，不能用该原生程序探针替代完整编译。
+
+## e3893a4b 的真实发布通过
+
+准确提交e3893a4b的标准宿主发布实际通过，708项宿主校验和已逐项核对，Agent/MaintenanceHost自包含.NET、ASP.NET与PKCS均为10.0.13；宿主manifest SHA256为 `13f7e3ff15a95f6d18e67f13b059b7d942997873687b6e341a9a83d24507bf46`。先前noexec/空间失败原样保留。
+
+第一轮镜像构建的Ubuntu security签名索引出现Packages.gz大小与签名元数据不一致（1631727与1632157），宿主成功、镜像失败。没有关闭签名或哈希检查；复核同一冻结源码、数据库提交、708项宿主文件及manifest后，只重试镜像阶段。第二轮成功，完整Ubuntu26.04 amd64包独立验证732文件；数据库仍固定5b7ffaf3e9216e47ccab956dadef12f900891e07，完整CI48264198948成功。
+
+发布包通过不表示绑定业务通过：该包真实KVM已部署，最终在Persona多选脚本失败并正常关机，见[实际失败](TAVERN_PERSONA_BINDINGS.md#ae8a491c-与-e3893a4b-的后续实装失败)。下一世界书版本前根分区约6GiB，超过48小时未用缓存仅回收151.2MB，继续对超过12小时未用缓存保留60GB预算清理，实际再回收12.9GB，根分区恢复约15GiB可用。只清理构建缓存，镜像、容器、卷、VM证据与用户文件保持。

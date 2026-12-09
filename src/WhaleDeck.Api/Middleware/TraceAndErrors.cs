@@ -15,6 +15,12 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_WORLDBOOK_INVALID" or "TAVERN_WORLDBOOK_LIMIT" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_WORLDBOOK_INVALID", "Use a bounded world book with valid, distinct entries and fields."),
+            InvalidOperationException { Message: "TAVERN_WORLDBOOK_CHANGED" or "TAVERN_WORLDBOOK_ID_USED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_WORLDBOOK_CHANGED", "Reload the world book before saving or choose a new identifier."),
+            InvalidOperationException { Message: "TAVERN_WORLDBOOK_BUDGET" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_WORLDBOOK_BUDGET", "The private world book storage limit has been reached."),
             RpcException { StatusCode: StatusCode.InvalidArgument } => (StatusCodes.Status400BadRequest, "AGENT_INVALID_ARGUMENT", "The Agent request is invalid."),
             RpcException { StatusCode: StatusCode.NotFound } => (StatusCodes.Status404NotFound, "AGENT_RESOURCE_NOT_FOUND", "The Agent resource was not found."),
             RpcException { StatusCode: StatusCode.PermissionDenied } => (StatusCodes.Status403Forbidden, "AGENT_OPERATION_FORBIDDEN", "The Agent operation is not permitted."),

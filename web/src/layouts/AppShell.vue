@@ -28,6 +28,7 @@ import { createNotificationInbox } from '@/services/notificationInbox'
 import { authSession } from '@/services/authSession'
 import { tavernCharacterPath } from '@/services/tavernCharacters'
 import { tavernChatPath } from '@/services/tavernConversations'
+import { tavernWorldBookPath } from '@/services/tavernWorldBooks'
 import { apiRequest } from '@/services/apiClient'
 import { developmentWorkspaces, workspacePath } from '@/services/developmentWorkspaces'
 import type { AlertEvent, GlobalSearchResult, Job } from '@/services/contracts'
@@ -86,6 +87,7 @@ const navigationGroups = [
       { index: workspacePath, label: '开发空间', icon: FolderOpened, administratorOnly: false },
       { index: tavernCharacterPath, label: '酒馆角色', icon: UserFilled, administratorOnly: false },
       { index: tavernChatPath, label: '酒馆聊天', icon: ChatDotRound, administratorOnly: false },
+      { index: tavernWorldBookPath, label: '世界书', icon: FolderOpened, administratorOnly: false },
     ],
   },
   {
@@ -170,7 +172,11 @@ const visibleNavigationGroups = computed(() =>
       ...group,
       items: group.items.filter((item) => {
         if (item.index === workspacePath) return canDevelop.value
-        if (item.index === tavernCharacterPath || item.index === tavernChatPath)
+        if (
+          item.index === tavernCharacterPath ||
+          item.index === tavernChatPath ||
+          item.index === tavernWorldBookPath
+        )
           return authSession.user.value?.canUseTavern === true
         return !item.administratorOnly || isAdministrator.value
       }),

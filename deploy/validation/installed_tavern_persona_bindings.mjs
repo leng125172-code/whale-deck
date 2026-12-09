@@ -62,7 +62,10 @@ export async function verifyInstalledPersonaBindings({ page, read, lab }) {
   await panel.getByText('自动把选择绑定到聊天', { exact: true }).click()
   await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
   await choosing.waitFor()
+  // The save includes a second chat-entry request. A visible choice region can
+  // still contain disabled inputs; keyboard events do not wait for enablement.
   const radio = choosing.getByRole('radio', { name: '实装绑定者', exact: true })
+    .and(choosing.locator(':enabled:not([aria-disabled="true"])'))
   await radio.focus(); await radio.press('Space')
   await choosing.getByRole('button', { name: '使用所选 Persona', exact: true }).click()
   await panel.waitFor({ state: 'hidden' })

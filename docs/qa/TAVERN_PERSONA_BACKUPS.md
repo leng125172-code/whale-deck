@@ -33,3 +33,7 @@
 ## ae8a491c 的准确版本发布
 
 准确提交 `ae8a491cd6cc773d67e8d2d8a2c42f4cbd578c9c` 已推送 dev，完整 CI `48257569985` 成功。Ubuntu 26.04 amd64 包独立验证 732 文件，数据库平台固定 `5b7ffaf3e9216e47ccab956dadef12f900891e07`。私有来宾目录 `tavern-persona-backups-installed.d47_cclk` 的驱动已启动，等待绑定版原实例结束及端口释放，当前未记备份安装态通过。
+
+## 安装态仍未闭合
+
+ae8a491c 驱动最终退出1、来宾正常关机，停在先行绑定helper的下拉选项，备份helper尚未执行。后续e3893a4b通过原下拉位置，但在单选确认超时，同样未执行备份。已补延迟enter的可复现回归及启用radio等待，准确新版本实装继续。详见[后续失败与修正](TAVERN_PERSONA_BINDINGS.md#ae8a491c-与-e3893a4b-的后续实装失败)。CI和包通过保持有效，不能替代备份业务实装通过。

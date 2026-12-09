@@ -10643,6 +10643,75 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBudgetRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.HasKey("OwnerSubject");
+
+                    b.ToTable("tavern_worldbook_budgets", (string)null);
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("DraftJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("draft_json");
+
+                    b.Property<int>("EntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("entry_count");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Id");
+
+                    b.HasIndex("OwnerSubject", "Deleted", "Name", "Id");
+
+                    b.ToTable("tavern_worldbooks", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_worldbooks_deleted", "NOT deleted OR (name = '' AND entry_count = 0 AND draft_json = '{}'::jsonb)");
+
+                            t.HasCheckConstraint("ck_tavern_worldbooks_entries", "entry_count BETWEEN 0 AND 2048");
+
+                            t.HasCheckConstraint("ck_tavern_worldbooks_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.ContainerAclIntent", b =>
                 {
                     b.HasOne("WhaleDeck.Domain.Entities.OperationJob", null)
@@ -11480,6 +11549,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerSubject")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBudgetRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

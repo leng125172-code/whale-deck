@@ -1359,7 +1359,7 @@ test('restores persona bindings and asks before choosing among multiple connecti
   ).toHaveText('旅人')
 })
 
-test('installed persona binding proof waits for a delayed chat refresh before selecting', async ({
+test('installed persona binding proof waits for delayed chat and Persona entry refreshes before selecting', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000)
@@ -1374,13 +1374,27 @@ test('installed persona binding proof waits for a delayed chat refresh before se
       .getByRole('heading', { name: '安装脚本的原聊天', exact: true }),
   ).toBeVisible()
   let delayRefresh = false
+  let delayEntry = false
   page.on('request', (request) => {
     if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/binding'))
       delayRefresh = true
+    if (
+      request.method() === 'PUT' &&
+      new URL(request.url()).pathname === '/api/v1/tavern/personas' &&
+      request.postDataJSON()?.draft?.autoLock === true
+    )
+      delayEntry = true
   })
   await page.route('**/api/v1/ai/conversations/*', async (route) => {
     if (route.request().method() === 'GET' && delayRefresh) {
       delayRefresh = false
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    await route.fallback()
+  })
+  await page.route('**/api/v1/tavern/personas/conversations/*/enter', async (route) => {
+    if (delayEntry && route.request().method() === 'POST') {
+      delayEntry = false
       await new Promise((resolve) => setTimeout(resolve, 1500))
     }
     await route.fallback()

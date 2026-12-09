@@ -1,0 +1,386 @@
+import { expect, test, type Page } from '@playwright/test'
+import { mkdir, readFile } from 'node:fs/promises'
+import type {
+  TavernWorldBook,
+  TavernWorldBookDraft,
+  TavernWorldEntry,
+} from '../src/services/tavernWorldBooks'
+
+test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
+const emptyEntry = (uid: number, content = ''): TavernWorldEntry => ({
+  uid,
+  title: '',
+  content,
+  keys: [],
+  secondaryKeys: [],
+  enabled: true,
+  constant: false,
+  selective: true,
+  selectiveLogic: 0,
+  order: 100,
+  position: 0,
+  depth: 4,
+  role: 0,
+})
+async function fixture(page: Page, allowed = true) {
+  await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
+  const books = new Map<string, TavernWorldBook>()
+  const writes: { method: string; id: string; body?: unknown }[] = []
+  let reads = 0
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname.replace('/api/v1/', ''),
+      method = request.method()
+    const respond = (json: unknown, status = 200) => route.fulfill({ json, status })
+    if (path === 'auth/me')
+      return respond({
+        subject: 'worldbook-browser',
+        name: '世界书用户',
+        isAdministrator: false,
+        groups: [],
+        canUseTavern: allowed,
+        permissionExpiresAtUtc: new Date(Date.now() + 3600000).toISOString(),
+      })
+    if (path === 'auth/csrf')
+      return respond({ token: 'worldbook-browser', headerName: 'X-XSRF-TOKEN' })
+    if (path === 'tavern/characters/access') return respond({ allowed, canTransfer: false })
+    if (!path.startsWith('tavern/worldbooks')) return respond({ items: [] })
+    if (!allowed) return respond({}, 403)
+    if (method === 'GET') reads++
+    if (path === 'tavern/worldbooks') {
+      const query = url.searchParams.get('search')?.toLowerCase() ?? '',
+        offset = Number(url.searchParams.get('offset') ?? 0)
+      const rows = [...books.values()]
+        .filter((book) => book.draft.name.toLowerCase().includes(query))
+        .sort((a, b) => a.draft.name.localeCompare(b.draft.name))
+      return respond({
+        items: rows.slice(offset, offset + 30).map((book) => ({
+          id: book.id,
+          name: book.draft.name,
+          version: book.version,
+          entries: book.draft.entries.length,
+          updatedAtUtc: book.updatedAtUtc,
+        })),
+        nextOffset: rows.length > offset + 30 ? offset + 30 : null,
+      })
+    }
+    const [, , id, action] = path.split('/')
+    const book = books.get(id!)
+    if (method === 'GET' && action === 'export' && book) {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...book.draft.source,
+          name: book.draft.name,
+          description: book.draft.description,
+          entries: Object.fromEntries(
+            book.draft.entries.map((entry, index) => [
+              entry.uid,
+              {
+                ...entry.source,
+                uid: entry.uid,
+                key: entry.keys,
+                keysecondary: entry.secondaryKeys,
+                comment: entry.title,
+                content: entry.content,
+                disable: !entry.enabled,
+                constant: entry.constant,
+                order: entry.order,
+                position: entry.position,
+                depth: entry.depth,
+                role: entry.role,
+                displayIndex: index,
+              },
+            ]),
+          ),
+        }),
+      })
+    }
+    if (method === 'GET') return book ? respond(book) : respond({}, 404)
+    if (method === 'DELETE') {
+      if (!book || Number(url.searchParams.get('expectedVersion')) !== book.version)
+        return respond({}, 409)
+      books.delete(id!)
+      writes.push({ method, id: id! })
+      return route.fulfill({ status: 204 })
+    }
+    if (method === 'PUT') {
+      let version: number, draft: TavernWorldBookDraft
+      if (action === 'import') {
+        version = Number(url.searchParams.get('expectedVersion'))
+        const source = request.postDataJSON() as {
+          name?: string
+          description?: string
+          entries: Record<
+            string,
+            {
+              uid: number
+              key?: string[]
+              comment?: string
+              content?: string
+              displayIndex?: number
+              probability?: number
+            }
+          >
+          [key: string]: unknown
+        }
+        draft = {
+          name: url.searchParams.get('name')!,
+          description: source.description ?? '',
+          entries: Object.values(source.entries)
+            .sort((a, b) => (a.displayIndex ?? 0) - (b.displayIndex ?? 0))
+            .map((entry) => ({
+              ...emptyEntry(entry.uid, entry.content),
+              title: entry.comment ?? '',
+              keys: entry.key ?? [],
+              source: { probability: entry.probability },
+            })),
+          source: Object.fromEntries(
+            Object.entries(source).filter(
+              ([key]) => !['name', 'description', 'entries'].includes(key),
+            ),
+          ),
+        }
+      } else {
+        const command = request.postDataJSON() as {
+          expectedVersion: number
+          draft: TavernWorldBookDraft
+        }
+        version = command.expectedVersion
+        draft = command.draft
+      }
+      if ((book?.version ?? 0) !== version)
+        return respond({ code: 'TAVERN_WORLDBOOK_CHANGED' }, 409)
+      const result = {
+        id: id!,
+        version: version + 1,
+        draft,
+        updatedAtUtc: new Date().toISOString(),
+      }
+      books.set(id!, result)
+      writes.push({ method, id: id!, body: draft })
+      return respond(result)
+    }
+    return respond({}, 404)
+  })
+  return { books, writes, reads: () => reads }
+}
+
+test('world book deep link denies data reads without Tavern access', async ({ page }) => {
+  const control = await fixture(page, false)
+  await page.goto('/ai/worldbooks')
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  expect(control.reads()).toBe(0)
+  expect(control.writes).toHaveLength(0)
+})
+
+test('private world book editor persists ordering, keeps conflict drafts and exports saved entries', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 320, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const control = await fixture(page)
+  await page.goto('/ai/worldbooks')
+  await page.getByRole('button', { name: '新建世界书', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await editor.getByLabel('世界书名称', { exact: true }).fill('湾岸世界书')
+  await editor.getByLabel('世界书说明', { exact: true }).fill('私有说明')
+  for (const [index, text] of ['潮汐的说明', '灯塔的说明'].entries()) {
+    await editor.getByRole('button', { name: '添加世界书条目', exact: true }).click()
+    await editor.getByLabel('条目标题 ' + (index + 1), { exact: true }).fill('标题 ' + (index + 1))
+    await editor.getByLabel('条目内容 ' + (index + 1), { exact: true }).fill(text)
+    const key = editor.getByLabel('条目关键词 ' + (index + 1), { exact: true })
+    await key.fill('触发词 ' + index)
+    await key.press('Enter')
+  }
+  await editor.getByRole('button', { name: '上移条目 2', exact: true }).click()
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  const id = control.writes[0]!.id
+  expect(control.books.get(id)?.draft.entries.map((entry) => entry.uid)).toEqual([1, 0])
+  await page.reload()
+  await page.getByRole('button', { name: '湾岸世界书', exact: true }).click()
+  await expect(editor.getByLabel('条目内容 1', { exact: true })).toHaveValue('灯塔的说明')
+  await editor.getByLabel('条目内容 1', { exact: true }).fill('尚未保存的私有内容')
+  await expect(editor.getByRole('button', { name: '下载世界书 JSON', exact: true })).toBeDisabled()
+  await page.route(
+    '**/api/v1/tavern/worldbooks/' + id,
+    (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 409, json: { code: 'TAVERN_WORLDBOOK_CHANGED' } })
+        : route.fallback(),
+    { times: 1 },
+  )
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(
+    page.getByText('世界书已变化。草稿和文件保留，请核对已保存结果后重试。', { exact: true }),
+  ).toBeVisible()
+  await expect(editor.getByLabel('条目内容 1', { exact: true })).toHaveValue('尚未保存的私有内容')
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  const downloading = page.waitForEvent('download')
+  await editor.getByRole('button', { name: '下载世界书 JSON', exact: true }).click()
+  const downloaded = JSON.parse((await readFile((await (await downloading).path())!)).toString())
+  expect(downloaded.entries['1'].content).toBe('尚未保存的私有内容')
+  expect(downloaded.entries['1'].displayIndex).toBe(0)
+  await editor.getByRole('button', { name: '删除世界书', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '删除世界书', exact: true })
+    .getByRole('button', { name: '取消', exact: true })
+    .click()
+  expect(control.writes.filter((write) => write.method === 'DELETE')).toHaveLength(0)
+  await editor.getByRole('button', { name: '删除世界书', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '删除世界书', exact: true })
+    .getByRole('button', { name: '删除', exact: true })
+    .click()
+  await expect(editor).toHaveCount(0)
+  expect(control.books.size).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('world book imports require confirmation and survive failed replacement until permission loss', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  const control = await fixture(page)
+  await page.goto('/ai/worldbooks')
+  await page.getByRole('button', { name: '导入世界书', exact: true }).waitFor()
+  const file = {
+    name: 'world.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        name: '导入世界',
+        vendor: { keep: true },
+        entries: { 2: { uid: 2, key: ['海'], content: '保留的导入内容', probability: 37 } },
+      }),
+    ),
+  }
+  const input = page.getByLabel('世界书 JSON 文件', { exact: true })
+  await input.setInputFiles(file)
+  const panel = page.getByRole('dialog', { name: '导入世界书', exact: true })
+  await expect(panel.getByRole('button', { name: '确认导入世界书', exact: true })).toBeDisabled()
+  await panel.getByRole('button', { name: '取消导入', exact: true }).click()
+  expect(control.writes).toHaveLength(0)
+  await input.setInputFiles(file)
+  await panel.getByText('我已核对，确认导入', { exact: true }).click()
+  await panel.getByRole('button', { name: '确认导入世界书', exact: true }).click()
+  await expect(panel).toBeHidden()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await expect(editor.getByLabel('条目内容 1', { exact: true })).toHaveValue('保留的导入内容')
+  const id = control.writes[0]!.id
+  await editor.getByLabel('条目内容 1', { exact: true }).fill('编辑后仍保留导入字段')
+  await editor.getByRole('button', { name: '保存世界书', exact: true }).click()
+  await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+  const downloading = page.waitForEvent('download')
+  await editor.getByRole('button', { name: '下载世界书 JSON', exact: true }).click()
+  const exported = JSON.parse((await readFile((await (await downloading).path())!)).toString())
+  expect(exported.vendor.keep).toBe(true)
+  expect(exported.entries['2'].probability).toBe(37)
+  expect(exported.entries['2'].content).toBe('编辑后仍保留导入字段')
+  await editor.getByRole('button', { name: '用文件替换世界书', exact: true }).click()
+  await input.setInputFiles(file)
+  await page.route('**/api/v1/tavern/worldbooks/' + id + '/import?**', (route) =>
+    route.fulfill({ status: 409, json: { code: 'TAVERN_WORLDBOOK_CHANGED' } }),
+  )
+  await panel.getByText('我已核对，确认导入并替换当前世界书', { exact: true }).click()
+  await panel.getByRole('button', { name: '确认导入世界书', exact: true }).click()
+  await expect(
+    panel.getByText('世界书已变化。草稿和文件保留，请核对已保存结果后重试。', { exact: true }),
+  ).toBeVisible()
+  await expect(panel.getByText(/world.json/)).toBeVisible()
+  await page.route('**/api/v1/tavern/worldbooks/' + id + '/import?**', (route) =>
+    route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } }),
+  )
+  await panel.getByRole('button', { name: '确认导入世界书', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await expect(editor).toHaveCount(0)
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(page.getByText('保留的导入内容', { exact: true })).toHaveCount(0)
+})
+
+test('world book pagination and search do not discard the open draft', async ({ page }) => {
+  const control = await fixture(page)
+  for (let index = 0; index < 35; index++) {
+    const id = crypto.randomUUID()
+    control.books.set(id, {
+      id,
+      version: 1,
+      updatedAtUtc: new Date().toISOString(),
+      draft: { name: 'Book ' + String(index).padStart(2, '0'), description: '', entries: [] },
+    })
+  }
+  await page.goto('/ai/worldbooks')
+  const list = page.getByRole('region', { name: '世界书列表', exact: true })
+  await list.getByRole('button', { name: 'Book 00', exact: true }).click()
+  const editor = page.getByRole('region', { name: '世界书编辑器', exact: true })
+  await editor.getByLabel('世界书说明', { exact: true }).fill('分页时保留的草稿')
+  await list.getByRole('button', { name: '更多世界书', exact: true }).click()
+  await expect(list.getByRole('button', { name: 'Book 34', exact: true })).toBeVisible()
+  await list.getByLabel('搜索世界书', { exact: true }).fill('Book 34')
+  await list.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(list.getByRole('button', { name: 'Book 00', exact: true })).toHaveCount(0)
+  await expect(editor.getByLabel('世界书说明', { exact: true })).toHaveValue('分页时保留的草稿')
+  await list.getByRole('button', { name: 'Book 34', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '放弃世界书草稿', exact: true })
+  await confirm.getByRole('button', { name: '保留草稿', exact: true }).click()
+  await expect(editor.getByLabel('世界书说明', { exact: true })).toHaveValue('分页时保留的草稿')
+  await page.getByRole('button', { name: '新建世界书', exact: true }).click()
+  await confirm.getByRole('button', { name: '保留草稿', exact: true }).click()
+  await expect(editor.getByLabel('世界书说明', { exact: true })).toHaveValue('分页时保留的草稿')
+  await list.getByRole('button', { name: 'Book 34', exact: true }).click()
+  await confirm.getByRole('button', { name: '放弃修改', exact: true }).click()
+  await expect(editor.getByLabel('世界书名称', { exact: true })).toHaveValue('Book 34')
+  expect(control.writes).toHaveLength(0)
+})
+
+test('installed world book helper exercises the complete editor and returns to its chat', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000)
+  const control = await fixture(page)
+  const conversation = {
+    id: '9a11af5a-2454-4adb-acd3-54ee53fba518',
+    characterId: '898f170f-cf88-4f81-a1ef-e07051aa0008',
+    characterName: '安装脚本角色',
+    title: '安装脚本返回的聊天',
+    version: 1,
+    createdAtUtc: new Date().toISOString(),
+    updatedAtUtc: new Date().toISOString(),
+  }
+  const personas = { version: 0, draft: { personas: [], activeId: null, defaultId: null } }
+  await page.route('**/api/v1/ai/conversations**', (route) =>
+    route.fulfill({
+      json:
+        new URL(route.request().url()).pathname === '/api/v1/ai/conversations'
+          ? { items: [conversation], nextOffset: null }
+          : { conversation, messages: [], before: null },
+    }),
+  )
+  await page.route('**/api/v1/tavern/personas', (route) => route.fulfill({ json: personas }))
+  await page.route('**/api/v1/tavern/personas/conversations/*/enter', (route) =>
+    route.fulfill({
+      json: { settings: personas, conversation, selectedId: null, reason: 'none', choices: [] },
+    }),
+  )
+  await page.goto('/ai/chat/' + conversation.id)
+  await expect(page.getByRole('region', { name: '聊天记录', exact: true })).toBeVisible()
+  const { verifyInstalledWorldBooks } =
+    await import('../../deploy/validation/installed_tavern_worldbooks.mjs')
+  const lab = testInfo.outputPath('installed-helper')
+  await mkdir(lab, { recursive: true })
+  const read = (target: Page, path: string) =>
+    target.evaluate(async (path) => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      return { status: response.status, data: await response.json() }
+    }, path)
+  const proof = await verifyInstalledWorldBooks({ page, read, lab })
+  expect(control.books.size).toBe(1)
+  expect(proof.opaqueFieldsPreservedAfterEdit).toBe(true)
+  expect(proof.explicitReplacement).toBe(true)
+  expect(proof.scannerVerified).toBe(false)
+  expect(new URL(page.url()).pathname).toBe('/ai/chat/' + conversation.id)
+})
