@@ -19,6 +19,8 @@ public sealed record SyncTavernPersona(long ExpectedVersion, TavernPersonaSelect
 public interface ITavernPersonaRepository
 {
     Task<TavernPersonaSettings> ReadAsync(string owner, CancellationToken token);
+    Task<TavernPersonaSettings> ExportAsync(TerminalActor actor, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<TavernPersonaSettings> RestoreAsync(TerminalActor actor, SaveTavernPersonas command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaEntry> EnterAsync(TerminalActor actor, Guid id, EnterTavernPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaEntry> BindChatAsync(TerminalActor actor, Guid id, BindTavernChatPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<byte[]?> ReadAvatarAsync(string owner, Guid id, CancellationToken token);
@@ -28,7 +30,7 @@ public interface ITavernPersonaRepository
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
 }
 
-public sealed class TavernPersonas(TavernCharacters access, ITavernPersonaRepository repository, TimeProvider time)
+public sealed partial class TavernPersonas(TavernCharacters access, ITavernPersonaRepository repository, TimeProvider time)
 {
     public const int MaximumBytes = 256 * 1024;
     public static TavernPersonaSettings Empty => new(0, new([], null, null, [], false, false));

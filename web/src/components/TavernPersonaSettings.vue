@@ -7,6 +7,7 @@ import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
   personaPositions,
   personaAvatarLimit,
+  personaBackupLimit,
   tavernPersonas,
   type TavernPersonaSettings,
   type TavernPersonaSelection,
@@ -35,6 +36,15 @@ const saved = ref<TavernPersonaSettings | null>(null)
 const error = ref('')
 const avatarInput = ref<HTMLInputElement | null>(null)
 const avatarTarget = ref<string | null>(null)
+const restoreFile = ref<HTMLInputElement | null>(null)
+const pendingRestore = ref<{
+  backup: unknown
+  name: string
+  count: number
+  version: number
+} | null>(null)
+const restoreConfirmed = ref(false)
+const notice = ref('')
 const dirty = computed(
   () =>
     !!settings.value &&
@@ -79,6 +89,7 @@ onBeforeUnmount(() => {
   scope.abort()
   settings.value = null
   saved.value = null
+  pendingRestore.value = null
 })
 
 async function run(action: (signal: AbortSignal) => Promise<void>) {
@@ -93,14 +104,17 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
       scope.abort()
       settings.value = null
       saved.value = null
+      pendingRestore.value = null
       open.value = false
       emit('error', reason)
       return
     }
     error.value =
-      reason instanceof ApiError && reason.status === 409
-        ? 'Persona 已在其他页面修改。草稿已保留，请核对后重新加载。'
-        : 'Persona 操作未完成。草稿已保留，请检查输入或稍后重试。'
+      reason instanceof ApiError && reason.problem.code === 'TAVERN_PERSONA_BACKUP_INVALID'
+        ? '备份内容或版本不受支持，请使用有效的 Persona 配置备份。'
+        : reason instanceof ApiError && reason.status === 409
+          ? 'Persona 已在其他页面修改。草稿已保留，请核对后重新加载。'
+          : 'Persona 操作未完成。草稿已保留，请检查输入或稍后重试。'
   } finally {
     busy.value = false
   }
@@ -115,6 +129,8 @@ function adopt(value: TavernPersonaSettings) {
   emit('saved', selection.value, result.avatarIds ?? [], !choices.value.length)
 }
 function reload() {
+  pendingRestore.value = null
+  restoreConfirmed.value = false
   return run(async (signal) => {
     const result = await tavernPersonas.read(signal)
     if (signal.aborted) return
@@ -131,6 +147,91 @@ function reload() {
       choices.value = []
       adopt(result)
     }
+  })
+}
+function backup() {
+  if (dirty.value || !saved.value) return
+  return run(async (signal) => {
+    const file = await tavernPersonas.backup(signal)
+    if (signal.aborted) return
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'whaledeck-personas.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 500)
+  })
+}
+function prepareRestore(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !saved.value || dirty.value) return
+  pendingRestore.value = null
+  restoreConfirmed.value = false
+  const version = saved.value.version
+  return run(async (signal) => {
+    if (file.size > personaBackupLimit) {
+      error.value = 'Persona 备份文件不能超过 260 KiB。'
+      return
+    }
+    let backup: unknown
+    try {
+      backup = JSON.parse(await file.text())
+    } catch {
+      if (!signal.aborted) error.value = '无法读取备份，请选择有效的 JSON 文件。'
+      return
+    }
+    if (signal.aborted) return
+    if (
+      typeof backup !== 'object' ||
+      !backup ||
+      !('format' in backup) ||
+      backup.format !== 'whaledeck.personas' ||
+      !('schemaVersion' in backup) ||
+      backup.schemaVersion !== 1 ||
+      !('draft' in backup) ||
+      typeof backup.draft !== 'object' ||
+      !backup.draft ||
+      !('personas' in backup.draft) ||
+      !Array.isArray(backup.draft.personas) ||
+      backup.draft.personas.length > 64
+    ) {
+      error.value = '备份内容或版本不受支持，请使用有效的 Persona 配置备份。'
+      return
+    }
+    pendingRestore.value = { backup, name: file.name, count: backup.draft.personas.length, version }
+    restoreConfirmed.value = false
+  })
+}
+function restore() {
+  const pending = pendingRestore.value
+  if (!pending || !restoreConfirmed.value || dirty.value) return
+  return run(async (signal) => {
+    const result = await tavernPersonas.restore(pending.version, pending.backup, signal)
+    if (signal.aborted) return
+    // A successful replacement is definitive even if the subsequent chat-entry read fails.
+    pendingRestore.value = null
+    restoreConfirmed.value = false
+    choices.value = []
+    adopt(result.settings)
+    emit('changed')
+    notice.value = `已恢复 ${result.settings.draft.personas.length} 个 Persona；跳过 ${result.skippedCharacterConnections} 个不可用的角色连接。`
+    if (props.conversation) {
+      const entry = await tavernPersonas.enter(
+        props.conversation.id,
+        result.settings.version,
+        null,
+        signal,
+      )
+      if (signal.aborted) return
+      choices.value = entry.choices
+      choice.value = ''
+      entryPreferred.value = entry.selectedId
+      adopt(entry.settings)
+      if (entry.conversation.version !== props.conversation.version) emit('changed')
+    }
+    open.value = choices.value.length > 0
   })
 }
 function choose() {
@@ -292,6 +393,7 @@ function show() {
   <el-button :disabled="disabled || busy" @click="show"
     >我的 Persona{{ choices.length ? '：请选择' : selected ? `：${selected.name}` : '' }}</el-button
   >
+  <p v-if="notice" role="status">{{ notice }}</p>
   <el-dialog
     v-model="open"
     title="我的 Persona"
@@ -299,6 +401,44 @@ function show() {
     :close-on-click-modal="false"
   >
     <p>Persona 是你在聊天中的角色，不改变登录账户。切换后，过去的发言仍保留原来的身份。</p>
+    <section aria-label="Persona 配置备份与恢复">
+      <p>
+        备份包含名称、描述、偏好和角色连接。头像与聊天绑定不包含在文件中；文件含内部连接，请自行保管。
+      </p>
+      <el-button :disabled="busy || disabled || dirty || !saved" @click="backup"
+        >下载 Persona 配置备份</el-button
+      >
+      <el-button :disabled="busy || disabled || dirty || !saved" @click="restoreFile?.click()"
+        >选择 Persona 备份文件</el-button
+      >
+      <input
+        ref="restoreFile"
+        type="file"
+        accept="application/json,.json"
+        hidden
+        aria-label="Persona 备份文件"
+        @change="prepareRestore"
+      />
+      <section v-if="pendingRestore" aria-label="确认恢复 Persona 配置">
+        <p>
+          {{ pendingRestore.name }}：{{ pendingRestore.count }} 个
+          Persona。恢复将替换全部已保存配置，无法使用的角色连接会跳过。
+        </p>
+        <p>保留相同身份的现有头像和聊天绑定；被移除身份的头像和绑定会清理，旧发言名称保持。</p>
+        <el-checkbox v-model="restoreConfirmed" :disabled="busy || disabled"
+          >我已核对，替换当前 Persona 配置</el-checkbox
+        >
+        <el-button
+          type="danger"
+          :disabled="busy || disabled || dirty || !restoreConfirmed"
+          @click="restore"
+          >确认恢复 Persona 配置</el-button
+        >
+        <el-button :disabled="busy || disabled" @click="pendingRestore = null"
+          >取消恢复 Persona 配置</el-button
+        >
+      </section>
+    </section>
     <p v-if="temporary" role="status">当前为临时 Persona，重新进入聊天时会恢复绑定或默认选择。</p>
     <section v-if="choices.length" aria-label="选择聊天 Persona">
       <p>此角色连接了多个 Persona，请选择本次聊天使用的身份。修改了设置时，请先保存或放弃修改。</p>

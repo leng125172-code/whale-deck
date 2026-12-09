@@ -17,6 +17,15 @@ public sealed class TavernPersonasController(TavernPersonas personas, TerminalCo
     public async Task<TavernPersonaSettings> Save(SaveTavernPersonas command, CancellationToken token) =>
         await personas.SaveAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
 
+    [HttpGet("backup")]
+    public async Task<FileContentResult> Backup(CancellationToken token) =>
+        File(await personas.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, token),
+            "application/json; charset=utf-8", "whaledeck-personas.json");
+
+    [HttpPost("restore"), Consumes("application/json"), RequestSizeLimit(TavernPersonas.MaximumBackupBytes + 4096)]
+    public async Task<TavernPersonaRestoreResult> Restore(RestoreTavernPersonas command, CancellationToken token) =>
+        await personas.RestoreAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
+
     [HttpPost("conversations/{id:guid}/enter"), Consumes("application/json"), RequestSizeLimit(4096)]
     public async Task<TavernPersonaEntry> Enter(Guid id, EnterTavernPersona command, CancellationToken token) =>
         await personas.EnterAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);

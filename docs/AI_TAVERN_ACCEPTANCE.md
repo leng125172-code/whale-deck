@@ -67,7 +67,7 @@
 | ST-PER-05 | 绑定当前聊天或指定角色。 | DEV-AI-002 / C-PER | 聊天版本化绑定、角色连接、多个候选选择和自动绑定已接通，分支/检查点携带绑定，删除 Persona 清理并防止同 UUID 复活。原生及窄屏验证，准确版本 CI/实装和完整故障矩阵继续。见[绑定记录](qa/TAVERN_PERSONA_BINDINGS.md)。 |
 | ST-PER-06 | Persona 专属世界书。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 已保存身份快照，复制/分支保留，支持版本化显式同步；1b738eb7 实装通过改名、切换、取消/确认同步、导出、头像与删除后名称保留。后续绑定携带和清理已另接原生，安装态及完整矩阵继续。见[核心](qa/TAVERN_PERSONA_CORE.md)和[绑定](qa/TAVERN_PERSONA_BINDINGS.md)。 |
-| ST-PER-08 | Persona 配置备份与恢复；图片和聊天绑定并非全部包含在该配置备份中。 | DEV-AI-002 / C-PER | 待实现；无验收 |
+| ST-PER-08 | Persona 配置备份与恢复；图片和聊天绑定并非全部包含在该配置备份中。 | DEV-AI-002 / C-PER | C#/Vue 已接版本化 JSON 下载、明确确认后替换、默认/偏好/角色连接往返。图片和聊天绑定不导出；同 ID 保留现有图片/引用，移除时原子清理，恢复不复活。不可用或异主角色连接跳过，配置版本防覆盖、大小/深度/字段/重复属性限制、提交前核权和无正文审计。真实 PostgreSQL/Kestrel Tavern 83 项、生产构建聊天 14 场景通过；准确 CI、发布包、安装态与物理工作站继续，未签收。[记录](qa/TAVERN_PERSONA_BACKUPS.md) |
 | ST-CHAT-01 | 发送文本与接收回复。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-02 | 流式显示、停止生成【外部：后端支持】。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-03 | 重新生成与多候选答案 swipe 切换。 | DEV-AI-002 / C-CHAT | 已保存/导入的字符串候选支持 C# 权威切换、选中候选编辑及 JSONL 往返。原生 HTTP/PostgreSQL 验证版本并发、账号隔离、复制/分支快照及元数据保留；生产构建 Chromium 验证手机页面选择、刷新和空候选。重新生成管线及安装态复验待完成，详见 [候选记录](qa/CHAT_SWIPE_CANDIDATES.md)。 |

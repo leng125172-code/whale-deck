@@ -55,6 +55,6 @@ Persona 回执验证刷新读回、改名后旧身份、描述深度/角色、�
 
 ## 剩余范围
 
-头像的正常实装已通过，[其他矩阵](TAVERN_PERSONA_AVATARS.md)继续。聊天/角色绑定与自动选择已接入[新一批实现](TAVERN_PERSONA_BINDINGS.md)，准确包验收继续。后续仍包括 Persona 世界书、完整配置备份/恢复、角色转 Persona、作者注和最终模型协议。Quick Persona 仍按[固定源码审计](TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)独立迁移及验收，不能把本批管理入口当作扩展完成。
+头像的正常实装已通过，[其他矩阵](TAVERN_PERSONA_AVATARS.md)继续。聊天/角色绑定与自动选择已接入[新一批实现](TAVERN_PERSONA_BINDINGS.md)，准确包验收继续。配置备份/恢复已接入[下一批实现](TAVERN_PERSONA_BACKUPS.md)，准确安装态继续。后续仍包括 Persona 世界书、角色转 Persona、作者注和最终模型协议。Quick Persona 仍按[固定源码审计](TAVERN_EXTENSION_QUICK_PERSONA_AUDIT.md)独立迁移及验收，不能把本批管理入口当作扩展完成。
 
 行为基线参照[官方 Persona 文档](https://docs.sillytavern.app/usage/core-concepts/personas/)和[逐项账本](../AI_TAVERN_ACCEPTANCE.md)。配置、历史快照和显示名称均由本项目 C#/Vue 实现；不执行上游脚本。

@@ -91,7 +91,7 @@ public sealed partial class TavernPersonaRepository
     }
 
     private async Task<TavernPersonaDraft> ValidateConnectionsAsync(string owner, TavernPersonaDraft draft,
-        TavernPersonaDraft previous, CancellationToken token)
+        TavernPersonaDraft previous, bool restoring, CancellationToken token)
     {
         var connections = draft.CharacterConnections!;
         var ids = connections.Select(item => item.CharacterId).Distinct().ToArray();
@@ -101,7 +101,7 @@ public sealed partial class TavernPersonaRepository
             WHERE owner_subject = {owner} AND id = ANY({ids}) AND NOT deleted FOR SHARE
             """).ToArrayAsync(token)).ToHashSet();
         var former = (previous.CharacterConnections ?? []).Select(item => item.CharacterId).ToHashSet();
-        if (ids.Any(id => !existing.Contains(id) && !former.Contains(id)))
+        if (!restoring && ids.Any(id => !existing.Contains(id) && !former.Contains(id)))
             throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");
         return draft with { CharacterConnections = connections.Where(item => existing.Contains(item.CharacterId)).ToArray() };
     }

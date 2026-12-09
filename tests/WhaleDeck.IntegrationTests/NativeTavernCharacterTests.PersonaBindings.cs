@@ -38,6 +38,13 @@ public sealed partial class NativeTavernCharacterTests
         Assert.True(guarded);
         var restored = await personas.ReadAsync(subject, token);
         Assert.Equal(settings.Version, restored.Version); Assert.Equal(settings.Draft.ActiveId, restored.Draft.ActiveId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => personas.RestoreAsync(actor,
+            new(settings.Version, settings.Draft with { ActiveId = target }), DateTimeOffset.UtcNow,
+            _ => Task.FromException(new UnauthorizedAccessException("TAVERN_USE_NOT_GRANTED")), token));
+        restored = await personas.ReadAsync(subject, token);
+        Assert.Equal(settings.Version, restored.Version); Assert.Equal(settings.Draft.ActiveId, restored.Draft.ActiveId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => personas.ExportAsync(actor, DateTimeOffset.UtcNow,
+            _ => Task.FromException(new UnauthorizedAccessException("TAVERN_USE_NOT_GRANTED")), token));
         Assert.False(await db.AuditEvents.AnyAsync(row => row.TraceId == actor.TraceId, token));
     }
 

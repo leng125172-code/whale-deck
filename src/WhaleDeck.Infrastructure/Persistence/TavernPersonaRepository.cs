@@ -35,6 +35,14 @@ public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITav
 
     public Task<TavernPersonaSettings> SaveAsync(TerminalActor actor, SaveTavernPersonas command,
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        SaveCoreAsync(actor, command, now, authorize, false, token);
+
+    public Task<TavernPersonaSettings> RestoreAsync(TerminalActor actor, SaveTavernPersonas command,
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        SaveCoreAsync(actor, command, now, authorize, true, token);
+
+    private Task<TavernPersonaSettings> SaveCoreAsync(TerminalActor actor, SaveTavernPersonas command,
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, bool restoring, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<TavernPersonaSettings>(async _ =>
         {
             db.ChangeTracker.Clear();
@@ -43,7 +51,7 @@ public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITav
             if ((record?.Version ?? 0) != command.ExpectedVersion) throw Changed();
             var previous = record?.View().Draft ?? TavernPersonas.Empty.Draft;
             var draft = TavernPersonaBindings.Merge(command.Draft!, previous);
-            draft = await ValidateConnectionsAsync(actor.Subject, draft, previous, token);
+            draft = await ValidateConnectionsAsync(actor.Subject, draft, previous, restoring, token);
             TavernPersonas.Validate(draft);
             TavernConversationRecord? chat = null;
             if (command.ConversationId is { } chatId)
@@ -62,7 +70,7 @@ public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITav
             }
             record.SettingsJson = JsonSerializer.Serialize(draft);
             record.Version = checked(command.ExpectedVersion + 1);
-            Audit(actor, "save", "settings", now);
+            Audit(actor, restoring ? "restore" : "save", "settings", now);
             await SaveChangesAsync(token);
             var ids = draft.Personas!.Select(item => item.Id).ToArray();
             await db.TavernConversations.Where(row => row.OwnerSubject == actor.Subject && row.PersonaId.HasValue && !ids.Contains(row.PersonaId.Value))

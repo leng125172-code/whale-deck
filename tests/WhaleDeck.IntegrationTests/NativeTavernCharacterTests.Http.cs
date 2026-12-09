@@ -191,12 +191,23 @@ public sealed partial class NativeTavernCharacterTests
             Assert.NotEmpty(audit);
             Assert.All(audit, row => { Assert.Equal("tavern-conversation", row.TargetType); Assert.Null(row.DetailJson); Assert.True(Guid.TryParse(row.TargetId, out _)); });
         }
+        await VerifyPersonaBackups(owner, other, anonymous, denied);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var audit = await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().AuditEvents.AsNoTracking()
+                .Where(row => row.Action == "tavern.persona.backup" || row.Action == "tavern.persona.restore").ToArrayAsync();
+            Assert.Contains(audit, row => row.Action == "tavern.persona.backup");
+            Assert.Contains(audit, row => row.Action == "tavern.persona.restore");
+            Assert.All(audit, row => { Assert.Equal("tavern-persona", row.TargetType); Assert.Equal("settings", row.TargetId); Assert.Null(row.DetailJson); });
+        }
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/ai/conversations"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/tavern/personas"))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using (var response = await owner.GetAsync("/api/v1/tavern/personas/backup"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/tavern/prompts"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

@@ -1,9 +1,35 @@
+using System.Text.Json;
 using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.IntegrationTests;
 
 public sealed class TavernPersonaTests
 {
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":2,\"draft\":{\"personas\":[]}}")]
+    [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":1,\"draft\":{\"personas\":[]},\"images\":[]}")]
+    [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":1,\"draft\":{\"personas\":[],\"chatBindings\":[]}}")]
+    [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":1,\"SchemaVersion\":1,\"draft\":{\"personas\":[]}}")]
+    [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":1,\"draft\":{\"personas\":[],\"activeId\":null,\"activeID\":null}}")]
+    [InlineData("{\"format\":\"whaledeck.personas\",\"schemaVersion\":1,\"draft\":null}")]
+    public void UnsupportedOrAmbiguousBackupsAreRejected(string json)
+    {
+        using var input = JsonDocument.Parse(json);
+        Assert.Throws<ArgumentException>(() => TavernPersonas.ParseBackup(input.RootElement));
+    }
+
+    [Fact]
+    public void EmptyBackupIsAnExplicitReplacementAndOversizedInputIsRejected()
+    {
+        const string json = "{\"format\":\"whaledeck.personas\",\"schemaVersion\":1,\"draft\":{\"personas\":[],\"activeId\":null,\"defaultId\":null}}";
+        using var input = JsonDocument.Parse(json);
+        var empty = TavernPersonas.ParseBackup(input.RootElement);
+        Assert.Empty(empty.Personas!); Assert.Empty(empty.CharacterConnections!); Assert.False(empty.AutoLock); Assert.False(empty.AllowMultipleCharacterConnections);
+        using var oversized = JsonDocument.Parse(json[..^1] + ",\"padding\":\"" + new string('x', TavernPersonas.MaximumBackupBytes) + "\"}");
+        Assert.Throws<ArgumentException>(() => TavernPersonas.ParseBackup(oversized.RootElement));
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"name\":true}")]

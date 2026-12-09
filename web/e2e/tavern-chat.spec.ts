@@ -149,13 +149,27 @@ async function fixture(page: Page, allowed: boolean) {
       }
       return respond(personas)
     }
-    if (path === 'tavern/personas') {
+    if (path === 'tavern/personas/backup') {
       if (!allowed) return respond({}, 403)
-      if (method === 'PUT') {
+      return route.fulfill({
+        contentType: 'application/json',
+        headers: { 'Content-Disposition': 'attachment; filename="whaledeck-personas.json"' },
+        body: JSON.stringify({
+          format: 'whaledeck.personas',
+          schemaVersion: 1,
+          draft: personas.draft,
+        }),
+      })
+    }
+    if (path === 'tavern/personas' || path === 'tavern/personas/restore') {
+      if (!allowed) return respond({}, 403)
+      if (method === 'PUT' || method === 'POST') {
         const command = request.postDataJSON() as {
           expectedVersion: number
           draft: TavernPersonaSettings['draft']
+          backup?: { draft: TavernPersonaSettings['draft'] }
         }
+        if (path.endsWith('/restore')) command.draft = command.backup!.draft
         if (command.expectedVersion !== personas.version)
           return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
         for (const id of personaImages.keys())
@@ -189,7 +203,11 @@ async function fixture(page: Page, allowed: boolean) {
           })),
         }
       }
-      return respond(personas)
+      return respond(
+        path.endsWith('/restore')
+          ? { settings: personas, skippedCharacterConnections: 0 }
+          : personas,
+      )
     }
     if (!path.startsWith('ai/conversations')) return respond({ items: [] })
     chatRequests++
@@ -1104,6 +1122,114 @@ test('private persona images preserve drafts and render saved message identities
       .locator('strong')
       .first(),
   ).toHaveText('戴帽的旅人')
+})
+
+test('backs up saved personas and requires explicit confirmation before replacing configuration', async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('备份聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  const show = () => page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const save = async () => {
+    await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+    await expect(panel).toBeHidden()
+  }
+  await show()
+  await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('备份旅人')
+  await panel.getByLabel('Persona 描述 1', { exact: true }).fill('需要恢复的描述')
+  await panel
+    .getByRole('button', { name: '切换当前角色与所选 Persona 的连接', exact: true })
+    .click()
+  await expect(
+    panel.getByRole('button', { name: '下载 Persona 配置备份', exact: true }),
+  ).toBeDisabled()
+  await save()
+  await show()
+  await panel.getByRole('button', { name: '绑定当前聊天到已保存 Persona', exact: true }).click()
+  await expect(panel.getByRole('button', { name: '解除当前聊天绑定', exact: true })).toBeVisible()
+  const download = page.waitForEvent('download')
+  await panel.getByRole('button', { name: '下载 Persona 配置备份', exact: true }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('whaledeck-personas.json')
+  const data = await readFile((await file.path())!)
+  const backup = JSON.parse(data.toString())
+  expect(backup.draft.personas[0].name).toBe('备份旅人')
+  expect(backup.draft.characterConnections).toHaveLength(1)
+  expect(backup).not.toHaveProperty('avatarIds')
+  expect(backup).not.toHaveProperty('chatBindings')
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('后来修改的身份')
+  await save()
+  await show()
+  const input = panel.getByLabel('Persona 备份文件', { exact: true })
+  const upload = { name: 'persona-backup.json', mimeType: 'application/json', buffer: data }
+  let writes = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/personas/restore')) writes++
+  })
+  await input.setInputFiles(upload)
+  const confirmation = panel.getByRole('region', { name: '确认恢复 Persona 配置', exact: true })
+  await expect(confirmation).toBeVisible()
+  await expect(confirmation.getByText(/persona-backup.json：1 个 Persona/)).toBeVisible()
+  await expect(
+    confirmation.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }),
+  ).toBeDisabled()
+  await confirmation.getByRole('button', { name: '取消恢复 Persona 配置', exact: true }).click()
+  await expect(confirmation).toHaveCount(0)
+  expect(writes).toBe(0)
+  await expect(panel.getByLabel('Persona 名称 1', { exact: true })).toHaveValue('后来修改的身份')
+  await input.setInputFiles({
+    name: 'broken.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{'),
+  })
+  await expect(
+    panel.getByText('无法读取备份，请选择有效的 JSON 文件。', { exact: true }),
+  ).toBeVisible()
+  await expect(confirmation).toHaveCount(0)
+  await input.setInputFiles({
+    name: 'future.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...backup, schemaVersion: 99 })),
+  })
+  await expect(
+    panel.getByText('备份内容或版本不受支持，请使用有效的 Persona 配置备份。', { exact: true }),
+  ).toBeVisible()
+  expect(writes).toBe(0)
+  await input.setInputFiles(upload)
+  await confirmation.getByText('我已核对，替换当前 Persona 配置', { exact: true }).click()
+  await confirmation.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await expect(
+    page.getByText('已恢复 1 个 Persona；跳过 0 个不可用的角色连接。', { exact: true }),
+  ).toBeVisible()
+  expect(writes).toBe(1)
+  await show()
+  await expect(panel.getByLabel('Persona 名称 1', { exact: true })).toHaveValue('备份旅人')
+  await expect(panel.getByLabel('Persona 描述 1', { exact: true })).toHaveValue('需要恢复的描述')
+  await expect(panel.getByRole('button', { name: '解除当前聊天绑定', exact: true })).toBeVisible()
+  // Server conflict preserves the pending review; a subsequent permission loss clears it.
+  await input.setInputFiles(upload)
+  await page.route('**/api/v1/tavern/personas/restore', (route) =>
+    route.fulfill({ status: 409, json: { code: 'TAVERN_PERSONA_CHANGED' } }),
+  )
+  await confirmation.getByText('我已核对，替换当前 Persona 配置', { exact: true }).click()
+  await confirmation.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }).click()
+  await expect(
+    panel.getByText('Persona 已在其他页面修改。草稿已保留，请核对后重新加载。', { exact: true }),
+  ).toBeVisible()
+  await expect(confirmation).toBeVisible()
+  await page.route('**/api/v1/tavern/personas/restore', (route) =>
+    route.fulfill({ status: 403, json: { code: 'TAVERN_USE_NOT_GRANTED' } }),
+  )
+  await confirmation.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await expect(page.getByRole('button', { name: /^我的 Persona/ })).toHaveCount(0)
 })
 
 test('restores persona bindings and asks before choosing among multiple connections', async ({

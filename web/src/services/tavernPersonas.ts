@@ -43,7 +43,24 @@ export const personaPositions = [
 ] as const
 const endpoint = '/tavern/personas'
 export const personaAvatarLimit = 8 * 1024 * 1024
+export const personaBackupLimit = 256 * 1024 + 4096
 export const tavernPersonas = {
+  backup(signal: AbortSignal) {
+    return apiRequest<Blob>(endpoint + '/backup', { signal, timeoutMs: 30_000 }, (response) =>
+      response.blob(),
+    )
+  },
+  restore(version: number, backup: unknown, signal: AbortSignal) {
+    return apiRequest<{ settings: TavernPersonaSettings; skippedCharacterConnections: number }>(
+      endpoint + '/restore',
+      {
+        method: 'POST',
+        signal,
+        timeoutMs: 30_000,
+        body: JSON.stringify({ expectedVersion: version, backup }),
+      },
+    )
+  },
   read(signal: AbortSignal) {
     return apiRequest<TavernPersonaSettings>(endpoint, { signal, timeoutMs: 30_000 })
   },
