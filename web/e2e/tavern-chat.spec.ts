@@ -9,6 +9,57 @@ import type {
   TavernConversation,
 } from '../src/services/tavernConversations'
 
+test('installed identity macro helper saves and restores prompt settings through the closing product dialog', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  const original = {
+    main: '保留主提示',
+    auxiliary: '保留辅助提示',
+    postHistory: '保留结尾',
+    modules: [],
+    preferCharacterMain: false,
+    preferCharacterPostHistory: false,
+  }
+  let current: TavernPromptSettings = { version: 4, draft: structuredClone(original) }
+  let writes = 0
+  await page.route('**/api/v1/tavern/prompts', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: current })
+    const command = route.request().postDataJSON()
+    expect(command.expectedVersion).toBe(current.version)
+    expect(command.draft.main).toBe(original.main)
+    expect(command.draft.postHistory).toBe(original.postHistory)
+    expect(command.draft.modules).toEqual(original.modules)
+    current = { version: current.version + 1, draft: command.draft }
+    writes++
+    return route.fulfill({ json: current })
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('宏脚本提示词保存')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const { saveInstalledIdentityPromptSettings } =
+    await import('../../deploy/validation/installed_tavern_identity_macros.mjs')
+  await saveInstalledIdentityPromptSettings({
+    page,
+    expect,
+    auxiliary: '{{user}}|{{char}}|{{getvar::unresolved}}',
+    preferMain: true,
+    preferPost: true,
+  })
+  expect(current.draft.auxiliary).toBe('{{user}}|{{char}}|{{getvar::unresolved}}')
+  expect(current.draft.preferCharacterMain).toBe(true)
+  expect(current.draft.preferCharacterPostHistory).toBe(true)
+  await saveInstalledIdentityPromptSettings({
+    page,
+    expect,
+    auxiliary: original.auxiliary,
+    preferMain: false,
+    preferPost: false,
+  })
+  expect(current.draft).toEqual(original)
+  expect(writes).toBe(2)
+})
+
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 const characterId = '43b65c9a-c701-477a-ad69-282cf3656134'
 const characterName = '岸边旅人'
