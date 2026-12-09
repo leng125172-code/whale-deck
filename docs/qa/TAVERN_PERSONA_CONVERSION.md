@@ -27,3 +27,7 @@ Vue 从角色编辑器进入，展示已保存内容并保留编辑草稿。确�
 保留失败：首次 C# 编译发现图片解析方法是 Application 内部成员，修正为 Application 转换校验入口，未扩大底层解析器可见性；Vue 模板内 Promise 不在可用模板对象中，改用脚本事件函数。浏览器对 Element Plus 隐藏单选 input 的直接点击被装饰 span 拦截，改用前两次成功的键盘选择。宏示例的 v-pre 文本被格式化加入空格，改用文本绑定；中间字符串插值写法因定界符冲突构建失败，最终属性文本绑定通过，并增加浏览器准确文本断言。
 
 [固定源码行为参照](https://github.com/SillyTavern/SillyTavern/blob/7e8663cd9c184a550b37238218bdd32c6efc68e9/public/scripts/personas.js#L503-L566)和[官方功能说明](https://docs.sillytavern.app/usage/core-concepts/personas/)用于界定范围；未复制执行上游 JavaScript。Persona 世界书、完整宏/提示词协议与全部59项/272 ST/PET 子门槛继续。
+
+## 3be0d67a 的发布与排队调整
+
+`3be0d67aea8d3dc5b5b2d8c727ffe2302ba306ae` 已推送 dev，准确 CI `48260987701` 与发布构建继续。其虚拟机驱动仍在等待时，前轮 f1837fbc 在共用绑定脚本选择下拉项超时；因此仅取消尚未开机的转换旧驱动，退出143、`guestStarted=false`。发布构建和原工作树保留；未用取消代替转换业务验收。新选择防护须通过新的准确提交来宾验证，旧冻结源码不修改。

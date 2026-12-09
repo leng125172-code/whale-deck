@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import type { TavernPersonaSettings, TavernPersonaSelection } from '../src/services/tavernPersonas'
 import type { TavernPromptSettings } from '../src/services/tavernPrompts'
 import type {
@@ -1357,4 +1357,45 @@ test('restores persona bindings and asks before choosing among multiple connecti
       .locator('strong')
       .first(),
   ).toHaveText('旅人')
+})
+
+test('installed persona binding proof waits for a delayed chat refresh before selecting', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000)
+  page.setDefaultTimeout(7000)
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('安装脚本的原聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await expect(
+    page
+      .getByRole('region', { name: '聊天记录', exact: true })
+      .getByRole('heading', { name: '安装脚本的原聊天', exact: true }),
+  ).toBeVisible()
+  let delayRefresh = false
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/binding'))
+      delayRefresh = true
+  })
+  await page.route('**/api/v1/ai/conversations/*', async (route) => {
+    if (route.request().method() === 'GET' && delayRefresh) {
+      delayRefresh = false
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    await route.fallback()
+  })
+  const { verifyInstalledPersonaBindings } =
+    await import('../../deploy/validation/installed_tavern_persona_bindings.mjs')
+  const lab = testInfo.outputPath('installed-helper')
+  await mkdir(lab, { recursive: true })
+  const read = (target: Page, path: string) =>
+    target.evaluate(async (path) => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      return { status: response.status, data: await response.json() }
+    }, path)
+  const proof = await verifyInstalledPersonaBindings({ page, read, lab })
+  expect(proof.chatBeforeCharacter).toBe(true)
+  expect(proof.characterBeforeDefault).toBe(true)
+  expect(proof.autoLockBypassesRepeatedChoice).toBe(true)
 })

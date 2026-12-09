@@ -89,7 +89,10 @@ export async function verifyInstalledPersonaBindings({ page, read, lab }) {
 
   async function show() { await page.getByRole('button', { name: /^我的 Persona/ }).click() }
   async function select(name, label) {
+    // Keyboard focus is not an actionability wait. Parent refreshes can disable
+    // these native inputs after a binding write; wait for an enabled target.
     const input = panel.getByRole('combobox', { name, exact: true })
+      .and(panel.locator(':enabled:not([aria-disabled="true"])'))
     await input.focus(); await input.press('ArrowDown')
     await page.getByRole('option', { name: label, exact: true }).click()
   }
