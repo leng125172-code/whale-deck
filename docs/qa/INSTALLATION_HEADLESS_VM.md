@@ -190,9 +190,13 @@ Chub、RisuRealm、Pygmalion 和 Perchance 再次成功导入并导出。AI Char
 
 `bccf9bdd` 和 `4c91c630` 的首轮虚拟机验收在安装业务组件前退出。两份串口记录均报告验收 ISO 缺少 `run-identity.sh`。修订验收介质的身份准备及证明文件清单已与通过的 `69f1f183` 介质比对，并增加组装前检查。两次失败均保留，原提交继续使用各自的归档及新来宾复验。
 
+`bccf9bdd` 使用同一离线归档在新的无桌面来宾复验通过，安装器核对 732 个文件。真实 Authentik 浏览器验证批量收藏和分类、重命名及移除标签、取消删除、草稿保留，以及独立账号隔离、传输权限及登录后撤权。来宾正常关机。回执保留在 `deploy/artifacts/install-authentik-permission.SvxAoHuk/release-bccf9bdd-installed-tavern-bulk.json`。
+
 `673b5cf8` 与数据库平台 `5b7ffaf3` 的离线归档独立校验 732 个文件。无桌面来宾完成离线升级，真实 Authentik 登录、角色资料、列表筛选和原有批量分类通过。布局用例重新点击仍处于打开状态的「管理标签」按钮，关闭了被测面板，等待输入框超时。来宾随后正常关机。已将排队脚本改为按 `aria-expanded` 确保面板打开。生产构建 Chromium 验证了面板关闭及已打开的两种起始状态，同归档来宾复验已排队。首轮记录保留在 `deploy/artifacts/install-authentik-permission.SvxAoHuk/failed-673b5cf8-tavern-layout-panel.log`，原有批量分类的回执为 `release-673b5cf8-installed-legacy-bulk.json`。布局和本次新增的跨页标签动作继续等待通过回执。
 
 `ce32ba66` 的角色卡 token 统计通过 24 项原生集成测试、16 项生产构建浏览器场景。隔离的 PostgreSQL 容器执行迁移和回退，保留已有角色编号、版本和文本，并校验计数列约束。对应离线发布包通过独立安装器 732 项文件校验，断网运行发布包 API 镜像核对两种词表和许可文件可读。真实 Authentik 来宾实装复验已排队。
+
+`66ae2d8e` 的单角色聊天档案通过 24 项酒馆集成测试。真实 PostgreSQL 和 HTTP 验证会话所有权、并发写入及重试、消息顺序与批量删除、删除原角色后读取旧档案。迁移和回退在隔离 PostgreSQL 容器验证原角色数据仍可读取。生产构建 Chromium 验证移动端与未授权直链。同提交的离线发布包及真实 Authentik 来宾复验继续进行。
 
 ### 私有角色头像上传
 
