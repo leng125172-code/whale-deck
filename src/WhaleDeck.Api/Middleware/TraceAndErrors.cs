@@ -21,6 +21,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "TAVERN_WORLD_SCAN_CHANGED", "Reload the saved world book scan settings before saving."),
             InvalidOperationException { Message: "TAVERN_WORLD_SCAN_BUSY" } =>
                 (StatusCodes.Status429TooManyRequests, "TAVERN_WORLD_SCAN_BUSY", "Wait for the current keyword scan before retrying."),
+            ArgumentException { Message: "TAVERN_MACRO_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_MACRO_LIMIT", "The identity macro expansion exceeds its bounded work budget."),
             ArgumentException { Message: "TAVERN_WORLD_SCAN_LIMIT" } =>
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_WORLD_SCAN_LIMIT", "The keyword scan exceeds its bounded work budget."),
             ArgumentException { Message: "TAVERN_WORLDBOOK_BINDING_INVALID" } =>

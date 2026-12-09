@@ -1,0 +1,426 @@
+{
+  "source": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "scriptSha256": "955c603d0bad84bac5a716f0818d85c2543e44d4c43878e0d63ef1e55ca91855",
+  "macrosSha256": "1926c394e22a35827f594a4c4bfb044ed4c80dcc911680875991a880f8e53f11",
+  "utilsSha256": "2a2cfe240d5a84ce2e09ba053db6c0c71473b6406173f614f3521d89f50ada61",
+  "cases": [
+    {
+      "name": "identity-1",
+      "text": "{{user}} / {{char}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "使用者乙 / 角色甲"
+    },
+    {
+      "name": "identity-2",
+      "text": "{{USER}} / {{ChAr}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "使用者乙 / 角色甲"
+    },
+    {
+      "name": "identity-3",
+      "text": "<USER>/<BOT>/<CHAR>",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "使用者乙/角色甲/角色甲"
+    },
+    {
+      "name": "identity-4",
+      "text": "{{description}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "角色甲的说明，用户使用者乙。"
+    },
+    {
+      "name": "identity-5",
+      "text": "{{personality}} / {{scenario}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "冷静 / 茶馆"
+    },
+    {
+      "name": "identity-6",
+      "text": "{{persona}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "使用者乙认识角色甲"
+    },
+    {
+      "name": "identity-7",
+      "text": "{{mesExamplesRaw}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "<START>\n使用者乙: hello\n角色甲: hi"
+    },
+    {
+      "name": "identity-8",
+      "text": "{{charVersion}} / {{char_version}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "v2.3 / v2.3"
+    },
+    {
+      "name": "identity-9",
+      "text": "{{charDepthPrompt}} / {{creatorNotes}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "深度角色甲 / 作者说明"
+    },
+    {
+      "name": "identity-10",
+      "text": "{{charPrompt}} / {{charInstruction}} / {{charJailbreak}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": " /  / "
+    },
+    {
+      "name": "identity-11",
+      "text": "{{unknownFeature}} and {{char}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "{{unknownFeature}} and 角色甲"
+    },
+    {
+      "name": "identity-12",
+      "text": "{{ user }} {{char::x}} {{perſonality}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "{{ user }} {{char::x}} {{perſonality}}"
+    },
+    {
+      "name": "identity-13",
+      "text": "{{char}} $& $1 $$ \\n",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "角色甲 $& $1 $$ \\n"
+    },
+    {
+      "name": "identity-14",
+      "text": "literal braces {char} <script>",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "literal braces {char} <script>"
+    },
+    {
+      "name": "identity-15",
+      "text": "{{description}} {{description}} {{persona}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "角色甲的说明，用户使用者乙。 角色甲的说明，用户使用者乙。 使用者乙认识角色甲"
+    },
+    {
+      "name": "preferred-card-prompts",
+      "text": "{{charPrompt}} / {{charInstruction}} / {{charJailbreak}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "preferMain": true,
+      "preferPost": true,
+      "expected": "由角色甲主持 / 请回应使用者乙 / 请回应使用者乙"
+    },
+    {
+      "name": "no-persona",
+      "text": "{{user}}|{{persona}}|{{char}}",
+      "role": {
+        "name": "角色甲",
+        "description": "  {{char}}的说明，用户{{user}}。  ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "expected": "我||角色甲"
+    },
+    {
+      "name": "ordered-field-chain",
+      "text": "{{description}}|{{personality}}",
+      "role": {
+        "name": "角色甲",
+        "description": "{{personality}}",
+        "personality": "{{description}}",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "  {{user}}认识{{char}}  "
+      },
+      "expected": "{{description}}|{{description}}"
+    },
+    {
+      "name": "trim-and-cr",
+      "text": "{{description}}/{{persona}}",
+      "role": {
+        "name": "角色甲",
+        "description": "﻿\r\n{{char}}\r\n ",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "{{user}}"
+      },
+      "expected": "角色甲/使用者乙"
+    },
+    {
+      "name": "replacement-is-data",
+      "text": "{{description}}|{{persona}}",
+      "role": {
+        "name": "角色甲",
+        "description": "$& $1 $$ {x} <script>alert(1)</script>",
+        "personality": "冷静",
+        "scenario": "茶馆",
+        "examples": "<START>\n{{user}}: hello\n{{char}}: hi",
+        "systemPrompt": "由{{char}}主持",
+        "postHistoryInstructions": "请回应{{user}}",
+        "creatorNotes": "作者说明",
+        "depthPrompt": "深度{{char}}",
+        "cardVersion": "v2.3"
+      },
+      "persona": {
+        "name": "使用者乙",
+        "description": "{{unknownFeature}}"
+      },
+      "expected": "$& $1 $$ {x} <script>alert(1)</script>|{{unknownFeature}}"
+    }
+  ]
+}

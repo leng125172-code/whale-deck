@@ -224,6 +224,7 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Contains(audit, row => row.Action == "tavern.persona.restore");
             Assert.All(audit, row => { Assert.Equal("tavern-persona", row.TargetType); Assert.Equal("settings", row.TargetId); Assert.Null(row.DetailJson); });
         }
+        await VerifyIdentityMacros(owner, other, anonymous, denied);
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

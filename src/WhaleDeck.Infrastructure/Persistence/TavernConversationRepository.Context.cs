@@ -33,12 +33,12 @@ public sealed partial class TavernConversationRepository
             var metadata = TavernCharacterCard.ReadMetadata(selected.SourceCardJson);
             var character = new TavernContextCharacter(selected.Id, selected.Version, selected.Name, selected.Description,
                 selected.Personality, selected.Scenario, selected.ExampleDialogue, metadata?.SystemPrompt, metadata?.PostHistoryInstructions,
-                metadata?.CreatorNotes, DepthPrompt(selected.SourceCardJson));
+                metadata?.CreatorNotes, DepthPrompt(selected.SourceCardJson), metadata?.CharacterVersion);
             var bytes = Encoding.UTF8.GetByteCount(character.Name) + Encoding.UTF8.GetByteCount(character.Description) +
                 Encoding.UTF8.GetByteCount(character.Personality) + Encoding.UTF8.GetByteCount(character.Scenario) +
                 Encoding.UTF8.GetByteCount(character.Examples) + Encoding.UTF8.GetByteCount(character.SystemPrompt ?? "") +
                 Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "") + Encoding.UTF8.GetByteCount(character.CreatorNotes ?? "") +
-                Encoding.UTF8.GetByteCount(character.DepthPrompt ?? "");
+                Encoding.UTF8.GetByteCount(character.DepthPrompt ?? "") + Encoding.UTF8.GetByteCount(character.CardVersion ?? "");
             var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
                 ?? TavernPrompts.Empty;
             var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()

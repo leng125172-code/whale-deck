@@ -368,6 +368,8 @@ async function fixture(page: Page, allowed: boolean) {
         fitsTextBudget: items.length <= maximumTextTokens,
         excludedMessages: row.messages.filter((message) => message.excluded).length,
         snapshotHash: 'a'.repeat(64),
+        macroProfile: 'identity-v1',
+        unresolvedMacroItems: 1,
         worldBooksApplied: false,
         worldBooks: [
           {
@@ -687,7 +689,7 @@ test('switches saved candidates, preserves edits and manages an empty candidate 
 
 test('inspects saved context without drafts and clears private inspection after permission denial', async ({
   page,
-}) => {
+}, testInfo) => {
   await fixture(page, true)
   let contextAttempts = 0
   await page.route('**/api/v1/ai/conversations/*/context?**', async (route) => {
@@ -700,6 +702,8 @@ test('inspects saved context without drafts and clears private inspection after 
       })
     if (contextAttempts === 2)
       return route.fulfill({ status: 413, json: { code: 'TAVERN_PROMPT_OVERRIDE_LIMIT' } })
+    if (contextAttempts === 3)
+      return route.fulfill({ status: 413, json: { code: 'TAVERN_MACRO_LIMIT' } })
     return route.fallback()
   })
   await page.goto('/ai/chat?characterId=' + characterId)
@@ -725,7 +729,22 @@ test('inspects saved context without drafts and clears private inspection after 
   ).toBeVisible()
   await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(
+    page.getByText('基础字段宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
   const context = record.getByRole('region', { name: '基础上下文检查', exact: true })
+  await expect(context.getByText(/已替换用户名、角色和 Persona 基础字段宏/)).toBeVisible()
+  await expect(
+    context.getByText('1 个配置项目仍含未处理的宏，当前结果不是完整模型提示词。', { exact: true }),
+  ).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('identity-macros-390.png'), fullPage: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await expect(context.getByText('保留的已保存发言', { exact: true })).toBeVisible()
   await expect(context.getByText('应排除的发言', { exact: true })).toHaveCount(0)
   await expect(context.getByText('尚未发送的草稿', { exact: true })).toHaveCount(0)

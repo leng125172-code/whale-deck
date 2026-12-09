@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/TavernWorldScan.upstream.json" />
+    <EmbeddedResource Include="Fixtures/TavernIdentityMacros.upstream.json" />
   </ItemGroup>
 
   <PropertyGroup>

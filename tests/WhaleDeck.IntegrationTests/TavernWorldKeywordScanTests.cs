@@ -55,7 +55,7 @@ public sealed class TavernWorldKeywordScanTests
         var source = Source([
             new(0, [], [], "constant", "body", Constant: true),
             new(1, [], [], "disabled", "body", Enabled: false, Constant: true),
-            new(2, ["{{user}}"], [], "macros", "body"),
+            new(2, ["{{random::one::two}}"], [], "macros", "body"),
             new(3, ["primary"], [], "invalid", "body", Source: JsonSerializer.SerializeToElement(new { scanDepth = "bad" })),
             new(4, [], [], "no keys", "body")], ["primary"]);
         var result = TavernWorldKeywordScan.Evaluate(source, null, runtime, CancellationToken.None);

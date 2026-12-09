@@ -51,6 +51,8 @@ export interface TavernConversationDetail {
 }
 
 export interface TavernContextInspection {
+  macroProfile?: string | null
+  unresolvedMacroItems?: number
   worldBooks?: {
     id: string
     version: number

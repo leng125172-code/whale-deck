@@ -204,17 +204,19 @@ function report(reason: unknown) {
         ? 'Persona 已在其他页面修改。请打开我的 Persona 重新加载，发言草稿已保留。'
         : reason instanceof ApiError && reason.problem.code === 'TAVERN_PROMPT_OVERRIDE_LIMIT'
           ? '角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。'
-          : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
-            ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
-            : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
-              ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
-              : reason instanceof ApiError && reason.status === 409
-                ? '聊天已在其他页面更新。请重新载入后再提交。'
-                : reason instanceof ApiError && reason.status === 404
-                  ? '该聊天或角色已不可用。'
-                  : reason instanceof ApiError && reason.status === 400
-                    ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
-                    : '操作未能确认，请重试。'
+          : reason instanceof ApiError && reason.problem.code === 'TAVERN_MACRO_LIMIT'
+            ? '基础字段宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。'
+            : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
+              ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
+              : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
+                ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
+                : reason instanceof ApiError && reason.status === 409
+                  ? '聊天已在其他页面更新。请重新载入后再提交。'
+                  : reason instanceof ApiError && reason.status === 404
+                    ? '该聊天或角色已不可用。'
+                    : reason instanceof ApiError && reason.status === 400
+                      ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
+                      : '操作未能确认，请重试。'
 }
 
 async function loadList(signal: AbortSignal, offset = 0) {
@@ -745,6 +747,16 @@ async function removeMessages(ids: string[]) {
               <el-button :disabled="busy" text @click="contextOpen = false">收起上下文</el-button>
             </div>
             <p>检查提示词、当前角色资料和已纳入的聊天正文，此检查不会发送模型请求。</p>
+            <p v-if="context?.macroProfile">
+              已替换用户名、角色和 Persona
+              基础字段宏；历史消息保留原文。时间、随机、变量及脚本宏尚未执行。
+            </p>
+            <el-alert
+              v-if="context?.unresolvedMacroItems"
+              type="warning"
+              :closable="false"
+              :title="`${context.unresolvedMacroItems} 个配置项目仍含未处理的宏，当前结果不是完整模型提示词。`"
+            />
             <el-form :disabled="busy" label-position="top" @submit.prevent="inspectContext">
               <el-form-item label="生成场景">
                 <el-select v-model="contextMode" aria-label="上下文生成场景">
