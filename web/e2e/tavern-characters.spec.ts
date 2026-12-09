@@ -1127,10 +1127,18 @@ test('a use-only role can manage a private avatar without dropping edits', async
   })
   const response = await still
   expect(response.status()).toBe(200)
-  expect(await response.body()).toEqual(portraitPng)
   const portrait = page.getByRole('img', { name: '角色头像' })
   await expect(portrait).toBeVisible()
   await expect(portrait).toHaveJSProperty('naturalWidth', 1)
+  // Verify the exact private bytes the application rendered, independently of
+  // Playwright's intercepted network-body transport.
+  const rendered = await portrait.evaluate(async (image: HTMLImageElement) => {
+    if (!image.src.startsWith('blob:'))
+      throw new Error('Private avatar must use its authenticated blob')
+    const file = await fetch(image.src)
+    return Array.from(new Uint8Array(await file.arrayBuffer()))
+  })
+  expect(Buffer.from(rendered)).toEqual(portraitPng)
   await page.getByLabel('选择角色头像').setInputFiles({
     name: 'invalid.png',
     mimeType: 'image/png',
