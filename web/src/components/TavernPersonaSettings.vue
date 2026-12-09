@@ -12,6 +12,7 @@ import {
   tavernPersonas,
   type TavernPersonaSettings,
   type TavernPersonaSelection,
+  type TavernPersonaWorldBookBinding,
 } from '@/services/tavernPersonas'
 
 const props = defineProps<{
@@ -43,6 +44,8 @@ const pendingRestore = ref<{
   name: string
   count: number
   version: number
+  expectedBindings: TavernPersonaWorldBookBinding[]
+  worldBooks: boolean
 } | null>(null)
 const restoreConfirmed = ref(false)
 const notice = ref('')
@@ -173,7 +176,7 @@ function prepareRestore(event: Event) {
   const version = saved.value.version
   return run(async (signal) => {
     if (file.size > personaBackupLimit) {
-      error.value = 'Persona 备份文件不能超过 260 KiB。'
+      error.value = 'Persona 备份文件不能超过 272 KiB。'
       return
     }
     let backup: unknown
@@ -190,7 +193,7 @@ function prepareRestore(event: Event) {
       !('format' in backup) ||
       backup.format !== 'whaledeck.personas' ||
       !('schemaVersion' in backup) ||
-      backup.schemaVersion !== 1 ||
+      (backup.schemaVersion !== 1 && backup.schemaVersion !== 2) ||
       !('draft' in backup) ||
       typeof backup.draft !== 'object' ||
       !backup.draft ||
@@ -201,7 +204,20 @@ function prepareRestore(event: Event) {
       error.value = '备份内容或版本不受支持，请使用有效的 Persona 配置备份。'
       return
     }
-    pendingRestore.value = { backup, name: file.name, count: backup.draft.personas.length, version }
+    const current = await tavernPersonas.read(signal)
+    if (signal.aborted) return
+    if (current.version !== version) {
+      error.value = 'Persona 已在其他页面修改。草稿已保留，请核对后重新加载。'
+      return
+    }
+    pendingRestore.value = {
+      backup,
+      name: file.name,
+      count: backup.draft.personas.length,
+      version,
+      expectedBindings: current.worldBookBindings ?? [],
+      worldBooks: backup.schemaVersion === 2,
+    }
     restoreConfirmed.value = false
   })
 }
@@ -209,7 +225,12 @@ function restore() {
   const pending = pendingRestore.value
   if (!pending || !restoreConfirmed.value || dirty.value) return
   return run(async (signal) => {
-    const result = await tavernPersonas.restore(pending.version, pending.backup, signal)
+    const result = await tavernPersonas.restore(
+      pending.version,
+      pending.backup,
+      pending.expectedBindings,
+      signal,
+    )
     if (signal.aborted) return
     // A successful replacement is definitive even if the subsequent chat-entry read fails.
     pendingRestore.value = null
@@ -217,7 +238,7 @@ function restore() {
     choices.value = []
     adopt(result.settings)
     emit('changed')
-    notice.value = `已恢复 ${result.settings.draft.personas.length} 个 Persona；跳过 ${result.skippedCharacterConnections} 个不可用的角色连接。`
+    notice.value = `已恢复 ${result.settings.draft.personas.length} 个 Persona；跳过 ${result.skippedCharacterConnections} 个不可用的角色连接、${result.skippedWorldBookConnections ?? 0} 个不可用的世界书连接。`
     if (props.conversation) {
       const entry = await tavernPersonas.enter(
         props.conversation.id,
@@ -409,7 +430,7 @@ function bindingError(reason: unknown) {
     <p>Persona 是你在聊天中的角色，不改变登录账户。切换后，过去的发言仍保留原来的身份。</p>
     <section aria-label="Persona 配置备份与恢复">
       <p>
-        备份包含名称、描述、偏好和角色连接。头像与聊天绑定不包含在文件中；文件含内部连接，请自行保管。
+        备份包含名称、描述、偏好、角色和专属世界书连接。世界书正文、头像与聊天绑定不包含在文件中；文件含内部连接，请自行保管。
       </p>
       <el-button :disabled="busy || disabled || dirty || !saved" @click="backup"
         >下载 Persona 配置备份</el-button
@@ -430,6 +451,10 @@ function bindingError(reason: unknown) {
           {{ pendingRestore.name }}：{{ pendingRestore.count }} 个
           Persona。恢复将替换全部已保存配置，无法使用的角色连接会跳过。
         </p>
+        <p v-if="pendingRestore.worldBooks">
+          同时替换专属世界书连接，无法使用的书籍会跳过；不会恢复世界书正文。
+        </p>
+        <p v-else>这是旧版备份：相同身份的现有世界书连接保持。</p>
         <p>保留相同身份的现有头像和聊天绑定；被移除身份的头像和绑定会清理，旧发言名称保持。</p>
         <el-checkbox v-model="restoreConfirmed" :disabled="busy || disabled"
           >我已核对，替换当前 Persona 配置</el-checkbox

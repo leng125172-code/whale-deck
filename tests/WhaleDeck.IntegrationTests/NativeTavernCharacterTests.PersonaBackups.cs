@@ -48,10 +48,10 @@ public sealed partial class NativeTavernCharacterTests
         }
         var peerBackup = await other.GetFromJsonAsync<JsonElement>(endpoint + "/backup");
         Assert.DoesNotContain(first.Id.ToString("D"), peerBackup.GetRawText(), StringComparison.Ordinal);
-        using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version - 1, backup)))
+        using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version - 1, backup, state.WorldBookBindings)))
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using (var request = new HttpRequestMessage(HttpMethod.Post, endpoint + "/restore")
-        { Content = JsonContent.Create(new RestoreTavernPersonas(state.Version, backup)) })
+        { Content = JsonContent.Create(new RestoreTavernPersonas(state.Version, backup, state.WorldBookBindings)) })
         {
             request.Headers.Add("Origin", "http://outside.example");
             using var response = await owner.SendAsync(request); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -63,7 +63,7 @@ public sealed partial class NativeTavernCharacterTests
             request.Headers.Add("Origin", denied.BaseAddress!.GetLeftPart(UriPartial.Authority)); request.Headers.Add(CsrfHeader, csrf.Token);
             using var response = await denied.SendAsync(request); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
-        using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version, backup)))
+        using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version, backup, state.WorldBookBindings)))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var restored = (await response.Content.ReadFromJsonAsync<TavernPersonaRestoreResult>())!;
@@ -75,7 +75,7 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(chat.PersonaId, reloadedChat.PersonaId); Assert.Equal(chat.Version, reloadedChat.Version);
         // A different owner can restore configuration content, but receives no foreign role, picture or chat authority.
         var peer = (await other.GetFromJsonAsync<TavernPersonaSettings>(endpoint))!;
-        using (var response = await other.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(peer.Version, backup)))
+        using (var response = await other.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(peer.Version, backup, peer.WorldBookBindings)))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var restored = (await response.Content.ReadFromJsonAsync<TavernPersonaRestoreResult>())!;
@@ -84,7 +84,7 @@ public sealed partial class NativeTavernCharacterTests
         using (var response = await other.GetAsync(avatarPath)) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         using (var response = await other.GetAsync($"/api/v1/ai/conversations/{chat.Id:D}")) Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         // Invalid content must not partially replace configuration or prune an existing picture/binding.
-        using (var invalid = JsonDocument.Parse(backup.GetRawText().Replace("\"schemaVersion\":1", "\"schemaVersion\":99", StringComparison.Ordinal)))
+        using (var invalid = JsonDocument.Parse(backup.GetRawText().Replace("\"schemaVersion\":2", "\"schemaVersion\":99", StringComparison.Ordinal)))
         using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version, invalid.RootElement)))
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(state.Version, (await owner.GetFromJsonAsync<TavernPersonaSettings>(endpoint))!.Version);
@@ -106,7 +106,7 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(first.Name, Assert.Single(historical.Messages).Identity!.Name);
         using (var response = await owner.DeleteAsync($"/api/v1/tavern/characters/{role:D}?expectedVersion=1")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         state = (await owner.GetFromJsonAsync<TavernPersonaSettings>(endpoint))!;
-        using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version, backup)))
+        using (var response = await owner.PostAsJsonAsync(endpoint + "/restore", new RestoreTavernPersonas(state.Version, backup, state.WorldBookBindings)))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var restored = (await response.Content.ReadFromJsonAsync<TavernPersonaRestoreResult>())!;

@@ -157,8 +157,9 @@ async function fixture(page: Page, allowed: boolean) {
         headers: { 'Content-Disposition': 'attachment; filename="whaledeck-personas.json"' },
         body: JSON.stringify({
           format: 'whaledeck.personas',
-          schemaVersion: 1,
+          schemaVersion: 2,
           draft: personas.draft,
+          worldBooks: personas.draft.personas.map((item) => ({ personaId: item.id, bookId: null })),
         }),
       })
     }
@@ -465,7 +466,12 @@ async function fixture(page: Page, allowed: boolean) {
     }
     return respond(row.conversation)
   })
-  return { requests: () => chatRequests }
+  return {
+    requests: () => chatRequests,
+    setPersonas: (value: TavernPersonaSettings) => {
+      personas = structuredClone(value)
+    },
+  }
 }
 
 test('creates, reopens and manages a private role chat at mobile width', async ({ page }) => {
@@ -1226,7 +1232,9 @@ test('backs up saved personas and requires explicit confirmation before replacin
   await confirmation.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }).click()
   await expect(panel).toBeHidden()
   await expect(
-    page.getByText('已恢复 1 个 Persona；跳过 0 个不可用的角色连接。', { exact: true }),
+    page.getByText('已恢复 1 个 Persona；跳过 0 个不可用的角色连接、0 个不可用的世界书连接。', {
+      exact: true,
+    }),
   ).toBeVisible()
   expect(writes).toBe(1)
   await show()
@@ -1463,4 +1471,91 @@ test('chat and saved Persona world book controls keep separate target scopes', a
   expect(bindings.writes[1]?.scope).toBe('persona')
   expect(bindings.writes[1]?.targetId).not.toBe(bindings.writes[0]?.targetId)
   expect(bindings.writes[1]?.bookIds).toEqual([bindings.books[1]!.id])
+})
+
+test('Persona backup review fixes current world book versions and distinguishes legacy preservation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const control = await fixture(page, true)
+  const personaId = 'f0dd07ed-8849-426e-a49b-25e7c39cf0a3'
+  const bookId = '49835dad-026d-4552-861f-b430b5928874'
+  const state: TavernPersonaSettings = {
+    version: 3,
+    draft: {
+      personas: [
+        {
+          id: personaId,
+          name: '连接备份身份',
+          title: '',
+          description: '',
+          position: 'prompt',
+          depth: 4,
+          role: 'system',
+        },
+      ],
+      activeId: personaId,
+      defaultId: null,
+    },
+    worldBookBindings: [{ personaId, version: 7, bookId }],
+  }
+  control.setPersonas(state)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  const input = panel.getByLabel('Persona 备份文件', { exact: true })
+  const backup = {
+    format: 'whaledeck.personas',
+    schemaVersion: 2,
+    draft: state.draft,
+    worldBooks: [{ personaId, bookId: null }],
+  }
+  const upload = (value: unknown) =>
+    input.setInputFiles({
+      name: 'links.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(value)),
+    })
+  await upload(backup)
+  const review = panel.getByRole('region', { name: '确认恢复 Persona 配置', exact: true })
+  await expect(
+    review.getByText('同时替换专属世界书连接，无法使用的书籍会跳过；不会恢复世界书正文。', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  const changed = { ...state, worldBookBindings: [{ personaId, version: 8, bookId: null }] }
+  control.setPersonas(changed)
+  const commands: unknown[] = []
+  await page.route('**/api/v1/tavern/personas/restore', (route) => {
+    commands.push(route.request().postDataJSON())
+    return route.fulfill({ status: 409, json: { code: 'TAVERN_PERSONA_CHANGED' } })
+  })
+  await review.getByText('我已核对，替换当前 Persona 配置', { exact: true }).click()
+  await review.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }).click()
+  await expect(
+    panel.getByText('Persona 已在其他页面修改。草稿已保留，请核对后重新加载。', { exact: true }),
+  ).toBeVisible()
+  expect(commands).toEqual([
+    { expectedVersion: 3, backup, expectedWorldBookBindings: state.worldBookBindings },
+  ])
+  await expect(review).toBeVisible()
+  await review.getByRole('button', { name: '取消恢复 Persona 配置', exact: true }).click()
+  await upload(backup)
+  await review.getByText('我已核对，替换当前 Persona 配置', { exact: true }).click()
+  await review.getByRole('button', { name: '确认恢复 Persona 配置', exact: true }).click()
+  await expect.poll(() => commands.length).toBe(2)
+  expect(commands[1]).toEqual({
+    expectedVersion: 3,
+    backup,
+    expectedWorldBookBindings: changed.worldBookBindings,
+  })
+  await review.getByRole('button', { name: '取消恢复 Persona 配置', exact: true }).click()
+  await upload({ format: backup.format, schemaVersion: 1, draft: backup.draft })
+  await expect(
+    review.getByText('这是旧版备份：相同身份的现有世界书连接保持。', { exact: true }),
+  ).toBeVisible()
+  expect(commands).toHaveLength(2)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
 })

@@ -10,6 +10,11 @@ export interface TavernPersona {
   depth: number
   role: 'system' | 'user' | 'assistant'
 }
+export interface TavernPersonaWorldBookBinding {
+  personaId: string
+  version: number
+  bookId: string | null
+}
 export interface TavernPersonaSettings {
   version: number
   draft: {
@@ -21,6 +26,7 @@ export interface TavernPersonaSettings {
     autoLock?: boolean | null
   }
   characterNames?: { id: string; name: string }[] | null
+  worldBookBindings?: TavernPersonaWorldBookBinding[] | null
   avatarIds?: string[] | null
 }
 export interface TavernPersonaEntry {
@@ -49,7 +55,7 @@ export const personaPositions = [
 ] as const
 const endpoint = '/tavern/personas'
 export const personaAvatarLimit = 8 * 1024 * 1024
-export const personaBackupLimit = 256 * 1024 + 4096
+export const personaBackupLimit = 256 * 1024 + 16 * 1024
 export const tavernPersonas = {
   conversion(id: string, signal: AbortSignal) {
     return apiRequest<TavernPersonaConversionPreview>(
@@ -85,16 +91,22 @@ export const tavernPersonas = {
       response.blob(),
     )
   },
-  restore(version: number, backup: unknown, signal: AbortSignal) {
-    return apiRequest<{ settings: TavernPersonaSettings; skippedCharacterConnections: number }>(
-      endpoint + '/restore',
-      {
-        method: 'POST',
-        signal,
-        timeoutMs: 30_000,
-        body: JSON.stringify({ expectedVersion: version, backup }),
-      },
-    )
+  restore(
+    version: number,
+    backup: unknown,
+    expectedWorldBookBindings: TavernPersonaWorldBookBinding[],
+    signal: AbortSignal,
+  ) {
+    return apiRequest<{
+      settings: TavernPersonaSettings
+      skippedCharacterConnections: number
+      skippedWorldBookConnections: number
+    }>(endpoint + '/restore', {
+      method: 'POST',
+      signal,
+      timeoutMs: 30_000,
+      body: JSON.stringify({ expectedVersion: version, backup, expectedWorldBookBindings }),
+    })
   },
   read(signal: AbortSignal) {
     return apiRequest<TavernPersonaSettings>(endpoint, { signal, timeoutMs: 30_000 })

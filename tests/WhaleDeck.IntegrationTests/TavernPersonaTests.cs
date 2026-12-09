@@ -40,6 +40,23 @@ public sealed class TavernPersonaTests
         Assert.Throws<ArgumentException>(() => TavernPersonas.ParseBackup(oversized.RootElement));
     }
 
+    [Fact]
+    public void WorldBookBackupRequiresOneExplicitDecisionPerPersonaAndRetainsNoBookBody()
+    {
+        var id = Guid.NewGuid();
+        var persona = new TavernPersona(id, "旅人", "", "", "prompt", 0, "system");
+        var draft = new TavernPersonaDraft([persona], id, null);
+        var reference = new TavernPersonaWorldBookReference(id, Guid.NewGuid());
+        JsonElement Encode(int schema, TavernPersonaWorldBookReference[]? references) =>
+            JsonSerializer.SerializeToElement(new TavernPersonaBackup("whaledeck.personas", schema, draft, references), JsonSerializerOptions.Web);
+        foreach (var invalid in new[] { Encode(1, [reference]), Encode(2, null), Encode(2, []),
+            Encode(2, [reference, reference]), Encode(2, [reference with { PersonaId = Guid.NewGuid() }]),
+            Encode(2, [reference with { BookId = Guid.Empty }]) })
+            Assert.Throws<ArgumentException>(() => TavernPersonas.ParseConfigurationBackup(invalid));
+        Assert.Equal(reference, Assert.Single(TavernPersonas.ParseConfigurationBackup(Encode(2, [reference])).WorldBooks!));
+        Assert.Null(Assert.Single(TavernPersonas.ParseConfigurationBackup(Encode(2, [reference with { BookId = null }])).WorldBooks!).BookId);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"name\":true}")]

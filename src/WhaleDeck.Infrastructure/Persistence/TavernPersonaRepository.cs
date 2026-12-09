@@ -35,21 +35,26 @@ public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITav
 
     public Task<TavernPersonaSettings> SaveAsync(TerminalActor actor, SaveTavernPersonas command,
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        SaveCoreAsync(actor, command, now, authorize, false, token);
+        SaveCoreAsync(actor, command, now, authorize, false, null, null, token);
 
     public Task<TavernPersonaSettings> RestoreAsync(TerminalActor actor, SaveTavernPersonas command,
+        TavernPersonaWorldBookReference[]? references, TavernPersonaWorldBookBinding[]? expectedBindings,
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        SaveCoreAsync(actor, command, now, authorize, true, token);
+        SaveCoreAsync(actor, command, now, authorize, true, references, expectedBindings, token);
 
     private Task<TavernPersonaSettings> SaveCoreAsync(TerminalActor actor, SaveTavernPersonas command,
-        DateTimeOffset now, Func<CancellationToken, Task> authorize, bool restoring, CancellationToken token) =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, bool restoring,
+        TavernPersonaWorldBookReference[]? references, TavernPersonaWorldBookBinding[]? expectedBindings, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync<TavernPersonaSettings>(async _ =>
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            if (references is not null) await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             var record = await LockSettingsAsync(actor.Subject, token);
             if ((record?.Version ?? 0) != command.ExpectedVersion) throw Changed();
             var previous = record?.View().Draft ?? TavernPersonas.Empty.Draft;
+            if (references is not null)
+                await RestoreWorldBooksAsync(actor.Subject, previous, references, expectedBindings!, token);
             var draft = TavernPersonaBindings.Merge(command.Draft!, previous);
             draft = await ValidateConnectionsAsync(actor.Subject, draft, previous, restoring, token);
             TavernPersonas.Validate(draft);
@@ -121,7 +126,12 @@ public sealed partial class TavernPersonaRepository(PlatformDbContext db) : ITav
         var characters = result.Draft.CharacterConnections!.Select(item => item.CharacterId).Distinct().ToArray();
         var names = await db.TavernCharacters.AsNoTracking().Where(row => row.OwnerSubject == record.OwnerSubject && !row.Deleted && characters.Contains(row.Id))
             .Select(row => new TavernPersonaCharacterName(row.Id, row.Name)).ToArrayAsync(token);
-        return result with { AvatarIds = avatars, CharacterNames = names };
+        return result with
+        {
+            AvatarIds = avatars,
+            CharacterNames = names,
+            WorldBookBindings = await ReadWorldBookBindingsAsync(record.OwnerSubject, result.Draft, token)
+        };
     }
 
     private static void RequirePersona(TavernPersonaSettingsRecord? record, Guid id)

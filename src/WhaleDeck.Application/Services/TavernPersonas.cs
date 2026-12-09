@@ -9,7 +9,7 @@ public sealed record TavernPersona(Guid Id, string? Name, string? Title, string?
 public sealed record TavernPersonaDraft(TavernPersona[]? Personas, Guid? ActiveId, Guid? DefaultId,
     TavernPersonaCharacterConnection[]? CharacterConnections = null, bool? AllowMultipleCharacterConnections = null, bool? AutoLock = null);
 public sealed record TavernPersonaSettings(long Version, TavernPersonaDraft Draft, Guid[]? AvatarIds = null,
-    TavernPersonaCharacterName[]? CharacterNames = null);
+    TavernPersonaCharacterName[]? CharacterNames = null, TavernPersonaWorldBookBinding[]? WorldBookBindings = null);
 public sealed record SaveTavernPersonas(long ExpectedVersion, TavernPersonaDraft? Draft,
     Guid? ConversationId = null, long? ConversationVersion = null);
 public sealed record TavernPersonaIdentity(Guid? Id, string Name, long SettingsVersion = 0);
@@ -22,7 +22,9 @@ public interface ITavernPersonaRepository
     Task<TavernPersonaConversionSnapshot> ReadConversionAsync(string owner, Guid character, CancellationToken token);
     Task<TavernPersonaSettings> ConvertAsync(TerminalActor actor, Guid character, ConvertTavernCharacterPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaSettings> ExportAsync(TerminalActor actor, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
-    Task<TavernPersonaSettings> RestoreAsync(TerminalActor actor, SaveTavernPersonas command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<TavernPersonaSettings> RestoreAsync(TerminalActor actor, SaveTavernPersonas command,
+        TavernPersonaWorldBookReference[]? references, TavernPersonaWorldBookBinding[]? expectedBindings,
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaEntry> EnterAsync(TerminalActor actor, Guid id, EnterTavernPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernPersonaEntry> BindChatAsync(TerminalActor actor, Guid id, BindTavernChatPersona command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<byte[]?> ReadAvatarAsync(string owner, Guid id, CancellationToken token);
@@ -35,7 +37,7 @@ public interface ITavernPersonaRepository
 public sealed partial class TavernPersonas(TavernCharacters access, ITavernPersonaRepository repository, TimeProvider time)
 {
     public const int MaximumBytes = 256 * 1024;
-    public static TavernPersonaSettings Empty => new(0, new([], null, null, [], false, false));
+    public static TavernPersonaSettings Empty => new(0, new([], null, null, [], false, false), WorldBookBindings: []);
 
     public async Task<TavernPersonaEntry> EnterAsync(TerminalActor actor, Guid id, EnterTavernPersona command, CancellationToken token)
     {

@@ -30,7 +30,7 @@ public sealed class TavernPersonasController(TavernPersonas personas, TerminalCo
         File(await personas.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, token),
             "application/json; charset=utf-8", "whaledeck-personas.json");
 
-    [HttpPost("restore"), Consumes("application/json"), RequestSizeLimit(TavernPersonas.MaximumBackupBytes + 4096)]
+    [HttpPost("restore"), Consumes("application/json"), RequestSizeLimit(TavernPersonas.MaximumBackupBytes + 16 * 1024)]
     public async Task<TavernPersonaRestoreResult> Restore(RestoreTavernPersonas command, CancellationToken token) =>
         await personas.RestoreAsync((await identity.ReadAsync(HttpContext)).Actor, command, token);
 
