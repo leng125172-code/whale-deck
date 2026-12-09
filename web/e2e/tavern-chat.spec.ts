@@ -60,6 +60,90 @@ test('installed identity macro helper saves and restores prompt settings through
   expect(writes).toBe(2)
 })
 
+for (const existing of [false, true])
+  test(`installed identity Persona helper restores ${existing ? 'an existing world-book identity' : 'an empty original configuration'}`, async ({
+    page,
+  }) => {
+    const control = await fixture(page, true)
+    const id = '7e273940-99d8-474c-84c8-289ac4371fc7'
+    const original: TavernPersonaSettings = {
+      version: 7,
+      draft: {
+        personas: existing
+          ? [
+              {
+                id,
+                name: '已有世界书连接者',
+                title: '原始标题',
+                description: '原始 {{char}} 描述',
+                position: 'prompt',
+                depth: 4,
+                role: 'system',
+              },
+            ]
+          : [],
+        activeId: existing ? id : null,
+        defaultId: existing ? id : null,
+        characterConnections: existing ? [{ characterId, personaId: id }] : [],
+        allowMultipleCharacterConnections: true,
+        autoLock: false,
+      },
+      avatarIds: [],
+      worldBookBindings: existing
+        ? [{ personaId: id, version: 3, bookId: 'b74da999-de88-45af-9f4f-419916f834a0' }]
+        : [],
+    }
+    control.setPersonas(original)
+    await page.goto('/ai/chat?characterId=' + characterId)
+    await page.getByLabel('新聊天标题', { exact: true }).fill('宏脚本保留先行 Persona')
+    await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+    await expect(page.getByRole('button', { name: /^我的 Persona/ })).toBeEnabled()
+    const read = (target: Page, path: string) =>
+      target.evaluate(async (path) => {
+        const response = await fetch(path, { credentials: 'same-origin' })
+        return { status: response.status, data: await response.json() }
+      }, path)
+    const initial = (await read(page, '/api/v1/tavern/personas')).data
+    expect(initial.draft).toEqual(original.draft)
+    const { addInstalledIdentityPersona, restoreInstalledIdentityPersona } =
+      await import('../../deploy/validation/installed_tavern_identity_macros.mjs')
+    const created = await addInstalledIdentityPersona({
+      page,
+      read,
+      expect,
+      initial,
+      name: '独立宏检查者',
+      description: '{{user}}认识{{char}}',
+    })
+    expect(created.id).not.toBe(id)
+    expect(created.description).toBe('{{user}}认识{{char}}')
+    await page.getByRole('textbox', { name: '发言', exact: true }).fill('独立宏身份的原始发言')
+    await page.getByRole('button', { name: '保存发言', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: '我的 Persona：独立宏检查者', exact: true }),
+    ).toBeVisible()
+    const conversationPath =
+      '/api/v1/ai/conversations/' + new URL(page.url()).pathname.split('/').at(-1)
+    const saved = (await read(page, conversationPath)).data
+    expect(saved.conversation.personaId).toBe(created.id)
+    const users = saved.messages.filter((item: TavernChatMessage) => item.speaker === 'user')
+    expect(users).toHaveLength(1)
+    expect(users[0].identity.name).toBe('独立宏检查者')
+    await restoreInstalledIdentityPersona({ page, read, expect, initial, ownId: created.id })
+    const restored = (await read(page, '/api/v1/tavern/personas')).data
+    expect(restored.draft).toEqual(original.draft)
+    expect(restored.worldBookBindings).toEqual(original.worldBookBindings)
+    expect(restored.draft.personas).toHaveLength(existing ? 1 : 0)
+    const retained = (await read(page, conversationPath)).data
+    expect(retained.conversation.personaId).toBeNull()
+    const retainedUsers = retained.messages.filter(
+      (item: TavernChatMessage) => item.speaker === 'user',
+    )
+    expect(retainedUsers).toHaveLength(1)
+    expect(retainedUsers[0].text).toBe('独立宏身份的原始发言')
+    expect(retainedUsers[0].identity.name).toBe('独立宏检查者')
+  })
+
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
 const characterId = '43b65c9a-c701-477a-ad69-282cf3656134'
 const characterName = '岸边旅人'
@@ -250,6 +334,9 @@ async function fixture(page: Page, allowed: boolean) {
           version: personas.version + 1,
           draft: command.draft,
           avatarIds: [...personaImages.keys()],
+          worldBookBindings: (personas.worldBookBindings ?? []).filter((item) =>
+            command.draft.personas.some((persona) => persona.id === item.personaId),
+          ),
           characterNames: (command.draft.characterConnections ?? []).map((item) => ({
             id: item.characterId,
             name: characterName,

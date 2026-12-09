@@ -33,3 +33,11 @@ Vue 扫描设置提供三种策略及重复来源说明；关闭、409冲突保�
 本批私有证据前缀为 `/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/world-source-order-`，含原生、生产浏览器、失败单测、受限并发对照及普通命令复验日志。先行 `7e9d27cd` 来宾固定旧产品和独立QA，不混入本批排序代码；其部署、服务就绪及真实Authentik owner登录已完成，完整宏/过滤/三账号验收仍在运行，不能据此记本批实装通过。
 
 完整激活、概率、递归、时效、组、预算及最终注入继续，`ActivationEvaluated` 与 `PromptApplied` 保持 false。全部59主任务、272ST、6PET及16供应商/Live2D门槛、采购单正式托管、准确在线与无网卡离线首装、真实工作站和最终可部署master范围不变。
+
+## 准确 CI 和完整包终态
+
+准确产品 `7d1e0057235bc36aafb5b90cad688a94266064e3` 的 [CI 48382840155](https://github.com/leng125172-code/whale-deck/actions/runs/48382840155) 全13项成功。六个原始浏览器日志分别取回，实际150/150/157/151/152/139，共899项通过，更新此前仅收集的状态。私有 `7d1e0057-ci-browser-counts.json` 记录任务ID和每份原始日志哈希。
+
+完整发布驱动实际退出0，宿主708校验清单与总732文件独立校验通过，数据库固定5b7ffaf3；归档SHA-256 `202d3fd9d853582138e3bd6c76e6b5593919354303d5258d3d79598491aa23d3`。包位于证据根 `release-tavern-world-source-order.lofegegb/delivery`，只在冻结副本内指向候选以生成安装bundle，实际master未提升。该版本自己的安装态尚未通过。
+
+先行7e9d27cd来宾的关键词及角色主书正常流程已通过，随后因宏QA错误要求空Persona而失败，驱动1，2048.560443秒正常关机；宏主体和过滤尚未执行。独立QA保留前置世界书Persona并只清理自身创建资源，另行固定修订和helper哈希；原失败盘保持，不将其记为本排序版实装结果。[失败记录](TAVERN_IDENTITY_MACROS.md#7e9d27cd-来宾的实际通过点与宏-qa-前置冲突)。
