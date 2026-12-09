@@ -85,6 +85,25 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         using (var occupied = await owner.PutAsync(archivePath, Body(input + "\n{}")))
             Assert.Equal(HttpStatusCode.BadRequest, occupied.StatusCode);
+        var largeId = Guid.NewGuid();
+        var largePath = $"/api/v1/ai/conversations/{largeId:D}";
+        var large = new StringBuilder("{\"chat_metadata\":{}}\n");
+        var line = "{\"is_user\":true,\"mes\":\"" + new string('x', 16000) + "\",\"extra\":{}}\n";
+        for (var index = 0; index < 600; index++) large.Append(line);
+        var largeContent = large.ToString();
+        Assert.True(Encoding.UTF8.GetByteCount(largeContent) > 9 * 1024 * 1024);
+        await Import(largePath + $"/archive.jsonl?characterId={role:D}", largeContent);
+        var largeView = (await secondSession.GetFromJsonAsync<TavernConversationDetail>(largePath))!;
+        Assert.Equal(30, largeView.Messages.Length);
+        Assert.Equal(600, largeView.Messages[^1].Position);
+        Assert.True(largeView.Before.HasValue);
+        using (var exportedLarge = await owner.GetAsync(largePath + "/archive.jsonl?expectedVersion=1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, exportedLarge.StatusCode);
+            Assert.True(exportedLarge.Content.Headers.ContentLength > 9 * 1024 * 1024);
+        }
+        using (var removeLarge = await owner.DeleteAsync(largePath + "?expectedVersion=1"))
+            Assert.Equal(HttpStatusCode.NoContent, removeLarge.StatusCode);
         using (var deleted = await owner.DeleteAsync(path + "?expectedVersion=2"))
             Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         using (var resurrection = await owner.PutAsync(archivePath, Body(input)))
