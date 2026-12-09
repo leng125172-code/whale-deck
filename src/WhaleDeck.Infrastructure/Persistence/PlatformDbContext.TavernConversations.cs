@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WhaleDeck.Application.Services;
 
@@ -53,6 +54,7 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.Speaker).HasMaxLength(12);
             entity.Property(row => row.Text).HasMaxLength(Application.Services.TavernConversations.MessageLimit);
             entity.Property(row => row.SourceJson).HasColumnType("jsonb");
+            entity.Property(row => row.IdentityJson).HasColumnType("jsonb");
             entity.HasOne<TavernConversationRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.ConversationId })
                 .OnDelete(DeleteBehavior.Cascade);
         });
@@ -94,11 +96,15 @@ internal sealed class TavernMessageRecord
     public Guid? CopiedFromId { get; init; }
     public required string Text { get; set; }
     public string? SourceJson { get; set; }
+    public string? IdentityJson { get; set; }
+    internal TavernPersonaIdentity? Identity() => IdentityJson is null
+        ? (Speaker == "user" ? TavernChatJsonl.ReadIdentity(SourceJson) : null)
+        : JsonSerializer.Deserialize<TavernPersonaIdentity>(IdentityJson);
     public bool Excluded { get; set; }
     public bool Deleted { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     internal TavernChatMessage View() => new(Id, Position, Speaker, Text, Excluded, CreatedAtUtc, UpdatedAtUtc,
-        TavernChatSwipes.Describe(SourceJson, Speaker, Text));
+        TavernChatSwipes.Describe(SourceJson, Speaker, Text), Identity());
 }

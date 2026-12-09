@@ -1,4 +1,5 @@
 import { apiRequest as baseRequest } from '@/services/apiClient'
+import type { TavernPersonaSelection } from '@/services/tavernPersonas'
 
 function apiRequest<T>(
   path: string,
@@ -38,6 +39,7 @@ export interface TavernChatMessage {
   createdAtUtc: string
   updatedAtUtc: string
   swipes?: { count: number; selected: number }
+  identity?: { id: string | null; name: string; settingsVersion: number }
 }
 
 export interface TavernConversationDetail {
@@ -50,6 +52,8 @@ export interface TavernConversationDetail {
 export interface TavernContextInspection {
   promptVersion?: number
   generationMode?: string
+  personaSettingsVersion?: number
+  personaId?: string | null
   conversationId: string
   conversationVersion: number
   characterId: string
@@ -191,11 +195,25 @@ export const tavernConversations = {
       { method: 'DELETE', signal },
     )
   },
-  append(chat: TavernConversation, id: string, text: string, signal: AbortSignal) {
+  append(
+    chat: TavernConversation,
+    id: string,
+    text: string,
+    signal: AbortSignal,
+    persona?: TavernPersonaSelection | null,
+  ) {
     return write(
       endpoint + '/' + chat.id + '/messages',
       'POST',
-      { expectedVersion: chat.version, id, text },
+      { expectedVersion: chat.version, id, text, persona },
+      signal,
+    )
+  },
+  syncPersona(chat: TavernConversation, persona: TavernPersonaSelection, signal: AbortSignal) {
+    return write(
+      endpoint + '/' + chat.id + '/persona-sync',
+      'PUT',
+      { expectedVersion: chat.version, persona },
       signal,
     )
   },

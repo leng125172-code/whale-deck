@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+
+// Use only with a fresh synthetic owner in the isolated, installed Tavern guest.
+export async function verifyInstalledPersonas({ page, read, lab }) {
+  const returnUrl = page.url()
+  const origin = new URL(returnUrl).origin
+  const current = new URL(returnUrl).pathname.split('/').at(-1)
+  const original = await read(page, '/api/v1/ai/conversations/' + current)
+  assert.equal(original.status, 200)
+  const initial = await read(page, '/api/v1/tavern/personas')
+  assert.equal(initial.status, 200)
+  assert.equal(initial.data.version, 0)
+  assert.deepEqual(initial.data.draft.personas, [])
+  await page.goto(origin + '/ai/chat?characterId=' + original.data.conversation.characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('Persona 身份验收')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  await record.getByRole('heading', { name: 'Persona 身份验收', exact: true }).waitFor()
+  const chatUrl = page.url()
+  const chat = new URL(chatUrl).pathname.split('/').at(-1)
+  const path = '/api/v1/ai/conversations/' + chat
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  for (const [index, name, text] of [[1, '实装旅人', 'Persona 第一段描述'], [2, '实装记录者', 'Persona 第二段描述']]) {
+    await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+    await panel.getByLabel('Persona 名称 ' + index, { exact: true }).fill(name)
+    await panel.getByLabel('Persona 描述 ' + index, { exact: true }).fill(text)
+  }
+  await panel.getByLabel('Persona 管理标题 1', { exact: true }).fill('管理标题不得进入提示词')
+  await select('Persona 描述位置 2', '聊天历史指定深度')
+  await panel.getByRole('spinbutton', { name: 'Persona 深度 2', exact: true }).fill('1')
+  await panel.getByRole('spinbutton', { name: 'Persona 深度 2', exact: true }).blur()
+  await select('Persona 消息角色 2', 'assistant')
+  await select('默认 Persona', '实装记录者')
+  await save()
+  await page.getByRole('button', { name: '我的 Persona：实装旅人', exact: true }).waitFor()
+  await append('第一种身份保存')
+  const first = record.getByRole('listitem').filter({ hasText: '第一种身份保存' })
+  assert.equal(await first.locator('strong').first().innerText(), '实装旅人')
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await select('当前 Persona', '实装记录者')
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('改名后的实装旅人')
+  await save()
+  await append('第二种身份保存')
+  await page.reload()
+  await page.getByRole('button', { name: '我的 Persona：实装记录者', exact: true }).waitFor()
+  assert.equal(await first.locator('strong').first().innerText(), '实装旅人')
+  let detail = (await read(page, path)).data
+  const users = detail.messages.filter(item => item.speaker === 'user')
+  assert.equal(users.length, 2)
+  assert.deepEqual(users.map(item => item.identity.name), ['实装旅人', '实装记录者'])
+  const contextPending = page.waitForResponse(reply => reply.request().method() === 'GET' && new URL(reply.url()).pathname === path + '/context')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  const contextReply = await contextPending
+  assert.equal(contextReply.status(), 200)
+  const context = await contextReply.json()
+  assert.equal(context.personaSettingsVersion, 2)
+  assert.equal(context.personaId, users[1].identity.id)
+  const descriptions = context.items.filter(item => item.kind === 'persona.description')
+  assert.equal(descriptions.length, 1)
+  assert.equal(descriptions[0].content, 'Persona 第二段描述')
+  assert.equal(descriptions[0].role, 'assistant')
+  assert(!context.items.some(item => item.content.includes('管理标题不得进入提示词')))
+  assert.equal(context.items.find(item => item.messageId === users[0].id).name, '实装旅人')
+  await page.screenshot({ path: lab + '/installed-tavern-persona-context-1440-dark.png' })
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const sync = panel.getByRole('button', { name: '将历史发言归属到已保存 Persona', exact: true })
+  await sync.click()
+  const confirmation = page.getByRole('dialog', { name: '同步历史身份', exact: true })
+  await confirmation.getByRole('button', { name: '取消', exact: true }).click()
+  assert.equal(await first.locator('strong').first().innerText(), '实装旅人')
+  await sync.click()
+  const syncReply = page.waitForResponse(reply => reply.request().method() === 'PUT' && new URL(reply.url()).pathname === path + '/persona-sync')
+  await confirmation.getByRole('button', { name: '同步身份', exact: true }).click()
+  assert.equal((await syncReply).status(), 200)
+  await page.getByText('历史发言的身份已更新。', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  assert.equal(await first.locator('strong').first().innerText(), '实装记录者')
+  detail = (await read(page, path)).data
+  assert(detail.messages.filter(item => item.speaker === 'user').every(item => item.identity.name === '实装记录者'))
+  const downloading = page.waitForEvent('download')
+  await record.getByRole('button', { name: '下载 JSONL', exact: true }).click()
+  const download = await downloading
+  const { readFile } = await import('node:fs/promises')
+  const lines = (await readFile(await download.path(), 'utf8')).trim().split('\n').slice(1).map(line => JSON.parse(line))
+  assert(lines.filter(item => item.is_user).every(item => item.name === '实装记录者'))
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await panel.getByRole('button', { name: '移除此 Persona 2', exact: true }).click()
+  await panel.getByRole('button', { name: '移除此 Persona 1', exact: true }).click()
+  await save()
+  await page.reload()
+  await record.getByRole('heading', { name: 'Persona 身份验收', exact: true }).waitFor()
+  assert.equal(await first.locator('strong').first().innerText(), '实装记录者')
+  assert.deepEqual((await read(page, '/api/v1/tavern/personas')).data.draft.personas, [])
+  await page.screenshot({ path: lab + '/installed-tavern-persona-history-1440-dark.png' })
+  await page.goto(returnUrl)
+  await record.waitFor()
+  return { conversationId: chat, persistedAfterReload: true, renamedHistoryPreserved: true,
+    historyDepthRole: true, managementTitleExcluded: true, explicitSync: true, syncCancellation: true,
+    exportedNames: true, deletionKeepsHistory: true, finalModelPromptVerified: false }
+
+  async function select(name, label) {
+    const input = panel.getByRole('combobox', { name, exact: true })
+    await input.focus()
+    await input.press('ArrowDown')
+    await page.getByRole('option', { name: label, exact: true }).click()
+  }
+  async function save() {
+    const pending = page.waitForResponse(reply => reply.request().method() === 'PUT' && new URL(reply.url()).pathname === '/api/v1/tavern/personas')
+    await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+    assert.equal((await pending).status(), 200)
+    await panel.waitFor({ state: 'hidden' })
+  }
+  async function append(text) {
+    await record.getByLabel('发言', { exact: true }).fill(text)
+    const pending = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname === path + '/messages')
+    await record.getByRole('button', { name: '保存发言', exact: true }).click()
+    assert.equal((await pending).status(), 200)
+    await record.getByText(text, { exact: true }).waitFor()
+  }
+}

@@ -13,14 +13,15 @@ public interface ITavernTextTokenizer
 
 public sealed record TavernContextCharacter(Guid Id, long Version, string Name, string Description,
     string Personality, string Scenario, string Examples, string? SystemPrompt = null, string? PostHistoryInstructions = null);
-public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text);
+public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text, string? Name = null);
 public sealed record TavernContextSource(TavernConversation Conversation, TavernContextCharacter Character,
-    TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null);
+    TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null, TavernPersonaSettings? Personas = null);
 public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
     string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,
     long CharacterVersion, string Tokenizer, int MaximumTextTokens, int TextTokens, bool FitsTextBudget,
-    int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items, long PromptVersion = 0, string GenerationMode = "normal");
+    int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items, long PromptVersion = 0, string GenerationMode = "normal",
+    long PersonaSettingsVersion = 0, Guid? PersonaId = null);
 
 public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer)
 {
@@ -44,6 +45,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var items = new List<TavernContextItem>();
         var compiledBytes = 0;
         var prompts = source.Prompts ?? TavernPrompts.Empty;
+        var personas = source.Personas ?? TavernPersonas.Empty;
+        var persona = TavernPersonas.Resolve(personas);
         var roleMain = prompts.Draft.PreferCharacterMain && !string.IsNullOrEmpty(source.Character.SystemPrompt);
         Add(roleMain ? "character.main-prompt" : "prompt.main", "system",
             TavernPromptOverride.Resolve(roleMain, source.Character.SystemPrompt, prompts.Draft.Main!, TavernPromptOverride.MaximumExpandedBytes, token));
@@ -51,18 +54,22 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         Add("character.description", "system", source.Character.Description);
         Add("character.personality", "system", source.Character.Personality);
         Add("character.scenario", "system", source.Character.Scenario);
+        if (persona?.Position == "prompt")
+            Add("persona.description", "system", persona.Description!, name: persona.Name);
         Add("character.examples", "system", source.Character.Examples);
         Add("prompt.auxiliary", "system", prompts.Draft.Auxiliary!);
         var modules = prompts.Draft.Modules!.Where(module => module.Enabled && module.Triggers!.Contains(generationMode, StringComparer.Ordinal))
             .GroupBy(module => Math.Max(0, source.Messages.Length - module.Depth)).ToDictionary(group => group.Key, group => group.ToArray());
         for (var position = 0; position <= source.Messages.Length; position++)
         {
+            if (persona?.Position == "history" && position == Math.Max(0, source.Messages.Length - persona.Depth))
+                Add("persona.description", persona.Role!, persona.Description!, name: persona.Name);
             if (modules.TryGetValue(position, out var insertions))
                 foreach (var module in insertions)
                     Add("prompt.module", module.Role!, module.Content!, name: module.Name);
             if (position == source.Messages.Length) break;
             var message = source.Messages[position];
-            Add("history", message.Speaker == "user" ? "user" : "assistant", message.Text, message.Id);
+            Add("history", message.Speaker == "user" ? "user" : "assistant", message.Text, message.Id, message.Name);
         }
         var rolePost = prompts.Draft.PreferCharacterPostHistory && !string.IsNullOrEmpty(source.Character.PostHistoryInstructions);
         Add(rolePost ? "character.post-history" : "prompt.post-history", "system",
@@ -73,9 +80,10 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v2", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            "WhaleDeck.Context.v3", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
             source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
-            prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode
+            prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode,
+            personas.Version.ToString(CultureInfo.InvariantCulture), persona?.Id.ToString("D") ?? ""
         }) Hash(value);
         foreach (var item in items)
         {
@@ -84,7 +92,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var hash = Convert.ToHexString(digest.GetHashAndReset());
         await access.RequireAccessAsync(actor, token);
         return new(id, source.Conversation.Version, source.Character.Id, source.Character.Version, name,
-            maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode);
+            maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode, personas.Version, persona?.Id);
 
         void Add(string kind, string role, string content, Guid? messageId = null, string? name = null)
         {

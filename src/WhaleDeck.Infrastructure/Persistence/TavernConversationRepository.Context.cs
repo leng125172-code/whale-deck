@@ -39,21 +39,27 @@ public sealed partial class TavernConversationRepository
                 Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "");
             var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
                 ?? TavernPrompts.Empty;
-            bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)));
+            var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
+                ?? TavernPersonas.Empty;
+            var persona = TavernPersonas.Resolve(personas);
+            bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
+                Encoding.UTF8.GetByteCount(persona?.Description ?? ""));
             if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
             var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted);
             var excluded = await rows.CountAsync(row => row.Excluded, token);
-            var included = rows.Where(row => !row.Excluded).OrderBy(row => row.Position).ThenBy(row => row.Id)
-                .Select(row => new TavernContextMessage(row.Id, row.Position, row.Speaker, row.Text));
+            var included = MessageSnapshots(owner, id, includedOnly: true).Take(TavernContext.MaximumMessages + 1);
             var messages = new List<TavernContextMessage>();
             await foreach (var message in included.AsAsyncEnumerable().WithCancellation(token))
             {
                 bytes = checked(bytes + Encoding.UTF8.GetByteCount(message.Text));
                 if (bytes > TavernContext.MaximumBytes || messages.Count >= TavernContext.MaximumMessages)
                     throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
-                messages.Add(message);
+                var name = TavernChatJsonl.DisplayName(message.Name);
+                bytes = checked(bytes + Encoding.UTF8.GetByteCount(name ?? ""));
+                if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
+                messages.Add(new(message.Id, message.Position, message.Speaker, message.Text, name));
             }
             await transaction.CommitAsync(token);
-            return new(conversation.View(), character, messages.ToArray(), excluded, prompts);
+            return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas);
         }, token);
 }

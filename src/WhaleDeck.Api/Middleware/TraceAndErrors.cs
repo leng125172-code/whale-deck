@@ -91,6 +91,12 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "TAVERN_CHARACTER_SELECTION_INVALID", "Choose a change and 1–100 distinct current characters."),
             ArgumentException { Message: "TAVERN_LIBRARY_LAYOUT_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_LIBRARY_LAYOUT_INVALID", "Use distinct tag names, valid folder states, and six-digit hexadecimal colors."),
+            ArgumentException { Message: "TAVERN_PERSONA_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_PERSONA_INVALID", "Use bounded personas with distinct IDs and valid selections, roles and positions."),
+            InvalidOperationException { Message: "TAVERN_PERSONA_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_PERSONA_CHANGED", "Reload the persona settings before changing this identity."),
+            KeyNotFoundException { Message: "TAVERN_PERSONA_NOT_FOUND" } =>
+                (StatusCodes.Status404NotFound, "TAVERN_PERSONA_NOT_FOUND", "This persona is unavailable."),
             ArgumentException { Message: "TAVERN_PROMPT_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_PROMPT_INVALID", "Use bounded prompt text and distinct modules with valid roles, depths and triggers."),
             InvalidOperationException { Message: "TAVERN_PROMPT_CHANGED" } =>

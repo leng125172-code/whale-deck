@@ -24,7 +24,7 @@ public sealed partial class TavernConversationRepository
             {
                 if (++count > TavernChatJsonl.MaximumMessages) throw new ArgumentException("TAVERN_CHAT_ARCHIVE_LIMIT");
                 Write(TavernChatJsonl.Message(message.SourceJson, message.Speaker,
-                    message.Speaker == "user" ? "我" : chat.CharacterName, message.Text, message.Excluded, message.CreatedAtUtc));
+                    message.Speaker == "user" ? "我" : chat.CharacterName, message.Text, message.Excluded, message.CreatedAtUtc, message.Identity()));
             }
             await transaction.CommitAsync(token);
             return output.ToArray();

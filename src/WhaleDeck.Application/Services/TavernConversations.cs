@@ -10,13 +10,14 @@ public sealed record TavernConversationOrigin(Guid ParentId, Guid MessageId, str
 public sealed record TavernConversationPage(TavernConversation[] Items, int? NextOffset);
 public sealed record TavernChatMessage(Guid Id, long Position, string Speaker, string Text, bool Excluded,
     DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernMessageSwipes? Swipes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernMessageSwipes? Swipes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TavernPersonaIdentity? Identity = null);
 public sealed record TavernConversationDetail(TavernConversation Conversation, TavernChatMessage[] Messages, long? Before,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ParentAvailable = null);
 public sealed record CreateTavernConversation(Guid CharacterId, string? Title);
 public sealed record CreateTavernBranch(long ExpectedVersion, Guid MessageId, string? Title, string? Kind);
 public sealed record RenameTavernConversation(long ExpectedVersion, string? Title);
-public sealed record AppendTavernMessage(Guid Id, long ExpectedVersion, string? Text);
+public sealed record AppendTavernMessage(Guid Id, long ExpectedVersion, string? Text, TavernPersonaSelection? Persona = null);
 public sealed record EditTavernMessage(long ExpectedVersion, string? Text, bool Excluded);
 public sealed record SelectTavernSwipe(long ExpectedVersion, int Index);
 public sealed record CopyTavernMessage(Guid Id, long ExpectedVersion);
@@ -40,6 +41,8 @@ public interface ITavernConversationRepository
         DateTimeOffset now, CancellationToken token);
     Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, CancellationToken token);
     Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
+        DateTimeOffset now, CancellationToken token, TavernPersonaSelection? persona = null);
+    Task<TavernConversation> SyncPersonaAsync(TerminalActor actor, Guid id, long version, TavernPersonaSelection persona,
         DateTimeOffset now, CancellationToken token);
     Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, long version, string text, bool excluded,
         DateTimeOffset now, CancellationToken token);
@@ -147,7 +150,15 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         RequireVersion(command.ExpectedVersion);
         if (command.Id == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
         return await repository.AppendAsync(actor, id, command.Id, command.ExpectedVersion, MessageText(command.Text),
-            Now(), token);
+            Now(), token, command.Persona);
+    }
+
+    public async Task<TavernConversation> SyncPersonaAsync(TerminalActor actor, Guid id, SyncTavernPersona command, CancellationToken token)
+    {
+        await access.RequireAccessAsync(actor, token);
+        RequireVersion(command.ExpectedVersion);
+        if (command.Persona?.Id is null || command.Persona.Id == Guid.Empty) throw new ArgumentException("TAVERN_PERSONA_INVALID");
+        return await repository.SyncPersonaAsync(actor, id, command.ExpectedVersion, command.Persona, Now(), token);
     }
 
     public async Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, EditTavernMessage command,

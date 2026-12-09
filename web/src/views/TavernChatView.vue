@@ -4,6 +4,8 @@ import { ElMessageBox, ElPagination } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
 import TavernPromptSettings from '@/components/TavernPromptSettings.vue'
+import TavernPersonaSettings from '@/components/TavernPersonaSettings.vue'
+import type { TavernPersonaSelection } from '@/services/tavernPersonas'
 import { promptModes } from '@/services/tavernPrompts'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
@@ -29,6 +31,8 @@ const roleId = computed(() => {
   const candidate = route.query.characterId
   return typeof candidate === 'string' && uuid.test(candidate) ? candidate : null
 })
+const personasReady = ref(false)
+const personaSelection = ref<TavernPersonaSelection | null>(null)
 const roleName = ref('')
 const conversations = ref<TavernConversation[]>([])
 const nextOffset = ref<number | null>(null)
@@ -52,6 +56,7 @@ const contextKindLabels: Record<string, string> = {
   'prompt.auxiliary': '辅助提示词',
   'prompt.post-history': '历史后指令',
   'prompt.module': '提示词模块',
+  'persona.description': 'Persona 描述',
   history: '聊天消息',
 }
 const contextItems = computed(
@@ -85,7 +90,8 @@ const selected = ref<string[]>([])
 const drafts = new Map<string, string>()
 const copyRequests = new Map<string, string>()
 let createRequest: { title: string; id: string } | null = null
-let appendRequest: { text: string; id: string } | null = null
+let appendRequest: { text: string; id: string; persona: TavernPersonaSelection | null } | null =
+  null
 let scope = new AbortController()
 
 function chatLink(id?: string) {
@@ -97,6 +103,8 @@ function chatLink(id?: string) {
 }
 
 function clearPrivateState() {
+  personaSelection.value = null
+  personasReady.value = false
   context.value = null
   contextOpen.value = false
   importFormat.value = 'jsonl'
@@ -112,12 +120,40 @@ function clearPrivateState() {
   selected.value = []
 }
 
+function personasSaved(selection: TavernPersonaSelection | null) {
+  personaSelection.value = selection
+  personasReady.value = true
+  context.value = null
+}
+
+async function syncPersona(selection: TavernPersonaSelection) {
+  const chat = archive.value
+  if (
+    !chat ||
+    !(await confirmAction(
+      '将这个聊天中全部历史用户发言的身份改为已保存的 Persona？其他聊天和分支不会改变。',
+      '同步历史身份',
+      '同步身份',
+    ))
+  )
+    return
+  return run(async (signal) => {
+    await tavernConversations.syncPersona(chat, selection, signal)
+    if (signal.aborted) return
+    context.value = null
+    await refresh(signal)
+    notice.value = '历史发言的身份已更新。'
+  })
+}
+
 function promptsSaved() {
   context.value = null
   notice.value = '提示词设置已保存。'
 }
 
 function report(reason: unknown) {
+  if (reason instanceof ApiError && reason.problem.code === 'TAVERN_PERSONA_CHANGED')
+    appendRequest = null
   if (reason instanceof ApiError && [404, 409].includes(reason.status)) context.value = null
   if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
     scope.abort()
@@ -136,19 +172,21 @@ function report(reason: unknown) {
   error.value =
     reason instanceof ApiError && reason.status === 429
       ? reason.message
-      : reason instanceof ApiError && reason.problem.code === 'TAVERN_PROMPT_OVERRIDE_LIMIT'
-        ? '角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。'
-        : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
-          ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
-          : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
-            ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
-            : reason instanceof ApiError && reason.status === 409
-              ? '聊天已在其他页面更新。请重新载入后再提交。'
-              : reason instanceof ApiError && reason.status === 404
-                ? '该聊天或角色已不可用。'
-                : reason instanceof ApiError && reason.status === 400
-                  ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
-                  : '操作未能确认，请重试。'
+      : reason instanceof ApiError && reason.problem.code === 'TAVERN_PERSONA_CHANGED'
+        ? 'Persona 已在其他页面修改。请打开我的 Persona 重新加载，发言草稿已保留。'
+        : reason instanceof ApiError && reason.problem.code === 'TAVERN_PROMPT_OVERRIDE_LIMIT'
+          ? '角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。'
+          : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
+            ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
+            : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
+              ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
+              : reason instanceof ApiError && reason.status === 409
+                ? '聊天已在其他页面更新。请重新载入后再提交。'
+                : reason instanceof ApiError && reason.status === 404
+                  ? '该聊天或角色已不可用。'
+                  : reason instanceof ApiError && reason.status === 400
+                    ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
+                    : '操作未能确认，请重试。'
 }
 
 async function loadList(signal: AbortSignal, offset = 0) {
@@ -412,12 +450,12 @@ function createBranch() {
   })
 }
 
-async function confirmAction(message: string) {
+async function confirmAction(message: string, title = '确认删除', action = '删除') {
   const { signal } = scope
   try {
-    await ElMessageBox.confirm(message, '确认删除', {
+    await ElMessageBox.confirm(message, title, {
       type: 'warning',
-      confirmButtonText: '删除',
+      confirmButtonText: action,
       cancelButtonText: '取消',
     })
     return !signal.aborted
@@ -442,11 +480,12 @@ async function deleteArchive() {
 function addMessage() {
   const chat = archive.value
   const text = draft.value
-  if (!chat || !text.trim()) return
-  if (appendRequest?.text !== text) appendRequest = { text, id: createIdempotencyKey() }
-  const id = appendRequest.id
+  if (!chat || !text.trim() || !personasReady.value) return
+  if (appendRequest?.text !== text)
+    appendRequest = { text, id: createIdempotencyKey(), persona: personaSelection.value }
+  const { id, persona } = appendRequest
   return run(async (signal) => {
-    await tavernConversations.append(chat, id, text, signal)
+    await tavernConversations.append(chat, id, text, signal, persona)
     if (signal.aborted) return
     drafts.delete(chat.id)
     draft.value = ''
@@ -514,6 +553,15 @@ async function removeMessages(ids: string[]) {
   <div class="tavern-chat">
     <header class="page-heading">
       <div><h1>酒馆聊天</h1></div>
+      <TavernPersonaSettings
+        v-if="access === 'allowed'"
+        :key="requestedChat + (authSession.user.value?.subject || '')"
+        :disabled="busy"
+        :can-sync="!!archive"
+        @error="report"
+        @saved="personasSaved"
+        @sync="syncPersona"
+      />
       <TavernPromptSettings
         v-if="access === 'allowed'"
         :disabled="busy"
@@ -759,7 +807,11 @@ async function removeMessages(ids: string[]) {
               class="tavern-chat__message"
             >
               <div class="tavern-chat__actions">
-                <strong>{{ message.speaker === 'user' ? '我' : archive.characterName }}</strong>
+                <strong>{{
+                  message.speaker === 'user'
+                    ? message.identity?.name || '我'
+                    : archive.characterName
+                }}</strong>
                 <el-tag v-if="message.excluded" type="info">已排除出上下文</el-tag>
                 <label>
                   <input
@@ -895,7 +947,10 @@ async function removeMessages(ids: string[]) {
                 :maxlength="tavernMessageLimit"
               />
             </el-form-item>
-            <el-button type="primary" native-type="submit" :disabled="!draft.trim()"
+            <el-button
+              type="primary"
+              native-type="submit"
+              :disabled="!draft.trim() || !personasReady"
               >保存发言</el-button
             >
           </el-form>

@@ -60,13 +60,13 @@
 | ST-CHAR-12 | 角色 token 占用和使用统计查看。 | DEV-AI-002 / C-CHAR | 角色编辑器可查看已保存卡片的常驻文本、开场白、备选问候及示例对话的 token，小计由 `cl100k_base` 或 `o200k_base` 本地词表计算。原生 HTTP/PostgreSQL 验证文字更新后重新计数、历史记录回填不改变内容版本、异主访问及无效词表拒绝。浏览器验证词表切换和统计查看保留草稿。隔离网络容器中的两种词表计数与独立 tiktoken 对照结果一致。角色编辑器可查询该角色现存聊天档案数和最近活动，档案删除后从统计移除。实际生成的消息 token 用量、供应商计量和此改动的安装态验收待完成。 |
 | ST-CHAR-13 | 角色转换为用户 Persona。 | DEV-AI-002 / C-CHAR | 待实现；无验收 |
 | ST-CHAR-14 | 角色关联图库与媒体资源【随包 Gallery】。 | DEV-AI-002 + DEV-AI-004 / C-CHAR | 待实现；无验收 |
-| ST-PER-01 | 多 Persona 创建、切换、编辑与删除。 | DEV-AI-002 / C-PER | 待实现；无验收 |
-| ST-PER-02 | 各自的名称、头像、描述与管理标题。 | DEV-AI-002 / C-PER | 待实现；无验收 |
-| ST-PER-03 | 指定描述注入位置、深度及消息角色。 | DEV-AI-002 / C-PER | 待实现；无验收 |
-| ST-PER-04 | 默认 Persona。 | DEV-AI-002 / C-PER | 待实现；无验收 |
+| ST-PER-01 | 多 Persona 创建、切换、编辑与删除。 | DEV-AI-002 / C-PER | 已接通账号私有的多项创建/编辑/移除、当前选择和版本保存，历史快照不随移除丢失。原生 HTTP/PostgreSQL 及窄屏浏览器已验证基础流程，完整绑定切换、头像与安装态待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
+| ST-PER-02 | 各自的名称、头像、描述与管理标题。 | DEV-AI-002 / C-PER | 名称、描述和独立管理标题已持久化，管理标题不注入基础上下文。头像及完整安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
+| ST-PER-03 | 指定描述注入位置、深度及消息角色。 | DEV-AI-002 / C-PER | 已接通设定区、历史深度及消息角色、禁用位置的一致快照组合；作者注不存在时不注入其顶部/底部描述。作者注本体、宏、最终模型协议和安装态仍待完成。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
+| ST-PER-04 | 默认 Persona。 | DEV-AI-002 / C-PER | 已持久化默认项并支持当前项为空时回退。聊天/角色锁及进入聊天的默认自动选择规则尚未接通，不能签收此项。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
 | ST-PER-05 | 绑定当前聊天或指定角色。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-PER-06 | Persona 专属世界书。 | DEV-AI-002 / C-PER | 待实现；无验收 |
-| ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 待实现；无验收 |
+| ST-PER-07 | 历史消息身份保留，以及同步重新归属。 | DEV-AI-002 / C-PER | 已将当时名称/Persona/配置版本保存为用户消息快照，复制及分支保留，支持版本化显式同步且不改角色消息。原生 HTTP/PostgreSQL 与生产构建窄屏流程已通过；头像、绑定及真实安装态矩阵待补齐。见[Persona 核心](qa/TAVERN_PERSONA_CORE.md)。 |
 | ST-PER-08 | Persona 配置备份与恢复；图片和聊天绑定并非全部包含在该配置备份中。 | DEV-AI-002 / C-PER | 待实现；无验收 |
 | ST-CHAT-01 | 发送文本与接收回复。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-02 | 流式显示、停止生成【外部：后端支持】。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
@@ -118,7 +118,7 @@
 | ST-WI-17 | 向量相似度激活【随包 Vector Storage + 外部 embedding】。 | DEV-AI-003 + DEV-AI-004 / C-WI | 待实现；无验收 |
 | ST-WI-18 | Automation ID 触发 Quick Reply 脚本【随包联动】。 | DEV-AI-003 + DEV-AI-004 / C-WI | 待实现；无验收 |
 | ST-PROMPT-01 | 主提示词、辅助提示词、历史后指令。 | DEV-AI-003 / C-PROMPT | C# 与 Vue 已实现账号私有配置、版本保存及上下文组合，原生 HTTP/PostgreSQL 与 Chromium 已验证。e4f49f2e 真实 Authentik 来宾通过三段设置、刷新读回和角色覆盖。完整模型请求、其余故障矩阵和物理工作站待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)和[角色覆盖](qa/TAVERN_CHARACTER_PROMPT_OVERRIDES.md)。 |
-| ST-PROMPT-02 | 角色、Persona、世界书、示例对话、历史的组合。 | DEV-AI-003 / C-PROMPT | C# 已实现当前角色设定、示例对话、提示词模块及已纳入历史的一致快照，支持版本、归属、有界读取和源指纹。原生 HTTP/PostgreSQL 验证跨页、排除、选中候选及角色版本变化。基础上下文在 cfea1de7 来宾通过，模块和角色覆盖在 e4f49f2e 来宾通过；Persona、世界书及最终生成请求仍待完成。详见[基础上下文记录](qa/CHAT_CONTEXT_INSPECTION.md)和[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
+| ST-PROMPT-02 | 角色、Persona、世界书、示例对话、历史的组合。 | DEV-AI-003 / C-PROMPT | C# 已实现当前角色设定、示例对话、提示词模块及已纳入历史的一致快照，支持版本、归属、有界读取和源指纹。原生 HTTP/PostgreSQL 验证跨页、排除、选中候选及角色版本变化。基础上下文在 cfea1de7 来宾通过，模块和角色覆盖在 e4f49f2e 来宾通过；Persona 描述已接入原生一致快照，完整绑定/安装态、世界书及最终生成请求仍待完成。详见[基础上下文记录](qa/CHAT_CONTEXT_INSPECTION.md)和[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
 | ST-PROMPT-03 | 提示词模块添加、编辑、启停和排序。 | DEV-AI-003 / C-PROMPT | 已接通私有持久配置与网页增删改、启停和排序，原生验证版本冲突与同时保存，Chromium 验证草稿保留和权限清理。e4f49f2e 实装通过三模块保存、停用、重排和刷新；删除、并发及恢复等安装态矩阵和最终生成接入继续完成。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
 | ST-PROMPT-04 | 模块消息角色、插入深度与相同深度排序。 | DEV-AI-003 / C-PROMPT | C# 一致快照按 system/user/assistant、深度和列表顺序组合，原生 HTTP/PostgreSQL 验证末尾、同深度、超出历史长度和重排。e4f49f2e 实装通过角色/深度配置与独立场景组合；完整同深度活跃排序等矩阵、物理及模型请求待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
 | ST-PROMPT-05 | 按普通生成、继续、代写、swipe、重生成等场景配置触发。 | DEV-AI-003 / C-PROMPT | 已实现六种场景配置与上下文模块过滤，原生 HTTP 逐场景验证，Chromium 验证触发项保存。e4f49f2e 实装通过 normal/continue/quiet 过滤；其他场景安装态及实际各生成流程仍待接入验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |

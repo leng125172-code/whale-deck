@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import type { TavernPersonaSettings, TavernPersonaSelection } from '../src/services/tavernPersonas'
 import type { TavernPromptSettings } from '../src/services/tavernPrompts'
 import type {
   TavernBranchKind,
@@ -21,6 +22,10 @@ async function fixture(page: Page, allowed: boolean) {
   const now = new Date().toISOString()
   const candidates = new Map<string, string[]>()
   let chatRequests = 0
+  let personas: TavernPersonaSettings = {
+    version: 0,
+    draft: { personas: [], activeId: null, defaultId: null },
+  }
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname.replace('/api/v1/', '')
@@ -44,6 +49,19 @@ async function fixture(page: Page, allowed: boolean) {
         version: 1,
         updatedAtUtc: now,
       })
+    if (path === 'tavern/personas') {
+      if (!allowed) return respond({}, 403)
+      if (method === 'PUT') {
+        const command = request.postDataJSON() as {
+          expectedVersion: number
+          draft: TavernPersonaSettings['draft']
+        }
+        if (command.expectedVersion !== personas.version)
+          return respond({ code: 'TAVERN_PERSONA_CHANGED' }, 409)
+        personas = { version: personas.version + 1, draft: command.draft }
+      }
+      return respond(personas)
+    }
     if (!path.startsWith('ai/conversations')) return respond({ items: [] })
     chatRequests++
     if (!allowed) return respond({}, 403)
@@ -226,6 +244,7 @@ async function fixture(page: Page, allowed: boolean) {
       kind: TavernBranchKind
       messageId: string
       index: number
+      persona?: TavernPersonaSelection
     }
     if (
       request.headers()['x-xsrf-token'] !== 'local-browser' ||
@@ -250,6 +269,14 @@ async function fixture(page: Page, allowed: boolean) {
       rows.set(message, { conversation, messages: prefix })
       return respond(conversation)
     }
+    const persona = personas.draft.personas.find((item) => item.id === payload.persona?.id)
+    const identity = persona
+      ? { id: persona.id, name: persona.name, settingsVersion: personas.version }
+      : undefined
+    if (section === 'persona-sync' && identity)
+      row.messages.forEach((item) => {
+        if (item.speaker === 'user') item.identity = identity
+      })
     row.conversation.version++
     if (section === 'title') row.conversation.title = payload.title
     if (section === 'messages' && !message) {
@@ -258,6 +285,7 @@ async function fixture(page: Page, allowed: boolean) {
         position: (row.messages.at(-1)?.position ?? 0) + 1,
         speaker: 'user',
         text: payload.text,
+        identity,
         excluded: false,
         createdAtUtc: now,
         updatedAtUtc: now,
@@ -825,4 +853,59 @@ test('checkpoints stay in the parent while branches open and retain a working pa
   await expect(record.getByText('父聊天已删除', { exact: true })).toBeVisible()
   await expect(record.getByRole('link', { name: '返回父聊天', exact: true })).toHaveCount(0)
   await expect(record.getByText('经过岔路口', { exact: true })).toBeVisible()
+})
+
+test('keeps past persona names and requires explicit history synchronization', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, true)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('身份记录')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await expect(page.getByText('欢迎回来', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const panel = page.getByRole('dialog', { name: '我的 Persona', exact: true })
+  await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('旅人')
+  await panel.getByLabel('Persona 管理标题 1', { exact: true }).fill('私有整理标题')
+  await panel.getByLabel('Persona 描述 1', { exact: true }).fill('喜欢旅行。')
+  await panel.getByRole('button', { name: '添加 Persona', exact: true }).click()
+  await panel.getByLabel('Persona 名称 2', { exact: true }).fill('记录者')
+  await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+  await expect(page.getByRole('button', { name: '我的 Persona：旅人', exact: true })).toBeVisible()
+  const record = page.getByRole('region', { name: '聊天记录' })
+  await record.getByLabel('发言', { exact: true }).fill('第一种身份的记录')
+  await record.getByRole('button', { name: '保存发言', exact: true }).click()
+  const original = record.getByRole('listitem').filter({ hasText: '第一种身份的记录' })
+  await expect(original.locator('strong').first()).toHaveText('旅人')
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  const currentPersona = panel.getByRole('combobox', { name: '当前 Persona', exact: true })
+  await currentPersona.focus()
+  await currentPersona.press('ArrowDown')
+  await page.getByRole('option', { name: '记录者', exact: true }).click()
+  await panel.getByLabel('Persona 名称 1', { exact: true }).fill('改名后的旅人')
+  await panel.getByRole('button', { name: '保存 Persona', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: '我的 Persona：记录者', exact: true }),
+  ).toBeVisible()
+  await expect(original.locator('strong').first()).toHaveText('旅人')
+  await record.getByLabel('发言', { exact: true }).fill('第二种身份的记录')
+  await record.getByRole('button', { name: '保存发言', exact: true }).click()
+  await expect(
+    record.getByRole('listitem').filter({ hasText: '第二种身份的记录' }).locator('strong').first(),
+  ).toHaveText('记录者')
+  await page.reload()
+  await expect(original.locator('strong').first()).toHaveText('旅人')
+  await page.getByRole('button', { name: /^我的 Persona/ }).click()
+  await panel.getByRole('button', { name: '将历史发言归属到已保存 Persona', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '同步历史身份', exact: true })
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(original.locator('strong').first()).toHaveText('旅人')
+  await panel.getByRole('button', { name: '将历史发言归属到已保存 Persona', exact: true }).click()
+  await confirm.getByRole('button', { name: '同步身份', exact: true }).click()
+  await panel.getByRole('button', { name: '暂时关闭并保留草稿', exact: true }).click()
+  await expect(original.locator('strong').first()).toHaveText('记录者')
+  await expect(
+    record.getByRole('listitem').filter({ hasText: '欢迎回来' }).locator('strong').first(),
+  ).toHaveText(characterName)
 })

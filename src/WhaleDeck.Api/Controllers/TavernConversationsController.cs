@@ -67,6 +67,10 @@ public sealed class TavernConversationsController(TavernConversations conversati
     public async Task<TavernConversation> Append(Guid id, AppendTavernMessage command, CancellationToken token) =>
         await conversations.AppendAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
 
+    [HttpPut("{id:guid}/persona-sync"), Consumes("application/json"), RequestSizeLimit(4096)]
+    public async Task<TavernConversation> SyncPersona(Guid id, SyncTavernPersona command, CancellationToken token) =>
+        await conversations.SyncPersonaAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
+
     [HttpPut("{id:guid}/messages/{message:guid}"), Consumes("application/json")]
     public async Task<TavernConversation> Edit(Guid id, Guid message, EditTavernMessage command, CancellationToken token) =>
         await conversations.EditAsync((await identity.ReadAsync(HttpContext)).Actor, id, message, command, token);

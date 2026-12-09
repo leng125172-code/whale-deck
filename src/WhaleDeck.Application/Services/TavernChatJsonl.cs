@@ -96,10 +96,11 @@ public static class TavernChatJsonl
     }
 
     public static string Message(string? source, string speaker, string name, string text, bool excluded,
-        DateTimeOffset created)
+        DateTimeOffset created, TavernPersonaIdentity? identity = null)
     {
         var message = source is null ? new JsonObject() : ReadRecord(source);
-        message["name"] ??= name;
+        if (identity is not null) message["name"] = identity.Name;
+        else message["name"] ??= name;
         message["is_user"] = speaker == "user";
         message["mes"] = text;
         message["send_date"] ??= created.ToString("O", CultureInfo.InvariantCulture);
@@ -108,6 +109,16 @@ public static class TavernChatJsonl
         ((JsonObject)message["extra"]!)["isSmallSys"] = excluded;
         return message.ToJsonString();
     }
+
+    public static TavernPersonaIdentity? ReadIdentity(string? source)
+    {
+        if (source is null) return null;
+        var name = ReadRecord(source)["name"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        return DisplayName(name) is { } valid ? new(null, valid) : null;
+    }
+
+    public static string? DisplayName(string? name) =>
+        name is { Length: > 0 and <= 120 } && !string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl) ? name : null;
 
     private static DateTimeOffset Date(JsonNode? value, DateTimeOffset fallback) =>
         value is JsonValue date && date.TryGetValue<string>(out var text) &&

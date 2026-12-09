@@ -10519,6 +10519,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("excluded");
 
+                    b.Property<string>("IdentityJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("identity_json");
+
                     b.Property<long>("Position")
                         .HasColumnType("bigint")
                         .HasColumnName("position");
@@ -10554,6 +10558,31 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_tavern_messages_speaker", "speaker IN ('user','character')");
 
                             t.HasCheckConstraint("ck_tavern_messages_text", "NOT deleted OR text = ''");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernPersonaSettingsRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<string>("SettingsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("settings_json");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject");
+
+                    b.ToTable("tavern_persona_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_persona_settings_version", "version > 0");
                         });
                 });
 

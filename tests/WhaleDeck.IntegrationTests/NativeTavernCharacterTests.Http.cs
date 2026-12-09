@@ -59,6 +59,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernContext>();
         builder.Services.AddScoped<ITavernPromptRepository, TavernPromptRepository>();
         builder.Services.AddScoped<TavernPrompts>();
+        builder.Services.AddScoped<ITavernPersonaRepository, TavernPersonaRepository>();
+        builder.Services.AddScoped<TavernPersonas>();
         builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
         builder.Services.AddScoped<TerminalCookieIdentity>();
         builder.Services.AddAuthentication(CookieScheme).AddCookie(options =>
@@ -160,10 +162,21 @@ public sealed partial class NativeTavernCharacterTests
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
         await VerifyPromptOverrides(owner, secondOwnerSession, other);
+        await VerifyPersonas(owner, secondOwnerSession, other, anonymous, denied);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var audit = await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().AuditEvents.AsNoTracking()
+                .Where(row => row.Action == "tavern.persona.save" || row.Action == "tavern.chat.sync-persona").ToArrayAsync();
+            Assert.Contains(audit, row => row.Action == "tavern.persona.save");
+            Assert.Contains(audit, row => row.Action == "tavern.chat.sync-persona");
+            Assert.All(audit, row => { Assert.Equal("tavern-http-owner", row.ActorSubject); Assert.Null(row.DetailJson); });
+        }
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/ai/conversations"))
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using (var response = await owner.GetAsync("/api/v1/tavern/personas"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using (var response = await owner.GetAsync("/api/v1/tavern/prompts"))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

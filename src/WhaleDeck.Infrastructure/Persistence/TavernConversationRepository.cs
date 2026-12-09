@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WhaleDeck.Application.Models;
@@ -23,12 +24,12 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             CheckVersion(conversation, version);
             using var output = new MemoryStream();
             Write(conversation.Title + "\n\n");
-            var messages = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted)
-                .OrderBy(row => row.Position).ThenBy(row => row.Id)
-                .Select(row => new { row.Speaker, row.Text });
+            var messages = MessageSnapshots(owner, id, includedOnly: false);
             await foreach (var message in messages.AsAsyncEnumerable().WithCancellation(token))
             {
-                var name = message.Speaker == "user" ? "我" : conversation.CharacterName;
+                var name = message.Speaker == "user"
+                    ? (TavernChatJsonl.DisplayName(message.Name) ?? "我")
+                    : conversation.CharacterName;
                 Write(name + "\n" + message.Text + "\n\n");
             }
             await transaction.CommitAsync(token);
@@ -165,9 +166,9 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             await SaveAsync(token);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO tavern_messages
-                    (owner_subject, conversation_id, id, position, speaker, text, excluded, deleted, created_at_utc, updated_at_utc, source_json)
+                    (owner_subject, conversation_id, id, position, speaker, text, excluded, deleted, created_at_utc, updated_at_utc, source_json, identity_json)
                 SELECT owner_subject, {id}, gen_random_uuid(), row_number() OVER (ORDER BY position, id),
-                    speaker, text, excluded, false, created_at_utc, updated_at_utc, source_json
+                    speaker, text, excluded, false, created_at_utc, updated_at_utc, source_json, identity_json
                 FROM tavern_messages
                 WHERE owner_subject = {actor.Subject} AND conversation_id = {parent.Id}
                     AND NOT deleted AND position <= {cutoff.Position}
@@ -202,22 +203,61 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             await transaction.CommitAsync(token);
         }, token);
 
-    public async Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
-        DateTimeOffset now, CancellationToken token)
-    {
-        var conversation = await FindAsync(actor.Subject, id, token);
-        var existing = await Messages(actor.Subject, id).SingleOrDefaultAsync(row => row.Id == message, token);
-        if (existing is not null)
+    public Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
+        DateTimeOffset now, CancellationToken token, TavernPersonaSelection? persona = null) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
         {
-            if (!existing.Deleted && existing.Speaker == "user" && existing.CopiedFromId is null && existing.Text == text)
-                return conversation.View();
-            throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
-        }
-        CheckVersion(conversation, version);
-        var lastPosition = await Messages(actor.Subject, id).MaxAsync(row => (long?)row.Position, token) ?? 0;
-        db.TavernMessages.Add(NewMessage(conversation, message, checked(lastPosition + 1), "user", text, now));
-        conversation.LastActivityAtUtc = now;
-        return await CommitChangeAsync(actor, conversation, "append", now, token);
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var conversation = await FindAsync(actor.Subject, id, token);
+            var existing = await Messages(actor.Subject, id).SingleOrDefaultAsync(row => row.Id == message, token);
+            if (existing is not null)
+            {
+                var identity = existing.Identity();
+                if (!existing.Deleted && existing.Speaker == "user" && existing.CopiedFromId is null && existing.Text == text &&
+                    (persona is null || (identity is not null && identity.Id == persona.Id && identity.SettingsVersion == persona.SettingsVersion)))
+                    return conversation.View();
+                throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
+            }
+            CheckVersion(conversation, version);
+            var settings = await ReadPersonaForWriteAsync(actor.Subject, token);
+            var selected = TavernPersonas.Resolve(settings, persona);
+            var lastPosition = await Messages(actor.Subject, id).MaxAsync(row => (long?)row.Position, token) ?? 0;
+            var row = NewMessage(conversation, message, checked(lastPosition + 1), "user", text, now);
+            row.IdentityJson = JsonSerializer.Serialize(new TavernPersonaIdentity(selected?.Id, selected?.Name ?? "我", settings.Version));
+            db.TavernMessages.Add(row);
+            conversation.LastActivityAtUtc = now;
+            var result = await CommitChangeAsync(actor, conversation, "append", now, token);
+            await transaction.CommitAsync(token);
+            return result;
+        }, token);
+
+    public Task<TavernConversation> SyncPersonaAsync(TerminalActor actor, Guid id, long version, TavernPersonaSelection persona,
+        DateTimeOffset now, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var conversation = await FindAsync(actor.Subject, id, token);
+            CheckVersion(conversation, version);
+            var settings = await ReadPersonaForWriteAsync(actor.Subject, token);
+            var selected = TavernPersonas.Resolve(settings, persona)!;
+            var identity = JsonSerializer.Serialize(new TavernPersonaIdentity(selected.Id, selected.Name!, settings.Version));
+            var result = await CommitChangeAsync(actor, conversation, "sync-persona", now, token);
+            await Messages(actor.Subject, id).Where(row => !row.Deleted && row.Speaker == "user")
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.IdentityJson, identity)
+                    .SetProperty(row => row.UpdatedAtUtc, now), token);
+            await transaction.CommitAsync(token);
+            return result;
+        }, token);
+
+    private async Task<TavernPersonaSettings> ReadPersonaForWriteAsync(string owner, CancellationToken token)
+    {
+        // Keep the selected name stable until the transcript write commits. Deleting a persona never erases snapshots.
+        var rows = await db.TavernPersonaSettings.FromSqlInterpolated($"""
+            SELECT * FROM tavern_persona_settings WHERE owner_subject = {owner} FOR SHARE
+            """).AsNoTracking().ToArrayAsync(token);
+        return rows.SingleOrDefault()?.View() ?? TavernPersonas.Empty;
     }
 
     public async Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
@@ -269,6 +309,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             var position = checked(message.Position + 1);
             var copy = NewMessage(conversation, destination, position, message.Speaker, message.Text, now, message.Excluded, source);
             copy.SourceJson = message.SourceJson;
+            copy.IdentityJson = message.IdentityJson;
             db.TavernMessages.Add(copy);
             var result = await CommitChangeAsync(actor, conversation, "copy-message", now, token);
             await rows.Where(row => !row.Deleted && row.Id != destination && row.Position >= position)
@@ -305,12 +346,26 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
         {
             row.Text = "";
             row.SourceJson = null;
+            row.IdentityJson = null;
             row.Excluded = true;
             row.Deleted = true;
             row.UpdatedAtUtc = now;
         }
         return await CommitChangeAsync(actor, conversation, "remove-messages", now, token);
     }
+
+    // Extract only a bounded legacy name in PostgreSQL; never load swipe/archive payloads just to label history.
+    private IQueryable<TavernContextMessage> MessageSnapshots(string owner, Guid id, bool includedOnly) =>
+        db.Database.SqlQuery<TavernContextMessage>($"""
+            SELECT id AS "Id", position AS "Position", speaker AS "Speaker", text AS "Text",
+                CASE WHEN identity_json IS NOT NULL THEN identity_json->>'Name'
+                     WHEN speaker = 'user' AND jsonb_typeof(source_json->'name') = 'string'
+                          AND length(source_json->>'name') <= 120 THEN source_json->>'name'
+                END AS "Name"
+            FROM tavern_messages
+            WHERE owner_subject = {owner} AND conversation_id = {id} AND NOT deleted
+                AND (NOT {includedOnly} OR NOT excluded)
+            """).OrderBy(row => row.Position).ThenBy(row => row.Id);
 
     private IQueryable<TavernConversationRecord> Conversations(string owner) =>
         db.TavernConversations.Where(row => row.OwnerSubject == owner && !row.Deleted);

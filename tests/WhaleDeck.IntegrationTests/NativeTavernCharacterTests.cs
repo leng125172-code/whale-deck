@@ -20,6 +20,7 @@ public sealed partial class NativeTavernCharacterTests
         var options = new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(Connection()).Options;
         await using var db = new PlatformDbContext(options);
         await db.Database.MigrateAsync(token);
+        Assert.False(db.Database.HasPendingModelChanges());
         var identities = new Directory();
         var sessions = new Sessions();
         var policy = new TavernAccessPolicy(UseGroup.ToString("D"));
