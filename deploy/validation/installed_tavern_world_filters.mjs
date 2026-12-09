@@ -19,8 +19,8 @@ export async function configureInstalledWorldFilterEntry({
     exact: true,
   })
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  for (const name of characters) await select(page, entry, '过滤角色 ' + index, name, true)
-  for (const name of tags) await select(page, entry, '过滤标签 ' + index, name, true)
+  for (const name of characters) await select(page, expect, entry, '过滤角色 ' + index, name, true)
+  for (const name of tags) await select(page, expect, entry, '过滤标签 ' + index, name, true)
   if (mapImported) {
     const label = '我已核对，使用以上本地条件映射导入过滤 ' + index
     const checkbox = entry.getByRole('checkbox', { name: label, exact: true })
@@ -35,7 +35,7 @@ export async function changeInstalledWorldFilterTag({ page, expect, tag, replace
   const toggle = list.getByRole('button', { name: '管理标签', exact: true })
   await expect(toggle).toBeEnabled()
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  await select(page, list, '当前标签', tag, true)
+  await select(page, expect, list, '当前标签', tag, true)
   if (replacement !== null) await list.getByLabel('新标签名称', { exact: true }).fill(replacement)
   const pending = page.waitForResponse(
     (response) =>
@@ -71,7 +71,7 @@ export async function inspectInstalledWorldFilterMode({
     name: '基础上下文检查',
     exact: true,
   })
-  await select(page, context, '上下文生成场景', label)
+  await select(page, expect, context, '上下文生成场景', label)
   if (verifyCleared)
     await expect(
       context.getByRole('region', { name: '世界书关键词检查', exact: true }),
@@ -109,7 +109,7 @@ export async function inspectInstalledWorldFilterMode({
   return { result: stored.data, path: url.pathname + url.search }
 }
 
-async function select(page, root, label, name, search = false) {
+async function select(page, expect, root, label, name, search = false) {
   const input = root
     .getByRole('combobox', { name: label, exact: true })
     .and(root.locator(':enabled:not([aria-disabled="true"])'))
@@ -117,7 +117,11 @@ async function select(page, root, label, name, search = false) {
   await input.press('ArrowDown')
   if (search) await input.fill(name)
   await page.getByRole('option', { name, exact: true }).click()
+  // Searchable multiple selects keep the chosen keyword: Escape first clears it,
+  // then closes the menu. Confirm closure before a later click can hit a moving popper.
   await input.press('Escape')
+  await input.press('Escape')
+  await expect(input).toHaveAttribute('aria-expanded', 'false')
 }
 
 export async function verifyInstalledWorldFilters({ page, read, lab, expect }) {
@@ -247,7 +251,7 @@ export async function verifyInstalledWorldFilters({ page, read, lab, expect }) {
     name: '聊天世界书',
     exact: true,
   })
-  await select(page, connection, '连接的世界书', title)
+  await select(page, expect, connection, '连接的世界书', title)
   const binding = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' &&

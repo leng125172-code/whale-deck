@@ -250,6 +250,86 @@ test('invalid world filters need explicit rebuild and new catalog tags become sa
   expect(writes).toBe(1)
 })
 
+for (const width of [1440, 390])
+  test(`installed filter mapping click retains fresh character and tag choices in nine-entry editor at ${width}px`, async ({
+    page,
+  }) => {
+    const control = await fixture(page)
+    const id = 'a1111111-3333-4333-8333-111111111111',
+      role = 'b2222222-3333-4333-8333-222222222222'
+    const imported = {
+      names: ['upstream-avatar-stem'],
+      tags: ['upstream-local-tag-id'],
+      isExclude: false,
+    }
+    control.books.set(id, {
+      id,
+      version: 1,
+      updatedAtUtc: new Date().toISOString(),
+      draft: {
+        name: '九条实装映射回归',
+        description: '',
+        entries: Array.from({ length: 9 }, (_, uid) => ({
+          ...emptyEntry(uid, 'private body'),
+          title: '过滤条目 ' + uid,
+          source: uid === 0 ? { characterFilter: imported } : {},
+        })),
+      },
+    })
+    await page.route('**/api/v1/tavern/characters?*', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            { id: role, version: 1, name: '实装过滤主角', updatedAtUtc: new Date().toISOString() },
+          ],
+          nextOffset: null,
+        },
+      }),
+    )
+    await page.route('**/api/v1/tavern/characters/tags?*', (route) =>
+      route.fulfill({ json: ['QA-world-filter-A'] }),
+    )
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/ai/worlds')
+    await page.getByRole('button', { name: '九条实装映射回归', exact: true }).click()
+    const { configureInstalledWorldFilterEntry } =
+      await import('../../deploy/validation/installed_tavern_world_filters.mjs')
+    await configureInstalledWorldFilterEntry({
+      page,
+      expect,
+      index: 1,
+      characters: ['实装过滤主角'],
+      tags: ['QA-world-filter-A'],
+      mapImported: true,
+    })
+    const entry = page.getByRole('region', { name: '世界书条目 1', exact: true })
+    await expect(entry.getByText('实装过滤主角', { exact: true })).toBeVisible()
+    await expect(entry.getByText('QA-world-filter-A', { exact: true })).toBeVisible()
+    const saving = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === '/api/v1/tavern/worldbooks/' + id,
+    )
+    await page
+      .getByRole('region', { name: '世界书编辑器', exact: true })
+      .getByRole('button', { name: '保存世界书', exact: true })
+      .click()
+    await expect(page.getByText('世界书已保存。', { exact: true })).toBeVisible()
+    const saved = await saving
+    expect(saved.status()).toBe(200)
+    const command = saved.request().postDataJSON() as { filterBindings: unknown[] }
+    expect(command.filterBindings).toEqual([
+      {
+        uid: 0,
+        isExclude: false,
+        characterIds: [role],
+        tagIds: [],
+        tagNames: ['QA-world-filter-A'],
+        mapImported: true,
+      },
+    ])
+  })
+
 const emptyEntry = (uid: number, content = ''): TavernWorldEntry => ({
   uid,
   title: '',
