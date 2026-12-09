@@ -6,6 +6,7 @@
     <EmbeddedResource Include="Fixtures/TavernWorldSelection.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernWorldGroups.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernWorldActivation.upstream.json" />
+    <EmbeddedResource Include="Fixtures/TavernWorldPlacement.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernIdentityMacros.upstream.json" />
   </ItemGroup>
 
