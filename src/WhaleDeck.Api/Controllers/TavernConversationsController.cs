@@ -7,8 +7,15 @@ namespace WhaleDeck.Api.Controllers;
 
 [ApiController, Authorize, Route("api/v1/ai/conversations")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(128 * 1024)]
-public sealed class TavernConversationsController(TavernConversations conversations, TerminalCookieIdentity identity) : ControllerBase
+public sealed class TavernConversationsController(TavernConversations conversations, TerminalCookieIdentity identity,
+    TavernContext context) : ControllerBase
 {
+    [HttpGet("{id:guid}/context")]
+    public async Task<TavernContextInspection> InspectContext(Guid id, [FromQuery] long expectedVersion,
+        [FromQuery] string? tokenizer = null, [FromQuery] int maximumTextTokens = 8192, CancellationToken token = default) =>
+        await context.InspectAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, tokenizer,
+            maximumTextTokens, token);
+
     [HttpGet]
     public async Task<TavernConversationPage> List([FromQuery] Guid? characterId,
         [FromQuery] int offset = 0, [FromQuery] int take = 30, CancellationToken token = default) =>

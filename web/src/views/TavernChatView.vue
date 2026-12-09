@@ -14,6 +14,7 @@ import type {
   TavernConversationDetail,
   TavernChatImportFormat,
   TavernChatImportOptions,
+  TavernContextInspection,
 } from '@/services/tavernConversations'
 
 const route = useRoute()
@@ -31,6 +32,22 @@ const conversations = ref<TavernConversation[]>([])
 const nextOffset = ref<number | null>(null)
 const detail = ref<TavernConversationDetail | null>(null)
 const archive = computed(() => detail.value?.conversation)
+const context = shallowRef<TavernContextInspection | null>(null)
+const contextOpen = ref(false)
+const contextTokenizer = ref('cl100k_base')
+const contextBudget = ref(8192)
+const contextPage = ref(1)
+const contextKindLabels: Record<string, string> = {
+  'character.name': '角色名称',
+  'character.description': '人物描述',
+  'character.personality': '性格',
+  'character.scenario': '场景',
+  'character.examples': '示例对话',
+  history: '聊天消息',
+}
+const contextItems = computed(
+  () => context.value?.items.slice((contextPage.value - 1) * 20, contextPage.value * 20) ?? [],
+)
 const access = ref<'loading' | 'allowed' | 'denied'>('loading')
 const busy = ref(false)
 const error = ref('')
@@ -71,6 +88,8 @@ function chatLink(id?: string) {
 }
 
 function clearPrivateState() {
+  context.value = null
+  contextOpen.value = false
   importFormat.value = 'jsonl'
   importHistory.value = 1
   roleName.value = ''
@@ -85,6 +104,7 @@ function clearPrivateState() {
 }
 
 function report(reason: unknown) {
+  if (reason instanceof ApiError && [404, 409].includes(reason.status)) context.value = null
   if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
     scope.abort()
     clearPrivateState()
@@ -100,13 +120,19 @@ function report(reason: unknown) {
     return
   }
   error.value =
-    reason instanceof ApiError && reason.status === 409
-      ? '聊天已在其他页面更新。请重新载入后再提交。'
-      : reason instanceof ApiError && reason.status === 404
-        ? '该聊天或角色已不可用。'
-        : reason instanceof ApiError && reason.status === 400
-          ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
-          : '操作未能确认，请重试。'
+    reason instanceof ApiError && reason.status === 429
+      ? reason.message
+      : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
+        ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
+        : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
+          ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
+          : reason instanceof ApiError && reason.status === 409
+            ? '聊天已在其他页面更新。请重新载入后再提交。'
+            : reason instanceof ApiError && reason.status === 404
+              ? '该聊天或角色已不可用。'
+              : reason instanceof ApiError && reason.status === 400
+                ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
+                : '操作未能确认，请重试。'
 }
 
 async function loadList(signal: AbortSignal, offset = 0) {
@@ -219,8 +245,30 @@ async function run(work: (signal: AbortSignal) => Promise<void>) {
 }
 
 async function refresh(signal: AbortSignal) {
+  context.value = null
   selected.value = []
   await Promise.all([loadChat(signal), loadList(signal)])
+}
+
+watch([contextTokenizer, contextBudget], () => {
+  context.value = null
+})
+
+function inspectContext() {
+  const chat = archive.value
+  if (!chat) return
+  contextOpen.value = true
+  return run(async (signal) => {
+    const inspected = await tavernConversations.context(
+      chat,
+      contextTokenizer.value,
+      contextBudget.value,
+      signal,
+    )
+    if (signal.aborted) return
+    context.value = inspected
+    contextPage.value = 1
+  })
 }
 
 function createArchive() {
@@ -572,11 +620,73 @@ async function removeMessages(ids: string[]) {
             <el-button :disabled="busy" @click="rename = archive.title">重命名</el-button>
             <el-button :disabled="busy" @click="downloadArchive('txt')">下载纯文本</el-button>
             <el-button :disabled="busy" @click="downloadArchive('jsonl')">下载 JSONL</el-button>
+            <el-button :disabled="busy" @click="inspectContext">检查基础上下文</el-button>
             <el-button :disabled="busy" @click="() => run(refresh)">重新载入</el-button>
             <el-button :disabled="busy" type="danger" text @click="deleteArchive"
               >删除聊天</el-button
             >
           </div>
+          <section v-if="contextOpen" class="tavern-chat__context" aria-label="基础上下文检查">
+            <div class="tavern-chat__actions">
+              <h3>基础上下文</h3>
+              <el-button :disabled="busy" text @click="contextOpen = false">收起上下文</el-button>
+            </div>
+            <p>检查当前角色资料和已纳入的聊天正文，此检查不会发送模型请求。</p>
+            <el-form :disabled="busy" label-position="top" @submit.prevent="inspectContext">
+              <el-form-item label="上下文分词器">
+                <el-select v-model="contextTokenizer" aria-label="上下文分词器">
+                  <el-option label="cl100k_base" value="cl100k_base" />
+                  <el-option label="o200k_base" value="o200k_base" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="本次文本 token 上限">
+                <!-- Keep the component's mount-only aria-disabled in sync with its native disabled state. -->
+                <el-input-number
+                  :key="busy ? 'context-busy' : 'context-ready'"
+                  v-model="contextBudget"
+                  aria-label="本次文本 token 上限"
+                  :min="1"
+                  :max="1000000"
+                  :precision="0"
+                  :value-on-clear="8192"
+                />
+              </el-form-item>
+              <el-button native-type="submit">重新检查上下文</el-button>
+            </el-form>
+            <template v-if="context">
+              <p role="status">
+                文本 token {{ context.textTokens }} / {{ context.maximumTextTokens }}，已排除
+                {{ context.excludedMessages }} 条消息。
+              </p>
+              <p>
+                使用 {{ context.tokenizer }}，聊天版本 {{ context.conversationVersion }}，角色版本
+                {{ context.characterVersion }}。计数不含模型协议开销及回复额度。
+              </p>
+              <el-alert
+                v-if="!context.fitsTextBudget"
+                title="文本 token 已超过本次检查上限。"
+                type="warning"
+                :closable="false"
+              />
+              <ol class="tavern-chat__context-items">
+                <li v-for="(item, index) in contextItems" :key="index">
+                  <strong
+                    >{{ contextKindLabels[item.kind] ?? item.kind }} · {{ item.role }} ·
+                    {{ item.textTokens }} token</strong
+                  >
+                  <pre>{{ item.content }}</pre>
+                </li>
+              </ol>
+              <el-pagination
+                v-if="context.items.length > 20"
+                v-model:current-page="contextPage"
+                :page-size="20"
+                :total="context.items.length"
+                layout="prev, pager, next"
+                aria-label="上下文内容分页"
+              />
+            </template>
+          </section>
           <p v-if="createdCheckpoint" role="status">
             检查点已保存。
             <router-link :to="chatLink(createdCheckpoint.id)">{{
@@ -817,6 +927,21 @@ async function removeMessages(ids: string[]) {
 }
 .tavern-chat__composer {
   margin-top: 0.75rem;
+}
+.tavern-chat__context {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+}
+.tavern-chat__context-items {
+  padding-left: 1.5rem;
+}
+.tavern-chat__context pre {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 860px) {

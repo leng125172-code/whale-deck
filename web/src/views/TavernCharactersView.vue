@@ -332,9 +332,11 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         error.value = 'PNG 或 APNG 图像无效，或其尺寸超过限制。'
       } else {
         error.value =
-          reason instanceof ApiError && reason.status === 409
-            ? '角色版本已变化或编号已登记，请重新读取角色后核对。'
-            : '无法完成请求，请稍后重试。'
+          reason instanceof ApiError && reason.status === 429
+            ? reason.message
+            : reason instanceof ApiError && reason.status === 409
+              ? '角色版本已变化或编号已登记，请重新读取角色后核对。'
+              : '无法完成请求，请稍后重试。'
       }
     }
   } finally {

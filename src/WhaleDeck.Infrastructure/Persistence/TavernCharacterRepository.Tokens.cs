@@ -1,15 +1,11 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.ML.Tokenizers;
 using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
 public sealed partial class TavernCharacterRepository
 {
-    private static readonly Lazy<Tokenizer> Cl100k = new(() => TiktokenTokenizer.CreateForEncoding("cl100k_base"));
-    private static readonly Lazy<Tokenizer> O200k = new(() => TiktokenTokenizer.CreateForEncoding("o200k_base"));
-
     private sealed record TokenSource(Guid Id, long Version, TavernCharacterDraft Draft);
 
     public async Task<TavernCharacterTokenStatistics> TokenStatisticsAsync(string owner, Guid id, TavernTokenizer tokenizer,
@@ -47,9 +43,8 @@ public sealed partial class TavernCharacterRepository
 
     private static TavernCharacterTokenStatistics Measure(TavernCharacterDraft draft, TavernTokenizer requested)
     {
-        var (name, tokenizer) = requested == TavernTokenizer.Cl100kBase
-            ? ("cl100k_base", Cl100k.Value) : ("o200k_base", O200k.Value);
-        int Count(string? text) => string.IsNullOrEmpty(text) ? 0 : tokenizer.CountTokens(text);
+        var name = requested == TavernTokenizer.Cl100kBase ? "cl100k_base" : "o200k_base";
+        int Count(string? text) => TavernTextTokenizer.Measure(text, requested);
         return new(name, Count(draft.Name) + Count(draft.Description) + Count(draft.Personality) + Count(draft.Scenario),
             Count(draft.Greeting), (draft.AlternateGreetings ?? []).Sum(Count), Count(draft.ExampleDialogue));
     }

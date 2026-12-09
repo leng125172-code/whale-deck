@@ -75,7 +75,7 @@
 | ST-CHAT-05 | 让模型代写用户发言（Impersonate）。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-06 | 编辑、复制、删除、移动消息。 | DEV-AI-002 / C-CHAT | 单角色聊天页已接通四种消息操作。原生 HTTP/PostgreSQL 验证复制插入原消息之后、移动后顺序持久化、旧版本拒绝和重试只写一次。安装态复验待完成。 |
 | ST-CHAT-07 | 批量删除消息。 | DEV-AI-002 / C-CHAT | 可选中最多 100 条消息确认删除。原生 HTTP/PostgreSQL 验证混入其他档案消息时整批拒绝、删除后的正文不可读及旧消息 ID 不可复用。安装态复验待完成。 |
-| ST-CHAT-08 | 消息排除出上下文及重新纳入。 | DEV-AI-002 / C-CHAT | 聊天页已接通排除及重新纳入，原生 HTTP/PostgreSQL 验证保存后的标记。实际生成管线使用该标记的验收待完成。 |
+| ST-CHAT-08 | 消息排除出上下文及重新纳入。 | DEV-AI-002 / C-CHAT | 聊天页已接通排除及重新纳入，原生 HTTP/PostgreSQL 验证保存后的标记。基础上下文准备从实际历史中排除对应正文，并保留空的已纳入消息；跨页、候选变化及权限拒绝已验证。实际生成管线及安装态复验待完成。 |
 | ST-CHAT-09 | 消息附件、图片及媒体显示【含随包扩展】。 | DEV-AI-002 + DEV-AI-004 / C-CHAT | 待实现；无验收 |
 | ST-CHAT-10 | Markdown、代码块与引用等消息格式。 | DEV-AI-002 / C-CHAT | 已保存的聊天正文复用角色备注的受限 Markdown 渲染。页面支持格式化文本、代码块和引用。生产构建 Chromium 验证格式化文本、代码块和外部图片请求为零。真实来宾浏览器复验待完成。 |
 | ST-CHAT-11 | 回复耗时、token 等消息信息显示。 | DEV-AI-002 / C-CHAT | 待实现；无验收 |
@@ -118,7 +118,7 @@
 | ST-WI-17 | 向量相似度激活【随包 Vector Storage + 外部 embedding】。 | DEV-AI-003 + DEV-AI-004 / C-WI | 待实现；无验收 |
 | ST-WI-18 | Automation ID 触发 Quick Reply 脚本【随包联动】。 | DEV-AI-003 + DEV-AI-004 / C-WI | 待实现；无验收 |
 | ST-PROMPT-01 | 主提示词、辅助提示词、历史后指令。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
-| ST-PROMPT-02 | 角色、Persona、世界书、示例对话、历史的组合。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
+| ST-PROMPT-02 | 角色、Persona、世界书、示例对话、历史的组合。 | DEV-AI-003 / C-PROMPT | C# 已实现当前角色设定、示例对话及已纳入历史的一致快照，支持版本及归属核验、有界读取和源指纹。原生 HTTP/PostgreSQL 验证跨页、排除、选中候选及角色版本变化。Persona、世界书、模块组合及最终生成请求待实现，安装态待验收。详见 [基础上下文记录](qa/CHAT_CONTEXT_INSPECTION.md)。 |
 | ST-PROMPT-03 | 提示词模块添加、编辑、启停和排序。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
 | ST-PROMPT-04 | 模块消息角色、插入深度与相同深度排序。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
 | ST-PROMPT-05 | 按普通生成、继续、代写、swipe、重生成等场景配置触发。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
@@ -148,7 +148,7 @@
 | ST-DEBUG-01 | 后端返回的推理内容或摘要显示、折叠和计时；不保证能取得隐藏推理。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-DEBUG-02 | 推理格式解析、手动添加、编辑与上下文处理设置。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-DEBUG-03 | Reasoning effort 等提供商特定选项。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
-| ST-DEBUG-04 | Prompt Itemization，检查最终提示词组成和 token。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
+| ST-DEBUG-04 | Prompt Itemization，检查最终提示词组成和 token。 | DEV-AI-003 / C-DEBUG | 已提供基础上下文检查，逐项显示角色设定、示例对话和已纳入历史的原文及真实文本 token，保留草稿。原生 HTTP/PostgreSQL 验证两种随包分词器及预算边界，生产构建 Chromium 验证查看、分词器切换和权限拒绝清理。完整模块及模型协议组成后的最终提示词检查待完成，安装态待验收。 |
 | ST-DEBUG-05 | Logprobs/候选 token 概率及受支持的局部续写操作。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-DEBUG-06 | 生成与扩展的调试工具、缓存和统计检查。 | DEV-AI-003 / C-DEBUG | 待实现；无验收 |
 | ST-API-01 | 本地模型服务器、云模型服务及聚合服务适配。 | DEV-AI-002 / C-API | 待实现；无验收 |

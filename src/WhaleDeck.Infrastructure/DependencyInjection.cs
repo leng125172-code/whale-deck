@@ -345,6 +345,8 @@ public static class DependencyInjection
         services.AddScoped<TavernCharacters>();
         services.AddScoped<ITavernConversationRepository, TavernConversationRepository>();
         services.AddScoped<TavernConversations>();
+        services.AddSingleton<ITavernTextTokenizer, TavernTextTokenizer>();
+        services.AddScoped<TavernContext>();
         services.AddSingleton<TavernCardImportPreviews>();
         services.AddScoped<OverviewService>();
         services.AddScoped<OperationService>();

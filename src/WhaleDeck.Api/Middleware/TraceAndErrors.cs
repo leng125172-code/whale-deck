@@ -119,6 +119,10 @@ public static class TraceAndErrors
             NotificationSnapshotUnavailableException => (StatusCodes.Status404NotFound, "NOTIFICATION_READ_SNAPSHOT_UNAVAILABLE", "The notification read snapshot is unavailable. Prepare a new snapshot."),
             KeyNotFoundException => (StatusCodes.Status404NotFound, "RESOURCE_NOT_FOUND", "The requested resource was not found."),
             DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "CONCURRENCY_CONFLICT", "The resource was changed by another request."),
+            ArgumentException { Message: "TAVERN_CONTEXT_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_CONTEXT_LIMIT", "The saved context exceeds the inspection limit."),
+            ArgumentException { Message: "TAVERN_CONTEXT_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_CONTEXT_INVALID", "Review the context inspection options."),
             ArgumentException => (StatusCodes.Status400BadRequest, "VALIDATION_FAILED", "The request is invalid."),
             InvalidOperationException => (StatusCodes.Status409Conflict, "OPERATION_CONFLICT", "The operation cannot be completed in the current state."),
             _ => (StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", "An internal error occurred.")

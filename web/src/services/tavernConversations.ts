@@ -39,6 +39,26 @@ export interface TavernConversationDetail {
   parentAvailable?: boolean
 }
 
+export interface TavernContextInspection {
+  conversationId: string
+  conversationVersion: number
+  characterId: string
+  characterVersion: number
+  tokenizer: string
+  maximumTextTokens: number
+  textTokens: number
+  fitsTextBudget: boolean
+  excludedMessages: number
+  snapshotHash: string
+  items: {
+    kind: string
+    role: string
+    content: string
+    textTokens: number
+    messageId: string | null
+  }[]
+}
+
 const endpoint = 'ai/conversations'
 
 function write(path: string, method: 'PUT' | 'POST', value: object, signal: AbortSignal) {
@@ -46,6 +66,25 @@ function write(path: string, method: 'PUT' | 'POST', value: object, signal: Abor
 }
 
 export const tavernConversations = {
+  context(
+    chat: TavernConversation,
+    tokenizer: string,
+    maximumTextTokens: number,
+    signal: AbortSignal,
+  ) {
+    return apiRequest<TavernContextInspection>(
+      endpoint +
+        '/' +
+        chat.id +
+        '/context?' +
+        new URLSearchParams({
+          expectedVersion: String(chat.version),
+          tokenizer,
+          maximumTextTokens: String(maximumTextTokens),
+        }),
+      { signal },
+    )
+  },
   exportJsonl(chat: TavernConversation, signal: AbortSignal) {
     return apiRequest<Blob>(
       endpoint +

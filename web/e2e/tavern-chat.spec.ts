@@ -168,6 +168,41 @@ async function fixture(page: Page, allowed: boolean) {
         headers: { 'Content-Disposition': 'attachment; filename="chat.txt"' },
       })
     }
+    if (section === 'context' && method === 'GET') {
+      const query = new URL(request.url()).searchParams
+      const items = [
+        {
+          kind: 'character.name',
+          role: 'system',
+          content: characterName,
+          textTokens: 1,
+          messageId: null,
+        },
+        ...row.messages
+          .filter((message) => !message.excluded)
+          .map((message) => ({
+            kind: 'history',
+            role: message.speaker === 'user' ? 'user' : 'assistant',
+            content: message.text,
+            textTokens: 1,
+            messageId: message.id,
+          })),
+      ]
+      const maximumTextTokens = Number(query.get('maximumTextTokens'))
+      return respond({
+        conversationId: id,
+        conversationVersion: row.conversation.version,
+        characterId,
+        characterVersion: 1,
+        tokenizer: query.get('tokenizer'),
+        maximumTextTokens,
+        textTokens: items.length,
+        fitsTextBudget: items.length <= maximumTextTokens,
+        excludedMessages: row.messages.filter((message) => message.excluded).length,
+        snapshotHash: 'a'.repeat(64),
+        items,
+      })
+    }
     if (method === 'GET')
       return respond({
         ...row,
@@ -454,6 +489,67 @@ test('switches saved candidates, preserves edits and manages an empty candidate 
   expect(saved.swipe_id).toBe(2)
   expect(saved.swipes).toEqual(['第一候选', '编辑后的第二候选', ''])
   expect(saved.extra.isSmallSys).toBe(true)
+})
+
+test('inspects saved context without drafts and clears private inspection after permission denial', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  let contextAttempts = 0
+  await page.route('**/api/v1/ai/conversations/*/context?**', async (route) => {
+    contextAttempts++
+    if (contextAttempts === 1)
+      return route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '2' },
+        json: { code: 'API_RATE_LIMITED' },
+      })
+    return route.fallback()
+  })
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('上下文检查')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const record = page.getByRole('region', { name: '聊天记录', exact: true })
+  for (const text of ['保留的已保存发言', '应排除的发言']) {
+    await record.getByLabel('发言', { exact: true }).fill(text)
+    await record.getByRole('button', { name: '保存发言', exact: true }).click()
+    await expect(record.getByText(text, { exact: true })).toBeVisible()
+  }
+  const excluded = record.getByRole('listitem').filter({ hasText: '应排除的发言' })
+  await excluded.getByRole('button', { name: '排除出上下文', exact: true }).click()
+  await expect(excluded.getByText('已排除出上下文', { exact: true })).toBeVisible()
+  await record.getByLabel('发言', { exact: true }).fill('尚未发送的草稿')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(page.getByText('请求过于频繁，请 2 秒后再试。', { exact: true })).toBeVisible()
+  expect(contextAttempts).toBe(1)
+  await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  const context = record.getByRole('region', { name: '基础上下文检查', exact: true })
+  await expect(context.getByText('保留的已保存发言', { exact: true })).toBeVisible()
+  await expect(context.getByText('应排除的发言', { exact: true })).toHaveCount(0)
+  await expect(context.getByText('尚未发送的草稿', { exact: true })).toHaveCount(0)
+  await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
+  await context.getByRole('spinbutton', { name: '本次文本 token 上限', exact: true }).fill('1')
+  await context.getByRole('spinbutton', { name: '本次文本 token 上限', exact: true }).blur()
+  await context.getByRole('button', { name: '重新检查上下文', exact: true }).click()
+  await expect(context.getByText('文本 token 已超过本次检查上限。', { exact: true })).toBeVisible()
+  const encoding = context.getByRole('combobox', { name: '上下文分词器', exact: true })
+  await encoding.focus()
+  await encoding.press('ArrowDown')
+  await page.getByRole('option', { name: 'o200k_base', exact: true }).click()
+  await context.getByRole('button', { name: '重新检查上下文', exact: true }).click()
+  await expect(context.getByText(/使用 o200k_base/)).toBeVisible()
+  await excluded.getByRole('button', { name: '纳入上下文', exact: true }).click()
+  await expect(context.getByText('保留的已保存发言', { exact: true })).toHaveCount(0)
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(context.getByText('应排除的发言', { exact: true })).toBeVisible()
+  await page.route('**/api/v1/ai/conversations/*/context?**', (route) =>
+    route.fulfill({ status: 403, json: {} }),
+  )
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+  await expect(context).toHaveCount(0)
+  await expect(page.getByLabel('发言', { exact: true })).toHaveCount(0)
 })
 
 test('checkpoints stay in the parent while branches open and retain a working parent link', async ({

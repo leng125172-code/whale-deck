@@ -25,6 +25,7 @@ public sealed record RemoveTavernMessages(long ExpectedVersion, Guid[]? Ids);
 
 public interface ITavernConversationRepository
 {
+    Task<TavernContextSource?> ReadContextAsync(string owner, Guid id, long version, CancellationToken token);
     Task<byte[]> ExportJsonlAsync(string owner, Guid id, long version, CancellationToken token);
     Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character, TavernChatArchive archive,
         DateTimeOffset now, CancellationToken token);
