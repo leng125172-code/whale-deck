@@ -13,6 +13,7 @@ import json
 import os
 import shlex
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -25,7 +26,46 @@ ORIGIN = (
 )
 
 
-def main() -> None:
+class SyncProgress:
+    """Keep bounded operation names and timings, never request or exception text."""
+
+    def __init__(self) -> None:
+        self.stage = "configuration"
+        self.elapsed_ms = 0
+        self.status = None
+
+    def request(self, stage, session, method, url, **kwargs):
+        self.stage = stage
+        self.status = None
+        started = time.monotonic()
+        try:
+            response = session.request(method, url, **kwargs)
+            self.status = response.status_code
+            response.raise_for_status()
+            return response
+        finally:
+            self.elapsed_ms = round((time.monotonic() - started) * 1000)
+
+    def failure(self, error: Exception) -> str:
+        if isinstance(error, requests.HTTPError):
+            kind = "http"
+        elif isinstance(error, requests.Timeout):
+            kind = "timeout"
+        elif isinstance(error, requests.ConnectionError):
+            kind = "connection"
+        elif isinstance(error, requests.RequestException):
+            kind = "request"
+        elif isinstance(error, (ValueError, KeyError, TypeError)):
+            kind = "invalid-data"
+        else:
+            kind = "operation"
+        status = f", HTTP={self.status}" if type(self.status) is int else ""
+        return ("Authentik presentation synchronization failed "
+                f"(stage={self.stage}, kind={kind}{status}, elapsedMs={self.elapsed_ms}); "
+                "check connectivity, API permissions and flow availability.")
+
+
+def main(progress: SyncProgress) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--env-file", type=Path)
     arguments = parser.parse_args()
@@ -48,8 +88,8 @@ def main() -> None:
     session.trust_env = False
     session.headers["Authorization"] = f"Bearer {token}"
     api = ORIGIN + "/api/v3/"
-    flow = session.get(api + "flows/instances/", params={"slug": "default-invalidation-flow"}, timeout=20)
-    flow.raise_for_status()
+    flow = progress.request("invalidation-flow", session, "GET", api + "flows/instances/",
+                            params={"slug": "default-invalidation-flow"}, timeout=20)
     flows = [item for item in flow.json()["results"] if item["slug"] == "default-invalidation-flow"]
     if len(flows) != 1:
         raise RuntimeError("The full-session invalidation flow is missing.")
@@ -65,27 +105,24 @@ def main() -> None:
         # Content-addressed files make repeated sync safe without overwriting
         # or deleting files that might be referenced by another application.
         filename = f"whaledeck-{slug}-{hashlib.sha256(icon).hexdigest()[:12]}.svg"
-        files = session.get(api + "admin/file/", params={"usage": "media", "search": filename}, timeout=20)
-        files.raise_for_status()
+        files = progress.request(f"{slug}-icon-list", session, "GET", api + "admin/file/",
+                                 params={"usage": "media", "search": filename}, timeout=20)
         if not any(item["name"] == filename for item in files.json()):
-            uploaded = session.post(api + "admin/file/", data={"usage": "media", "name": filename},
-                                    files={"file": (filename, icon, "image/svg+xml")}, timeout=30)
-            uploaded.raise_for_status()
+            progress.request(f"{slug}-icon-upload", session, "POST", api + "admin/file/",
+                             data={"usage": "media", "name": filename},
+                             files={"file": (filename, icon, "image/svg+xml")}, timeout=30)
         app_url = api + f"core/applications/whaledeck-{slug}/"
-        application = session.get(app_url, timeout=20)
-        application.raise_for_status()
+        application = progress.request(f"{slug}-application-read", session, "GET", app_url, timeout=20)
         app = application.json()
         provider_id = app["provider"]
         if not provider_id:
             raise RuntimeError("Whale Deck has no OIDC provider.")
-        changed = session.patch(api + f"providers/oauth2/{provider_id}/",
-                                json={"invalidation_flow": flows[0]["pk"]}, timeout=20)
-        changed.raise_for_status()
-        changed = session.patch(app_url, json={
+        progress.request(f"{slug}-provider-update", session, "PATCH", api + f"providers/oauth2/{provider_id}/",
+                         json={"invalidation_flow": flows[0]["pk"]}, timeout=20)
+        changed = progress.request(f"{slug}-application-update", session, "PATCH", app_url, json={
             "name": title, "meta_description": description, "meta_icon": filename,
             "meta_launch_url": f"http://{address}:8080/api/v1/auth/login?returnUrl=%2F",
         }, timeout=20)
-        changed.raise_for_status()
         updated = changed.json()
         icon_url = updated["meta_icon_url"]
         if not icon_url or updated["meta_launch_url"] != f"http://{address}:8080/api/v1/auth/login?returnUrl=%2F":
@@ -96,19 +133,18 @@ def main() -> None:
         local_media = urlunsplit(("http", urlsplit(ORIGIN).netloc, media.path, media.query, ""))
         with requests.Session() as anonymous:
             anonymous.trust_env = False
-            verified = anonymous.get(local_media, timeout=30, allow_redirects=False)
-            verified.raise_for_status()
+            verified = progress.request(f"{slug}-icon-verify", anonymous, "GET", local_media,
+                                        timeout=30, allow_redirects=False)
             if verified.status_code != 200 or hashlib.sha256(verified.content).digest() != hashlib.sha256(icon).digest():
                 raise RuntimeError("Uploaded application icon differs from source.")
         print(f"Configured whaledeck-{slug}: {address}, uploaded icon verified, full logout enabled.")
 
 
 if __name__ == "__main__":
+    progress = SyncProgress()
     try:
-        main()
-    except requests.HTTPError as error:
-        raise SystemExit(f"Authentik presentation synchronization failed with HTTP {error.response.status_code}.") from None
-    except Exception:
+        main(progress)
+    except Exception as error:
         # Requests exceptions can include remote response content; keep errors
         # intentionally bounded and free of credentials.
-        raise SystemExit("Authentik presentation synchronization failed; check connectivity, API permissions and flow availability.")
+        raise SystemExit(progress.failure(error)) from None
