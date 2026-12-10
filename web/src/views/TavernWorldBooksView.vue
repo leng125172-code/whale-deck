@@ -405,7 +405,9 @@ onBeforeUnmount(() => {
           >
           <ul>
             <li v-for="book in page.items" :key="book.id">
-              <el-button :disabled="busy" @click="load(book.id)">{{ book.name }}</el-button>
+              <el-button class="worldbook-name" :disabled="busy" @click="load(book.id)">{{
+                book.name
+              }}</el-button>
               <span>{{ book.entries }} 条</span>
             </li>
           </ul>
@@ -642,6 +644,17 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+.worldbook-name {
+  max-width: 100%;
+  min-height: var(--el-component-size);
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.worldbook-name :deep(span) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .worldbook-entry {
   margin-block: 1rem;

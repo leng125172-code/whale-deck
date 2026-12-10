@@ -99,7 +99,7 @@
 | ST-GROUP-08 | 群组场景覆盖。 | DEV-AI-002 / C-GROUP | 待实现；无验收 |
 | ST-GROUP-09 | 轮换注入当前发言者卡片，或拼接成员卡片。 | DEV-AI-002 / C-GROUP | 待实现；无验收 |
 | ST-GROUP-10 | 拼接时配置静音成员参与、前后缀；共享群聊历史。 | DEV-AI-002 / C-GROUP | 待实现；无验收 |
-| ST-WI-01 | 世界书与条目创建、编辑、排序、导入、导出。 | DEV-AI-003 / C-WI | C#/Vue已接私有世界书及条目创建、编辑、复制/排序、标准entries对象JSON导入导出、未知字段保留；版本/预算/墓碑、明确替换及草稿恢复。真实PostgreSQL/Kestrel Tavern103项、生产构建世界书/布局28场景及最终世界书5场景通过；准确CI/包/实装、其他导入格式和完整矩阵继续，未签收。[记录](qa/TAVERN_WORLDBOOK_MANAGEMENT.md) |
+| ST-WI-01 | 世界书与条目创建、编辑、排序、导入、导出。 | DEV-AI-003 / C-WI | C#/Vue已接私有世界书及条目创建、编辑、复制/排序、标准entries对象JSON导入导出、未知字段保留；版本/预算/墓碑、明确替换及草稿恢复。真实PostgreSQL/Kestrel Tavern103项、生产构建世界书/布局28场景及最终世界书5场景通过；准确CI/包/实装、其他导入格式和完整矩阵继续，未签收。[记录](qa/TAVERN_WORLDBOOK_MANAGEMENT.md)  追加长书名最大120字符的320/390/1440修复及条目共享双标签页版本冲突、旧值保留和清理，五专项及完整关联51/51通过5.9分钟；本批准确实装仍待。[共享QA](qa/TAVERN_WORLD_ENTRY_INSTALLED_QA.md) |
 | ST-WI-02 | 全局、角色、Persona、单次聊天四类绑定范围。 | DEV-AI-003 / C-WI | C#/Vue已接全局、角色、Persona和聊天私有连接、双版本、主书独立选择、删除清理、Persona重建不恢复旧引用及分支/检查点/JSONL保留。四类来源及主书已进入同一RepeatableRead上下文快照，去重、摘要和16MiB组合预算已接；111真实原生及3生产浏览器专项通过。扫描/激活、准确CI/包/实装及完整矩阵继续，未签收。[绑定](qa/TAVERN_WORLDBOOK_BINDINGS.md)、[来源快照](qa/TAVERN_WORLDBOOK_CONTEXT.md) |
 | ST-WI-03 | 条目内容、标题/备注、启用开关。 | DEV-AI-003 / C-WI | C#/Vue已保存条目内容、标题、启用开关，真实数据库与生产构建浏览器验证持久化、编辑/导出和冲突草稿。扫描应用与准确安装态继续，未签收。[记录](qa/TAVERN_WORLDBOOK_MANAGEMENT.md) |
 | ST-WI-04 | 多个关键词、正则表达式关键词。 | DEV-AI-003 / C-WI | C#初始多关键词/ECMAScript正则检查已接同一私有快照及Vue单独检查；39关键词+10缓冲固定上游黄金结果、135原生及73生产浏览器通过。宏展开、完整激活/注入和准确CI/包/实装继续，未签收。[记录](qa/TAVERN_WORLD_KEYWORD_SCAN.md) |

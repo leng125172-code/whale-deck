@@ -345,12 +345,19 @@ const emptyEntry = (uid: number, content = ''): TavernWorldEntry => ({
   depth: 4,
   role: 0,
 })
-async function fixture(page: Page, allowed = true) {
-  await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
+async function fixture(
+  page: Page,
+  allowed = true,
+  routing: Pick<Page, 'route' | 'addInitScript'> = page,
+) {
+  await routing.addInitScript(() => {
+    if (location.protocol === 'http:' || location.protocol === 'https:')
+      sessionStorage.setItem('whaledeck-preview-authenticated', 'true')
+  })
   const books = new Map<string, TavernWorldBook>()
   const writes: { method: string; id: string; body?: unknown }[] = []
   let reads = 0
-  await page.route('**/api/v1/**', async (route) => {
+  await routing.route('**/api/v1/**', async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname.replace('/api/v1/', ''),
@@ -443,7 +450,16 @@ async function fixture(page: Page, allowed = true) {
               comment?: string
               content?: string
               displayIndex?: number
-              probability?: number
+              keysecondary?: string[]
+              disable?: boolean
+              constant?: boolean
+              selective?: boolean
+              selectiveLogic?: number
+              order?: number
+              position?: number
+              depth?: number
+              role?: number
+              [key: string]: unknown
             }
           >
           [key: string]: unknown
@@ -457,7 +473,36 @@ async function fixture(page: Page, allowed = true) {
               ...emptyEntry(entry.uid, entry.content),
               title: entry.comment ?? '',
               keys: entry.key ?? [],
-              source: { probability: entry.probability },
+              secondaryKeys: entry.keysecondary ?? [],
+              enabled: entry.disable !== true,
+              constant: entry.constant ?? false,
+              selective: entry.selective ?? true,
+              selectiveLogic: entry.selectiveLogic ?? 0,
+              order: entry.order ?? 100,
+              position: entry.position ?? 0,
+              depth: entry.depth ?? 4,
+              role: entry.role ?? 0,
+              source: Object.fromEntries(
+                Object.entries(entry).filter(
+                  ([key]) =>
+                    ![
+                      'uid',
+                      'key',
+                      'keysecondary',
+                      'comment',
+                      'content',
+                      'disable',
+                      'constant',
+                      'selective',
+                      'selectiveLogic',
+                      'order',
+                      'position',
+                      'depth',
+                      'role',
+                      'displayIndex',
+                    ].includes(key),
+                ),
+              ),
             })),
           source: Object.fromEntries(
             Object.entries(source).filter(
@@ -1406,3 +1451,92 @@ test('invalid imported activation fields require explicit repairs and retain opa
     outletName: 'slot',
   })
 })
+
+for (const width of [1440, 390]) {
+  test(`installed entry options helper preserves legacy metadata and verifies a real competing tab at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(180_000)
+    await page.setViewportSize({ width, height: 900 })
+    const control = await fixture(page, true, page.context())
+    const originalId = 'dcf0f46e-9fc2-4dd5-98ea-d5cf64bf4df2'
+    control.books.set(originalId, {
+      id: originalId,
+      version: 7,
+      updatedAtUtc: new Date().toISOString(),
+      draft: {
+        name: '原本的私有书',
+        description: '必须保留',
+        entries: [emptyEntry(0, '原本正文')],
+      },
+    })
+    const original = structuredClone(control.books.get(originalId))
+    const errors: string[] = []
+    page
+      .context()
+      .on('page', (target) => target.on('pageerror', (error) => errors.push(error.message)))
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto('/ai/worldbooks')
+    const lab = testInfo.outputPath('installed-helper')
+    await mkdir(lab, { recursive: true })
+    const { verifyInstalledWorldEntryOptions } =
+      await import('../../deploy/validation/installed_tavern_world_entry_options.mjs')
+    const read = (target: Page, path: string) =>
+      target.evaluate(async (path) => {
+        const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' })
+        return { status: response.status, data: await response.json() }
+      }, path)
+    const proof = await verifyInstalledWorldEntryOptions({ page, read, expect, lab })
+    expect(proof.competingTabVersionConflictVerified).toBe(true)
+    expect(proof.legacyMetadataPreserved).toBe(true)
+    expect(proof.temporaryBookDeleted).toBe(true)
+    expect(proof.runtimeTimedStateVerified).toBe(false)
+    expect(proof.finalModelPromptVerified).toBe(false)
+    expect(control.books.size).toBe(1)
+    expect(control.books.get(originalId)).toEqual(original)
+    expect(errors).toEqual([])
+    expect(page.context().pages()).toHaveLength(1)
+  })
+}
+
+for (const width of [320, 390, 1440]) {
+  test(`maximum length world book names wrap inside their list and remain selectable at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const control = await fixture(page)
+    const names = [
+      'a'.repeat(120),
+      '最长世界书'.repeat(24),
+      '有效书名 ' + 'e094f58e584347f78e596e964dc604f2'.repeat(4).slice(0, 115),
+    ]
+    for (const [index, name] of names.entries()) {
+      const id = `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`
+      control.books.set(id, {
+        id,
+        version: 1,
+        updatedAtUtc: new Date().toISOString(),
+        draft: { name, description: '', entries: [] },
+      })
+    }
+    await page.goto('/ai/worldbooks')
+    for (const name of names) {
+      const button = page.getByRole('button', { name, exact: true })
+      await expect(button).toBeVisible()
+      const box = await button.boundingBox()
+      const panel = await page
+        .getByRole('region', { name: '世界书列表', exact: true })
+        .boundingBox()
+      expect(box).not.toBeNull()
+      expect(panel).not.toBeNull()
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(panel!.x + panel!.width)
+      await button.click()
+      await expect(page.getByLabel('世界书名称', { exact: true })).toHaveValue(name)
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width)
+    }
+    expect(control.writes).toEqual([])
+  })
+}
