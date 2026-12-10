@@ -4,12 +4,13 @@ namespace WhaleDeck.Application.Services;
 
 // Deterministic identity/card and persisted-history macros. Unknown/dynamic macros remain intact.
 // The ordered passes follow the pinned default (non-experimental) upstream environment.
-public sealed class TavernIdentityMacros
+public sealed partial class TavernIdentityMacros
 {
-    public const string Profile = "identity-history-v1";
+    public const string Profile = "identity-history-text-v1";
     private const int MaximumReplacements = 4096;
     private const long MaximumWorkBytes = 128 * 1024 * 1024;
     private static readonly string[] LegacyIdentityNames = ["<USER>", "<BOT>", "<CHAR>"];
+    private readonly (string Key, string Value)[] legacy;
     private readonly (string Key, string Value)[] fields;
     private readonly (string Key, string Value)[] history;
     private readonly CancellationToken token;
@@ -31,8 +32,8 @@ public sealed class TavernIdentityMacros
             return text;
         }
         var prompts = source.Prompts ?? TavernPrompts.Empty;
+        legacy = [("<USER>", user), ("<BOT>", role.Name), ("<CHAR>", role.Name)];
         fields = [
-            ("<USER>", user), ("<BOT>", role.Name), ("<CHAR>", role.Name),
             ("{{charPrompt}}", prompts.Draft.PreferCharacterMain ? Field(role.SystemPrompt) : ""),
             ("{{charInstruction}}", prompts.Draft.PreferCharacterPostHistory ? Field(role.PostHistoryInstructions) : ""),
             ("{{charJailbreak}}", prompts.Draft.PreferCharacterPostHistory ? Field(role.PostHistoryInstructions) : ""),
@@ -52,10 +53,16 @@ public sealed class TavernIdentityMacros
         check?.Invoke();
         if (Encoding.UTF8.GetByteCount(text) > maximumBytes) throw Limit();
         if (!text.Contains("{{", StringComparison.Ordinal) && !text.Contains('<', StringComparison.Ordinal)) return text;
+        foreach (var (key, value) in legacy) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
+        text = Replace(text, "{{newline}}", transform?.Invoke("\n") ?? "\n", check, maximumBytes);
+        text = ReplaceText(text, TrimMatches(text), check, maximumBytes, transform);
+        text = Replace(text, "{{noop}}", transform?.Invoke("") ?? "", check, maximumBytes);
         foreach (var (key, value) in fields) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
         // Upstream history macros run after the environment. Text inserted here
         // must not run the identity pass again or become a recursive program.
         foreach (var (key, value) in history) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
+        text = ReplaceText(text, ReverseMatches(text, check), check, maximumBytes, transform);
+        text = ReplaceText(text, CommentMatches(text), check, maximumBytes, transform);
         return text;
     }
 

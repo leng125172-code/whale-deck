@@ -24,8 +24,9 @@ Modified/adapted for Whale Deck on 2026-12-10:
   regex_scripts preservation and stable legacy identities; C# repositories keep
   card import, copy, scope transfer and export consistent without granting execution.
 
-- src/WhaleDeck.Application/Services/TavernHistoryMacros.cs and TavernIdentityMacros.cs:
-  C# persisted-message and swipe macros, ordered after identity substitution, with
+- src/WhaleDeck.Application/Services/TavernHistoryMacros.cs, TavernIdentityMacros.cs
+  and TavernIdentityMacros.Text.cs: C# persisted-message/swipe and ordered newline,
+  trim, noop, Unicode code-point reversal and comment macros, with
   snapshot, byte/work and cancellation limits. Fixed upstream functions are only
   executed by the independent offline QA oracle, not shipped as a Node backend.
 

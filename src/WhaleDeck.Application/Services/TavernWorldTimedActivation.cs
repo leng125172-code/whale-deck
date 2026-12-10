@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using WhaleDeck.Application.Models;
 
@@ -42,6 +43,9 @@ public sealed class TavernWorldTimedActivation(TavernCharacters access, ITavernC
         if (bytes.Length > TavernContext.MaximumBytes + TavernWorldTimedEffects.MaximumStateBytes)
             throw new InvalidOperationException("TAVERN_WORLD_TIMED_LIMIT");
         token.ThrowIfCancellationRequested();
-        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes("WhaleDeck.WorldTimedContext.v2\n" + TavernIdentityMacros.Profile + "\n"));
+        hash.AppendData(bytes);
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 }

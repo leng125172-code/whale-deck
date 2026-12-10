@@ -253,6 +253,13 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyIdentityMacros(owner, other, anonymous, denied);
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyHistoryMacros(owner, secondOwnerSession, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        using (var textOwner = await TavernClient(origin, "tavern-http-text-macros", tickets, format))
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            textOwner.DefaultRequestHeaders.Add("Origin", origin.GetLeftPart(UriPartial.Authority));
+            textOwner.DefaultRequestHeaders.Add(CsrfHeader, (await textOwner.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Token);
+            await VerifyTextMacros(textOwner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+        }
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

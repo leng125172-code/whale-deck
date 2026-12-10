@@ -91,7 +91,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v8", TavernIdentityMacros.Profile, id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            "WhaleDeck.Context.v9", TavernIdentityMacros.Profile, id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
             source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
             prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode,
             personas.Version.ToString(CultureInfo.InvariantCulture), persona?.Id.ToString("D") ?? ""

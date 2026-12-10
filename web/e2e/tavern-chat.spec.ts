@@ -505,7 +505,7 @@ async function fixture(page: Page, allowed: boolean, rows = new Map<string, Fixt
         excludedMessages: row.messages.filter((message) => message.excluded).length,
         snapshotHash: 'a'.repeat(64),
         generationMode: query.get('generationMode') ?? 'normal',
-        macroProfile: 'identity-history-v1',
+        macroProfile: 'identity-history-text-v1',
         unresolvedMacroItems: 1,
         worldBooksApplied: false,
         worldBooks: [
@@ -868,9 +868,12 @@ test('inspects saved context without drafts and clears private inspection after 
   await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
   await expect(
-    page.getByText('字段或历史宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。', {
-      exact: true,
-    }),
+    page.getByText(
+      '字段、历史或文本宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。',
+      {
+        exact: true,
+      },
+    ),
   ).toBeVisible()
   await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
@@ -882,6 +885,8 @@ test('inspects saved context without drafts and clears private inspection after 
   await expect(
     context.getByText('1 个配置项目仍含未处理的宏，当前结果不是完整模型提示词。', { exact: true }),
   ).toBeVisible()
+  await expect(context.getByText('{{reverse:文本}}', { exact: true })).toBeVisible()
+  await expect(context.getByText('{{//注释}}', { exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('identity-macros-390.png'), fullPage: true })

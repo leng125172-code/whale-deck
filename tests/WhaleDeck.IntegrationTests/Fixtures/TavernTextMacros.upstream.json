@@ -1,0 +1,431 @@
+{
+  "source": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "macrosSha256": "1926c394e22a35827f594a4c4bfb044ed4c80dcc911680875991a880f8e53f11",
+  "utilsSha256": "2a2cfe240d5a84ce2e09ba053db6c0c71473b6406173f614f3521d89f50ada61",
+  "cases": [
+    {
+      "name": "newline",
+      "text": "a{{newline}}b",
+      "expected": "a\nb"
+    },
+    {
+      "name": "newline-case",
+      "text": "a{{NEWLINE}}b",
+      "expected": "a\nb"
+    },
+    {
+      "name": "trim-lf",
+      "text": "a\n\n{{trim}}\n\nb",
+      "expected": "ab"
+    },
+    {
+      "name": "trim-crlf",
+      "text": "a\r\n\r\n{{trim}}\r\n\r\nb",
+      "expected": "ab"
+    },
+    {
+      "name": "trim-lone-cr",
+      "text": "a\r{{trim}}\rb",
+      "expected": "a\r\rb"
+    },
+    {
+      "name": "trim-spaces",
+      "text": "a \n{{trim}}\n b",
+      "expected": "a  b"
+    },
+    {
+      "name": "trim-tabs",
+      "text": "a\t{{trim}}\tb",
+      "expected": "a\t\tb"
+    },
+    {
+      "name": "trim-unicode",
+      "text": "a {{trim}} b",
+      "expected": "a  b"
+    },
+    {
+      "name": "trim-start",
+      "text": "{{trim}}\n\na",
+      "expected": "a"
+    },
+    {
+      "name": "trim-end",
+      "text": "a\n\n{{trim}}",
+      "expected": "a"
+    },
+    {
+      "name": "trim-neighbors",
+      "text": "\n{{trim}}\n{{trim}}\n",
+      "expected": ""
+    },
+    {
+      "name": "noop",
+      "text": "a{{noop}}b{{NOOP}}c",
+      "expected": "abc"
+    },
+    {
+      "name": "pre-pass-order",
+      "text": "a{{newline}}{{trim}}{{newline}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "comments-empty",
+      "text": "a{{//}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "comments-multiline",
+      "text": "a{{//x\r\ny z}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "comment-unknown",
+      "text": "a{{//{{unknown}}tail}}b",
+      "expected": "atail}}b"
+    },
+    {
+      "name": "comment-identity-order",
+      "text": "a{{//{{char}}}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "comment-unclosed",
+      "text": "a{{//unfinished",
+      "expected": "a{{//unfinished"
+    },
+    {
+      "name": "comments-adjacent",
+      "text": "a{{//x}}{{//y}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "comment-backslash",
+      "text": "a\\{{//x}}b",
+      "expected": "a\\b"
+    },
+    {
+      "name": "pre-inside-comment",
+      "text": "a{{//{{newline}}{{trim}}{{noop}}}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "reverse-ascii",
+      "text": "a{{reverse:abc}}b",
+      "expected": "acbab"
+    },
+    {
+      "name": "reverse-case",
+      "text": "{{ReVeRsE:AbC}}",
+      "expected": "CbA"
+    },
+    {
+      "name": "reverse-double-colon",
+      "text": "{{reverse::abc}}",
+      "expected": "cba:"
+    },
+    {
+      "name": "reverse-empty",
+      "text": "{{reverse:}}",
+      "expected": "{{reverse:}}"
+    },
+    {
+      "name": "reverse-three-braces",
+      "text": "{{reverse:}}}",
+      "expected": "}"
+    },
+    {
+      "name": "reverse-nested",
+      "text": "{{reverse:ab{{reverse:cd}}ef}}",
+      "expected": "dc:esrever{{baef}}"
+    },
+    {
+      "name": "reverse-empty-prefix",
+      "text": "{{reverse:}}{{reverse:xy}}",
+      "expected": "yx:esrever{{}}"
+    },
+    {
+      "name": "reverse-emoji",
+      "text": "{{reverse:a😀b🧑‍🔬}}",
+      "expected": "🔬‍🧑b😀a"
+    },
+    {
+      "name": "reverse-combining",
+      "text": "{{reverse:é}}",
+      "expected": "́e"
+    },
+    {
+      "name": "reverse-japanese",
+      "text": "{{reverse:甲乙あ}}",
+      "expected": "あ乙甲"
+    },
+    {
+      "name": "reverse-identity",
+      "text": "{{reverse:{{char}}}}",
+      "expected": "色角"
+    },
+    {
+      "name": "reverse-newline-macro",
+      "text": "{{reverse:a{{newline}}b}}",
+      "expected": "{{reverse:a\nb}}"
+    },
+    {
+      "name": "reverse-comment",
+      "text": "{{reverse:{{//x}}}}",
+      "expected": "x//{{}}"
+    },
+    {
+      "name": "comment-reverse",
+      "text": "{{//{{reverse:abc}}}}",
+      "expected": ""
+    },
+    {
+      "name": "multiple-pass-newline",
+      "text": "{{description}}",
+      "description": "a{{newline}}{{trim}}{{noop}}{{reverse:xy}}{{//remove}}b",
+      "expected": "a{{newline}}{{trim}}{{noop}}yxb"
+    },
+    {
+      "name": "unknown",
+      "text": "{{unknown}} {{space}} {{newline::3}} {{getvar::x}}",
+      "expected": "{{unknown}} {{space}} {{newline::3}} {{getvar::x}}"
+    },
+    {
+      "name": "literal-slashes",
+      "text": "\\{{newline}}|\\{{noop}}|\\{{reverse:ab}}",
+      "expected": "\\\n|\\|\\ba"
+    },
+    {
+      "name": "history-before-post",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "a{{noop}}/{{char}}/{{reverse:xy}}/{{//remove}}b"
+        }
+      ],
+      "expected": "a{{noop}}/{{char}}/yx/b"
+    },
+    {
+      "name": "identity-newline",
+      "text": "{{char}}|<BOT>",
+      "char": "a{{newline}}b",
+      "expected": "a{{newline}}b|a\nb"
+    },
+    {
+      "name": "all",
+      "text": "{{newline}}{{trim}}A{{noop}}/{{reverse:abc}}/{{//ignored}}/{{user}}/{{lastMessage}}",
+      "expected": "A/cba//旅人/"
+    },
+    {
+      "name": "reverse-line-lf",
+      "text": "{{reverse:a\nb}}|{{reverse:xy}}",
+      "expected": "{{reverse:a\nb}}|yx"
+    },
+    {
+      "name": "reverse-line-cr",
+      "text": "{{reverse:a\rb}}|{{reverse:xy}}",
+      "expected": "{{reverse:a\rb}}|yx"
+    },
+    {
+      "name": "reverse-line-line-separator",
+      "text": "{{reverse:a b}}|{{reverse:xy}}",
+      "expected": "{{reverse:a b}}|yx"
+    },
+    {
+      "name": "reverse-line-paragraph-separator",
+      "text": "{{reverse:a b}}|{{reverse:xy}}",
+      "expected": "{{reverse:a b}}|yx"
+    },
+    {
+      "name": "history-45",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "x"
+        }
+      ],
+      "expected": "x"
+    },
+    {
+      "name": "history-46",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "😀"
+        }
+      ],
+      "expected": "😀"
+    },
+    {
+      "name": "history-47",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "a+b"
+        }
+      ],
+      "expected": "a+b"
+    },
+    {
+      "name": "history-48",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "abc{{noop}}"
+        }
+      ],
+      "expected": "abc{{noop}}"
+    },
+    {
+      "name": "history-49",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "{{unknown}}"
+        }
+      ],
+      "expected": "{{unknown}}"
+    },
+    {
+      "name": "history-50",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "a{{reverse:bc}}"
+        }
+      ],
+      "expected": "acb"
+    },
+    {
+      "name": "history-51",
+      "text": "{{lastMessage}}",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "before{{//inside}}after"
+        }
+      ],
+      "expected": "beforeafter"
+    },
+    {
+      "name": "trim-combination-52",
+      "text": "a{{TrIm}}{{trim}}b",
+      "expected": "ab"
+    },
+    {
+      "name": "trim-combination-53",
+      "text": "a\n{{TrIm}}\n{{trim}}\nb",
+      "expected": "ab"
+    },
+    {
+      "name": "trim-combination-54",
+      "text": "a\r\n{{TrIm}}\r\n{{trim}}\r\nb",
+      "expected": "ab"
+    },
+    {
+      "name": "trim-combination-55",
+      "text": "a\r{{TrIm}}\r{{trim}}\rb",
+      "expected": "a\r\r\rb"
+    },
+    {
+      "name": "trim-combination-56",
+      "text": "a {{TrIm}} {{trim}} b",
+      "expected": "a   b"
+    },
+    {
+      "name": "trim-combination-57",
+      "text": "a\t{{TrIm}}\t{{trim}}\tb",
+      "expected": "a\t\t\tb"
+    },
+    {
+      "name": "trim-combination-58",
+      "text": "a {{TrIm}} {{trim}} b",
+      "expected": "a   b"
+    },
+    {
+      "name": "escaped-59",
+      "text": "{{reverse:a+b}}",
+      "escape": true,
+      "expected": "b\\+a"
+    },
+    {
+      "name": "escaped-60",
+      "text": "{{reverse:a.b}}",
+      "escape": true,
+      "expected": "b\\.a"
+    },
+    {
+      "name": "escaped-61",
+      "text": "{{reverse:a$b}}",
+      "escape": true,
+      "expected": "b\\$a"
+    },
+    {
+      "name": "escaped-62",
+      "text": "{{reverse:a[b]}}",
+      "escape": true,
+      "expected": "\\]b\\[a"
+    },
+    {
+      "name": "escaped-63",
+      "text": "{{reverse:a\\b}}",
+      "escape": true,
+      "expected": "b\\\\a"
+    },
+    {
+      "name": "escaped-64",
+      "text": "{{reverse:😀a+b}}",
+      "escape": true,
+      "expected": "b\\+a😀"
+    },
+    {
+      "name": "escaped-65",
+      "text": "{{reverse:a\n{{trim}}\nb}}",
+      "escape": true,
+      "expected": "ba"
+    },
+    {
+      "name": "escaped-line",
+      "text": "{{newline}}",
+      "escape": true,
+      "expected": "\\n"
+    },
+    {
+      "name": "escaped-description",
+      "text": "{{description}}",
+      "description": "x{{reverse:a+b}}",
+      "escape": true,
+      "expected": "x\\{\\{reverse:a\\+b\\}\\}"
+    },
+    {
+      "name": "reverse-unclosed-prefixes",
+      "text": "{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x",
+      "expected": "{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x{{reverse:x"
+    },
+    {
+      "name": "escaped-newline-before-reverse",
+      "text": "{{reverse:a{{newline}}b}}",
+      "escape": true,
+      "expected": "bn\\\\a"
+    },
+    {
+      "name": "escaped-newline-before-trim",
+      "text": "a{{newline}}{{trim}}{{newline}}b",
+      "escape": true,
+      "expected": "a\\n\\nb"
+    },
+    {
+      "name": "escaped-comment-controls",
+      "text": "a{{//x\n}}b{{newline}}",
+      "escape": true,
+      "expected": "ab\\n"
+    }
+  ],
+  "engineSha256": "091bb3402a12552cf1754d6e4d2b44df38d3553aa374539896c716e78905d350"
+}

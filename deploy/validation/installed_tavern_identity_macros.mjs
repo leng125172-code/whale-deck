@@ -154,6 +154,11 @@ export async function verifyInstalledIdentityMacros({
     "<USER>",
     "<BOT>",
     "<CHAR>",
+    "{{newline}}",
+    "a\n{{trim}}\nb",
+    "{{noop}}",
+    "{{reverse:ab😀}}",
+    "x{{//ignored\r\nline}}y",
     "{{getvar::installed-identity}}",
     "{{lastMessage}}",
     "{{lastMessageId}}",
@@ -182,6 +187,11 @@ export async function verifyInstalledIdentityMacros({
     user,
     roleName,
     roleName,
+    "\n",
+    "ab",
+    "",
+    "😀ba",
+    "xy",
     "{{getvar::installed-identity}}",
     "{{char}}",
     "0",
@@ -214,7 +224,7 @@ export async function verifyInstalledIdentityMacros({
     inspected = await read(page, url.pathname + url.search);
   assert.equal(inspected.status, 200);
   const context = inspected.data;
-  assert.equal(context.macroProfile, "identity-history-v1");
+  assert.equal(context.macroProfile, "identity-history-text-v1");
   assert.equal(context.unresolvedMacroItems, 1);
   assert.equal(context.personaId, ownPersona.id);
   assert.equal(
@@ -349,6 +359,7 @@ export async function verifyInstalledIdentityMacros({
     identityFieldAliases: 14,
     legacyIdentityTokens: 3,
     persistedHistoryMacros: 7,
+    textSyntaxMacros: 5,
     rawConfigurationPreserved: true,
     savedHistoryLiteral: true,
     unresolvedMacrosReported: true,
@@ -498,11 +509,9 @@ export async function restoreInstalledIdentityPersona({
     ).name;
     await selectIdentityPersona(page, panel, name);
   } else {
-    const select = panel
-      .locator(".el-select")
-      .filter({
-        has: page.getByRole("combobox", { name: "当前 Persona", exact: true }),
-      });
+    const select = panel.locator(".el-select").filter({
+      has: page.getByRole("combobox", { name: "当前 Persona", exact: true }),
+    });
     await select.hover();
     const clear = select.locator(".el-select__clear");
     if (await clear.isVisible()) await clear.click();

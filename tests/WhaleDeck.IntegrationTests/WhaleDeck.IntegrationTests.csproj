@@ -11,6 +11,7 @@
     <EmbeddedResource Include="Fixtures/TavernIdentityMacros.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernRegex.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernHistoryMacros.upstream.json" />
+    <EmbeddedResource Include="Fixtures/TavernTextMacros.upstream.json" />
   </ItemGroup>
 
   <PropertyGroup>
