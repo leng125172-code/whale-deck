@@ -85,7 +85,7 @@ def save(state):
     STATE.chmod(0o600)
 
 
-def http(path, payload=None):
+def request(path, payload=None):
     headers = {'Content-Type': 'application/json', 'Origin': f'http://127.0.0.1:{PORT}'}
     with closing(http.client.HTTPConnection('127.0.0.1', PORT, timeout=15)) as connection:
         connection.request('POST' if payload is not None else 'GET', path,
@@ -95,7 +95,7 @@ def http(path, payload=None):
 
 
 def get(path):
-    status, raw = http(path)
+    status, raw = request(path)
     if status != 200:
         raise RuntimeError('The isolated purchase read failed')
     return json.loads(raw)
@@ -185,7 +185,7 @@ def write():
     title = 'WhaleDeck采购托管QA-' + state['nonce']
     state['writeAttempted'] = True
     save(state)
-    status, raw = http('/api/lists', {'versionId': version, 'meta': {'title': title},
+    status, raw = request('/api/lists', {'versionId': version, 'meta': {'title': title},
                                     'selections': {'0': {'qty': 4}}, 'special': []})
     if status != 201:
         raise RuntimeError('The isolated purchase write failed')
@@ -223,7 +223,7 @@ def inspect():
         if 'listId' in state:
             record = get(f"/api/lists/{state['listId']}")
             result['listPayloadSha256'] = hashlib.sha256(canonical(record)).hexdigest()
-            status, raw = http(f"/api/lists/{state['listId']}/xlsx")
+            status, raw = request(f"/api/lists/{state['listId']}/xlsx")
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                 texts = [node.text for name in archive.namelist() if name.startswith('xl/') and name.endswith('.xml')
                          for node in ET.fromstring(archive.read(name)).iter() if node.tag.endswith('}t')]
