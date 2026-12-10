@@ -1,10 +1,10 @@
-SillyTavern regex behavior adaptation
+SillyTavern regex and persisted-history macro behavior adaptation
 
 Upstream project: SillyTavern, by the SillyTavern contributors
 Source: https://github.com/SillyTavern/SillyTavern
 Pinned commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9
 Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js;
-  public/scripts/extensions/regex/index.js
+  public/scripts/extensions/regex/index.js; public/scripts/macros.js
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:
@@ -23,6 +23,11 @@ Modified/adapted for Whale Deck on 2026-12-10:
 - src/WhaleDeck.Application/Services/TavernCharacterCard.Regex.cs: embedded
   regex_scripts preservation and stable legacy identities; C# repositories keep
   card import, copy, scope transfer and export consistent without granting execution.
+
+- src/WhaleDeck.Application/Services/TavernHistoryMacros.cs and TavernIdentityMacros.cs:
+  C# persisted-message and swipe macros, ordered after identity substitution, with
+  snapshot, byte/work and cancellation limits. Fixed upstream functions are only
+  executed by the independent offline QA oracle, not shipped as a Node backend.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream

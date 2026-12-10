@@ -69,21 +69,25 @@ public sealed partial class TavernConversationRepository
         if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
         var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted);
         var excluded = await rows.CountAsync(row => row.Excluded, token);
-        var included = MessageSnapshots(owner, id, includedOnly: true).Take(TavernContext.MaximumMessages + 1);
+        var included = HistoryMacroRows(owner, id).Take(TavernContext.MaximumMessages + 1);
         var messages = new List<TavernContextMessage>();
+        var history = new List<TavernHistoryMacroMessage>();
         await foreach (var message in included.AsAsyncEnumerable().WithCancellation(token))
         {
             bytes = checked(bytes + Encoding.UTF8.GetByteCount(message.Text));
-            if (bytes > TavernContext.MaximumBytes || messages.Count >= TavernContext.MaximumMessages)
+            if (bytes > TavernContext.MaximumBytes || history.Count >= TavernContext.MaximumMessages)
                 throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
             var name = TavernChatJsonl.DisplayName(message.Name);
             bytes = checked(bytes + Encoding.UTF8.GetByteCount(name ?? ""));
             if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
-            messages.Add(new(message.Id, message.Position, message.Speaker, message.Text, name));
+            history.Add(new(message.Speaker, message.Text, message.IsSystem, message.SwipeCount,
+                message.SwipeIndex, message.SwipeNull, message.SwipeUnsupported));
+            if (!message.Excluded) messages.Add(new(message.Id, message.Position, message.Speaker, message.Text, name));
         }
         var timed = (await db.TavernWorldTimedStates.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.ConversationId == id, token))?.View(token)
             ?? TavernWorldTimedSnapshot.Empty;
-        return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex);
+        return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex,
+            TavernHistoryMacros.Read(history, token));
     }
 
     private static string? DepthPrompt(string? source)

@@ -1,0 +1,2644 @@
+{
+  "source": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "macrosSha256": "1926c394e22a35827f594a4c4bfb044ed4c80dcc911680875991a880f8e53f11",
+  "utilsSha256": "2a2cfe240d5a84ce2e09ba053db6c0c71473b6406173f614f3521d89f50ada61",
+  "cases": [
+    {
+      "name": "empty",
+      "messages": [],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "|||||NaN|"
+    },
+    {
+      "name": "one-user",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "hello"
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "hello|0|hello|||NaN|0-0"
+    },
+    {
+      "name": "two-speakers",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "问"
+        },
+        {
+          "is_user": false,
+          "mes": "答"
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "答|1|问|答||NaN|0-1"
+    },
+    {
+      "name": "system-tail",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "问"
+        },
+        {
+          "is_user": false,
+          "mes": "答"
+        },
+        {
+          "is_user": false,
+          "mes": "system",
+          "is_system": true
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "system|2|问|答||NaN|0-2"
+    },
+    {
+      "name": "only-system",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "system",
+          "is_system": true
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "system|0||||NaN|0-0"
+    },
+    {
+      "name": "excluded-is-still-explicit-history",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "visible"
+        },
+        {
+          "is_user": true,
+          "mes": "excluded",
+          "extra": {
+            "isSmallSys": true
+          }
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "excluded|1|excluded|visible||NaN|0-1"
+    },
+    {
+      "name": "after-identity-pass",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "{{char}} {{user}}"
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "{{char}} {{user}}|0||{{char}} {{user}}||NaN|0-0"
+    },
+    {
+      "name": "forward-post-pass",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "user {{lastCharMessage}}"
+        },
+        {
+          "is_user": false,
+          "mes": "{{lastUserMessage}}"
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "user {{lastUserMessage}}|1|user {{lastUserMessage}}|{{lastUserMessage}}||NaN|0-1"
+    },
+    {
+      "name": "self-reference",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "{{lastMessage}}"
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "{{lastMessage}}|0|{{lastMessage}}|||NaN|0-0"
+    },
+    {
+      "name": "case-insensitive",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "Unicode 👩‍🔬 中文\n$& $1"
+        }
+      ],
+      "text": "{{LASTMESSAGE}}|{{LASTMESSAGEID}}|{{LASTUSERMESSAGE}}|{{LASTCHARMESSAGE}}|{{LASTSWIPEID}}|{{CURRENTSWIPEID}}|{{ALLCHATRANGE}}",
+      "expected": "Unicode 👩‍🔬 中文\n$& $1|0||Unicode 👩‍🔬 中文\n$& $1||NaN|0-0"
+    },
+    {
+      "name": "selected-candidate",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "b",
+          "swipes": [
+            "a",
+            "b"
+          ],
+          "swipe_id": 1
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "b|0||b|2|2|0-0"
+    },
+    {
+      "name": "in-progress-tail",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "previous"
+        },
+        {
+          "is_user": false,
+          "mes": "unfinished",
+          "swipes": [
+            "old",
+            "next"
+          ],
+          "swipe_id": 2
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "previous|0|previous||2|3|0-1"
+    },
+    {
+      "name": "in-progress-user",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "reply"
+        },
+        {
+          "is_user": true,
+          "mes": "unfinished",
+          "swipes": [
+            "old"
+          ],
+          "swipe_id": 1
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "reply|0||reply|1|2|0-1"
+    },
+    {
+      "name": "explicit-null-index",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "null",
+          "swipes": [
+            "null"
+          ],
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "null|0||null|1||0-0"
+    },
+    {
+      "name": "no-candidates-with-zero-index",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "user",
+          "swipe_id": 0
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "user|0|user|||1|0-0"
+    },
+    {
+      "name": "null-candidates",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "null",
+          "swipes": null,
+          "swipe_id": 0
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "null|0||null||1|0-0"
+    },
+    {
+      "name": "empty-candidates-missing-index",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "empty",
+          "swipes": []
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "empty|0||empty|0|NaN|0-0"
+    },
+    {
+      "name": "empty-candidates-null-index",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "empty",
+          "swipes": [],
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "||||0||0-0"
+    },
+    {
+      "name": "negative-index",
+      "messages": [
+        {
+          "is_user": false,
+          "mes": "x",
+          "swipes": [
+            "x"
+          ],
+          "swipe_id": -1
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "x|0||x|1|0|0-0"
+    },
+    {
+      "name": "full-chat-over-page",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "body-0"
+        },
+        {
+          "is_user": false,
+          "mes": "body-1"
+        },
+        {
+          "is_user": true,
+          "mes": "body-2"
+        },
+        {
+          "is_user": false,
+          "mes": "body-3"
+        },
+        {
+          "is_user": true,
+          "mes": "body-4"
+        },
+        {
+          "is_user": false,
+          "mes": "body-5"
+        },
+        {
+          "is_user": true,
+          "mes": "body-6"
+        },
+        {
+          "is_user": false,
+          "mes": "body-7"
+        },
+        {
+          "is_user": true,
+          "mes": "body-8"
+        },
+        {
+          "is_user": false,
+          "mes": "body-9"
+        },
+        {
+          "is_user": true,
+          "mes": "body-10"
+        },
+        {
+          "is_user": false,
+          "mes": "body-11"
+        },
+        {
+          "is_user": true,
+          "mes": "body-12"
+        },
+        {
+          "is_user": false,
+          "mes": "body-13"
+        },
+        {
+          "is_user": true,
+          "mes": "body-14"
+        },
+        {
+          "is_user": false,
+          "mes": "body-15"
+        },
+        {
+          "is_user": true,
+          "mes": "body-16"
+        },
+        {
+          "is_user": false,
+          "mes": "body-17"
+        },
+        {
+          "is_user": true,
+          "mes": "body-18"
+        },
+        {
+          "is_user": false,
+          "mes": "body-19"
+        },
+        {
+          "is_user": true,
+          "mes": "body-20"
+        },
+        {
+          "is_user": false,
+          "mes": "body-21"
+        },
+        {
+          "is_user": true,
+          "mes": "body-22"
+        },
+        {
+          "is_user": false,
+          "mes": "body-23"
+        },
+        {
+          "is_user": true,
+          "mes": "body-24"
+        },
+        {
+          "is_user": false,
+          "mes": "body-25"
+        },
+        {
+          "is_user": true,
+          "mes": "body-26"
+        },
+        {
+          "is_user": false,
+          "mes": "body-27"
+        },
+        {
+          "is_user": true,
+          "mes": "body-28"
+        },
+        {
+          "is_user": false,
+          "mes": "body-29"
+        },
+        {
+          "is_user": true,
+          "mes": "body-30"
+        },
+        {
+          "is_user": false,
+          "mes": "body-31"
+        },
+        {
+          "is_user": true,
+          "mes": "body-32"
+        },
+        {
+          "is_user": false,
+          "mes": "body-33"
+        },
+        {
+          "is_user": true,
+          "mes": "body-34"
+        },
+        {
+          "is_user": false,
+          "mes": "body-35"
+        },
+        {
+          "is_user": true,
+          "mes": "body-36"
+        },
+        {
+          "is_user": false,
+          "mes": "body-37"
+        },
+        {
+          "is_user": true,
+          "mes": "body-38"
+        },
+        {
+          "is_user": false,
+          "mes": "body-39"
+        },
+        {
+          "is_user": true,
+          "mes": "body-40"
+        },
+        {
+          "is_user": false,
+          "mes": "body-41"
+        },
+        {
+          "is_user": true,
+          "mes": "body-42"
+        },
+        {
+          "is_user": false,
+          "mes": "body-43"
+        },
+        {
+          "is_user": true,
+          "mes": "body-44"
+        },
+        {
+          "is_user": false,
+          "mes": "body-45"
+        },
+        {
+          "is_user": true,
+          "mes": "body-46"
+        },
+        {
+          "is_user": false,
+          "mes": "body-47"
+        },
+        {
+          "is_user": true,
+          "mes": "body-48"
+        },
+        {
+          "is_user": false,
+          "mes": "body-49"
+        },
+        {
+          "is_user": true,
+          "mes": "body-50"
+        },
+        {
+          "is_user": false,
+          "mes": "body-51"
+        },
+        {
+          "is_user": true,
+          "mes": "body-52"
+        },
+        {
+          "is_user": false,
+          "mes": "body-53"
+        },
+        {
+          "is_user": true,
+          "mes": "body-54"
+        },
+        {
+          "is_user": false,
+          "mes": "body-55"
+        },
+        {
+          "is_user": true,
+          "mes": "body-56"
+        },
+        {
+          "is_user": false,
+          "mes": "body-57"
+        },
+        {
+          "is_user": true,
+          "mes": "body-58"
+        },
+        {
+          "is_user": false,
+          "mes": "body-59"
+        },
+        {
+          "is_user": true,
+          "mes": "body-60"
+        },
+        {
+          "is_user": false,
+          "mes": "body-61"
+        },
+        {
+          "is_user": true,
+          "mes": "body-62"
+        },
+        {
+          "is_user": false,
+          "mes": "body-63"
+        },
+        {
+          "is_user": true,
+          "mes": "body-64"
+        },
+        {
+          "is_user": false,
+          "mes": "body-65"
+        },
+        {
+          "is_user": true,
+          "mes": "body-66"
+        },
+        {
+          "is_user": false,
+          "mes": "body-67"
+        },
+        {
+          "is_user": true,
+          "mes": "body-68"
+        },
+        {
+          "is_user": false,
+          "mes": "body-69"
+        },
+        {
+          "is_user": true,
+          "mes": "body-70"
+        },
+        {
+          "is_user": false,
+          "mes": "body-71"
+        },
+        {
+          "is_user": true,
+          "mes": "body-72"
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "body-72|72|body-72|body-71||NaN|0-72"
+    },
+    {
+      "name": "ordered-history-1",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "1:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "1:1",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "1:1|1||1:1||NaN|0-1"
+    },
+    {
+      "name": "ordered-history-2",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "2:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "2:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "2:2",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "2:2|2||2:2||NaN|0-2"
+    },
+    {
+      "name": "ordered-history-3",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "3:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "3:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "3:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "3:3",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 3
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "3:2|2||3:2|3|4|0-3"
+    },
+    {
+      "name": "ordered-history-4",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "4:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "4:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "4:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "4:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "4:4",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "4:4|4|4:3|4:4||NaN|0-4"
+    },
+    {
+      "name": "ordered-history-5",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "5:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "5:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "5:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "5:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "5:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "5:5",
+          "is_system": false,
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "5:5|5|5:3|5:5|||0-5"
+    },
+    {
+      "name": "ordered-history-6",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "6:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "6:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "6:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "6:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "6:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "6:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "6:6",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 2
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "6:6|6|6:6|6:5|3|3|0-6"
+    },
+    {
+      "name": "ordered-history-7",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "7:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "7:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "7:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "7:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "7:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "7:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "7:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "7:7",
+          "is_system": true
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "7:7|7|7:6|7:5||NaN|0-7"
+    },
+    {
+      "name": "ordered-history-8",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "8:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "8:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "8:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "8:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "8:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "8:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "8:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "8:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "8:8",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "8:8|8|8:6|8:8||NaN|0-8"
+    },
+    {
+      "name": "ordered-history-9",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "9:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "9:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "9:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "9:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "9:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "9:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "9:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "9:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "9:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "9:9",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 1
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "9:9|9|9:9|9:8|3|2|0-9"
+    },
+    {
+      "name": "ordered-history-10",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "10:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "10:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "10:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "10:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "10:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "10:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "10:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "10:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "10:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "10:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "10:10",
+          "is_system": false,
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "10:10|10|10:9|10:10|||0-10"
+    },
+    {
+      "name": "ordered-history-11",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "11:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "11:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "11:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "11:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "11:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "11:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "11:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "11:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "11:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "11:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "11:10",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "11:11",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "11:11|11|11:9|11:11||NaN|0-11"
+    },
+    {
+      "name": "ordered-history-12",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "12:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "12:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "12:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "12:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "12:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "12:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "12:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "12:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "12:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "12:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "12:10",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "12:11",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "12:12",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 0
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "12:12|12|12:12|12:11|3|1|0-12"
+    },
+    {
+      "name": "ordered-history-13",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "13:0",
+          "is_system": true
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "13:0|0||||NaN|0-0"
+    },
+    {
+      "name": "ordered-history-14",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "14:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "14:1",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "14:1|1||14:1||NaN|0-1"
+    },
+    {
+      "name": "ordered-history-15",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "15:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "15:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "15:2",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "15:2|2||15:2|3||0-2"
+    },
+    {
+      "name": "ordered-history-16",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "16:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "16:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "16:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "16:3",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "16:3|3|16:3|16:2||NaN|0-3"
+    },
+    {
+      "name": "ordered-history-17",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "17:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "17:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "17:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "17:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "17:4",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "17:4|4|17:3|17:4||NaN|0-4"
+    },
+    {
+      "name": "ordered-history-18",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "18:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "18:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "18:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "18:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "18:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "18:5",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 2
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "18:5|5|18:3|18:5|3|3|0-5"
+    },
+    {
+      "name": "ordered-history-19",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "19:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "19:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "19:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "19:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "19:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "19:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "19:6",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "19:6|6|19:6|19:5||NaN|0-6"
+    },
+    {
+      "name": "ordered-history-20",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "20:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "20:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "20:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "20:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "20:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "20:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "20:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "20:7",
+          "is_system": true,
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "20:7|7|20:6|20:5|||0-7"
+    },
+    {
+      "name": "ordered-history-21",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "21:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "21:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "21:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "21:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "21:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "21:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "21:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "21:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "21:8",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 1
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "21:8|8|21:6|21:8|3|2|0-8"
+    },
+    {
+      "name": "ordered-history-22",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "22:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "22:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "22:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "22:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "22:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "22:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "22:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "22:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "22:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "22:9",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "22:9|9|22:9|22:8||NaN|0-9"
+    },
+    {
+      "name": "ordered-history-23",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "23:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "23:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "23:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "23:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "23:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "23:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "23:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "23:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "23:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "23:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "23:10",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "23:10|10|23:9|23:10||NaN|0-10"
+    },
+    {
+      "name": "ordered-history-24",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "24:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "24:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "24:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "24:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "24:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "24:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "24:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "24:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "24:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "24:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "24:10",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "24:11",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 0
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "24:11|11|24:9|24:11|3|1|0-11"
+    },
+    {
+      "name": "ordered-history-25",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "25:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "25:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "25:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "25:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "25:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "25:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "25:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "25:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "25:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "25:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "25:10",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "25:11",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "25:12",
+          "is_system": false,
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "25:12|12|25:12|25:11|||0-12"
+    },
+    {
+      "name": "ordered-history-26",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "26:0",
+          "is_system": true
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "26:0|0||||NaN|0-0"
+    },
+    {
+      "name": "ordered-history-27",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "27:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "27:1",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 3
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "27:0|0|||3|4|0-1"
+    },
+    {
+      "name": "ordered-history-28",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "28:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "28:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "28:2",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "28:2|2||28:2||NaN|0-2"
+    },
+    {
+      "name": "ordered-history-29",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "29:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "29:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "29:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "29:3",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "29:3|3|29:3|29:2||NaN|0-3"
+    },
+    {
+      "name": "ordered-history-30",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "30:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "30:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "30:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "30:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "30:4",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "30:4|4|30:3|30:4|3||0-4"
+    },
+    {
+      "name": "ordered-history-31",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "31:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "31:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "31:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "31:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "31:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "31:5",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "31:5|5|31:3|31:5||NaN|0-5"
+    },
+    {
+      "name": "ordered-history-32",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "32:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "32:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "32:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "32:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "32:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "32:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "32:6",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "32:6|6|32:6|32:5||NaN|0-6"
+    },
+    {
+      "name": "ordered-history-33",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "33:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "33:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "33:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "33:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "33:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "33:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "33:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "33:7",
+          "is_system": true,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 1
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "33:7|7|33:6|33:5|3|2|0-7"
+    },
+    {
+      "name": "ordered-history-34",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "34:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "34:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "34:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "34:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "34:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "34:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "34:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "34:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "34:8",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "34:8|8|34:6|34:8||NaN|0-8"
+    },
+    {
+      "name": "ordered-history-35",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "35:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "35:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "35:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "35:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "35:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "35:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "35:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "35:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "35:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "35:9",
+          "is_system": false,
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "35:9|9|35:9|35:8|||0-9"
+    },
+    {
+      "name": "ordered-history-36",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "36:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "36:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "36:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "36:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "36:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "36:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "36:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "36:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "36:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "36:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "36:10",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 0
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "36:10|10|36:9|36:10|3|1|0-10"
+    },
+    {
+      "name": "ordered-history-37",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "37:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "37:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "37:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "37:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "37:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "37:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "37:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "37:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "37:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "37:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "37:10",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "37:11",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "37:11|11|37:9|37:11||NaN|0-11"
+    },
+    {
+      "name": "ordered-history-38",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "38:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "38:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "38:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "38:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "38:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "38:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "38:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "38:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "38:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "38:9",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "38:10",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "38:11",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "38:12",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "38:12|12|38:12|38:11||NaN|0-12"
+    },
+    {
+      "name": "ordered-history-39",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "39:0",
+          "is_system": true,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 3
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "||||3|4|0-0"
+    },
+    {
+      "name": "ordered-history-40",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "40:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "40:1",
+          "is_system": false,
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "40:1|1||40:1|||0-1"
+    },
+    {
+      "name": "ordered-history-41",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "41:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "41:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "41:2",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "41:2|2||41:2||NaN|0-2"
+    },
+    {
+      "name": "ordered-history-42",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "42:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "42:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "42:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "42:3",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 2
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "42:3|3|42:3|42:2|3|3|0-3"
+    },
+    {
+      "name": "ordered-history-43",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "43:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "43:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "43:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "43:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "43:4",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "43:4|4|43:3|43:4||NaN|0-4"
+    },
+    {
+      "name": "ordered-history-44",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "44:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "44:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "44:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "44:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "44:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "44:5",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "44:5|5|44:3|44:5||NaN|0-5"
+    },
+    {
+      "name": "ordered-history-45",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "45:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "45:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "45:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "45:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "45:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "45:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "45:6",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": null
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "45:6|6|45:6|45:5|3||0-6"
+    },
+    {
+      "name": "ordered-history-46",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "46:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "46:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "46:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "46:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "46:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "46:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "46:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "46:7",
+          "is_system": true
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "46:7|7|46:6|46:5||NaN|0-7"
+    },
+    {
+      "name": "ordered-history-47",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "47:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "47:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "47:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "47:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "47:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "47:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "47:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "47:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "47:8",
+          "is_system": false
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "47:8|8|47:6|47:8||NaN|0-8"
+    },
+    {
+      "name": "ordered-history-48",
+      "messages": [
+        {
+          "is_user": true,
+          "mes": "48:0",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "48:1",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "48:2",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "48:3",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "48:4",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "48:5",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "48:6",
+          "is_system": false
+        },
+        {
+          "is_user": false,
+          "mes": "48:7",
+          "is_system": true
+        },
+        {
+          "is_user": false,
+          "mes": "48:8",
+          "is_system": false
+        },
+        {
+          "is_user": true,
+          "mes": "48:9",
+          "is_system": false,
+          "swipes": [
+            "a",
+            "b",
+            "c"
+          ],
+          "swipe_id": 0
+        }
+      ],
+      "text": "{{lastMessage}}|{{lastMessageId}}|{{lastUserMessage}}|{{lastCharMessage}}|{{lastSwipeId}}|{{currentSwipeId}}|{{allChatRange}}",
+      "expected": "48:9|9|48:9|48:8|3|1|0-9"
+    }
+  ]
+}

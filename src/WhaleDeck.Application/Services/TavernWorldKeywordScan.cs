@@ -214,7 +214,8 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
     private static string Fingerprint(TavernContextSource source, TavernPersonaSelection? selection, string generationMode)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var text in new[] { "WhaleDeck.WorldScan.v4", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+        foreach (var text in new[] { "WhaleDeck.WorldScan.v5", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+            JsonSerializer.Serialize(source.HistoryMacros),
             TavernIdentityMacros.Profile, source.Conversation.Id.ToString("D"),
             source.Conversation.Version.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(source.Character),
             JsonSerializer.Serialize(source.Personas), JsonSerializer.Serialize(selection), JsonSerializer.Serialize(source.WorldBooks) }) Append(text);

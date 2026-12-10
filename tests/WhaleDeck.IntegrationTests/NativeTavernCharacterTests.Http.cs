@@ -245,6 +245,8 @@ public sealed partial class NativeTavernCharacterTests
             Assert.All(audit, row => { Assert.Equal("tavern-persona", row.TargetType); Assert.Equal("settings", row.TargetId); Assert.Null(row.DetailJson); });
         }
         await VerifyIdentityMacros(owner, other, anonymous, denied);
+        await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyHistoryMacros(owner, secondOwnerSession, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

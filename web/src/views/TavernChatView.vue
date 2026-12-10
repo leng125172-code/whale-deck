@@ -206,7 +206,7 @@ function report(reason: unknown) {
         : reason instanceof ApiError && reason.problem.code === 'TAVERN_PROMPT_OVERRIDE_LIMIT'
           ? '角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。'
           : reason instanceof ApiError && reason.problem.code === 'TAVERN_MACRO_LIMIT'
-            ? '基础字段宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。'
+            ? '字段或历史宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。'
             : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
               ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
               : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
@@ -760,7 +760,9 @@ async function removeMessages(ids: string[]) {
             <p>检查提示词、当前角色资料和已纳入的聊天正文，此检查不会发送模型请求。</p>
             <p v-if="context?.macroProfile">
               已替换用户名、角色和 Persona
-              基础字段宏；历史消息保留原文。时间、随机、变量及脚本宏尚未执行。
+              基础字段宏及已保存聊天的末条发言、消息编号和候选编号宏；历史消息保留原文。
+              显式引用历史宏会读取整段聊天，包括已排除的发言，不受当前分页影响。
+              时间、随机、变量、生成状态及脚本宏尚未执行。
             </p>
             <el-alert
               v-if="context?.unresolvedMacroItems"
