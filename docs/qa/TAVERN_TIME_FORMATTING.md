@@ -102,3 +102,14 @@ Vue上下文、关键词和正则结果展示服务端时间快照，语言/时�
 同一批源树的完整后端双CPU回归亦已正常退出0：集成1173通过、23项缺少其他原生依赖而按既定条件跳过，单测6321通过/零跳过；337项实际Tavern原生另轮零跳过，不能把整后端23项跳过宣称为实际依赖验收。1832文件前后保持。两个测试项目共用显式TRX文件名，已在单测覆盖输出前独立保全并解析集成TRX，两个原始结果均保留；首次读取误把skipped等同TRX的notExecuted字段，随后按total/executed及实际结果复核，未改测试结果。全解依赖漏洞查询正常退出0、各项目无当前已知漏洞。
 
 依赖核对中首次错误地将签名ZIP SHA512与NuGet排除签名后的contentHash直接比较，失败保持；按[NuGet官方元数据约定](https://github.com/NuGet/Home/wiki/Nupkg-Metadata-File)分开核对后，官方下载的813442字节签名包与本地缓存逐字一致，dotnet nuget verify --all成功验证作者/仓库签名及contentHash。原NuGet内容摘要vAjAdOvqu5hqgDVgzJxFPhSVy4EM5/tmSHJn/k0lLDIn4637OReqJgvR49fzFzj+5uZfebdJEFbI6LOLazWXog==保持；实际签名档案摘要为DfVbX3tAg+YRhVCH292+FZcnpZiBN79BAACb9LKrs1oCIXJ3fUX541IlWF5tazzfjNiUHqq4PHmAuwaolU9u3g==。V8三个源及完整许可另从固定提交再次读取并逐字匹配，未因校验类型不同替换依赖或放宽签名。
+
+
+## 12月11日：a06c0987准确CI、资源检查调度与时间宏实装QA准备
+
+[a06c0987的准确CI](https://github.com/leng125172-code/whale-deck/actions/runs/48622315137)已独立确认失败终态：13作业中12成功，六份原始浏览器927通过，后端唯一失败为IndividuallyBoundedScopesCanBeEvaluatedTogetherWithoutDoublingTheTextLimit的TAVERN_REGEX_TIMEOUT；其余1172集成通过、23依赖跳过，6321单测通过。日期宏、IANA别名和操作快照的前批失败此次均未复现。原后端及六分片日志与摘要保留，没有重跑覆盖。归一化异常本身不足以区分匹配/编译/调度耗时，不能据一次超时宣称已证明某个产品正则缺陷或已完成性能修复。
+
+候选只将TavernRegexSettingsTests分到禁止与其他测试集合同时运行的资源检查组，保留真实Jint、两个60万字符替换文本、相同规则及全部断言；产品25ms原生正则、150ms运行时及总工作量限制未改，不换模拟运行时、不跳过或重试用例。首轮定义类型名称触发CA1711，原失败日志保留并更名。最终双CPU整集成1173通过/23依赖跳过，1196总数保持；1281个产品源码/资源文件逐字与a06c0987一致。该调度候选仍需自身托管CI验证，不把本地通过当作原CI翻绿。
+
+已更新安装态身份宏脚本的正式profile断言，并新增installed_tavern_time_macros.mjs。脚本在隔离合成账号中经真实页面导入独立角色/34条时间关键词书、新建双消息聊天及修改/恢复提示词；按实际服务器快照在SHA256固定的Node Moment参考中计算11项输出，检查390/768/1440显示、历史原文、来源只读、跨页时间/nonce复用、不同偏好409、无效时区400以及客户端now不支配服务器时间。它只通过语法和no-undef检查，尚无浏览器或安装态执行回执；真实账号权限与撤权核对仍须由安装驱动追加，不能因此签收时间宏实装或完整生成。
+
+产品a06c0987的独立精确源码发布构建仍在同一原始进程中进行，NuGet下载多次EOF/超时保留，尚无包完成或新虚拟机启动证明。构建网络诊断与新QA冻结继续；不改写既有7d34d56b安装通过记录。ST-MACRO-03、完整59/272/6PET/16门槛及实体机/master继续。

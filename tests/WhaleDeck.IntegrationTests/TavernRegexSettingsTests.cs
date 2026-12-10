@@ -4,6 +4,13 @@ using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.IntegrationTests;
 
+[CollectionDefinition("Tavern regex settings resource budget", DisableParallelization = true)]
+public sealed class TavernRegexSettingsResourceTestGroup;
+
+// These allocation checks execute the real bounded Jint runtime with large
+// replacement texts. Run them without unrelated test-collection CPU pressure;
+// retain the actual inputs, native regex deadline and all existing assertions.
+[Collection("Tavern regex settings resource budget")]
 public sealed class TavernRegexSettingsTests
 {
     [Fact]

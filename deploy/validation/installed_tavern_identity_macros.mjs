@@ -232,7 +232,7 @@ export async function verifyInstalledIdentityMacros({
     inspected = await read(page, url.pathname + url.search);
   assert.equal(inspected.status, 200);
   const context = inspected.data;
-  assert.equal(context.macroProfile, "identity-history-text-choice-v1");
+  assert.equal(context.macroProfile, "identity-history-text-time-choice-v1");
   assert.equal(context.unresolvedMacroItems, 1);
   assert.equal(context.personaId, ownPersona.id);
   assert.equal(
