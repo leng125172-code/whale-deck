@@ -3,6 +3,10 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { bindingFixture, chooseBinding, saveBinding } from './fixtures/worldbookBindings'
 import type { TavernPersonaSettings, TavernPersonaSelection } from '../src/services/tavernPersonas'
 import type { TavernPromptSettings } from '../src/services/tavernPrompts'
+import type {
+  TavernAuthorNoteSettings,
+  TavernChatAuthorNote,
+} from '../src/services/tavernAuthorNotes'
 import type { TavernRegexSettings, TavernRegexScript } from '../src/services/tavernRegex'
 import type {
   TavernBranchKind,
@@ -2439,4 +2443,202 @@ test('installed Tavern runner rejects cross-account variable scope mistakes befo
     { encoding: 'utf8' },
   )
   expect(result.status, result.stdout + result.stderr).toBe(0)
+})
+
+async function authorNoteFixture(page: Page) {
+  const control = await fixture(page, true)
+  let defaults: TavernAuthorNoteSettings = {
+    version: 0,
+    allowWorldScan: false,
+    draft: { content: '', interval: 1, position: 1, depth: 4, role: 0 },
+  }
+  const chats = new Map<string, TavernChatAuthorNote>()
+  const state = { conflict: false, revoked: false, writes: 0 }
+  await page.route(
+    /\/api\/v1\/(tavern\/author-note-defaults|ai\/conversations\/[^/]+\/author-note)(\?|$)/,
+    async (route) => {
+      if (state.revoked) return route.fulfill({ status: 403, json: {} })
+      const request = route.request(),
+        url = new URL(request.url())
+      const body = request.method() === 'PUT' ? request.postDataJSON() : null
+      if (body) {
+        state.writes++
+        expect(request.headers()['x-xsrf-token']).toBe('local-browser')
+        if (state.conflict)
+          return route.fulfill({ status: 409, json: { code: 'TAVERN_AUTHOR_NOTE_CHANGED' } })
+      }
+      if (url.pathname.endsWith('/author-note-defaults')) {
+        if (body) {
+          expect(body.expectedVersion).toBe(defaults.version)
+          defaults = {
+            version: defaults.version + 1,
+            draft: body.draft,
+            allowWorldScan: body.allowWorldScan,
+          }
+        }
+        return route.fulfill({ json: defaults })
+      }
+      const id = url.pathname.split('/').at(-2)!,
+        row = control.rows.get(id)
+      if (!row) return route.fulfill({ status: 404, json: {} })
+      const current = chats.get(id) ?? {
+        conversationId: id,
+        conversationVersion: row.conversation.version,
+        draft: structuredClone(defaults.draft),
+      }
+      if (body) {
+        if (body.expectedVersion !== row.conversation.version)
+          return route.fulfill({ status: 409, json: { code: 'TAVERN_CHAT_VERSION_CHANGED' } })
+        row.conversation.version++
+        current.draft = body.draft
+      } else expect(url.searchParams.get('expectedVersion')).toBe(String(row.conversation.version))
+      current.conversationVersion = row.conversation.version
+      chats.set(id, current)
+      return route.fulfill({ json: current })
+    },
+  )
+  return { ...control, state, chats, defaults: () => defaults }
+}
+
+for (const width of [390, 768, 1440])
+  test(`author note defaults and empty chat overrides persist independently at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const control = await authorNoteFixture(page)
+    await page.goto('/ai/chat?characterId=' + characterId)
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '我的作者注释', exact: true })
+    await dialog.getByLabel('作者注释正文', { exact: true }).fill('默认 {{user}}\n下一行')
+    await dialog.getByText('允许世界书扫描作者注释（影响我的所有聊天）', { exact: true }).click()
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+    expect(control.defaults().draft.content).toBe('默认 {{user}}\n下一行')
+    expect(control.defaults().allowWorldScan).toBe(true)
+    await dialog.getByRole('button', { name: '暂时关闭并保留草稿' }).click()
+    await page.getByLabel('新聊天标题', { exact: true }).fill('作者注释独立配置')
+    await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue(
+      '默认 {{user}}\n下一行',
+    )
+    await dialog.getByLabel('作者注释正文', { exact: true }).fill('')
+    await dialog.getByRole('spinbutton', { name: '作者注释插入频率', exact: true }).fill('0')
+    await dialog.getByRole('spinbutton', { name: '作者注释历史深度', exact: true }).fill('0')
+    const roles = dialog.getByRole('combobox', { name: '作者注释消息角色', exact: true })
+    await roles.focus()
+    await roles.press('ArrowDown')
+    await page.getByRole('option', { name: '助手', exact: true }).click()
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+    expect([...control.chats.values()][0]!.draft).toEqual({
+      content: '',
+      interval: 0,
+      position: 1,
+      depth: 0,
+      role: 2,
+    })
+    expect(control.defaults().draft.content).toBe('默认 {{user}}\n下一行')
+    expect([...control.rows.values()][0]!.messages).toHaveLength(1)
+    await page.screenshot({
+      path: testInfo.outputPath('author-notes-' + width + '.png'),
+      fullPage: true,
+    })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.reload()
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    await expect(
+      dialog.getByRole('spinbutton', { name: '作者注释插入频率', exact: true }),
+    ).toHaveValue('0')
+    await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+    expect(control.state.writes).toBe(2)
+  })
+
+for (const isChat of [false, true])
+  test(`author note ${isChat ? 'chat' : 'default'} conflict retains drafts until explicit reload`, async ({
+    page,
+  }) => {
+    const control = await authorNoteFixture(page)
+    await page.goto('/ai/chat?characterId=' + characterId)
+    if (isChat) {
+      await page.getByLabel('新聊天标题', { exact: true }).fill('注释冲突')
+      await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+    }
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '我的作者注释', exact: true })
+    await dialog.getByLabel('作者注释正文', { exact: true }).fill('本地草稿 {{char}}')
+    control.state.conflict = true
+    if (isChat) [...control.rows.values()][0]!.conversation.version++
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByText(/草稿已保留，请核对后重新加载/)).toBeVisible()
+    await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue(
+      '本地草稿 {{char}}',
+    )
+    await dialog.getByRole('button', { name: '暂时关闭并保留草稿' }).click()
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue(
+      '本地草稿 {{char}}',
+    )
+    await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
+    await page.getByRole('button', { name: '保留草稿', exact: true }).click()
+    await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue(
+      '本地草稿 {{char}}',
+    )
+    await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
+    await page.getByRole('button', { name: '放弃并重新加载', exact: true }).click()
+    await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+    control.state.conflict = false
+    await dialog.getByLabel('作者注释正文', { exact: true }).fill('重新核对后的草稿')
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+    expect(control.state.writes).toBe(2)
+  })
+
+for (const isChat of [false, true])
+  test(`author note ${isChat ? 'chat' : 'default'} permission revocation clears private drafts and closes dialog`, async ({
+    page,
+  }) => {
+    const control = await authorNoteFixture(page)
+    await page.goto('/ai/chat?characterId=' + characterId)
+    if (isChat) {
+      await page.getByLabel('新聊天标题', { exact: true }).fill('注释撤权')
+      await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+    }
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '我的作者注释', exact: true })
+    await dialog.getByLabel('作者注释正文', { exact: true }).fill('撤权后必须清理的私有草稿')
+    control.state.revoked = true
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '作者注释', exact: true })).toHaveCount(0)
+    expect(await page.locator('body').textContent()).not.toContain('撤权后必须清理的私有草稿')
+    expect(control.state.writes).toBe(0)
+  })
+
+test('author note scope changes retain independent drafts and chat navigation clears the old draft', async ({
+  page,
+}) => {
+  await authorNoteFixture(page)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('第一个注释聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '作者注释', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '我的作者注释', exact: true })
+  await dialog.getByLabel('作者注释正文', { exact: true }).fill('第一聊天的未保存草稿')
+  await dialog.getByText('新聊天默认值', { exact: true }).click()
+  await dialog.getByLabel('作者注释正文', { exact: true }).fill('独立默认草稿')
+  await dialog.getByText('当前聊天', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue(
+    '第一聊天的未保存草稿',
+  )
+  await dialog.getByText('新聊天默认值', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('独立默认草稿')
+  await dialog.getByRole('button', { name: '暂时关闭并保留草稿' }).click()
+  await page.getByLabel('新聊天标题', { exact: true }).fill('第二个注释聊天')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '作者注释', exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+  await dialog.getByText('新聊天默认值', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
 })

@@ -6,6 +6,7 @@ import { ElMessageBox, ElPagination } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import TavernSafeMarkdown from '@/components/TavernSafeMarkdown.vue'
 import TavernPromptSettings from '@/components/TavernPromptSettings.vue'
+import TavernAuthorNotes from '@/components/TavernAuthorNotes.vue'
 import TavernRegexSettings from '@/components/TavernRegexSettings.vue'
 import TavernPersonaSettings from '@/components/TavernPersonaSettings.vue'
 import TavernPersonaAvatar from '@/components/TavernPersonaAvatar.vue'
@@ -606,6 +607,14 @@ async function removeMessages(ids: string[]) {
         :disabled="busy"
         @error="report"
         @saved="promptsSaved"
+      />
+      <TavernAuthorNotes
+        v-if="access === 'allowed' && (!requestedChat || archive)"
+        :disabled="busy"
+        :chat="archive ?? null"
+        @changed="personaChatChanged"
+        @error="report"
+        @saved="context = null"
       />
       <el-button tag="router-link" :to="tavernCharacterPath">角色库</el-button>
       <TavernRegexSettings
