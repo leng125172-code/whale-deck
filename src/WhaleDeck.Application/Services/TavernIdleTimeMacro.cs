@@ -6,6 +6,10 @@ using System.Text.RegularExpressions;
 namespace WhaleDeck.Application.Services;
 
 public sealed record TavernIdleTimeMessage(bool IsUser, bool IsSystem = false, string? SendDateJson = null);
+public sealed record TavernIdleTimeSnapshot(Guid? MessageId, string? SendDateJson)
+{
+    public static readonly TavernIdleTimeSnapshot Empty = new(null, null);
+}
 
 public static class TavernIdleTimeMacro
 {
@@ -41,16 +45,30 @@ public static class TavernIdleTimeMacro
             if (message.IsSystem) continue;
             if (message.IsUser && takeNext)
             {
-                if (message.SendDateJson is null) return "just now";
-                using var document = JsonDocument.Parse(message.SendDateJson);
-                var value = document.RootElement;
-                if (!Truthy(value)) return "just now";
-                var normalized = Normalize(value, formatter, token);
-                return normalized is null ? null : formatter.HumanizeSinceValue(normalized);
+                return ResolveDate(message.SendDateJson, formatter, token);
             }
             takeNext = true;
         }
         return "just now";
+    }
+
+    public static string? Resolve(TavernIdleTimeSnapshot snapshot, ITavernTimeFormatter formatter, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Encoding.UTF8.GetByteCount(snapshot.SendDateJson ?? "") > TavernContext.MaximumBytes)
+            throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
+        return snapshot.MessageId.HasValue ? ResolveDate(snapshot.SendDateJson, formatter, token) : "just now";
+    }
+
+    private static string? ResolveDate(string? json, ITavernTimeFormatter formatter, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (json is null) return "just now";
+        using var document = JsonDocument.Parse(json);
+        var value = document.RootElement;
+        if (!Truthy(value)) return "just now";
+        var normalized = Normalize(value, formatter, token);
+        return normalized is null ? null : formatter.HumanizeSinceValue(normalized);
     }
 
     private static string? Normalize(JsonElement value, ITavernTimeFormatter formatter, CancellationToken token)

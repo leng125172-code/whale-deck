@@ -73,6 +73,7 @@ public sealed partial class TavernConversationRepository
         var included = HistoryMacroRows(owner, id).Take(TavernContext.MaximumMessages + 1);
         var messages = new List<TavernContextMessage>();
         var history = new List<TavernHistoryMacroMessage>();
+        Guid? previousUser = null, idleUser = null;
         await foreach (var message in included.AsAsyncEnumerable().WithCancellation(token))
         {
             bytes = checked(bytes + Encoding.UTF8.GetByteCount(message.Text));
@@ -83,12 +84,20 @@ public sealed partial class TavernConversationRepository
             if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
             history.Add(new(message.Speaker, message.Text, message.IsSystem, message.SwipeCount,
                 message.SwipeIndex, message.SwipeNull, message.SwipeUnsupported));
+            // The reference skips the final non-system message, then selects the
+            // preceding user. Excluded rows and in-progress swipes still count.
+            if (!message.IsSystem)
+            {
+                idleUser = previousUser;
+                if (message.Speaker == "user") previousUser = message.Id;
+            }
             if (!message.Excluded) messages.Add(new(message.Id, message.Position, message.Speaker, message.Text, name));
         }
+        var idleTime = await ReadIdleTimeAsync(owner, id, idleUser, TavernContext.MaximumBytes - bytes, token);
         var timed = (await db.TavernWorldTimedStates.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.ConversationId == id, token))?.View(token)
             ?? TavernWorldTimedSnapshot.Empty;
         return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex,
-            TavernHistoryMacros.Read(history, token), choiceSeed);
+            TavernHistoryMacros.Read(history, token), choiceSeed, idleTime);
     }
 
     private static string? DepthPrompt(string? source)

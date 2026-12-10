@@ -60,6 +60,18 @@ public sealed class TavernWorldTimedConfigurationTests
         Assert.Throws<ArgumentException>(() => TavernWorldTimedEffects.Create(Source(metadata, ["seed"]), CancellationToken.None));
 
     [Fact]
+    public void TimedPreparationFingerprintDistinguishesMissingEmptyAndChangedIdleHistory()
+    {
+        var source = Source("{}", ["seed"]);
+        var captured = source with { IdleTime = new(Chat, "\"2025-01-01T00:00:00Z\"") };
+        string Fingerprint(TavernContextSource value) => TavernWorldTimedActivation.Fingerprint(value, CancellationToken.None);
+        Assert.Equal(Fingerprint(captured), Fingerprint(captured with { IdleTime = new(Chat, "\"2025-01-01T00:00:00Z\"") }));
+        Assert.Equal(5, new[] { Fingerprint(source), Fingerprint(source with { IdleTime = TavernIdleTimeSnapshot.Empty }),
+            Fingerprint(captured), Fingerprint(captured with { IdleTime = captured.IdleTime! with { MessageId = Role } }),
+            Fingerprint(captured with { IdleTime = captured.IdleTime! with { SendDateJson = "\"2025-01-02T00:00:00Z\"" } }) }.Distinct().Count());
+    }
+
+    [Fact]
     public void DelayUsesIncludedTranscriptLengthAndLegacyDisabledValuesStayDisabled()
     {
         var source = Source("""{"sticky":false,"cooldown":null,"delay":2}""", ["seed"]) with { ExcludedMessages = 99 };

@@ -27,6 +27,11 @@ public sealed class TavernIdleTimeMacroTests
                 var actual = TavernIdleTimeMacro.Resolve(messages, formatter, CancellationToken.None) ?? "{{idle_duration}}";
                 if (actual != row.GetProperty("expected").GetString())
                     failures.Add($"{environment.TimeZoneId}/{environment.Locale}/{row.GetProperty("name").GetString()}: expected {JsonSerializer.Serialize(row.GetProperty("expected").GetString())}, actual {JsonSerializer.Serialize(actual)}");
+                var previous = messages.Reverse().Where(message => !message.IsSystem).Skip(1).FirstOrDefault(message => message.IsUser);
+                var snapshot = previous is null ? TavernIdleTimeSnapshot.Empty : new TavernIdleTimeSnapshot(Guid.NewGuid(), previous.SendDateJson);
+                var captured = TavernIdleTimeMacro.Resolve(snapshot, formatter, CancellationToken.None) ?? "{{idle_duration}}";
+                if (captured != row.GetProperty("expected").GetString())
+                    failures.Add($"snapshot/{row.GetProperty("name").GetString()}: actual {JsonSerializer.Serialize(captured)}");
                 count++;
             }
         }
@@ -44,5 +49,8 @@ public sealed class TavernIdleTimeMacroTests
             [new(true, SendDateJson: new string('x', TavernContext.MaximumBytes + 1)), new(false)], formatter, CancellationToken.None)).Message);
         using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
         Assert.Throws<OperationCanceledException>(() => TavernIdleTimeMacro.Resolve([new(true), new(false)], formatter, cancelled.Token));
+        Assert.Throws<OperationCanceledException>(() => TavernIdleTimeMacro.Resolve(TavernIdleTimeSnapshot.Empty, formatter, cancelled.Token));
+        Assert.Equal("TAVERN_CONTEXT_LIMIT", Assert.Throws<ArgumentException>(() => TavernIdleTimeMacro.Resolve(
+            new TavernIdleTimeSnapshot(Guid.NewGuid(), new string('x', TavernContext.MaximumBytes + 1)), formatter, CancellationToken.None)).Message);
     }
 }

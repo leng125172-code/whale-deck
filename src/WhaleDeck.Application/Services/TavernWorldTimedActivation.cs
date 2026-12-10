@@ -44,7 +44,7 @@ public sealed class TavernWorldTimedActivation(TavernCharacters access, ITavernC
             throw new InvalidOperationException("TAVERN_WORLD_TIMED_LIMIT");
         token.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(Encoding.UTF8.GetBytes("WhaleDeck.WorldTimedContext.v3\n" + TavernIdentityMacros.Profile + "\n"));
+        hash.AppendData(Encoding.UTF8.GetBytes("WhaleDeck.WorldTimedContext.v4\n" + TavernIdentityMacros.Profile + "\n"));
         hash.AppendData(bytes);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }

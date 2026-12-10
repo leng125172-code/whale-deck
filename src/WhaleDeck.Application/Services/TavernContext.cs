@@ -20,7 +20,8 @@ public sealed record TavernContextSource(TavernConversation Conversation, Tavern
     TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null, TavernPersonaSettings? Personas = null,
     TavernWorldBookContextSource? WorldBooks = null, TavernWorldFilterContext? WorldFilters = null,
     TavernWorldTimedSnapshot? TimedWorld = null, TavernRegexSnapshot? Regex = null,
-    TavernHistoryMacroSnapshot? HistoryMacros = null, string? ChoiceSeed = null);
+    TavernHistoryMacroSnapshot? HistoryMacros = null, string? ChoiceSeed = null,
+    TavernIdleTimeSnapshot? IdleTime = null);
 public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
     string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,
