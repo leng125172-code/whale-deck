@@ -150,12 +150,9 @@ const characterId = '43b65c9a-c701-477a-ad69-282cf3656134'
 const characterName = '岸边旅人'
 const privateImage = 'https://chat-example.invalid/track.png'
 
-async function fixture(page: Page, allowed: boolean) {
+type FixtureChatRow = { conversation: TavernConversation; messages: TavernChatMessage[] }
+async function fixture(page: Page, allowed: boolean, rows = new Map<string, FixtureChatRow>()) {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
-  const rows = new Map<
-    string,
-    { conversation: TavernConversation; messages: TavernChatMessage[] }
-  >()
   const now = new Date().toISOString()
   const candidates = new Map<string, string[]>()
   const personaImages = new Map<string, Buffer>()
@@ -609,6 +606,7 @@ async function fixture(page: Page, allowed: boolean) {
     return respond(row.conversation)
   })
   return {
+    rows,
     requests: () => chatRequests,
     setPersonas: (value: TavernPersonaSettings) => {
       personas = structuredClone(value)
@@ -1945,6 +1943,7 @@ function regexFixtureState() {
       [characterId, { targetId: characterId, version: 0, enabled: false, scripts: [] }],
     ]),
     denied: false,
+    compareKnownRules: false,
     writes: 0,
     tests: 0,
   }
@@ -1966,6 +1965,33 @@ async function regexFixtureRoutes(page: Page, state: ReturnType<typeof regexFixt
       expect(body.text).toBe('seed')
       expect(body.context.isPrompt).toBe(true)
       state.tests++
+      if (state.compareKnownRules) {
+        expect(body.context.depth).toBe(2)
+        const global = state.scopes.get(globalRegexTarget)!,
+          role = state.scopes.get(characterId)!
+        // Contract fixture for these two known literal patterns; real ECMAScript is verified natively and in the VM.
+        const output = role.enabled
+          ? characterName + ':stage <img src=x onerror=alert(1)>'
+          : 'stage'
+        return respond({
+          globalVersion: global.version,
+          characterVersion: role.version,
+          conversationVersion: body.conversationVersion,
+          persisted: false,
+          result: {
+            text: output,
+            decisions: [
+              { scope: 'global', id: global.scripts[0]!.id, status: 'applied', matches: 1 },
+              {
+                scope: 'character',
+                id: role.scripts[0]!.id,
+                status: role.enabled ? 'applied' : 'scope-not-allowed',
+                matches: role.enabled ? 1 : 0,
+              },
+            ],
+          },
+        })
+      }
       return respond({
         globalVersion: body.globalVersion,
         characterVersion: body.characterVersion,
@@ -2033,15 +2059,15 @@ async function regexFixtureRoutes(page: Page, state: ReturnType<typeof regexFixt
         scriptName: String(raw.scriptName),
         findRegex: String(raw.findRegex),
         replaceString: String(raw.replaceString),
-        trimStrings: [],
-        placement: [5],
-        disabled: false,
-        markdownOnly: false,
-        promptOnly: true,
-        runOnEdit: false,
-        substituteRegex: 0,
-        minDepth: null,
-        maxDepth: null,
+        trimStrings: (raw.trimStrings as string[] | undefined) ?? [],
+        placement: (raw.placement as number[] | undefined) ?? [5],
+        disabled: Boolean(raw.disabled),
+        markdownOnly: Boolean(raw.markdownOnly),
+        promptOnly: Boolean(raw.promptOnly),
+        runOnEdit: Boolean(raw.runOnEdit),
+        substituteRegex: Number(raw.substituteRegex ?? 0),
+        minDepth: (raw.minDepth as number | null | undefined) ?? null,
+        maxDepth: (raw.maxDepth as number | null | undefined) ?? null,
         source: structuredClone(raw),
       }))
       const next = { ...current, version: current.version + 1, scripts }
@@ -2210,4 +2236,54 @@ test('regex competing tabs retain drafts on actual version conflict and clear pr
   } finally {
     await secondPage.close()
   }
+})
+
+test('installed regex helper verifies consent, read-only comparison, conflicts and restoration through product controls', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000)
+  const control = await fixture(page, true),
+    state = regexFixtureState()
+  state.scopes.get(globalRegexTarget)!.scripts = []
+  state.compareKnownRules = true
+  await regexFixtureRoutes(page, state)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('共享正则实装验收')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  const lab = testInfo.outputPath('installed-helper')
+  await mkdir(lab, { recursive: true })
+  const errors: string[] = []
+  page.on('pageerror', (reason) => errors.push(reason.message))
+  const read = (target: Page, path: string) =>
+    target.evaluate(async (path) => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      return { status: response.status, data: await response.json() }
+    }, path)
+  const { verifyInstalledRegex } =
+    await import('../../deploy/validation/installed_tavern_regex.mjs')
+  const proof = await verifyInstalledRegex({
+    page,
+    read,
+    expect,
+    lab,
+    preparePage: async (other: Page) => {
+      await fixture(other, true, control.rows)
+      await regexFixtureRoutes(other, state)
+    },
+  })
+  expect(proof.createdCopiedReorderedAndDeleted).toBe(true)
+  expect(proof.moveFencedBothVersions).toBe(true)
+  expect(proof.importedScopeConsentPreserved).toBe(true)
+  expect(proof.opaqueMetadataRoundTripped).toBe(true)
+  expect(proof.readOnlyIdentityMacroComparison).toBe(true)
+  expect(proof.literalOutputVerified).toBe(true)
+  expect(proof.invalidImportAtomic).toBe(true)
+  expect(proof.competingTabConflictVerified).toBe(true)
+  expect(proof.explicitKeepCancelDiscardVerified).toBe(true)
+  expect(proof.originalEmptyScopesRestored).toBe(true)
+  expect(proof.chatAndHistoryUnchanged).toBe(true)
+  expect(proof.finalModelPromptVerified).toBe(false)
+  expect(proof.stscriptIntegrationVerified).toBe(false)
+  expect(state.tests).toBe(2)
+  expect(errors).toEqual([])
 })
