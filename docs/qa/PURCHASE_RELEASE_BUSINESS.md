@@ -1,0 +1,24 @@
+# 采购同版发布载荷的真实业务验证
+
+2026-12-10，使用准确Whale Deck发布c1935e639c533c32dab66b97dc7cf76c57f62ec3的实际档案，验证随包采购应用。该档案739文件、2527866880字节，SHA256为`515c566ee26d17efed73ed3fe14f74c47c1c50c08741fba0c989311a061396f0`。先由发布校验器完整验证，再只复制固定七文件采购载荷并逐文件核对。对应原生镜像`sha256:94aa41dcfa5e97e403e5f576d2bf22d779c246aea326cca8e543cb48822526ae`，源码清单SHA256为`50308de335ba16b7eab38fa21f9af2ef77b295af93647139e2cb533d6f29165a`。
+
+验证器`deploy/validation/verify_purchase_release_business.py`使用普通用户与独立Docker项目。数据库由随包实际应用的setup初始化，包含应用自带的参考模板；本轮提交的清单和两份下载工作簿为合成输入，没有读取原生产SQLite、备份或历史工作簿。初始化容器禁网、只读、移除全部capability、启用NoNewPrivileges、限制内存/进程，并使用与配方相同的16MiB临时目录；只挂载新建私有QA目录。
+
+实际执行归档内prepare.py，SQLite在线备份后按归档内Compose启动应用。核对完整镜像ID、实际UID/GID、只读根、capability/NoNewPrivileges以及仅IPv4回环端口。真实HTTP检查健康、首页、数据库结构图、物料与BOM表；错误Host和写入Origin返回403，拒绝后历史保持。合法清单写入后核对标题、数量与实际XLSX内容，并验证两份准备工作簿的下载内容。
+
+随后force-recreate，独立确认容器ID确实改变，再读取完整清单与版本，要求与重建前完全相同；重新生成XLSX并检查已保存标题。停止容器后实际SQLite的integrity_check、foreign_key_check和保存行核对通过。源数据库主文件与两份工作簿的字节摘要、源数据库完整逻辑摘要保持，源WAL没有写入。
+
+首次QA初始化缺少可写临时目录，实际openpyxl保存失败；独立禁网只读容器复现没有可用临时目录，记录保留。补齐与真实配方相同的tmpfs后，第二轮在最终源目录检查处失败：SQLite只读连接会创建共享内存及空WAL协调文件，目录全文件摘要把它们误当业务改动。实际观察为32768字节SHM与0字节WAL，没有修改产品备份逻辑；验证器明确只允许这两个协调文件，同时检查主文件、工作簿、完整逻辑内容与WAL无写入，其他文件变更仍拒绝。两份原失败回执和日志保持false，不回填。
+
+修正后完整真实流程退出0，最终回执passed为true。验证器SHA256为`582be7073d66c6439f473b816281c5a98bf4d92386800cfb31139504d1e9492f`，回执SHA256为`4de02c1913035d59def227c86141ebd621ba8e7dfaad10b41e736ae8ad27f1a0`；独立复核源码匹配，以及私有业务容器、网络和初始化容器均不存在。私有QA目录保留数据库、工作簿、载荷和回执，原服务未切换。
+
+复验需要已准备好的完整发布档案及全新私有输出目录：
+
+```bash
+python3 -W error::ResourceWarning deploy/validation/verify_purchase_release_business.py \
+  --release /path/to/release.tar \
+  --sha256 515c566ee26d17efed73ed3fe14f74c47c1c50c08741fba0c989311a061396f0 \
+  --output /path/to/new-private-qa-directory
+```
+
+这份证据覆盖随包采购镜像、配方和准备程序的真实业务及容器持久性，不是干净操作系统安装、无网卡离线安装、Whale Deck网页托管、Agent生命周期或实体机生产切换验收。`workstationDeployment`与`whaleDeckUiAcceptance`均保持false。完整采购交付与59主项及全部酒馆/供应商/Live2D门槛继续，master未提升。
