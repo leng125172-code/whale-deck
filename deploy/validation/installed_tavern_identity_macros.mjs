@@ -158,7 +158,9 @@ export async function verifyInstalledIdentityMacros({
     "a\n{{trim}}\nb",
     "{{noop}}",
     "{{reverse:ab😀}}",
-    "x{{//ignored\r\nline}}y",
+    // HTML textarea values normalize CRLF to LF. Keep the UI fixture equal
+    // to the actual submitted text; CRLF semantics are covered by native/API QA.
+    "x{{//ignored\nline}}y",
     "{{getvar::installed-identity}}",
     "{{lastMessage}}",
     "{{lastMessageId}}",
