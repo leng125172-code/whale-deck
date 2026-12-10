@@ -1,7 +1,8 @@
 namespace WhaleDeck.Application.Services;
 
 public sealed record TavernWorldRegexDecision(TavernWorldEntryKey Key, TavernRegexDecision[] Rules);
-public sealed record TavernWorldRegexPlacement(TavernWorldPlacementPlan Plan, TavernWorldRegexDecision[] Decisions);
+public sealed record TavernWorldRegexPlacement(TavernWorldPlacementPlan Plan, TavernWorldRegexDecision[] Decisions,
+    TavernAuthorNotePlan? AuthorNote = null);
 
 // Post-selection transformation: recursion and activation budgets see the pre-regex expanded
 // content, while all eight routed destinations receive the transformed text. No persistence here.
@@ -12,7 +13,8 @@ public static class TavernWorldRegex
     {
         var snapshot = source.Regex ?? new(TavernRegexSettingsService.Empty(Guid.Empty), TavernRegexSettingsService.Empty(source.Character.Id));
         var persona = TavernPersonaBindings.Resolve(source.Personas ?? TavernPersonas.Empty, source.Conversation, selection);
-        return Build(activation, snapshot.Rules, new(source, persona, token, time: time), runtime, token);
+        var result = Build(activation, snapshot.Rules, new(source, persona, token, time: time), runtime, token);
+        return result with { AuthorNote = TavernAuthorNoteComposition.AfterWorldInfo(source, persona, result.Plan, token) };
     }
 
     public static TavernWorldRegexPlacement Build(TavernWorldActivationResult activation, TavernRegexRules rules,

@@ -17,6 +17,17 @@ export interface TavernChatAuthorNote {
   conversationVersion: number
   draft: TavernAuthorNoteDraft
 }
+export interface TavernAuthorNoteInspection {
+  settingsVersion: number
+  userMessages: number
+  messagesUntilInsertion: number | null
+  counterDisabled: boolean
+  position: number
+  depth: number
+  role: number
+  allowWorldScan: boolean
+  interval: number
+}
 
 const defaultsPath = 'tavern/author-note-defaults'
 const chatPath = (id: string) => 'ai/conversations/' + encodeURIComponent(id) + '/author-note'

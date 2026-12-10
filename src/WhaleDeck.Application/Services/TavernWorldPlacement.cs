@@ -184,7 +184,7 @@ public static class TavernWorldPlacement
         }
         return -1;
     }
-    private static string TrimStart(string value)
+    internal static string TrimStart(string value)
     {
         var index = 0;
         while (index < value.Length && WhiteSpace(value[index])) index++;

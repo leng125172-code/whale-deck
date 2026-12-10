@@ -182,11 +182,20 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
         await VerifyAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyPromptOverrides(owner, secondOwnerSession, other);
+        // Other native fixtures legitimately save Personas for independent subjects in this database.
+        // Compare only this scenario's new events, without filtering by the expected owner:
+        // a wrong-actor write during this scenario must still fail the assertion below.
+        Guid[] earlierPersonaAudits;
+        await using (var scope = app.Services.CreateAsyncScope())
+            earlierPersonaAudits = await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().AuditEvents.AsNoTracking()
+                .Where(row => row.Action == "tavern.persona.save" || row.Action == "tavern.chat.sync-persona")
+                .Select(row => row.Id).ToArrayAsync();
         await VerifyPersonas(owner, secondOwnerSession, other, anonymous, denied);
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var audit = await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().AuditEvents.AsNoTracking()
-                .Where(row => row.Action == "tavern.persona.save" || row.Action == "tavern.chat.sync-persona").ToArrayAsync();
+                .Where(row => (row.Action == "tavern.persona.save" || row.Action == "tavern.chat.sync-persona") &&
+                    !earlierPersonaAudits.Contains(row.Id)).ToArrayAsync();
             Assert.Contains(audit, row => row.Action == "tavern.persona.save");
             Assert.Contains(audit, row => row.Action == "tavern.chat.sync-persona");
             Assert.All(audit, row => { Assert.Equal("tavern-http-owner", row.ActorSubject); Assert.Null(row.DetailJson); });

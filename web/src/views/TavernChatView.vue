@@ -64,6 +64,7 @@ const contextKindLabels: Record<string, string> = {
   'prompt.post-history': '历史后指令',
   'prompt.module': '提示词模块',
   'persona.description': 'Persona 描述',
+  'author-note': '作者注释',
   history: '聊天消息',
 }
 const worldBookScopeLabels: Record<string, string> = {
@@ -794,6 +795,27 @@ async function removeMessages(ids: string[]) {
               使用服务端捕获的同一时间，默认语言和时区来自浏览器。历史消息正文保留原文。
             </p>
             <TavernMacroTime v-if="context?.macroTime" :value="context.macroTime" />
+            <section v-if="context?.authorNote" aria-label="作者注释状态">
+              <p>
+                作者注释：{{
+                  context.authorNote.counterDisabled
+                    ? '当前未启用'
+                    : context.authorNote.messagesUntilInsertion === 0
+                      ? '本次插入'
+                      : '本次未插入'
+                }}。 已读取
+                {{ context.authorNote.userMessages }} 条用户发言，包含已排除和系统标记的用户发言。
+              </p>
+              <p v-if="!context.authorNote.counterDisabled">
+                插入频率 {{ context.authorNote.interval }}，频率计数
+                {{ context.authorNote.messagesUntilInsertion }}。
+                {{
+                  context.authorNote.allowWorldScan
+                    ? '允许世界书扫描到期的注释正文。'
+                    : '不扫描注释正文。'
+                }}
+              </p>
+            </section>
             <el-alert
               v-if="context?.unresolvedMacroItems"
               type="warning"

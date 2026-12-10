@@ -2642,3 +2642,67 @@ test('author note scope changes retain independent drafts and chat navigation cl
   await dialog.getByText('新聊天默认值', { exact: true }).click()
   await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
 })
+
+for (const width of [390, 768, 1440])
+  test(`author note context shows the server counter and clears it after permission denial at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await fixture(page, true)
+    await page.setViewportSize({ width, height: 1000 })
+    let denied = false
+    await page.route('**/api/v1/ai/conversations/*/context?*', async (route) => {
+      if (denied) return route.fulfill({ status: 403, json: {} })
+      return route.fulfill({
+        json: {
+          conversationId: new URL(route.request().url()).pathname.split('/').at(-2),
+          conversationVersion: 1,
+          characterId,
+          characterVersion: 1,
+          tokenizer: 'cl100k_base',
+          maximumTextTokens: 8192,
+          textTokens: 2,
+          fitsTextBudget: true,
+          excludedMessages: 1,
+          snapshotHash: 'd'.repeat(64),
+          authorNote: {
+            settingsVersion: 3,
+            userMessages: 3,
+            messagesUntilInsertion: 0,
+            counterDisabled: false,
+            position: 1,
+            depth: 0,
+            role: 2,
+            allowWorldScan: true,
+            interval: 3,
+          },
+          items: [
+            {
+              kind: 'author-note',
+              role: 'assistant',
+              content: '服务端已保存注释',
+              textTokens: 2,
+              messageId: null,
+            },
+          ],
+        },
+      })
+    })
+    await page.goto('/ai/chat?characterId=' + characterId)
+    await page.getByLabel('新聊天标题', { exact: true }).fill('服务端注释计数')
+    await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+    await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+    const status = page.getByRole('region', { name: '作者注释状态', exact: true })
+    await expect(status).toContainText('本次插入')
+    await expect(status).toContainText('已读取 3 条用户发言')
+    await expect(status).toContainText('频率计数 0')
+    await expect(page.getByText('服务端已保存注释', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({
+      path: testInfo.outputPath('author-note-context-' + width + '.png'),
+      fullPage: true,
+    })
+    denied = true
+    await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+    await expect(status).toHaveCount(0)
+    await expect(page.getByText('服务端已保存注释', { exact: true })).toHaveCount(0)
+  })

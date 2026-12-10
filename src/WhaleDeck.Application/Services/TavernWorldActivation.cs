@@ -103,7 +103,9 @@ public static class TavernWorldActivation
         var last = Array.FindLastIndex(raw, value => value.Length > 0);
         var messages = raw.Take(last + 1).Select(TavernWorldKeywordScan.Trim).ToArray();
         foreach (var message in messages) Charge(message);
-        var injected = injections ?? [];
+        var note = TavernAuthorNoteComposition.ScanContent(source, token);
+        if ((long)(injections?.Length ?? 0) + (note is null ? 0 : 1) > 8192) throw Limit();
+        var injected = note is null ? injections ?? [] : new[] { note }.Concat(injections ?? []).ToArray();
         if (injected.Length > 8192) throw Limit();
         var expandedInjections = new List<string>(); long injectionBytes = 0;
         foreach (var injection in injected)

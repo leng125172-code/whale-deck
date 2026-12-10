@@ -90,6 +90,8 @@ public sealed partial class TavernWorldKeywordScan(TavernCharacters access, ITav
         var results = new List<TavernWorldKeywordDecision>();
         var buffers = new Dictionary<string, string>(StringComparer.Ordinal);
         var cachedBytes = 0;
+        var note = TavernAuthorNoteComposition.ScanContent(source, token);
+        var noteText = note is null ? null : macros.Expand(note, Check);
         foreach (var candidate in TavernWorldSourceOrder.Entries(source.WorldBooks ?? new([], []), settings.Draft.InsertionStrategy))
         {
             var book = candidate.Book;
@@ -109,7 +111,8 @@ public sealed partial class TavernWorldKeywordScan(TavernCharacters access, ITav
                     depth = options.Depth;
                     var keys = entry.Keys.Select(key => macros.Expand(key, Check)).ToArray();
                     var secondaryKeys = entry.Selective ? entry.SecondaryKeys!.Select(key => macros.Expand(key, Check)).ToArray() : [];
-                    if (keys.Concat(secondaryKeys).Any(TavernIdentityMacros.HasUnresolved)) status = "requires-macros";
+                    if (keys.Concat(secondaryKeys).Any(TavernIdentityMacros.HasUnresolved) ||
+                        depth > 0 && noteText is not null && TavernIdentityMacros.HasUnresolved(noteText)) status = "requires-macros";
                     else
                     {
                         var signature = JsonSerializer.Serialize(options);
@@ -126,6 +129,7 @@ public sealed partial class TavernWorldKeywordScan(TavernCharacters access, ITav
                                         options.Scenario ? source.Character.Scenario : null,
                                         options.Creator ? source.Character.CreatorNotes : null })
                                     if (!string.IsNullOrEmpty(extra)) text += "\n\u0001" + macros.Expand(extra, Check);
+                            if (depth > 0 && !string.IsNullOrEmpty(noteText)) text += "\n\u0001" + noteText;
                             var textBytes = Encoding.UTF8.GetByteCount(text);
                             work = checked(work + textBytes);
                             if (work > 128 * 1024 * 1024) throw Limit();
@@ -237,7 +241,8 @@ public sealed partial class TavernWorldKeywordScan(TavernCharacters access, ITav
         TavernTimeRequest time)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var text in new[] { "WhaleDeck.WorldScan.v8", source.ChoiceSeed ?? "", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+        foreach (var text in new[] { "WhaleDeck.WorldScan.v9", source.ChoiceSeed ?? "", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+            JsonSerializer.Serialize(source.AuthorNote),
             JsonSerializer.Serialize(source.IdleTime), JsonSerializer.Serialize(time),
             JsonSerializer.Serialize(source.HistoryMacros), JsonSerializer.Serialize(source.Prompts),
             TavernIdentityMacros.Profile, source.Conversation.Id.ToString("D"),

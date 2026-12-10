@@ -1,5 +1,6 @@
 import { apiRequest as baseRequest } from '@/services/apiClient'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
+import type { TavernAuthorNoteInspection } from '@/services/tavernAuthorNotes'
 import { browserTavernTime, type TavernMacroTime } from '@/services/tavernTime'
 
 function apiRequest<T>(
@@ -52,6 +53,7 @@ export interface TavernConversationDetail {
 }
 
 export interface TavernContextInspection {
+  authorNote?: TavernAuthorNoteInspection | null
   macroTime?: TavernMacroTime | null
   macroProfile?: string | null
   unresolvedMacroItems?: number

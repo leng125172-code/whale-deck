@@ -74,16 +74,32 @@ public sealed partial class NativeTavernCharacterTests
         }
         finally { foreach (var response in writes) response.Dispose(); }
         Assert.Equal(3, (await second.GetFromJsonAsync<TavernChatAuthorNote>(endpoint + "?expectedVersion=3"))!.ConversationVersion);
+        using (var response = await second.PutAsJsonAsync(endpoint,
+            new SaveTavernChatAuthorNote(3, new("NOTE {{char}} {{datetimeformat x}}", 1, 1, 0, 2))))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var inspected = (await owner.GetFromJsonAsync<TavernContextInspection>(path + "/context?expectedVersion=4&timeZoneId=UTC&locale=en"))!;
+        Assert.Equal(0, inspected.AuthorNote!.UserMessages); Assert.Equal(1, inspected.AuthorNote.SettingsVersion);
+        Assert.Equal(0, inspected.AuthorNote.MessagesUntilInsertion); Assert.False(inspected.AuthorNote.CounterDisabled);
+        var insertion = Assert.Single(inspected.Items, item => item.Kind == "author-note");
+        Assert.Equal("assistant", insertion.Role); Assert.Equal("author note", insertion.Name);
+        Assert.Equal("NOTE author note " + inspected.MacroTime!.Now.ToUnixTimeMilliseconds(), insertion.Content);
+        var scanPath = path + "/worldbook-scan?expectedVersion=4&timeZoneId=UTC&locale=en";
+        var scanned = (await owner.GetFromJsonAsync<TavernWorldKeywordScanResult>(scanPath))!;
+        foreach (var (client, code) in new[] { (anonymous, HttpStatusCode.Unauthorized), (other, HttpStatusCode.NotFound), (denied, HttpStatusCode.Forbidden) })
+            using (var response = await client.GetAsync(path + "/context?expectedVersion=4")) Assert.Equal(code, response.StatusCode);
         directory.RevokedSubject = "tavern-http-owner";
         try
         {
             using (var response = await owner.GetAsync(defaults)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-            using (var response = await second.GetAsync(endpoint + "?expectedVersion=3")) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-            using (var response = await second.PutAsJsonAsync(endpoint, new SaveTavernChatAuthorNote(3, draft)))
+            using (var response = await second.GetAsync(endpoint + "?expectedVersion=4")) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            using (var response = await second.GetAsync(path + "/context?expectedVersion=4")) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            using (var response = await second.PutAsJsonAsync(endpoint, new SaveTavernChatAuthorNote(4, draft)))
                 Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
         finally { directory.RevokedSubject = null; }
         using (var response = await owner.PutAsJsonAsync(defaults, new SaveTavernAuthorNoteSettings(1, new())))
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using (var response = await second.GetAsync(scanPath + "&snapshot=" + scanned.SnapshotHash))
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 }

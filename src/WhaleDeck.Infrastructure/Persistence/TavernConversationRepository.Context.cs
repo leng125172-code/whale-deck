@@ -21,6 +21,12 @@ public sealed partial class TavernConversationRepository
     internal async Task<TavernContextSource?> ReadContextCoreAsync(string owner, Guid id, long version,
         TavernPersonaSelection? selection, CancellationToken token)
     {
+        // Avoid transferring an oversized archive header before parsing any macro/configuration fields.
+        var headerBytes = await db.Database.SqlQuery<int>($"""
+            SELECT COALESCE(octet_length(header_json::text),0) AS "Value"
+            FROM tavern_conversations WHERE owner_subject={owner} AND id={id} AND NOT deleted
+            """).SingleOrDefaultAsync(token);
+        if (headerBytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
         var conversation = await Conversations(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
         if (conversation is null) return null;
         CheckVersion(conversation, version);
@@ -55,12 +61,18 @@ public sealed partial class TavernConversationRepository
         var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
             ?? TavernPersonas.Empty;
         var persona = TavernPersonaBindings.Resolve(personas, conversation.View(), selection);
+        var noteSettings = await TavernAuthorNoteRepository.DefaultsAsync(db, owner, token);
+        var noteDraft = TavernAuthorNoteMetadata.Read(conversation.HeaderJson, token: token);
+        var userMessages = await Messages(owner, id).AsNoTracking().CountAsync(row => !row.Deleted && row.Speaker == "user", token);
+        if (userMessages > TavernContext.MaximumMessages) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
+        var authorNote = new TavernAuthorNoteSnapshot(noteSettings.Version, noteDraft, noteSettings.AllowWorldScan, userMessages);
         var regexRows = await db.TavernRegexSettings.AsNoTracking().Where(row => row.OwnerSubject == owner &&
             (row.TargetId == Guid.Empty || row.TargetId == character.Id)).ToArrayAsync(token);
         var regex = new TavernRegexSnapshot(regexRows.SingleOrDefault(row => row.TargetId == Guid.Empty)?.View() ?? TavernRegexSettingsService.Empty(Guid.Empty),
             regexRows.SingleOrDefault(row => row.TargetId == character.Id)?.View() ?? TavernRegexSettingsService.FromCard(character.Id, selected.SourceCardJson));
         bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
-            Encoding.UTF8.GetByteCount(persona?.Description ?? "") + JsonSerializer.SerializeToUtf8Bytes(regex).Length);
+            Encoding.UTF8.GetByteCount(persona?.Description ?? "") + JsonSerializer.SerializeToUtf8Bytes(regex).Length +
+            JsonSerializer.SerializeToUtf8Bytes(authorNote).Length);
         if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
         var worldBooks = await TavernWorldBookContextReader.ReadAsync(db, owner, character.Id, id, persona?.Id,
             TavernContext.MaximumBytes - bytes, token);
@@ -97,7 +109,7 @@ public sealed partial class TavernConversationRepository
         var timed = (await db.TavernWorldTimedStates.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.ConversationId == id, token))?.View(token)
             ?? TavernWorldTimedSnapshot.Empty;
         return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex,
-            TavernHistoryMacros.Read(history, token), choiceSeed, idleTime);
+            TavernHistoryMacros.Read(history, token), choiceSeed, idleTime, authorNote);
     }
 
     private static string? DepthPrompt(string? source)

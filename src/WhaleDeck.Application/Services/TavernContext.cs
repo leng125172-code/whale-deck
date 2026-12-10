@@ -21,7 +21,7 @@ public sealed record TavernContextSource(TavernConversation Conversation, Tavern
     TavernWorldBookContextSource? WorldBooks = null, TavernWorldFilterContext? WorldFilters = null,
     TavernWorldTimedSnapshot? TimedWorld = null, TavernRegexSnapshot? Regex = null,
     TavernHistoryMacroSnapshot? HistoryMacros = null, string? ChoiceSeed = null,
-    TavernIdleTimeSnapshot? IdleTime = null);
+    TavernIdleTimeSnapshot? IdleTime = null, TavernAuthorNoteSnapshot? AuthorNote = null);
 public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
     string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,
@@ -29,7 +29,8 @@ public sealed record TavernContextInspection(Guid ConversationId, long Conversat
     int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items, long PromptVersion = 0, string GenerationMode = "normal",
     long PersonaSettingsVersion = 0, Guid? PersonaId = null, TavernContextWorldBook[]? WorldBooks = null,
     TavernWorldBookContextScope[]? WorldBookScopes = null, bool WorldBooksApplied = false,
-    string? MacroProfile = null, int UnresolvedMacroItems = 0, TavernTimeEnvironment? MacroTime = null);
+    string? MacroProfile = null, int UnresolvedMacroItems = 0, TavernTimeEnvironment? MacroTime = null,
+    TavernAuthorNoteInspection? AuthorNote = null);
 
 public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer,
     TavernTimeOperations times)
@@ -59,6 +60,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var persona = TavernPersonaBindings.Resolve(personas, source.Conversation, selection);
         using var time = times.Capture(requestedTime, token);
         var macros = new TavernIdentityMacros(source, persona, token, time: time);
+        var authorNote = TavernAuthorNoteComposition.AfterWorldInfo(source, persona, null, token);
         var unresolvedMacroItems = 0;
         var worldBooks = source.WorldBooks ?? new TavernWorldBookContextSource(
             TavernWorldBookContext.EmptyScopes(source.Character.Id, id, persona?.Id), []);
@@ -68,7 +70,9 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         Add("character.name", "system", source.Character.Name);
         Add("character.description", "system", source.Character.Description);
         Add("character.personality", "system", source.Character.Personality);
+        AddAuthorNote(2);
         Add("character.scenario", "system", source.Character.Scenario);
+        AddAuthorNote(0);
         if (persona?.Position == "prompt")
             Add("persona.description", "system", persona.Description!, name: persona.Name);
         Add("character.examples", "system", source.Character.Examples);
@@ -77,6 +81,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
             .GroupBy(module => Math.Max(0, source.Messages.Length - module.Depth)).ToDictionary(group => group.Key, group => group.ToArray());
         for (var position = 0; position <= source.Messages.Length; position++)
         {
+            if (authorNote.Injection is { Position: 1 } note && position == Math.Max(0, source.Messages.Length -
+                (generationMode == "continue" && note.Depth == 0 ? 1 : note.Depth))) AddAuthorNote(1);
             if (persona?.Position == "history" && position == Math.Max(0, source.Messages.Length - persona.Depth))
                 Add("persona.description", persona.Role!, persona.Description!, name: persona.Name);
             if (modules.TryGetValue(position, out var insertions))
@@ -95,7 +101,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v11", TavernIdentityMacros.Profile, source.ChoiceSeed ?? "", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            "WhaleDeck.Context.v12", TavernIdentityMacros.Profile, source.ChoiceSeed ?? "", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
             source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
             prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode,
             personas.Version.ToString(CultureInfo.InvariantCulture), persona?.Id.ToString("D") ?? ""
@@ -104,6 +110,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         Hash(JsonSerializer.Serialize(source.Regex));
         Hash(JsonSerializer.Serialize(source.HistoryMacros));
         Hash(JsonSerializer.Serialize(source.IdleTime));
+        Hash(JsonSerializer.Serialize(source.AuthorNote));
         Hash(macros.UsedTimeMacro ? JsonSerializer.Serialize(time.Snapshot) : "");
         Hash(worldBooks.Scopes.Length.ToString(CultureInfo.InvariantCulture));
         foreach (var scope in worldBooks.Scopes)
@@ -128,15 +135,26 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
             maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode,
             personas.Version, persona?.Id, TavernWorldBookContext.Describe(worldBooks), worldBooks.Scopes,
             MacroProfile: TavernIdentityMacros.Profile, UnresolvedMacroItems: unresolvedMacroItems,
-            MacroTime: macros.UsedTimeMacro ? time.Snapshot : null);
+            MacroTime: macros.UsedTimeMacro ? time.Snapshot : null,
+            AuthorNote: TavernAuthorNoteComposition.Describe(source, authorNote));
 
-        void Add(string kind, string role, string content, Guid? messageId = null, string? name = null)
+        void AddAuthorNote(int position)
+        {
+            if (authorNote.Injection is not { } note || note.Position != position) return;
+            var text = macros.Expand(TavernWorldKeywordScan.Trim(note.Content));
+            // getExtensionPrompt trims raw extension values; chat injection also trims the expanded start.
+            if (position == 1) text = TavernWorldPlacement.TrimStart(text);
+            Add("author-note", note.Role == 0 ? "system" : note.Role == 1 ? "user" : "assistant", text,
+                name: note.Role == 0 ? "" : note.Role == 1 ? persona?.Name ?? "我" : source.Character.Name, expand: false);
+        }
+
+        void Add(string kind, string role, string content, Guid? messageId = null, string? name = null, bool expand = true)
         {
             token.ThrowIfCancellationRequested();
             // Saved history is already a user-visible record, not a macro program to execute again.
             if (messageId is null)
             {
-                content = macros.Expand(content, maximumBytes: kind is "character.main-prompt" or "prompt.main" or
+                if (expand) content = macros.Expand(content, maximumBytes: kind is "character.main-prompt" or "prompt.main" or
                     "character.post-history" or "prompt.post-history" ? TavernPromptOverride.MaximumExpandedBytes : MaximumBytes);
                 if (TavernIdentityMacros.HasUnresolved(content)) unresolvedMacroItems++;
             }

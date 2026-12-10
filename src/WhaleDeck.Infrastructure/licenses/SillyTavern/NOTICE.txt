@@ -5,7 +5,7 @@ Source: https://github.com/SillyTavern/SillyTavern
 Pinned commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9
 Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js;
   public/scripts/extensions/regex/index.js; public/scripts/macros.js;
-  public/scripts/authors-note.js; public/script.js
+  public/scripts/authors-note.js; public/scripts/world-info.js; public/script.js
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:
@@ -43,6 +43,10 @@ Additional adaptation on 2026-12-11:
 - TavernAuthorNoteMetadata.cs: typed portable chat metadata and freezing of the
   five note fields without rewriting unrelated archive fields. Private default
   storage and BFF endpoints are implemented by Whale Deck in its C# layers.
+- TavernAuthorNoteComposition.cs and the context/world scan/regex integration:
+  consistent private settings and complete user counts, pre-world note scanning,
+  post-regex world-note routing and subsequent Persona composition. Source text,
+  saved chat history and timed state are not mutated by these read-only stages.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
