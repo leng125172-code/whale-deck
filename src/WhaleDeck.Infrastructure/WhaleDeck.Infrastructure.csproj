@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <None Include="licenses/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Vendor/Moment/moment-with-locales.min.js" LogicalName="WhaleDeck.Moment.2.30.1.js" />
     <EmbeddedResource Include="Persistence/Sql/MetricPartitions.*.sql" />
     <EmbeddedResource Include="Persistence/Sql/MetricAggregation.*.sql" />
     <None Include="$(PkgMicrosoft_ML_Tokenizers)/LICENSE" Link="licenses/Microsoft.ML.Tokenizers/LICENSE"

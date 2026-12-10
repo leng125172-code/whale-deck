@@ -1,0 +1,8 @@
+Moment 2.30.1
+License: MIT; complete text in LICENSE.txt.
+Unmodified min/moment-with-locales.min.js from the npm moment 2.30.1 archive.
+Reference dependency: SillyTavern 7e8663cd9c184a550b37238218bdd32c6efc68e9 package-lock.json.
+Source: https://registry.npmjs.org/moment/-/moment-2.30.1.tgz
+Integrity: sha512-uEmtNhbDOrWPFS+hdjFCBfy9f2YoyzRpwcl+DqpC6taX21FzsTLQVbMV/W7PzNSX6x/bhC1zA3c2UQ5NzH6how==
+SHA256 (vendored JavaScript): 69ad644b0ab4b3c39486a909655430e53a3436ef05b207b127e74da669d97325
+Whale Deck executes this fixed date formatting library in a bounded C#-owned Jint runtime; user text is passed as primitive arguments, never JavaScript source.
