@@ -4,7 +4,7 @@
 
 ## 准确发布
 
-准确源码独立发布驱动退出0，732安装器文件、708独立宿主摘要、API/Worker/Migrator/Gateway/Agent/MaintenanceHost六组件实际build-info，以及三镜像许可证和本批NOTICE逐字一致。归档2469980160字节，独立SHA256为6934e805a176ac23d373bfb8b26cdb47f35a054584803b3918cbdd66cb848597。自包含.NET/ASP.NET及Pkcs10.0.13，打包的Runner与依赖锁保持。准确CI仍跟踪[48488161372](https://github.com/leng125172-code/whale-deck/actions/runs/48488161372)，不借用先行9dc37fa6的CI签收。
+准确源码独立发布驱动退出0，732安装器文件、708独立宿主摘要、API/Worker/Migrator/Gateway/Agent/MaintenanceHost六组件实际build-info，以及三镜像许可证和本批NOTICE逐字一致。归档2469980160字节，独立SHA256为6934e805a176ac23d373bfb8b26cdb47f35a054584803b3918cbdd66cb848597。自包含.NET/ASP.NET及Pkcs10.0.13，打包的Runner与依赖锁保持。准确CI [48488161372](https://github.com/leng125172-code/whale-deck/actions/runs/48488161372)全13作业通过，六份原始浏览器日志独立累计924项通过；不是借用先行9dc37fa6的结果。
 
 ## 两条独立路径
 
@@ -25,3 +25,7 @@
 2026-12-10 14:45:09，在线首次安装QEMU实际启动，已独立核对进程和工作目录；无图形窗口、不登记virt-manager。当前在线首装继续，离线模式尚未启动，整套矩阵未签收。先行52393c69同源21份酒馆helper的另一个来宾继续真实浏览器验收，不在其运行中修改产品或脚本；541失败盘保持。
 
 全部59主项、272ST、6PET和16门槛、采购单、实体工作站及最终可部署master仍继续。这份首装记录不代替新历史宏的真实酒馆浏览器/账号故障矩阵、外部模型依赖或完整功能验收。
+
+## 并行旧来宾收尾
+
+先行52393c69于14:57:07整轮浏览器通过并正常关机，完整记录见[卡同步终验](TAVERN_CARD_REGEX.md#52393c69独立来宾整轮终验通过)。其是基线升级，不替代本矩阵；本矩阵仍要求7b80c53c两份干净系统、真正无NIC和各自首次/重复/重启终验。

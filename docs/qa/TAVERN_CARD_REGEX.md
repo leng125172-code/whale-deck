@@ -50,3 +50,11 @@ node --test deploy/validation/test_installed_tavern_runner.mjs
 ## 52393c69实际卡同步业务分项
 
 同一在跑来宾已取得角色卡实际导出规则/元数据、旧版本409和清空后内嵌列表为空的分项，真实双标签页及原空范围恢复也通过；产品/QA均为52393c69。部分回执固定快照SHA256为c47c66af40c269260391392b0cc93c22190cf7147c978ec005f02cc319d8f0ed，该快照permissionReadsVerified=false，多账号收尾及整轮终验仍继续；不能记为整个REGEX或全权限矩阵完成。新7b80c53c历史宏不在此产品内。
+
+## 52393c69独立来宾整轮终验通过
+
+2026-12-10 14:57:07，驱动退出0，3132.230322秒；真实Authentik/酒馆浏览器整轮PASS、客户端错误为空、正常关机、实际进程结束。产品与21份helper均固定52393c6924621246fedce8197376d6c8431a5f12，逐份与提交和启动摘要终验一致，qaOutsideProductArchive=false。完整回执SHA256为ce559d03eaf370f7a8b4a83cd5e6a5d8515fda975338dfc7872400d897fe917a。
+
+卡规则实际导出、旧版本409、清空同步、匿名401/外人角色404/拒绝组403/当前撤权403读取均通过，permissionReadsVerified=true。completePermissionsVerified=false和finalModelPromptVerified=false保留：这轮不签完整写入权限/故障矩阵、最终生成或STscript。准确523原CI安装器夹具失败保持，后续9dc37fa6仅测试/文档差异及运行源码一致证明保持，不将原CI写为全绿。
+
+这是独立基线离线升级，不是干净在线/无网卡离线首装或物理工作站；7b80c53c新历史宏不在该产品内。541失败盘保留，实际master不变。失败诊断JSON仅在错误路径生成，正常成功未产生；终验摘要对应六份实际原始记录。
