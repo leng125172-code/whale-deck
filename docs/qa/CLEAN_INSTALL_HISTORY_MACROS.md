@@ -1,6 +1,6 @@
 # 7b80c53c同版本干净在线与无网卡离线首装
 
-2026-12-10，此轮补充§1完整目标的同一发布版本两种干净首装路径。产品固定7b80c53cc0a640ecc243e37ec3bd658d0cd75c3b，数据库平台5b7ffaf3e9216e47ccab956dadef12f900891e07；实际master不提升。在线首次安装与同版本重复执行通过；独立重启外部OIDC challenge返回503，重启验收失败。真正无网卡离线来宾已独立启动，仍在运行；整个矩阵不可记为通过。
+2026-12-10，此轮补充§1完整目标的同一发布版本两种干净首装路径。产品固定7b80c53cc0a640ecc243e37ec3bd658d0cd75c3b，数据库平台5b7ffaf3e9216e47ccab956dadef12f900891e07；实际master不提升。在线首次安装与同版本重复执行通过；独立重启外部OIDC challenge返回503，重启验收失败。真正无网卡离线首装、重复执行和独立重启均已通过并正常关机；整个矩阵因在线重启失败不可记为通过。
 
 ## 准确发布
 
@@ -35,3 +35,11 @@
 在线第一启动的first/rerun两标志均通过；第二启动正式迁移/容器/版本检查后，内部OIDC challenge通过，external发现文档200及prepare跳转302后，真正challenge得到503。postboot proof退出1并正常关机，原两份日志和原盘保留，不在原盘覆盖重跑。无网卡离线已从另一份干净系统实际启动，命令-net none且无-netdev，驱动记录offlineNoVirtualNic=true；独立继续，不借在线分项通过签收。
 
 候选修复及原始记录见[登录准备冷启动](OIDC_PREPARE_REBOOT.md)。完整在线/离线矩阵和实体机仍待复验，当前真实失败不因准确CI或包核验通过而改写。
+
+## 7b80c53c矩阵终态
+
+2026-12-10 15:47:53，驱动终态退出1，allModesPassed=false；在线首次与重复通过，独立重启失败保留。无网卡离线的首次、重复与第二次启动健康恢复均通过，两次实际QEMU命令和来宾检查均确认无虚拟网卡。离线和在线第二启动均正常Power down；正常关机不代表在线重启验证通过。
+
+独立复核四个来宾进程均已结束、全部冻结脚本和四份原始串口日志摘要未变，重新读取同一原始Ubuntu基础镜像确认SHA256未变。私有terminal-verified.json分别记录wholeRunPassed=false、onlineRebootPassed=false、offlineFirstReplayRebootPassed=true及offlineNoVirtualNicBothBoots=true。
+
+离线首次日志SHA256为9dcbcdf4d3d9215a6eca7509e005a87574ab46a15dbb600d95d4269503261824，重启日志为2761ad6f67df15593819fb8c20961194f02d706faf4655a569eb3642b8dc1b05。修复版81831b6b发布包已独立核验，须从新的两份干净系统重新验证；不覆盖本轮失败盘，不将成功离线分项算作双模式整体验收。
