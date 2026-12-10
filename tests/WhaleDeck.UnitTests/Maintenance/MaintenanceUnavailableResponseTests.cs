@@ -34,6 +34,8 @@ public sealed class MaintenanceUnavailableResponseTests
     [InlineData("gateway", 502, "HEAD")]
     [InlineData(TavernApiProxyConfiguration.ClusterId, 502, "GET")]
     [InlineData(TavernApiProxyConfiguration.ArchiveClusterId, 504, "PUT")]
+    [InlineData(OidcPrepareProxyConfiguration.ClusterId, 502, "GET")]
+    [InlineData(OidcPrepareProxyConfiguration.ClusterId, 504, "GET")]
     public async Task HtmlGatewayFailureBecomesMaintenanceBeforeItsExistingBodyStarts(string cluster, int status, string method)
     {
         await using var fixture = await Fixture.Start(cluster, status, "text/html", UpstreamBody);

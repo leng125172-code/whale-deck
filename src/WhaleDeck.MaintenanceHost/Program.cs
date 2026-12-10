@@ -22,9 +22,13 @@ builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 builder.Services.AddHttpClient("maintenance-status", client => client.Timeout = TimeSpan.FromSeconds(2))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
     {
-        UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
-        MaxConnectionsPerServer = 2, MaxResponseHeadersLength = 16,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(1), MaxResponseDrainSize = 1024
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        MaxConnectionsPerServer = 2,
+        MaxResponseHeadersLength = 16,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(1),
+        MaxResponseDrainSize = 1024
     });
 builder.Services.AddSingleton(services => new MaintenanceStatusReader(
     services.GetRequiredService<IHttpClientFactory>().CreateClient("maintenance-status"), TimeProvider.System));
@@ -43,6 +47,7 @@ builder.Services.AddReverseProxy()
             .. ContainerRecursiveAclHistoryProxyConfiguration.CreateRoutes(),
             LivenessProxyConfiguration.CreateRoute(),
             .. OidcCallbackProxyConfiguration.CreateRoutes(),
+            .. OidcPrepareProxyConfiguration.CreateRoutes(),
             OidcAuthorizationProxyConfiguration.CreateRoute(),
             new Yarp.ReverseProxy.Configuration.RouteConfig
             {
@@ -78,6 +83,7 @@ builder.Services.AddReverseProxy()
         ContainerRecursiveAclHistoryProxyConfiguration.CreateCluster(),
         LivenessProxyConfiguration.CreateCluster(),
         OidcCallbackProxyConfiguration.CreateCluster(),
+        OidcPrepareProxyConfiguration.CreateCluster(),
         OidcAuthorizationProxyConfiguration.CreateCluster(),
         new Yarp.ReverseProxy.Configuration.ClusterConfig
         {
