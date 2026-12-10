@@ -11,6 +11,11 @@ public interface ITavernTimeFormatter : IDisposable
     string FormatUtcOffset(string offset);
     string Difference(string first, string second);
     string HumanizeSinceIso(string timestamp);
+    bool? IsStrictIsoValue(string json);
+    string? TryStringifyValue(string json);
+    string UnixMillisecondsIso(double milliseconds);
+    string CurrentMonthForName(string name);
+    string? HumanizeSinceValue(string json);
 }
 
 public interface ITavernTimeFormatterFactory

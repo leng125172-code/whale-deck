@@ -1,0 +1,6045 @@
+{
+  "source": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "macrosSha256": "1926c394e22a35827f594a4c4bfb044ed4c80dcc911680875991a880f8e53f11",
+  "utilsSha256": "2a2cfe240d5a84ce2e09ba053db6c0c71473b6406173f614f3521d89f50ada61",
+  "momentVersion": "2.30.1",
+  "momentSha256": "69ad644b0ab4b3c39486a909655430e53a3436ef05b207b127e74da669d97325",
+  "groups": [
+    {
+      "now": "2024-02-29T16:05:06.123Z",
+      "timeZoneId": "UTC",
+      "locale": "en",
+      "effectiveLocale": "en",
+      "cases": [
+        {
+          "name": "timestamp-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "null"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "false"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "true"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "-1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "12.5"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1709208306123"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 hours"
+        },
+        {
+          "name": "timestamp-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000000"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "273737 years"
+        },
+        {
+          "name": "timestamp-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000001"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-11",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1e400"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-12",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-13",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-14",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"-0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-15",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"123\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-16",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\" 123 \""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-17",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-18",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-28T12:34:56.123Z\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a day"
+        },
+        {
+          "name": "timestamp-19",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-03-10T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 days"
+        },
+        {
+          "name": "timestamp-20",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-11-03T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-21",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-30\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-22",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"garbage\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-23",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-24",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20am\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-25",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20PM\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-26",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 9, 2023 2:2pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-27",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"nonsense 19, 2023 99:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-28",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"prefix June 19, 2023 2:20pm suffix\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-29",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-30",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-07-12@01h31m37s123ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-31",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@1h3m7s1ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-32",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@01h31m37s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-33",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s 682ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "3 months"
+        },
+        {
+          "name": "timestamp-34",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-35",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-13-35@99h99m99s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-36",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-37",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[2024,1,29]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-38",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-39",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"year\":2024,\"month\":1,\"day\":29}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-40",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"__proto__\":{\"year\":2024}}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "selection-0",
+          "operation": "idle",
+          "messages": [],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": true,
+              "sendDateJson": "\"2022-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": true
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "coercion-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[123]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "coercion-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[\"00123\"]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "coercion-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[123]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "coercion-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[100000000000000000000]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":null}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"valueOf\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[true]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[null]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        }
+      ]
+    },
+    {
+      "now": "2024-02-29T16:05:06.123Z",
+      "timeZoneId": "Asia/Shanghai",
+      "locale": "zh-cn",
+      "effectiveLocale": "zh-cn",
+      "cases": [
+        {
+          "name": "timestamp-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "null"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "false"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "true"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "-1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "timestamp-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "12.5"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "timestamp-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1709208306123"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 小时"
+        },
+        {
+          "name": "timestamp-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000000"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "273737 年"
+        },
+        {
+          "name": "timestamp-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000001"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-11",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1e400"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-12",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-13",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "timestamp-14",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"-0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-15",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"123\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "timestamp-16",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\" 123 \""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-17",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-18",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-28T12:34:56.123Z\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 天"
+        },
+        {
+          "name": "timestamp-19",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-03-10T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 天"
+        },
+        {
+          "name": "timestamp-20",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-11-03T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 个月"
+        },
+        {
+          "name": "timestamp-21",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-30\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-22",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"garbage\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-23",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-24",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20am\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-25",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20PM\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-26",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 9, 2023 2:2pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-27",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"nonsense 19, 2023 99:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-28",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"prefix June 19, 2023 2:20pm suffix\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-29",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "1 年"
+        },
+        {
+          "name": "timestamp-30",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-07-12@01h31m37s123ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 个月"
+        },
+        {
+          "name": "timestamp-31",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@1h3m7s1ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 个月"
+        },
+        {
+          "name": "timestamp-32",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@01h31m37s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 个月"
+        },
+        {
+          "name": "timestamp-33",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s 682ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "3 个月"
+        },
+        {
+          "name": "timestamp-34",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-35",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-13-35@99h99m99s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-36",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-37",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[2024,1,29]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-38",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-39",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"year\":2024,\"month\":1,\"day\":29}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-40",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"__proto__\":{\"year\":2024}}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "selection-0",
+          "operation": "idle",
+          "messages": [],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "4 年"
+        },
+        {
+          "name": "selection-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "4 年"
+        },
+        {
+          "name": "selection-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "4 年"
+        },
+        {
+          "name": "selection-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": true,
+              "sendDateJson": "\"2022-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 年"
+        },
+        {
+          "name": "selection-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": true
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "coercion-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[123]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "coercion-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[\"00123\"]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "coercion-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[123]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 年"
+        },
+        {
+          "name": "coercion-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[100000000000000000000]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":null}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"valueOf\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[true]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[null]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        }
+      ]
+    },
+    {
+      "now": "2024-03-10T07:00:00.000Z",
+      "timeZoneId": "America/New_York",
+      "locale": "en",
+      "effectiveLocale": "en",
+      "cases": [
+        {
+          "name": "timestamp-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "null"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "false"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "true"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "-1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "12.5"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1709208306123"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "10 days"
+        },
+        {
+          "name": "timestamp-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000000"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "273737 years"
+        },
+        {
+          "name": "timestamp-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000001"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-11",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1e400"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-12",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-13",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-14",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"-0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-15",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"123\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "timestamp-16",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\" 123 \""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-17",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-18",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-28T12:34:56.123Z\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "11 days"
+        },
+        {
+          "name": "timestamp-19",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-03-10T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "30 minutes"
+        },
+        {
+          "name": "timestamp-20",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-11-03T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-21",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-30\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-22",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"garbage\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-23",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-24",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20am\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-25",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20PM\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-26",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 9, 2023 2:2pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-27",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"nonsense 19, 2023 99:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-28",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"prefix June 19, 2023 2:20pm suffix\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-29",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "9 months"
+        },
+        {
+          "name": "timestamp-30",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-07-12@01h31m37s123ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-31",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@1h3m7s1ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-32",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@01h31m37s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-33",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s 682ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "3 months"
+        },
+        {
+          "name": "timestamp-34",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-35",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-13-35@99h99m99s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-36",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-37",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[2024,1,29]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-38",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-39",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"year\":2024,\"month\":1,\"day\":29}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-40",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"__proto__\":{\"year\":2024}}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "selection-0",
+          "operation": "idle",
+          "messages": [],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": true,
+              "sendDateJson": "\"2022-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 years"
+        },
+        {
+          "name": "selection-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": true
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "coercion-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[123]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "coercion-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[\"00123\"]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "coercion-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[123]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "54 years"
+        },
+        {
+          "name": "coercion-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[100000000000000000000]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":null}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"valueOf\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[true]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[null]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        }
+      ]
+    },
+    {
+      "now": "2024-11-03T05:30:00.000Z",
+      "timeZoneId": "America/New_York",
+      "locale": "en-gb",
+      "effectiveLocale": "en-gb",
+      "cases": [
+        {
+          "name": "timestamp-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "null"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "false"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "true"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "-1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "timestamp-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "12.5"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "timestamp-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1709208306123"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000000"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "273736 years"
+        },
+        {
+          "name": "timestamp-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000001"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-11",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1e400"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-12",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-13",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "timestamp-14",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"-0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-15",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"123\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "timestamp-16",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\" 123 \""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-17",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-18",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-28T12:34:56.123Z\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-19",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-03-10T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "8 months"
+        },
+        {
+          "name": "timestamp-20",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-11-03T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a few seconds"
+        },
+        {
+          "name": "timestamp-21",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-30\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-22",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"garbage\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-23",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-24",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20am\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-25",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20PM\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-26",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 9, 2023 2:2pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-27",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"nonsense 19, 2023 99:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-28",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"prefix June 19, 2023 2:20pm suffix\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-29",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "a year"
+        },
+        {
+          "name": "timestamp-30",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-07-12@01h31m37s123ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-31",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@1h3m7s1ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-32",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@01h31m37s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "4 months"
+        },
+        {
+          "name": "timestamp-33",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s 682ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "5 months"
+        },
+        {
+          "name": "timestamp-34",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-35",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-13-35@99h99m99s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-36",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-37",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[2024,1,29]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-38",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-39",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"year\":2024,\"month\":1,\"day\":29}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-40",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"__proto__\":{\"year\":2024}}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "selection-0",
+          "operation": "idle",
+          "messages": [],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "5 years"
+        },
+        {
+          "name": "selection-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "5 years"
+        },
+        {
+          "name": "selection-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "5 years"
+        },
+        {
+          "name": "selection-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": true,
+              "sendDateJson": "\"2022-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "5 years"
+        },
+        {
+          "name": "selection-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": true
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "coercion-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[123]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "coercion-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[\"00123\"]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "coercion-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[123]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "55 years"
+        },
+        {
+          "name": "coercion-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[100000000000000000000]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":null}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"valueOf\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[true]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[null]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        }
+      ]
+    },
+    {
+      "now": "2011-12-30T10:00:00.000Z",
+      "timeZoneId": "Pacific/Apia",
+      "locale": "ar",
+      "effectiveLocale": "ar",
+      "cases": [
+        {
+          "name": "timestamp-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "null"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "false"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "true"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "-1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "timestamp-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "12.5"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "timestamp-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1709208306123"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000000"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٢٧٣٧٤٩ عامًا"
+        },
+        {
+          "name": "timestamp-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000001"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-11",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1e400"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-12",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-13",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "timestamp-14",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"-0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-15",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"123\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "timestamp-16",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\" 123 \""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-17",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-18",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-28T12:34:56.123Z\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-19",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-03-10T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-20",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-11-03T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٣ عامًا"
+        },
+        {
+          "name": "timestamp-21",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-30\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-22",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"garbage\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-23",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-24",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20am\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-25",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20PM\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-26",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 9, 2023 2:2pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-27",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"nonsense 19, 2023 99:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-28",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"prefix June 19, 2023 2:20pm suffix\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-29",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-30",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-07-12@01h31m37s123ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٣ عامًا"
+        },
+        {
+          "name": "timestamp-31",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@1h3m7s1ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٣ عامًا"
+        },
+        {
+          "name": "timestamp-32",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@01h31m37s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٣ عامًا"
+        },
+        {
+          "name": "timestamp-33",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s 682ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "١٢ عامًا"
+        },
+        {
+          "name": "timestamp-34",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-35",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-13-35@99h99m99s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-36",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-37",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[2024,1,29]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-38",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-39",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"year\":2024,\"month\":1,\"day\":29}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-40",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"__proto__\":{\"year\":2024}}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "selection-0",
+          "operation": "idle",
+          "messages": [],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "٨ أعوام"
+        },
+        {
+          "name": "selection-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "٨ أعوام"
+        },
+        {
+          "name": "selection-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "٨ أعوام"
+        },
+        {
+          "name": "selection-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": true,
+              "sendDateJson": "\"2022-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٨ أعوام"
+        },
+        {
+          "name": "selection-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": true
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "coercion-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[123]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "coercion-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[\"00123\"]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "coercion-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[123]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "٤٢ عامًا"
+        },
+        {
+          "name": "coercion-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[100000000000000000000]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":null}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"valueOf\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[true]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[null]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        }
+      ]
+    },
+    {
+      "now": "2025-12-31T23:59:59.999Z",
+      "timeZoneId": "UTC",
+      "locale": "fa",
+      "effectiveLocale": "fa",
+      "cases": [
+        {
+          "name": "timestamp-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "null"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "false"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "true"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "0"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "-1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "timestamp-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "12.5"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "timestamp-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1709208306123"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000000"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲۷۳۷۳۵ سال"
+        },
+        {
+          "name": "timestamp-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "8640000000000001"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-11",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "1e400"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-12",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "timestamp-13",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "timestamp-14",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"-0\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-15",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"123\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "timestamp-16",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\" 123 \""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-17",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-18",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-28T12:34:56.123Z\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-19",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-03-10T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-20",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-11-03T01:30:00\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "یک سال"
+        },
+        {
+          "name": "timestamp-21",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-02-30\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-22",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"garbage\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-23",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-24",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20am\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-25",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 12:20PM\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-26",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 9, 2023 2:2pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-27",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"nonsense 19, 2023 99:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-28",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"prefix June 19, 2023 2:20pm suffix\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-29",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"June 19, 2023 2:20pm\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-30",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-07-12@01h31m37s123ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "یک سال"
+        },
+        {
+          "name": "timestamp-31",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@1h3m7s1ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "یک سال"
+        },
+        {
+          "name": "timestamp-32",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-7-12@01h31m37s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "یک سال"
+        },
+        {
+          "name": "timestamp-33",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s 682ms\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۲ سال"
+        },
+        {
+          "name": "timestamp-34",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-6-5 @14h 56m 50s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-35",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2024-13-35@99h99m99s\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "Invalid date"
+        },
+        {
+          "name": "timestamp-36",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-37",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[2024,1,29]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-38",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-39",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"year\":2024,\"month\":1,\"day\":29}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "timestamp-40",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"__proto__\":{\"year\":2024}}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "selection-0",
+          "operation": "idle",
+          "messages": [],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": true
+            }
+          ],
+          "expected": "۶ سال"
+        },
+        {
+          "name": "selection-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "۶ سال"
+        },
+        {
+          "name": "selection-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2022-01-01\""
+            }
+          ],
+          "expected": "۶ سال"
+        },
+        {
+          "name": "selection-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "\"2020-01-01\""
+            },
+            {
+              "isUser": true,
+              "isSystem": true,
+              "sendDateJson": "\"2022-01-01\""
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۶ سال"
+        },
+        {
+          "name": "selection-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "selection-10",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": true
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            },
+            {
+              "isUser": true,
+              "isSystem": true
+            }
+          ],
+          "expected": "just now"
+        },
+        {
+          "name": "coercion-0",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[123]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "coercion-1",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[\"00123\"]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "coercion-2",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[123]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "۵۶ سال"
+        },
+        {
+          "name": "coercion-3",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[100000000000000000000]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-4",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":null}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-5",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"toString\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-6",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "{\"valueOf\":\"123\"}"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-7",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[true]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-8",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[null]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        },
+        {
+          "name": "coercion-9",
+          "operation": "idle",
+          "messages": [
+            {
+              "isUser": true,
+              "isSystem": false,
+              "sendDateJson": "[[]]"
+            },
+            {
+              "isUser": false,
+              "isSystem": false
+            }
+          ],
+          "expected": "{{idle_duration}}"
+        }
+      ]
+    }
+  ]
+}

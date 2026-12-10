@@ -58,6 +58,13 @@ try {
         else if(row.operation==='since') {
           chat=[{is_user:true,send_date:row.arguments[0],mes:'prior user'},{is_user:false,mes:'last character'}];
           text='{{idle_duration}}';
+        } else if(row.operation==='idle') {
+          chat=row.messages.map(message=>{
+            const value={is_user:message.isUser,is_system:message.isSystem??false,mes:'time QA'};
+            if(Object.hasOwn(message,'sendDateJson')) value.send_date=JSON.parse(message.sendDateJson);
+            return value;
+          });
+          text='{{idle_duration}}';
         } else throw Error('Unknown fixture operation');
         return evaluateMacros(text,{});
       }

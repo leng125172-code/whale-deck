@@ -54,6 +54,11 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
         private readonly JsValue offset;
         private readonly JsValue difference;
         private readonly JsValue since;
+        private readonly JsValue strictIso;
+        private readonly JsValue unixIso;
+        private readonly JsValue month;
+        private readonly JsValue sinceValue;
+        private readonly JsValue stringify;
         private readonly CancellationToken token;
         public string Locale { get; }
 
@@ -91,6 +96,11 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
                 offset = engine.Evaluate("(value) => moment().utc().utcOffset(parseInt(value, 10)).format('LT')");
                 difference = engine.Evaluate("(first, second) => moment.duration(moment(first).diff(moment(second))).humanize(true)");
                 since = engine.Evaluate("(timestamp) => moment.duration(moment().diff(moment(timestamp))).humanize()");
+                strictIso = engine.Evaluate("(json) => moment(JSON.parse(json), moment.ISO_8601, true).isValid()");
+                unixIso = engine.Evaluate("(milliseconds) => new Date(milliseconds).toISOString()");
+                month = engine.Evaluate("(name) => moment().month(name).format('MM')");
+                sinceValue = engine.Evaluate("(json) => moment.duration(moment().diff(moment(JSON.parse(json)))).humanize()");
+                stringify = engine.Evaluate("(json) => String(JSON.parse(json))");
             }
             catch
             {
@@ -102,6 +112,30 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
         public string Format(string pattern) => Invoke(format, pattern);
         public string Difference(string first, string second) => Invoke(difference, first, second);
         public string HumanizeSinceIso(string timestamp) => Invoke(since, timestamp);
+        public bool? IsStrictIsoValue(string json)
+        {
+            try { return InvokeValue(strictIso, json).AsBoolean(); }
+            catch (JavaScriptException) { return null; }
+        }
+        public string? TryStringifyValue(string json)
+        {
+            try { return Invoke(stringify, json); }
+            catch (JavaScriptException) { return null; }
+        }
+        public string CurrentMonthForName(string name) => Invoke(month, name);
+        public string? HumanizeSinceValue(string json)
+        {
+            try { return Invoke(sinceValue, json); }
+            catch (JavaScriptException) { return null; }
+        }
+
+        public string UnixMillisecondsIso(double milliseconds)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!double.IsFinite(milliseconds) || Math.Abs(milliseconds) > 8640000000000000d)
+                throw new ArgumentException("TAVERN_TIME_INVALID");
+            return engine.Invoke(unixIso, milliseconds).AsString();
+        }
 
         public string FormatUtcOffset(string value)
         {
@@ -113,13 +147,18 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
 
         private string Invoke(JsValue function, params string[] values)
         {
+            var result = InvokeValue(function, values).AsString();
+            Check(result);
+            return result;
+        }
+
+        private JsValue InvokeValue(JsValue function, params string[] values)
+        {
             token.ThrowIfCancellationRequested();
             foreach (var value in values) Check(value);
             try
             {
-                var result = engine.Invoke(function, values.Cast<object>().ToArray()).AsString();
-                Check(result);
-                return result;
+                return engine.Invoke(function, values.Cast<object>().ToArray());
             }
             catch (Exception error) when (error is MemoryLimitExceededException or StatementsCountOverflowException or TimeoutException)
             {
