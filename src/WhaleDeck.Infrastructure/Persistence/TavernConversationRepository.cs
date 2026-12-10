@@ -90,6 +90,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
 
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
+            var noteDefaults = await TavernAuthorNoteRepository.DefaultsAsync(db, actor.Subject, token);
             var openings = await db.Database.SqlQuery<CharacterOpening>($"""
                 SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings"
                 FROM tavern_characters
@@ -102,6 +103,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 OwnerSubject = actor.Subject,
                 Id = id,
                 MacroOriginId = id,
+                HeaderJson = TavernAuthorNoteMetadata.FreezeDefaults(null, noteDefaults.Draft, token),
                 CharacterId = character,
                 CharacterName = opening.Name,
                 Title = title,

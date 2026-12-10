@@ -63,6 +63,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernContext>();
         builder.Services.AddScoped<ITavernPromptRepository, TavernPromptRepository>();
         builder.Services.AddScoped<TavernPrompts>();
+        builder.Services.AddScoped<ITavernAuthorNoteRepository, TavernAuthorNoteRepository>();
+        builder.Services.AddScoped<TavernAuthorNotes>();
         builder.Services.AddScoped<ITavernPersonaRepository, TavernPersonaRepository>();
         builder.Services.AddScoped<TavernPersonas>();
         builder.Services.AddScoped<ITavernWorldBookRepository, TavernWorldBookRepository>();
@@ -178,6 +180,7 @@ public sealed partial class NativeTavernCharacterTests
             await VerifyContext(owner, secondOwnerSession, other, anonymous, denied,
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
+        await VerifyAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyPromptOverrides(owner, secondOwnerSession, other);
         await VerifyPersonas(owner, secondOwnerSession, other, anonymous, denied);
         await using (var scope = app.Services.CreateAsyncScope())

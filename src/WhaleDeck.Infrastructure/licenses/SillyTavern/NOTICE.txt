@@ -40,6 +40,9 @@ Additional adaptation on 2026-12-11:
   Persona note-top/note-bottom composition, preserving empty values and newlines.
   deploy/validation/verify_author_note_upstream.mjs executes three fixed upstream
   functions only as an independent offline oracle. It is not a Node backend.
+- TavernAuthorNoteMetadata.cs: typed portable chat metadata and freezing of the
+  five note fields without rewriting unrelated archive fields. Private default
+  storage and BFF endpoints are implemented by Whale Deck in its C# layers.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream

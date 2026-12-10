@@ -22,3 +22,20 @@
 ## 2026-12-11：3af9a434准确CI
 
 [3af9a434的CI首次运行](https://github.com/leng125172-code/whale-deck/actions/runs/48648731447)13项全部成功。独立核对GitHub终态与各项相同提交/运行号，六份原始浏览器日志927通过；后端1186集成通过/23依赖跳过、6321单测通过。它证明已提交的规则组件和回归，尚不证明持久配置、HTTP/Vue、生成或作者注释安装态。396f3e2e来宾不含本规则；其时间宏QA卡片遗漏字段导致的前置失败另行保留和修复，[详见实装记录](TAVERN_TIME_FORMATTING.md#12月11日时间宏实装在导入前置失败及qa卡片修正)。
+
+
+## 2026-12-11：私有默认值、聊天归档和BFF保存
+
+新增TavernAuthorNotes应用服务、单账号默认配置表及版本化聊天注释读写。默认配置按Authentik Subject隔离，不创建本地身份/密码表；保存文本、频率、位置、深度、角色及独立世界书扫描开关。新建聊天在其创建事务内读取并冻结当时默认值；新导入聊天逐字段只补缺失/null，保留显式空串/0及未知根/metadata字段。既有未配置聊天按原空默认读取，后续修改默认值不会追改已有聊天；分支沿用父档案，删除沿用既有归档清理。私有角色覆盖仍只有前一节的规则组件，尚无持久配置入口。
+
+新增EF迁移20261210215919_TavernAuthorNoteSettings及相应Designer/ModelSnapshot，使用真实MigrateAsync应用，模型无待迁移差异。没有EnsureCreated替代迁移。聊天配置保存在既有HeaderJson的note_prompt/note_interval/note_position/note_depth/note_role五字段；默认值写单独私有表，频率/位置/深度/角色及文本仍使用已验规则验证。原宏、旧消息与不相关档案元数据不重写、不求值。
+
+默认GET/PUT入口为/api/v1/tavern/author-note-defaults；聊天GET/PUT为/api/v1/ai/conversations/{id}/author-note，GET要求expectedVersion，PUT携带ExpectedVersion与Draft。Controller仅做身份与传输，规则和持久化在Application/Infrastructure。配置编辑使用自身版本，聊天编辑使用聊天版本，跨连接并发只允许一个成功；聊天注释编辑不更新发言活动时间。读取归档先在SQL中检查JSONB文本字节，越过16MiB时不传输整段HeaderJson；注释单段64KiB，HTTP请求上限512KiB以容纳合法JSON转义。未知字段保持，已识别但类型错误的注释字段明确拒绝；显式保存可修复这五字段，不抹掉其他数据。
+
+每次读取前后核权，写入在配置/聊天版本及无正文审计写入同一事务后、提交前再次调用当前权限检查。回调拒绝时配置、聊天版本和审计全部回滚；过期版本409，非法配置400，有界读取/输出越界413，其他账号资源404。继承现有BFF Cookie、CSRF和Origin保护，响应no-store，不以看板导航缓存代替实际使用权限。
+
+本轮实际结果：元数据/规则24项零跳过通过；真实PostgreSQL及真实Kestrel/BFF专项4项通过，含默认值跨连接保留、导入/分支、私有读取与写入、真正并发写入、提交拒绝回滚、SQL越界读取及恢复、401/403/404/409、CSRF/Origin、组撤销和无正文审计。这里的人类目录和会话注册是测试夹具，不是新版本真实Authentik来宾证明。首次生成migration的block namespace被IDE0161拒绝，按仓库样式改为file-scoped；首次原生4项中2通过、2因新测试的分支Title/Kind顺序及跨账号写入缺Origin/CSRF失败，原日志/TRX保留，修正测试输入后4项全部通过，未放宽产品拒绝规则。专项最终TRX SHA256 `15810f54a6801ba69aff42eb271eb651a69b869c21bb957cd0e68f5610edf37d`。
+
+由于新建/导入路径改变，另外执行完整双CPU Tavern真实原生回归，最终365/365、零跳过、约67.5秒；1799个源码/资源在运行期间摘要保持，临时固定digest PostgreSQL/network-none/tmpfs/Unix socket及残留socket在确认容器停止后独立清理。完整TRX SHA256 `363eb5ad3a9d4b00b035af95dbd1d3fe943a528b4a26315bf1fd996896b80eb0`。补齐NOTICE的正式增量构建0警告/0错误，五个受测托管程序集与通过365检查时逐字节相同，四个构建输出的NOTICE与源码一致。
+
+这批后端已可实际保存/读取，尚未接Vue作者注释编辑器、上下文/世界书/正则的同一权威快照及完整模型生成，不签收ST-PROMPT-10。尚无本批自己的准确CI、发布包或实装。正在运行的产品396f3e2e/QA4b367b5d来宾不包含本批代码；原在线/无VNIC离线安装矩阵六阶段已完整独立通过，失败业务盘133文件与通过安装盘52文件均已逐文件校验归档后，新业务来宾才在原70GiB门槛之上实际启动。

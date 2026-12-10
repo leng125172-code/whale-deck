@@ -15,6 +15,12 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_AUTHOR_NOTE_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_AUTHOR_NOTE_INVALID", "Use bounded author note text, roles, positions and frequencies."),
+            ArgumentException { Message: "TAVERN_AUTHOR_NOTE_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_AUTHOR_NOTE_LIMIT", "The author note or retained archive exceeds its bounded byte budget."),
+            InvalidOperationException { Message: "TAVERN_AUTHOR_NOTE_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_AUTHOR_NOTE_CHANGED", "Reload the current default author note before saving."),
             ArgumentException { Message: "TAVERN_TIME_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_TIME_INVALID", "Use a supported time zone and bounded locale name."),
             ArgumentException { Message: "TAVERN_TIME_LIMIT" } =>

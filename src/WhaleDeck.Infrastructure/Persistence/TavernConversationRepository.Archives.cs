@@ -56,6 +56,7 @@ public sealed partial class TavernConversationRepository
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
+            var noteDefaults = await TavernAuthorNoteRepository.DefaultsAsync(db, actor.Subject, token);
             var characters = await db.Database.SqlQuery<CharacterOpening>($"""
                 SELECT name AS "Name", greeting AS "Greeting", alternate_greetings AS "AlternateGreetings" FROM tavern_characters
                 WHERE owner_subject = {actor.Subject} AND id = {character} AND NOT deleted
@@ -73,7 +74,7 @@ public sealed partial class TavernConversationRepository
                 CreatedAtUtc = archive.CreatedAtUtc,
                 UpdatedAtUtc = now,
                 LastActivityAtUtc = now,
-                HeaderJson = archive.HeaderJson,
+                HeaderJson = TavernAuthorNoteMetadata.FreezeDefaults(archive.HeaderJson, noteDefaults.Draft, token),
                 ImportDigest = archive.Digest
             };
             var linked = TavernChatJsonl.StoredPersonaId(archive.HeaderJson);

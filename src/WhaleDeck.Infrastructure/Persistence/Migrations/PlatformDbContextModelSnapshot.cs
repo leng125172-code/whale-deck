@@ -10214,6 +10214,35 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernAuthorNoteSettingsRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<bool>("AllowWorldScan")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_world_scan");
+
+                    b.Property<string>("NoteJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("note_json");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject");
+
+                    b.ToTable("tavern_author_note_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_author_note_settings_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterAssetRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
