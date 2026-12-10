@@ -15,7 +15,7 @@ export async function verifyInstalledTimeMacros({ page, read, expect, lab, refer
   const original = await get('/api/v1/tavern/prompts')
   const name = '实装冻结时间角色'
   const card = { spec: 'chara_card_v2', spec_version: '2.0', data: {
-    name, description: '本次时间检查', first_mes: '', extensions: {},
+    name, description: '本次时间检查', personality: '', scenario: '', first_mes: '', mes_example: '', extensions: {},
     character_book: { name: '实装时间分页书', extensions: {}, entries: Array.from({ length: 34 }, (_, id) => ({
       id, keys: ['{{datetimeformat [clock]}}'], content: 'PRIVATE_TIME_WORLD_BODY',
       enabled: true, insertion_order: 100 + id,
