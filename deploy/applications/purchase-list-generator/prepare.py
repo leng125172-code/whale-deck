@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import subprocess
 
 
 REPORTS = (
@@ -16,14 +17,34 @@ REPORTS = (
 )
 
 
+def resolve_image(image):
+    tagged = re.fullmatch(r"purchase-list-generator:local-([a-f0-9]{12})", image)
+    if not tagged and not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+        raise ValueError("Use a complete local image ID or its build-specific purchase generator tag")
+    try:
+        result = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", image],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError("The local purchase generator image could not be inspected") from error
+    resolved = result.stdout.strip()
+    if result.returncode or not re.fullmatch(r"sha256:[a-f0-9]{64}", resolved):
+        raise ValueError("The local purchase generator image is unavailable")
+    if (tagged and resolved[7:19] != tagged.group(1)) or (not tagged and resolved != image):
+        raise ValueError("The local image identity no longer matches its build reference")
+    return resolved
+
+
 def prepare(source, target, image, port):
-    if not re.fullmatch(r"purchase-list-generator:local-[a-f0-9]{12}", image):
-        raise ValueError("Use a local image tag pinned to the built image ID")
     if not 1024 <= port <= 65535 or os.getuid() == 0 or os.getgid() == 0:
         raise ValueError("Use an unprivileged data owner and an unprivileged TCP port")
     sources = [source / "data/purchase.sqlite3", *(source / "outputs" / name for name in REPORTS)]
     if any(not path.is_file() for path in sources):
         raise ValueError("The source database and both downloadable workbooks must exist")
+    # Resolve once, before any destination writes. Compose receives the full
+    # content ID, so a later tag change cannot select different image contents.
+    resolved_image = resolve_image(image)
 
     # Refuse an existing destination before writing any data or configuration.
     target.mkdir(mode=0o700)
@@ -47,12 +68,13 @@ def prepare(source, target, image, port):
             copy.chmod(0o600)
         shutil.copyfile(Path(__file__).with_name("compose.yml"), target / "compose.yml")
         (target / ".env").write_text(
-            f"PURCHASE_IMAGE={image}\nPURCHASE_PORT={port}\nPURCHASE_UID={os.getuid()}\nPURCHASE_GID={os.getgid()}\n",
+            f"PURCHASE_IMAGE={resolved_image}\nPURCHASE_PORT={port}\nPURCHASE_UID={os.getuid()}\nPURCHASE_GID={os.getgid()}\n",
             encoding="utf-8",
         )
         (target / "manifest.json").write_text(json.dumps({
             "slug": "purchase-list-generator",
-            "image": image,
+            "image": resolved_image,
+            "sourceImageReference": image,
             "autoUpdate": False,
             "versionPolicy": "pinned",
             "maintenanceWindow": "",
