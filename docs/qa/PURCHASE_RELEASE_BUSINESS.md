@@ -22,3 +22,9 @@ python3 -W error::ResourceWarning deploy/validation/verify_purchase_release_busi
 ```
 
 这份证据覆盖随包采购镜像、配方和准备程序的真实业务及容器持久性，不是干净操作系统安装、无网卡离线安装、Whale Deck网页托管、Agent生命周期或实体机生产切换验收。`workstationDeployment`与`whaleDeckUiAcceptance`均保持false。完整采购交付与59主项及全部酒馆/供应商/Live2D门槛继续，master未提升。
+
+## 已安装管理链验收准备
+
+新增`installed_purchase_fixture.py`与`installed_purchase_application.mjs`，准备在独立无桌面QA来宾中验证已安装应用目录、真实页面发现、Worker/Agent任务、重启/停止/启动及有预检计划的重部署，再核对容器身份和清单/XLSX。夹具只允许虚拟机内root运行，宿主普通用户执行已确认拒绝；只创建全新的专属夹具及固定采购安装目录，不读取或迁移生产采购数据。初始化和业务写入都调用随包实际运行时，保存清单的POST只允许尝试一次。
+
+页面helper已通过Node语法检查，夹具已通过Python编译与宿主拒绝检查。它们尚未取得真实安装态执行回执，以上仍是待执行的验收准备，不算页面或Agent已经通过。计划使用独立合成Authentik管理员及普通用户，并核验管理员当前组撤权；不得复用真实工作站人类凭据或把账号密码写入日志。
