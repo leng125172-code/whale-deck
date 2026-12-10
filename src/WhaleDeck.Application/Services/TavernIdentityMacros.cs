@@ -43,13 +43,14 @@ public sealed class TavernIdentityMacros
         ];
     }
 
-    public string Expand(string text, Action? check = null, int maximumBytes = TavernContext.MaximumBytes)
+    public string Expand(string text, Action? check = null, int maximumBytes = TavernContext.MaximumBytes,
+        Func<string, string>? transform = null)
     {
         token.ThrowIfCancellationRequested();
         check?.Invoke();
         if (Encoding.UTF8.GetByteCount(text) > maximumBytes) throw Limit();
         if (!text.Contains("{{", StringComparison.Ordinal) && !text.Contains('<', StringComparison.Ordinal)) return text;
-        foreach (var (key, value) in fields) text = Replace(text, key, value, check, maximumBytes);
+        foreach (var (key, value) in fields) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
         return text;
     }
 

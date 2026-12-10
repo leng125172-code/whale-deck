@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Fixtures/TavernWorldPlacement.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernWorldTimed.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernIdentityMacros.upstream.json" />
+    <EmbeddedResource Include="Fixtures/TavernRegex.upstream.json" />
   </ItemGroup>
 
   <PropertyGroup>

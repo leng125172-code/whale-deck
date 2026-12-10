@@ -1,0 +1,30 @@
+SillyTavern regex behavior adaptation
+
+Upstream project: SillyTavern, by the SillyTavern contributors
+Source: https://github.com/SillyTavern/SillyTavern
+Pinned commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9
+Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js
+License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
+
+Modified/adapted for Whale Deck on 2026-12-10:
+- src/WhaleDeck.Application/Services/TavernRegex.cs: C# rule ordering, gates,
+  capture replacement, macro substitution and bounded processing.
+- src/WhaleDeck.Infrastructure/TavernRegexRuntime.cs: fixed isolated ECMAScript
+  pattern parsing/matching, direct UTF-16 primitive extraction and resource limits.
+- src/WhaleDeck.Application/Services/TavernWorldRegex.cs: post-selection world
+  information routing, without rewriting saved source/history or committing state.
+
+These adaptations are provided under the GNU Affero General Public License
+version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
+callback-argument/capture-index defects are explicitly rejected; see the QA
+record and independent upstream oracle for the remaining verified behavior.
+
+Corresponding source and build/installation scripts for these changes are in
+the Whale Deck source repository accompanying this notice. Release Git bundles
+include the matching pinned source; final release/source delivery and network
+source access remain subject to the complete project acceptance gates.
+QA record: docs/qa/TAVERN_REGEX_PIPELINE.md
+Oracle: deploy/validation/verify_regex_upstream.mjs
+
+This notice records this component's provenance. It does not assert completion
+of the license and dependency audits for other Tavern features or extensions.

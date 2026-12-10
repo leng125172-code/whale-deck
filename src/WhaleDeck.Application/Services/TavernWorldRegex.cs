@@ -1,0 +1,32 @@
+namespace WhaleDeck.Application.Services;
+
+public sealed record TavernWorldRegexDecision(TavernWorldEntryKey Key, TavernRegexDecision[] Rules);
+public sealed record TavernWorldRegexPlacement(TavernWorldPlacementPlan Plan, TavernWorldRegexDecision[] Decisions);
+
+// Post-selection transformation: recursion and activation budgets see the pre-regex expanded
+// content, while all eight routed destinations receive the transformed text. No persistence here.
+public static class TavernWorldRegex
+{
+    public static TavernWorldRegexPlacement Build(TavernWorldActivationResult activation, TavernRegexRules rules,
+        TavernIdentityMacros macros, ITavernRegexRuntime runtime, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        TavernRegex.Validate(rules);
+        var decisions = new List<TavernWorldRegexDecision>();
+        var plan = TavernWorldPlacement.Build(activation, (entry, context) =>
+        {
+            var result = TavernRegex.Apply(rules, entry.Content, new(5, IsPrompt: true, Depth: context.Depth), runtime,
+                (text, escaped) =>
+                {
+                    var expanded = macros.Expand(text, maximumBytes: TavernRegex.MaximumTextBytes,
+                        transform: escaped ? TavernRegex.EscapeMacro : null);
+                    if (TavernIdentityMacros.HasUnresolved(expanded))
+                        throw new InvalidOperationException("TAVERN_REGEX_REQUIRES_MACROS");
+                    return expanded;
+                }, token);
+            decisions.Add(new(new(entry.Source.Book.Id, entry.Source.Entry.Uid), result.Decisions));
+            return result.Text;
+        }, token);
+        return new(plan, decisions.ToArray());
+    }
+}
