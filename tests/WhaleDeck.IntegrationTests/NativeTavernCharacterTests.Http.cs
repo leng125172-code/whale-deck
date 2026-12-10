@@ -234,6 +234,12 @@ public sealed partial class NativeTavernCharacterTests
                 settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         }
         await VerifyCardRegexHttp(owner, other, anonymous);
+        using (var regexOwner = await TavernClient(origin, "tavern-http-regex-permissions", tickets, format))
+        using (var regexPeer = await TavernClient(origin, "tavern-http-regex-permissions-peer", tickets, format))
+        using (var regexDenied = await TavernClient(origin, "tavern-c", tickets, format))
+        await using (var scope = app.Services.CreateAsyncScope())
+            await VerifyRegexPermissionMatrix(regexOwner, regexPeer, anonymous, regexDenied, directory,
+                scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())
