@@ -55,7 +55,8 @@ public sealed class TavernIdentityMacroTests
         var source = Source(new(Guid.NewGuid(), 1, "role", "{{description}}", "", "", ""));
         var macros = new TavernIdentityMacros(source, null, CancellationToken.None);
         var result = macros.Expand("{{description}} {{setvar::x::yes}} {{random::one::two}} <script>alert(1)</script>");
-        Assert.Equal("{{description}} {{setvar::x::yes}} {{random::one::two}} <script>alert(1)</script>", result);
+        Assert.True(result is "{{description}} {{setvar::x::yes}} one <script>alert(1)</script>" or
+            "{{description}} {{setvar::x::yes}} two <script>alert(1)</script>");
         Assert.True(TavernIdentityMacros.HasUnresolved(result));
     }
 

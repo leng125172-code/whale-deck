@@ -16,6 +16,7 @@ public sealed partial class PlatformDbContext
             entity.ToTable("tavern_conversations", table =>
             {
                 table.HasCheckConstraint("ck_tavern_conversations_version", "version > 0");
+                table.HasCheckConstraint("ck_tavern_conversations_macro_origin", "macro_origin_id <> '00000000-0000-0000-0000-000000000000'::uuid");
                 table.HasCheckConstraint("ck_tavern_conversations_persona", "persona_id IS NULL OR persona_id <> '00000000-0000-0000-0000-000000000000'::uuid");
                 table.HasCheckConstraint("ck_tavern_conversations_title",
                     "(deleted AND title = '' AND character_name = '') OR (NOT deleted AND title <> '')");
@@ -67,6 +68,7 @@ internal sealed class TavernConversationRecord
 {
     public required string OwnerSubject { get; init; }
     public Guid Id { get; init; }
+    public Guid MacroOriginId { get; init; }
     public Guid CharacterId { get; init; }
     public Guid? PersonaId { get; set; }
     public Guid? ParentId { get; init; }

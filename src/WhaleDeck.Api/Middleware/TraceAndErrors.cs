@@ -43,6 +43,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status429TooManyRequests, "TAVERN_WORLD_SCAN_BUSY", "Wait for the current keyword scan before retrying."),
             ArgumentException { Message: "TAVERN_MACRO_LIMIT" } =>
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_MACRO_LIMIT", "The identity macro expansion exceeds its bounded work budget."),
+            ArgumentException { Message: "TAVERN_MACRO_SEED_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_MACRO_SEED_INVALID", "The imported choice seed cannot be read. The original archive remains available for export."),
             ArgumentException { Message: "TAVERN_WORLD_SCAN_LIMIT" } =>
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_WORLD_SCAN_LIMIT", "The keyword scan exceeds its bounded work budget."),
             ArgumentException { Message: "TAVERN_WORLDBOOK_BINDING_INVALID" } =>

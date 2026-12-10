@@ -6,7 +6,7 @@ namespace WhaleDeck.Application.Services;
 // The ordered passes follow the pinned default (non-experimental) upstream environment.
 public sealed partial class TavernIdentityMacros
 {
-    public const string Profile = "identity-history-text-v1";
+    public const string Profile = "identity-history-text-choice-v1";
     private const int MaximumReplacements = 4096;
     private const long MaximumWorkBytes = 128 * 1024 * 1024;
     private static readonly string[] LegacyIdentityNames = ["<USER>", "<BOT>", "<CHAR>"];
@@ -14,12 +14,15 @@ public sealed partial class TavernIdentityMacros
     private readonly (string Key, string Value)[] fields;
     private readonly (string Key, string Value)[] history;
     private readonly CancellationToken token;
+    private readonly string choiceSeed;
     private long work;
     private int replacements;
+    public bool UsedRandomChoice { get; private set; }
 
     public TavernIdentityMacros(TavernContextSource source, TavernPersona? persona, CancellationToken token, Action? check = null)
     {
         this.token = token;
+        choiceSeed = source.ChoiceSeed ?? TavernChoiceMacros.ResolveSeed(source.Conversation.Id, null, token);
         token.ThrowIfCancellationRequested(); check?.Invoke();
         var role = source.Character;
         var user = persona?.Name ?? "我";
@@ -51,6 +54,7 @@ public sealed partial class TavernIdentityMacros
     {
         token.ThrowIfCancellationRequested();
         check?.Invoke();
+        var rawContent = text;
         if (Encoding.UTF8.GetByteCount(text) > maximumBytes) throw Limit();
         if (!text.Contains("{{", StringComparison.Ordinal) && !text.Contains('<', StringComparison.Ordinal)) return text;
         foreach (var (key, value) in legacy) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
@@ -63,6 +67,9 @@ public sealed partial class TavernIdentityMacros
         foreach (var (key, value) in history) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
         text = ReplaceText(text, ReverseMatches(text, check), check, maximumBytes, transform);
         text = ReplaceText(text, CommentMatches(text), check, maximumBytes, transform);
+        text = ReplaceText(text, ChoiceMatches(text, false, 0, check), check, maximumBytes, transform);
+        if (Find(text, "{{pick", 0) >= 0)
+            text = ReplaceText(text, ChoiceMatches(text, true, TavernChoiceMacros.Hash(rawContent, token), check), check, maximumBytes, transform);
         return text;
     }
 

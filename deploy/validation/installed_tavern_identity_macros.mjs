@@ -161,6 +161,9 @@ export async function verifyInstalledIdentityMacros({
     // HTML textarea values normalize CRLF to LF. Keep the UI fixture equal
     // to the actual submitted text; CRLF semantics are covered by native/API QA.
     "x{{//ignored\nline}}y",
+    "{{random:only}}",
+    "{{pick:fixed}}",
+    "{{pick::}}",
     "{{getvar::installed-identity}}",
     "{{lastMessage}}",
     "{{lastMessageId}}",
@@ -194,6 +197,9 @@ export async function verifyInstalledIdentityMacros({
     "",
     "😀ba",
     "xy",
+    "only",
+    "fixed",
+    ":",
     "{{getvar::installed-identity}}",
     "{{char}}",
     "0",
@@ -226,7 +232,7 @@ export async function verifyInstalledIdentityMacros({
     inspected = await read(page, url.pathname + url.search);
   assert.equal(inspected.status, 200);
   const context = inspected.data;
-  assert.equal(context.macroProfile, "identity-history-text-v1");
+  assert.equal(context.macroProfile, "identity-history-text-choice-v1");
   assert.equal(context.unresolvedMacroItems, 1);
   assert.equal(context.personaId, ownPersona.id);
   assert.equal(
@@ -362,6 +368,7 @@ export async function verifyInstalledIdentityMacros({
     legacyIdentityTokens: 3,
     persistedHistoryMacros: 7,
     textSyntaxMacros: 5,
+    choiceMacros: 3,
     rawConfigurationPreserved: true,
     savedHistoryLiteral: true,
     unresolvedMacrosReported: true,

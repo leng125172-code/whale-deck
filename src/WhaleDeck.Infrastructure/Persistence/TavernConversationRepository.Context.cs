@@ -24,6 +24,7 @@ public sealed partial class TavernConversationRepository
         var conversation = await Conversations(owner).AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
         if (conversation is null) return null;
         CheckVersion(conversation, version);
+        var choiceSeed = TavernChoiceMacros.ResolveSeed(conversation.MacroOriginId, conversation.HeaderJson, token);
         var selected = await db.TavernCharacters.AsNoTracking()
             .Where(row => row.OwnerSubject == owner && row.Id == conversation.CharacterId && !row.Deleted)
             .Select(row => new
@@ -43,7 +44,7 @@ public sealed partial class TavernConversationRepository
         var character = new TavernContextCharacter(selected.Id, selected.Version, selected.Name, selected.Description,
             selected.Personality, selected.Scenario, selected.ExampleDialogue, metadata?.SystemPrompt, metadata?.PostHistoryInstructions,
             metadata?.CreatorNotes, DepthPrompt(selected.SourceCardJson), metadata?.CharacterVersion);
-        var bytes = Encoding.UTF8.GetByteCount(character.Name) + Encoding.UTF8.GetByteCount(character.Description) +
+        var bytes = Encoding.UTF8.GetByteCount(choiceSeed) + Encoding.UTF8.GetByteCount(character.Name) + Encoding.UTF8.GetByteCount(character.Description) +
             Encoding.UTF8.GetByteCount(character.Personality) + Encoding.UTF8.GetByteCount(character.Scenario) +
             Encoding.UTF8.GetByteCount(character.Examples) + Encoding.UTF8.GetByteCount(character.SystemPrompt ?? "") +
             Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "") + Encoding.UTF8.GetByteCount(character.CreatorNotes ?? "") +
@@ -87,7 +88,7 @@ public sealed partial class TavernConversationRepository
         var timed = (await db.TavernWorldTimedStates.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.ConversationId == id, token))?.View(token)
             ?? TavernWorldTimedSnapshot.Empty;
         return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex,
-            TavernHistoryMacros.Read(history, token));
+            TavernHistoryMacros.Read(history, token), choiceSeed);
     }
 
     private static string? DepthPrompt(string? source)

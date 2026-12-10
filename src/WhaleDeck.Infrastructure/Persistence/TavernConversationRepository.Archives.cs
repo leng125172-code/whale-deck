@@ -19,7 +19,7 @@ public sealed partial class TavernConversationRepository
             CheckVersion(chat, version);
             using var output = new MemoryStream();
             var binding = await db.TavernWorldBookBindings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.Scope == "chat" && row.TargetId == id, token);
-            Write(TavernChatJsonl.Header(chat.View(), chat.HeaderJson, binding?.Ids()));
+            Write(TavernChatJsonl.Header(chat.View(), chat.HeaderJson, binding?.Ids(), TavernChoiceMacros.ExportSeed(chat.MacroOriginId, chat.HeaderJson, token)));
             var rows = Messages(owner, id).AsNoTracking().Where(row => !row.Deleted).OrderBy(row => row.Position).ThenBy(row => row.Id);
             var count = 0;
             await foreach (var message in rows.AsAsyncEnumerable().WithCancellation(token))
@@ -66,6 +66,7 @@ public sealed partial class TavernConversationRepository
             {
                 OwnerSubject = actor.Subject,
                 Id = id,
+                MacroOriginId = id,
                 CharacterId = character,
                 CharacterName = selected.Name,
                 Title = archive.Title,

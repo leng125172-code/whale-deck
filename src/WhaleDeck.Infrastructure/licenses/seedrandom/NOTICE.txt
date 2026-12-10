@@ -1,0 +1,6 @@
+seedrandom 3.0.5, Copyright 2019 David Bau. MIT License.
+Source: https://registry.npmjs.org/seedrandom/-/seedrandom-3.0.5.tgz
+Pinned SillyTavern package-lock: 7e8663cd9c184a550b37238218bdd32c6efc68e9
+seedrandom.js SHA256: df5431fa9ba4b311f182a046e60cdd36ae37a1a80f515d6e9b1f568528735047
+C# numeric first-draw adaptation: WhaleDeck.Application/Services/TavernChoiceMacros.cs
+Used for repeatable macro choices only. Full JavaScript runs only in independent QA.

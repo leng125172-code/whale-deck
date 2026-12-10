@@ -259,6 +259,7 @@ public sealed partial class NativeTavernCharacterTests
             textOwner.DefaultRequestHeaders.Add("Origin", origin.GetLeftPart(UriPartial.Authority));
             textOwner.DefaultRequestHeaders.Add(CsrfHeader, (await textOwner.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Token);
             await VerifyTextMacros(textOwner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+            await VerifyChoiceMacros(textOwner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         }
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))

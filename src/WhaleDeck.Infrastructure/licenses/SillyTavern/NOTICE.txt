@@ -29,6 +29,9 @@ Modified/adapted for Whale Deck on 2026-12-10:
   trim, noop, Unicode code-point reversal and comment macros, with
   snapshot, byte/work and cancellation limits. Fixed upstream functions are only
   executed by the independent offline QA oracle, not shipped as a Node backend.
+- TavernChoiceMacros.cs and TavernIdentityMacros.Choices.cs: ordered random/pick,
+  cached chat seed and cyrb53 behavior; numeric seedrandom adaptation is separately
+  attributed under licenses/seedrandom with its full MIT notice.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream

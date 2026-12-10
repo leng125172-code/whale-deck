@@ -206,18 +206,20 @@ function report(reason: unknown) {
         : reason instanceof ApiError && reason.problem.code === 'TAVERN_PROMPT_OVERRIDE_LIMIT'
           ? '角色提示词展开后超过 128 KiB。请减少重复的占位符或覆盖正文。'
           : reason instanceof ApiError && reason.problem.code === 'TAVERN_MACRO_LIMIT'
-            ? '字段、历史或文本宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。'
-            : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
-              ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
-              : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
-                ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
-                : reason instanceof ApiError && reason.status === 409
-                  ? '聊天已在其他页面更新。请重新载入后再提交。'
-                  : reason instanceof ApiError && reason.status === 404
-                    ? '该聊天或角色已不可用。'
-                    : reason instanceof ApiError && reason.status === 400
-                      ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
-                      : '操作未能确认，请重试。'
+            ? '字段、历史、文本或选择宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。'
+            : reason instanceof ApiError && reason.problem.code === 'TAVERN_MACRO_SEED_INVALID'
+              ? '导入档案的固定选择种子无法读取。原档案和发言已保留，请核对 chat_metadata.chat_id_hash。'
+              : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_LIMIT'
+                ? '聊天内容超过本次上下文检查的大小上限。请先整理聊天或创建较早的分支。'
+                : reason instanceof ApiError && reason.problem.code === 'TAVERN_CONTEXT_INVALID'
+                  ? '上下文检查参数无效，请核对分词器和文本 token 上限。'
+                  : reason instanceof ApiError && reason.status === 409
+                    ? '聊天已在其他页面更新。请重新载入后再提交。'
+                    : reason instanceof ApiError && reason.status === 404
+                      ? '该聊天或角色已不可用。'
+                      : reason instanceof ApiError && reason.status === 400
+                        ? '文件或操作参数无效。请检查导入格式、历史序号及文件内容。'
+                        : '操作未能确认，请重试。'
 }
 
 async function loadList(signal: AbortSignal, offset = 0) {
@@ -762,14 +764,20 @@ async function removeMessages(ids: string[]) {
               已替换用户名、角色和 Persona
               基础字段宏及已保存聊天的末条发言、消息编号和候选编号宏；历史消息保留原文。
               显式引用历史宏会读取整段聊天，包括已排除的发言，不受当前分页影响。
-              时间、随机、变量、生成状态及脚本宏尚未执行。
+              时间、变量、生成状态及脚本宏尚未执行。
             </p>
-            <p v-if="context?.macroProfile === 'identity-history-text-v1'">
+            <p v-if="context?.macroProfile === 'identity-history-text-choice-v1'">
               支持换行 <code v-pre>{{ newline }}</code
               >、相邻换行裁剪 <code v-pre>{{ trim }}</code
               >、空操作 <code v-pre>{{ noop }}</code
               >、文本反转 <code v-pre>{{reverse:文本}}</code> 和注释 <code v-pre>{{//注释}}</code
               >。 这些语法按固定顺序处理，引用历史后不会重新执行较早的身份、换行和裁剪替换。
+            </p>
+            <p v-if="context?.macroProfile === 'identity-history-text-choice-v1'">
+              随机选择 <code v-pre>{{random:甲,乙}}</code> 每次检查可变化；固定选择
+              <code v-pre>{{pick:甲,乙}}</code>
+              按聊天种子、原始正文和宏位置决定，改名和分支保留种子。
+              双冒号列表保留选项空白，逗号列表会裁剪；导出档案携带种子。
             </p>
             <el-alert
               v-if="context?.unresolvedMacroItems"

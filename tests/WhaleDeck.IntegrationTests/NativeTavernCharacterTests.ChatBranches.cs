@@ -115,9 +115,9 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         var wrongOwner = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO tavern_conversations (owner_subject, id, character_id, character_name, title, version, deleted,
-                created_at_utc, updated_at_utc, last_activity_at_utc, parent_id, parent_message_id, parent_version, branch_kind)
+                created_at_utc, updated_at_utc, last_activity_at_utc, parent_id, parent_message_id, parent_version, branch_kind, macro_origin_id)
             VALUES ('tavern-http-other', {Guid.NewGuid()}, {peerRole}, 'peer', 'peer', 1, false,
-                now(), now(), now(), {root}, {cutoff}, 1, 'branch')
+                now(), now(), now(), {root}, {cutoff}, 1, 'branch', {root})
             """));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, wrongOwner.SqlState);
         Assert.StartsWith("FK_tavern_conversations_tavern_conversations_", wrongOwner.ConstraintName, StringComparison.Ordinal);

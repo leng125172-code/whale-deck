@@ -101,6 +101,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             {
                 OwnerSubject = actor.Subject,
                 Id = id,
+                MacroOriginId = id,
                 CharacterId = character,
                 CharacterName = opening.Name,
                 Title = title,
@@ -160,6 +161,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 ParentMessageId = cutoff.Id,
                 ParentVersion = expectedVersion,
                 BranchKind = origin.Kind,
+                MacroOriginId = parent.MacroOriginId,
                 HeaderJson = parent.HeaderJson,
                 Title = title,
                 CreatedAtUtc = now,

@@ -77,7 +77,7 @@ public static class TavernChatJsonl
         return JsonNode.Parse(doc.RootElement.GetRawText())!.AsObject();
     }
 
-    public static string Header(TavernConversation conversation, string? source, Guid[]? worldBookIds = null)
+    public static string Header(TavernConversation conversation, string? source, Guid[]? worldBookIds = null, long? choiceSeed = null)
     {
         var header = source is null ? new JsonObject() : ReadRecord(source);
         header["user_name"] ??= "我";
@@ -85,6 +85,9 @@ public static class TavernChatJsonl
         header["create_date"] ??= conversation.CreatedAtUtc.ToString("O", CultureInfo.InvariantCulture);
         var metadata = header["chat_metadata"] as JsonObject ?? new();
         header["chat_metadata"] = metadata.DeepClone();
+        if (choiceSeed is not null && (metadata["chat_id_hash"] is not { } cached ||
+            !TavernChoiceMacros.Truthy(JsonSerializer.SerializeToElement(cached))))
+            ((JsonObject)header["chat_metadata"]!)["chat_id_hash"] = choiceSeed;
         var local = metadata["whaledeck"] as JsonObject;
         var details = local?.DeepClone().AsObject() ?? new JsonObject();
         details["format_version"] = 1;

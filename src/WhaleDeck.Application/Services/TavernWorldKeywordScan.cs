@@ -21,9 +21,12 @@ public interface ITavernWorldKeywordRuntimeFactory
 public sealed record TavernWorldKeywordDecision(Guid BookId, long BookVersion, int Uid, string Title, string Status, int Depth, string? SourceScope = null);
 public sealed record TavernWorldKeywordScanResult(long SettingsVersion, TavernWorldScanDraft Settings,
     int Entries, int Matched, int Unresolved, long WorkBytes, TavernWorldKeywordDecision[] Items, int? NextOffset,
-    string SnapshotHash, bool ActivationEvaluated = false, bool PromptApplied = false, string GenerationMode = "normal");
+    string SnapshotHash, bool ActivationEvaluated = false, bool PromptApplied = false, string GenerationMode = "normal")
+{
+    internal bool UsedRandomChoice { get; init; }
+}
 
-public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConversationRepository repository,
+public sealed partial class TavernWorldKeywordScan(TavernCharacters access, ITavernConversationRepository repository,
     ITavernWorldKeywordRuntimeFactory runtimeFactory)
 {
     private static readonly Lock ScanLock = new();
@@ -39,13 +42,26 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
         var source = await repository.ReadContextAsync(actor.Subject, id, version, token, selection)
             ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
         var hash = Fingerprint(source, selection, generationMode);
-        if (snapshot is not null && snapshot != hash) throw new InvalidOperationException("TAVERN_WORLD_SCAN_CHANGED");
-        using var runtime = runtimeFactory.Create(token);
-        var result = Evaluate(source, selection, runtime, token, generationMode);
+        var cached = snapshot is null ? null : ReadChoiceInspection(actor.Subject, hash, snapshot);
+        if (cached is null && snapshot is not null && snapshot != hash) throw new InvalidOperationException("TAVERN_WORLD_SCAN_CHANGED");
+        TavernWorldKeywordScanResult result;
+        if (cached is not null) result = cached;
+        else
+        {
+            using var runtime = runtimeFactory.Create(token);
+            result = Evaluate(source, selection, runtime, token, generationMode);
+            if (result.UsedRandomChoice)
+            {
+                // A later page must never roll again under the same snapshot.
+                if (snapshot is not null) throw new InvalidOperationException("TAVERN_WORLD_SCAN_CHANGED");
+                result = result with { SnapshotHash = Convert.ToHexStringLower(SHA256.HashData(RandomNumberGenerator.GetBytes(32))) };
+                SaveChoiceInspection(actor.Subject, hash, result);
+            }
+            else result = result with { SnapshotHash = hash };
+        }
         await access.RequireAccessAsync(actor, token);
         return result with
         {
-            SnapshotHash = hash,
             Items = result.Items.Skip(offset).Take(take).ToArray(),
             NextOffset = result.Items.Length > (long)offset + take ? offset + take : null
         };
@@ -145,7 +161,7 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
         Check();
         return new(settings.Version, settings.Draft, results.Count, results.Count(row => row.Status is "matched" or "constant"),
             results.Count(row => row.Status is "requires-macros" or "invalid-options" or "regex-timeout" or "invalid-filter" or "requires-filter-mapping"),
-            work, results.ToArray(), null, "", GenerationMode: generationMode);
+            work, results.ToArray(), null, "", GenerationMode: generationMode) { UsedRandomChoice = macros.UsedRandomChoice };
 
         void Check()
         {
@@ -214,8 +230,8 @@ public sealed class TavernWorldKeywordScan(TavernCharacters access, ITavernConve
     private static string Fingerprint(TavernContextSource source, TavernPersonaSelection? selection, string generationMode)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var text in new[] { "WhaleDeck.WorldScan.v6", generationMode, JsonSerializer.Serialize(source.WorldFilters),
-            JsonSerializer.Serialize(source.HistoryMacros),
+        foreach (var text in new[] { "WhaleDeck.WorldScan.v7", source.ChoiceSeed ?? "", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+            JsonSerializer.Serialize(source.HistoryMacros), JsonSerializer.Serialize(source.Prompts),
             TavernIdentityMacros.Profile, source.Conversation.Id.ToString("D"),
             source.Conversation.Version.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(source.Character),
             JsonSerializer.Serialize(source.Personas), JsonSerializer.Serialize(selection), JsonSerializer.Serialize(source.WorldBooks) }) Append(text);

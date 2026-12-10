@@ -10414,6 +10414,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at_utc");
 
+                    b.Property<Guid>("MacroOriginId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("macro_origin_id");
+
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uuid")
                         .HasColumnName("parent_id");
@@ -10457,6 +10461,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.ToTable("tavern_conversations", null, t =>
                         {
+                            t.HasCheckConstraint("ck_tavern_conversations_macro_origin", "macro_origin_id <> '00000000-0000-0000-0000-000000000000'::uuid");
+
                             t.HasCheckConstraint("ck_tavern_conversations_origin", "(parent_id IS NULL AND parent_message_id IS NULL AND parent_version IS NULL AND branch_kind IS NULL) OR (parent_id IS NOT NULL AND parent_id <> id AND parent_message_id IS NOT NULL AND parent_version IS NOT NULL AND parent_version > 0 AND branch_kind IS NOT NULL AND branch_kind IN ('branch', 'checkpoint'))");
 
                             t.HasCheckConstraint("ck_tavern_conversations_persona", "persona_id IS NULL OR persona_id <> '00000000-0000-0000-0000-000000000000'::uuid");

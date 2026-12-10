@@ -505,7 +505,7 @@ async function fixture(page: Page, allowed: boolean, rows = new Map<string, Fixt
         excludedMessages: row.messages.filter((message) => message.excluded).length,
         snapshotHash: 'a'.repeat(64),
         generationMode: query.get('generationMode') ?? 'normal',
-        macroProfile: 'identity-history-text-v1',
+        macroProfile: 'identity-history-text-choice-v1',
         unresolvedMacroItems: 1,
         worldBooksApplied: false,
         worldBooks: [
@@ -842,6 +842,8 @@ test('inspects saved context without drafts and clears private inspection after 
       return route.fulfill({ status: 413, json: { code: 'TAVERN_PROMPT_OVERRIDE_LIMIT' } })
     if (contextAttempts === 3)
       return route.fulfill({ status: 413, json: { code: 'TAVERN_MACRO_LIMIT' } })
+    if (contextAttempts === 4)
+      return route.fulfill({ status: 400, json: { code: 'TAVERN_MACRO_SEED_INVALID' } })
     return route.fallback()
   })
   await page.goto('/ai/chat?characterId=' + characterId)
@@ -869,10 +871,18 @@ test('inspects saved context without drafts and clears private inspection after 
   await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
   await expect(
     page.getByText(
-      '字段、历史或文本宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。',
+      '字段、历史、文本或选择宏展开达到大小或替换次数上限。请减少重复引用，原配置和发言保持。',
       {
         exact: true,
       },
+    ),
+  ).toBeVisible()
+  await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
+  await record.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+  await expect(
+    page.getByText(
+      '导入档案的固定选择种子无法读取。原档案和发言已保留，请核对 chat_metadata.chat_id_hash。',
+      { exact: true },
     ),
   ).toBeVisible()
   await expect(record.getByLabel('发言', { exact: true })).toHaveValue('尚未发送的草稿')
@@ -887,6 +897,9 @@ test('inspects saved context without drafts and clears private inspection after 
   ).toBeVisible()
   await expect(context.getByText('{{reverse:文本}}', { exact: true })).toBeVisible()
   await expect(context.getByText('{{//注释}}', { exact: true })).toBeVisible()
+  await expect(context.getByText('{{random:甲,乙}}', { exact: true })).toBeVisible()
+  await expect(context.getByText('{{pick:甲,乙}}', { exact: true })).toBeVisible()
+  await expect(context.getByText(/改名和分支保留种子/)).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('identity-macros-390.png'), fullPage: true })
