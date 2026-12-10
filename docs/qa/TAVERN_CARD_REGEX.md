@@ -46,3 +46,7 @@ node --test deploy/validation/test_installed_tavern_runner.mjs
 14:05:00独立16核/32GiB无桌面KVM实际启动，产品与QA同为52393c69，21份helper摘要一致、qaOutsideProductArchive=false，生成完整runner通过语法与no-undef门禁。NVMe可写、HDD只读基线，后台QEMU不登记libvirt；当前升级/真实Authentik/浏览器整轮未通过，仍不是干净在线或无网卡离线首装、实体机验收。541失败盘保持。
 
 准确CI [48483468337](https://github.com/leng125172-code/whale-deck/actions/runs/48483468337)的installer作业失败在既有归档执行测试：普通文件double使用write_bytes先截断再写，观察线程读到短暂空内容后，产品按原有规则拒绝STOP_UNCONFIRMED。保留原始CI日志；只将double事件更新改为原子替换，另增加现存范围空事件必须拒绝且不写kill的测试，产品控制逻辑未改。独立只读源码/无网络/临时文件系统容器29/29通过0.510秒；同一精确范围停止场景独立重复100/100通过5.206秒，未延长超时；该夹具不代替真实systemd cgroup终验。修正提交CI继续观察。
+
+## 52393c69实际卡同步业务分项
+
+同一在跑来宾已取得角色卡实际导出规则/元数据、旧版本409和清空后内嵌列表为空的分项，真实双标签页及原空范围恢复也通过；产品/QA均为52393c69。部分回执固定快照SHA256为c47c66af40c269260391392b0cc93c22190cf7147c978ec005f02cc319d8f0ed，该快照permissionReadsVerified=false，多账号收尾及整轮终验仍继续；不能记为整个REGEX或全权限矩阵完成。新7b80c53c历史宏不在此产品内。
