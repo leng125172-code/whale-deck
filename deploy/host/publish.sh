@@ -13,6 +13,26 @@ images_env="$repo_root/.images.env"
 sdk_image=$(awk -F= '$1 == "DOTNET_SDK_IMAGE" {print substr($0, index($0, "=") + 1); exit}' "$images_env")
 [[ $sdk_image =~ @sha256:[a-f0-9]{64}$ ]] || { echo 'DOTNET_SDK_IMAGE must be pinned to an immutable digest.' >&2; exit 1; }
 
+nuget_arguments=()
+if [[ -n ${WHALEDECK_NUGET_PACKAGES_DIRECTORY:-} ]]; then
+  nuget_packages_root=$WHALEDECK_NUGET_PACKAGES_DIRECTORY
+  [[ $nuget_packages_root = /* && -d $nuget_packages_root && ! -L $nuget_packages_root &&
+     $nuget_packages_root != *,* && $nuget_packages_root != *$'\n'* ]] || {
+    echo 'The optional NuGet package cache must be a real absolute directory without commas or newlines.' >&2
+    exit 2
+  }
+  nuget_packages_root=$(realpath -e -- "$nuget_packages_root")
+  [[ $nuget_packages_root != *,* && $nuget_packages_root != *$'\n'* ]] || {
+    echo 'The resolved NuGet package cache path cannot contain commas or newlines.' >&2
+    exit 2
+  }
+  # Share only the caller-selected package directory, read-only. User NuGet
+  # configuration, credentials and HTTP cache are not mounted. Normal source
+  # verification and vulnerability auditing remain enabled in the SDK.
+  nuget_arguments=(--mount "type=bind,src=$nuget_packages_root,dst=/nuget-packages,readonly"
+    --env NUGET_PACKAGES=/nuget-packages)
+fi
+
 install -d -m 0700 "$repo_root/deploy/artifacts"
 if [[ -n $requested_output ]]; then
   if [[ $requested_output = /* ]]; then
@@ -38,6 +58,7 @@ trap cleanup_source EXIT
 git -c "safe.directory=$repo_root" -C "$repo_root" archive "$source_revision" | tar -xf - -C "$public_source"
 
 docker run --rm \
+  "${nuget_arguments[@]}" \
   --user "$(id -u):$(id -g)" \
   --tmpfs /tmp:rw,exec,nosuid,nodev,size=6g,mode=1777 \
   --mount "type=bind,src=$public_source,dst=/src,readonly" \

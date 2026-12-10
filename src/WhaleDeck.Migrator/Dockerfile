@@ -10,9 +10,11 @@ COPY src/WhaleDeck.Application/WhaleDeck.Application.csproj src/WhaleDeck.Applic
 COPY src/WhaleDeck.Contracts/WhaleDeck.Contracts.csproj src/WhaleDeck.Contracts/
 COPY src/WhaleDeck.Infrastructure/WhaleDeck.Infrastructure.csproj src/WhaleDeck.Infrastructure/
 COPY src/WhaleDeck.Migrator/WhaleDeck.Migrator.csproj src/WhaleDeck.Migrator/
-RUN dotnet restore src/WhaleDeck.Migrator/WhaleDeck.Migrator.csproj
+RUN --mount=type=cache,id=whaledeck-nuget-v1,target=/root/.nuget/packages,sharing=locked \
+    dotnet restore src/WhaleDeck.Migrator/WhaleDeck.Migrator.csproj
 COPY src/ src/
-RUN dotnet publish src/WhaleDeck.Migrator/WhaleDeck.Migrator.csproj -c Release -o /app --no-restore -p:SourceRevisionId="$WHALEDECK_BUILD_REVISION"
+RUN --mount=type=cache,id=whaledeck-nuget-v1,target=/root/.nuget/packages,sharing=locked \
+    dotnet publish src/WhaleDeck.Migrator/WhaleDeck.Migrator.csproj -c Release -o /app --no-restore -p:SourceRevisionId="$WHALEDECK_BUILD_REVISION"
 
 FROM ${DOTNET_RUNTIME_IMAGE} AS final
 WORKDIR /app

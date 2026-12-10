@@ -14,10 +14,12 @@ COPY ["src/WhaleDeck.Contracts/WhaleDeck.Contracts.csproj", "src/WhaleDeck.Contr
 COPY ["src/WhaleDeck.Contracts/Protos/agent.proto", "src/WhaleDeck.Contracts/Protos/"]
 COPY ["src/WhaleDeck.Infrastructure/WhaleDeck.Infrastructure.csproj", "src/WhaleDeck.Infrastructure/"]
 COPY ["src/WhaleDeck.Api/WhaleDeck.Api.csproj", "src/WhaleDeck.Api/"]
-RUN dotnet restore "src/WhaleDeck.Api/WhaleDeck.Api.csproj"
+RUN --mount=type=cache,id=whaledeck-nuget-v1,target=/root/.nuget/packages,sharing=locked \
+    dotnet restore "src/WhaleDeck.Api/WhaleDeck.Api.csproj"
 
 COPY src/ src/
-RUN dotnet publish "src/WhaleDeck.Api/WhaleDeck.Api.csproj" \
+RUN --mount=type=cache,id=whaledeck-nuget-v1,target=/root/.nuget/packages,sharing=locked \
+    dotnet publish "src/WhaleDeck.Api/WhaleDeck.Api.csproj" \
     --configuration Release \
     --no-restore \
     --output /app/publish \
