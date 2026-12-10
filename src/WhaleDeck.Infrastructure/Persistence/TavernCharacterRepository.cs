@@ -97,19 +97,28 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
                 book = (await db.TavernWorldBooks.AsNoTracking().SingleOrDefaultAsync(item =>
                     item.OwnerSubject == owner && item.Id == primary && !item.Deleted, token))?.View()
                     ?? throw new InvalidOperationException("TAVERN_WORLDBOOK_CHANGED");
+            var regex = await db.TavernRegexSettings.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OwnerSubject == owner && item.TargetId == id, token);
+            var source = regex is null ? row.SourceCardJson : TavernCharacterCard.WithRegex(row.View().Draft, row.SourceCardJson, regex.View().Scripts);
             await transaction.CommitAsync(token);
-            return new(row.View(), row.SourceCardJson, row.CardImage?.Bytes, row.CardAssets?.Archive, book, binding is not null,
+            return new(row.View(), source, row.CardImage?.Bytes, row.CardAssets?.Archive, book, binding is not null,
                 new(id, row.Version, binding?.Version ?? 0));
         }, token);
 
-    public async Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
+    public Task<TavernCharacter> CreateAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
         DateTimeOffset now, string action, CancellationToken token, TavernCardContent? card = null,
         TavernCharacterOrganization? organization = null, TavernCharacterCopySource? copySource = null,
         Func<CancellationToken, Task>? authorize = null)
     {
         if (copySource is not null)
-            return await CreateCopyAsync(actor, id, draft, now, card, organization, copySource,
+            return CreateCopyAsync(actor, id, draft, now, card, organization, copySource,
                 authorize ?? throw new InvalidOperationException("TAVERN_COPY_AUTHORIZATION_REQUIRED"), token);
+        return CardWriteAsync(actor, () => CreateCoreAsync(actor, id, draft, now, action, card, organization, token), authorize, token);
+    }
+
+    private async Task<TavernCharacter> CreateCoreAsync(TerminalActor actor, Guid id, TavernCharacterDraft draft,
+        DateTimeOffset now, string action, TavernCardContent? card, TavernCharacterOrganization? organization, CancellationToken token)
+    {
         var row = new TavernCharacterRecord
         {
             OwnerSubject = actor.Subject,
@@ -123,6 +132,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         if (card is not null) SetCard(row, card);
         else row.SourceCardJson = TavernCharacterCard.UpdateMetadata(null, draft.Metadata);
         db.TavernCharacters.Add(row);
+        if (card is not null) await TavernRegexSettingsRepository.ImportCardAsync(db, actor, row, now, token);
         Audit(actor, id, action, now);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException
@@ -248,9 +258,14 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         return row.View();
     }
 
-    public async Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion,
+    public Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion,
         TavernCharacterDraft draft, DateTimeOffset now, CancellationToken token, TavernCardContent? card = null,
-        TavernCharacterOrganization? organization = null)
+        TavernCharacterOrganization? organization = null, Func<CancellationToken, Task>? authorize = null) =>
+        CardWriteAsync(actor, () => UpdateCoreAsync(actor, id, expectedVersion, draft, now, card, organization, token), authorize, token);
+
+    private async Task<TavernCharacter> UpdateCoreAsync(TerminalActor actor, Guid id, long expectedVersion,
+        TavernCharacterDraft draft, DateTimeOffset now, TavernCardContent? card,
+        TavernCharacterOrganization? organization, CancellationToken token)
     {
         var row = await CurrentAsync(actor.Subject, id, expectedVersion, includeImage: card?.ReplaceImage == true,
             includeAssets: card is not null, token);
@@ -264,6 +279,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
         row.SetDraft(draft, now);
         SetTokenCounts(row, draft);
         row.Version = checked(row.Version + 1);
+        if (card is not null) await TavernRegexSettingsRepository.ImportCardAsync(db, actor, row, now, token);
         Audit(actor, id, card is null ? "tavern.character.edit" : "tavern.character.replace-card", now);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException

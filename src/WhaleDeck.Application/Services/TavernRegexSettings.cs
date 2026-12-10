@@ -35,6 +35,8 @@ public sealed class TavernRegexSettingsService(TavernCharacters access, ITavernR
     private static readonly Lock PreviewLock = new();
     private static readonly HashSet<string> PreviewOwners = new(StringComparer.Ordinal);
     public static TavernRegexSettings Empty(Guid target) => new(target, 0, target == Guid.Empty, []);
+    public static TavernRegexSettings FromCard(Guid target, string? source) =>
+        new(target, 0, false, TavernCharacterCard.ReadRegex(source) ?? []);
 
     public async Task<TavernRegexSettings> ReadAsync(TerminalActor actor, Guid target, CancellationToken token)
     {

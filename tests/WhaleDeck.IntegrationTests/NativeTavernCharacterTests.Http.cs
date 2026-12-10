@@ -233,6 +233,7 @@ public sealed partial class NativeTavernCharacterTests
             await VerifyRegexSettings(sourceOrderOwner, other, anonymous, denied,
                 settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         }
+        await VerifyCardRegexHttp(owner, other, anonymous);
         await using (var scope = app.Services.CreateAsyncScope())
             await VerifyPersonaConversions(owner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await using (var scope = app.Services.CreateAsyncScope())

@@ -13,6 +13,8 @@ public sealed partial class TavernCharacterRepository
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            // All card/rule writers take this owner lock before any character row lock.
+            await TavernRegexSettingsRepository.LockOwnerAsync(db, actor.Subject, token);
             await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             var original = (await db.TavernCharacters.FromSqlInterpolated($"SELECT * FROM tavern_characters WHERE owner_subject = {actor.Subject} AND id = {source.CharacterId} AND NOT deleted FOR UPDATE")
                 .AsNoTracking().ToArrayAsync(token)).SingleOrDefault() ?? throw new KeyNotFoundException("TAVERN_CHARACTER_NOT_FOUND");

@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace WhaleDeck.Application.Services;
 
-public static class TavernCharacterCard
+public static partial class TavernCharacterCard
 {
     public const int MaximumBytes = 2 * 1024 * 1024;
     private const int MaximumMetadataBytes = 512 * 1024;
@@ -152,7 +152,9 @@ public static class TavernCharacterCard
     private static string Retain(JsonObject source, bool versioned)
     {
         var retained = source.ToJsonString(Json);
-        if (Encoding.UTF8.GetByteCount(retained) > MaximumMetadataBytes)
+        // Embedded regex has its own bounded portable budget. Other opaque metadata
+        // retains its original allowance; final card export still has a two MiB limit.
+        if (Encoding.UTF8.GetByteCount(retained) - RegexMetadataBytes(source, versioned) > MaximumMetadataBytes)
             throw new ArgumentException("TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE");
         // Leave room for the current editable fields and V2 defaults on export.
         var remaining = 19900;

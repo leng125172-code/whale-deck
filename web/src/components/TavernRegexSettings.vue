@@ -62,6 +62,9 @@ const placements = [
 const rulePlacements = [...placements, [4, '旧发送（不执行）']] as const
 const operationErrors: Record<string, string> = {
   TAVERN_REGEX_INVALID: '规则字段、文件格式或捕获引用无效。草稿已保留。',
+  TAVERN_CHARACTER_CARD_INVALID: '规则不能写入当前角色卡，请检查嵌套字段；草稿已保留。',
+  TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE: '角色卡资料与规则过大，请减少内容；草稿已保留。',
+  TAVERN_CHARACTER_CARD_EXPORT_TOO_LARGE: '保存后角色卡将超过大小上限，请减少内容；草稿已保留。',
   TAVERN_REGEX_LIMIT: '规则或测试达到处理上限，请减少内容后重试。',
   TAVERN_REGEX_BUDGET: '个人规则存储预算已满，请先移除不再使用的规则。',
   TAVERN_REGEX_BUSY: '当前规则操作尚未结束，请稍后重试。',
@@ -379,6 +382,9 @@ function inspect() {
         target === globalRegexTarget ? '启用我的正则扩展' : '允许执行当前角色规则'
       }}</el-checkbox>
       <p>全局规则先执行，角色规则随后执行。导入和移动不会开启目标范围的执行开关。</p>
+      <p>
+        角色规则随角色卡导入、复制和导出；导入或替换卡片后，请重新核对并允许执行。保存角色规则后，其他页面的角色卡草稿需重新核对。
+      </p>
       <div class="regex-actions">
         <el-button :disabled="busy || draft.scripts.length >= 64" @click="add()"
           >新增正则规则</el-button

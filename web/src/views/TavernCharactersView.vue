@@ -323,6 +323,14 @@ async function run(action: (signal: AbortSignal) => Promise<void>, transfer = fa
         reason.problem.code === 'TAVERN_CHARACTER_CARD_METADATA_TOO_LARGE'
       ) {
         error.value = '角色卡资料超过大小限制，请缩短备注或减少内嵌标签。'
+      } else if (reason instanceof ApiError && reason.problem.code === 'TAVERN_REGEX_INVALID') {
+        error.value = '角色卡中的正则规则字段无效，原卡片和草稿已保留。'
+      } else if (reason instanceof ApiError && reason.problem.code === 'TAVERN_REGEX_LIMIT') {
+        error.value = '角色卡中的正则规则超过处理上限，原卡片和草稿已保留。'
+      } else if (reason instanceof ApiError && reason.problem.code === 'TAVERN_REGEX_BUDGET') {
+        error.value = '个人规则存储空间已满，请清理不再使用的规则后重试。'
+      } else if (reason instanceof ApiError && reason.problem.code === 'TAVERN_REGEX_BUSY') {
+        error.value = '另一个角色卡或规则操作正在进行，请稍后重试。'
       } else if (
         reason instanceof ApiError &&
         reason.problem.code === 'TAVERN_CARD_LINK_UNAVAILABLE'
@@ -948,9 +956,9 @@ function uploadCard(event: Event) {
 
 function downloadCard(format: TavernCardFormat) {
   if (!canTransfer.value || !selected.value) return
-  const id = selected.value.id
+  const { id, version } = selected.value
   return run(async (signal) => {
-    const file = await tavernCharacters.export(id, format, signal)
+    const file = await tavernCharacters.export(id, format, signal, version)
     if (signal.aborted) return
     downloadBlob(file, `tavern-character-${id}.${format}`)
   }, true)

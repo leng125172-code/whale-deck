@@ -314,9 +314,13 @@ export const tavernCharacters = {
       method: 'DELETE',
       signal,
     }),
-  export: (id: string, format: TavernCardFormat, signal: AbortSignal) =>
+  export: (id: string, format: TavernCardFormat, signal: AbortSignal, expectedVersion?: number) =>
     apiRequest<Blob>(
-      endpoint + '/' + id + formats[format].path,
+      endpoint +
+        '/' +
+        id +
+        formats[format].path +
+        (expectedVersion === undefined ? '' : '?expectedVersion=' + expectedVersion),
       { signal, timeoutMs: format === 'charx' ? 45_000 : undefined },
       (response) => response.blob(),
     ),

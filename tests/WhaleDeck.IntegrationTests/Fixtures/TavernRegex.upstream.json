@@ -25079,6 +25079,38 @@
       "expected": ""
     },
     {
+      "name": "empty-placement-is-inactive",
+      "text": "seed",
+      "rules": {
+        "global": [
+          {
+            "id": "r",
+            "scriptName": "rule",
+            "findRegex": "/seed/g",
+            "replaceString": "next",
+            "trimStrings": [],
+            "placement": [],
+            "disabled": false,
+            "markdownOnly": false,
+            "promptOnly": false,
+            "runOnEdit": false,
+            "substituteRegex": 0,
+            "minDepth": null,
+            "maxDepth": null
+          }
+        ],
+        "preset": [],
+        "character": [],
+        "presetAllowed": false,
+        "characterAllowed": false,
+        "disabled": false
+      },
+      "context": {
+        "placement": 5
+      },
+      "expected": "seed"
+    },
+    {
       "name": "legacy-send-as-is-inactive",
       "text": "seed",
       "rules": {

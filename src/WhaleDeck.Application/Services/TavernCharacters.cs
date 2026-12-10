@@ -72,7 +72,8 @@ public interface ITavernCharacterRepository
         TavernCharacterOrganization? organization = null, TavernCharacterCopySource? copySource = null,
         Func<CancellationToken, Task>? authorize = null);
     Task<TavernCharacter> UpdateAsync(TerminalActor actor, Guid id, long expectedVersion, TavernCharacterDraft draft,
-        DateTimeOffset now, CancellationToken token, TavernCardContent? card = null, TavernCharacterOrganization? organization = null);
+        DateTimeOffset now, CancellationToken token, TavernCardContent? card = null, TavernCharacterOrganization? organization = null,
+        Func<CancellationToken, Task>? authorize = null);
     Task<TavernCharacter> UpdateAvatarAsync(TerminalActor actor, Guid id, long expectedVersion, byte[]? image,
         DateTimeOffset now, CancellationToken token);
     Task<TavernCharacter> UpdateOrganizationAsync(TerminalActor actor, Guid id, long expectedVersion,
@@ -275,9 +276,10 @@ public sealed partial class TavernCharacters(
             throw new ArgumentException("TAVERN_CHARACTER_SAVE_INVALID");
         var draft = Normalize(command.Draft) with { Metadata = NormalizeMetadata(command.Draft.Metadata) };
         var now = clock.GetUtcNow();
-        return command.ExpectedVersion == 0
-            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.create", token)
-            : await repository.UpdateAsync(actor, id, command.ExpectedVersion, draft, now, token);
+        var result = command.ExpectedVersion == 0
+            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.create", token, authorize: current => RequireAccessAsync(actor, current))
+            : await repository.UpdateAsync(actor, id, command.ExpectedVersion, draft, now, token, authorize: current => RequireAccessAsync(actor, current));
+        await RequireAccessAsync(actor, token); return result;
     }
 
     public async Task<TavernCharacter> CopyAsync(
@@ -390,20 +392,24 @@ public sealed partial class TavernCharacters(
         catch (JsonException) { throw new ArgumentException("TAVERN_CHARACTER_CARD_INVALID"); }
     }
 
-    public async Task<byte[]> ExportAsync(TerminalActor actor, Guid id, CancellationToken token)
+    public async Task<byte[]> ExportAsync(TerminalActor actor, Guid id, CancellationToken token, long? expectedVersion = null)
     {
         await RequireTransferAsync(actor, token);
         var stored = await FindCardAsync(actor.Subject, id, includeImage: false, token);
+        if (expectedVersion is { } version && version != stored.Character.Version)
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
         var json = TavernCharacterBook.Apply(TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson), stored.PrimaryWorldBook, stored.WorldBookBindingKnown);
         var result = stored.AssetArchive is null ? json : ReadAssets(stored, token).Reformat(json, TavernAssetFormat.Json);
         await RequireTransferAsync(actor, token);
         return result;
     }
 
-    public async Task<byte[]> ExportPngAsync(TerminalActor actor, Guid id, CancellationToken token)
+    public async Task<byte[]> ExportPngAsync(TerminalActor actor, Guid id, CancellationToken token, long? expectedVersion = null)
     {
         await RequireTransferAsync(actor, token);
         var stored = await FindCardAsync(actor.Subject, id, includeImage: true, token);
+        if (expectedVersion is { } version && version != stored.Character.Version)
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
         var json = TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson, out var version3);
         json = TavernCharacterBook.Apply(json, stored.PrimaryWorldBook, stored.WorldBookBindingKnown);
         var assets = stored.AssetArchive is null ? null : ReadAssets(stored, token);
@@ -413,10 +419,12 @@ public sealed partial class TavernCharacters(
         return result;
     }
 
-    public async Task<byte[]> ExportCharxAsync(TerminalActor actor, Guid id, CancellationToken token)
+    public async Task<byte[]> ExportCharxAsync(TerminalActor actor, Guid id, CancellationToken token, long? expectedVersion = null)
     {
         await RequireTransferAsync(actor, token);
         var stored = await FindCardAsync(actor.Subject, id, includeImage: true, token);
+        if (expectedVersion is { } version && version != stored.Character.Version)
+            throw new InvalidOperationException("TAVERN_CHARACTER_VERSION_CHANGED");
         var json = TavernCharacterCard.Write(stored.Character.Draft, stored.SourceJson, out _, forceV3: true);
         json = TavernCharacterBook.Apply(json, stored.PrimaryWorldBook, stored.WorldBookBindingKnown);
         var assets = ReadAssets(stored, token);
@@ -501,9 +509,10 @@ public sealed partial class TavernCharacters(
         }
         if (selected is not null) await RequireTransferAsync(actor, token);
         var now = clock.GetUtcNow();
-        return expectedVersion == 0
-            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, card, organization)
-            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, card, organization);
+        var result = expectedVersion == 0
+            ? await repository.CreateAsync(actor, id, draft, now, "tavern.character.import", token, card, organization, authorize: current => RequireTransferAsync(actor, current))
+            : await repository.UpdateAsync(actor, id, expectedVersion, draft, now, token, card, organization, current => RequireTransferAsync(actor, current));
+        await RequireTransferAsync(actor, token); return result;
     }
 
     private static void ValidateImport(Guid id, long expectedVersion)

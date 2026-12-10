@@ -77,6 +77,7 @@ add('disabled-script','seed',[script({disabled:true})])
 add('empty-input','',[script()])
 add('empty-pattern','seed',[script({findRegex:''})])
 add('empty-replacement','seed',[script({replaceString:''})])
+add('empty-placement-is-inactive','seed',[script({placement:[]})],{placement:5})
 add('legacy-send-as-is-inactive','seed',[script({placement:[4]})],{placement:5})
 add('legacy-send-as-can-coexist-with-active-placement','seed',[script({placement:[4,5]})],{placement:5})
 for (const presetAllowed of [false,true]) for(const characterAllowed of [false,true]) for(const disabled of [false,true]){

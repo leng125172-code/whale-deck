@@ -57,7 +57,7 @@ public sealed partial class TavernConversationRepository
         var regexRows = await db.TavernRegexSettings.AsNoTracking().Where(row => row.OwnerSubject == owner &&
             (row.TargetId == Guid.Empty || row.TargetId == character.Id)).ToArrayAsync(token);
         var regex = new TavernRegexSnapshot(regexRows.SingleOrDefault(row => row.TargetId == Guid.Empty)?.View() ?? TavernRegexSettingsService.Empty(Guid.Empty),
-            regexRows.SingleOrDefault(row => row.TargetId == character.Id)?.View() ?? TavernRegexSettingsService.Empty(character.Id));
+            regexRows.SingleOrDefault(row => row.TargetId == character.Id)?.View() ?? TavernRegexSettingsService.FromCard(character.Id, selected.SourceCardJson));
         bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
             Encoding.UTF8.GetByteCount(persona?.Description ?? "") + JsonSerializer.SerializeToUtf8Bytes(regex).Length);
         if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");

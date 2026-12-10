@@ -92,8 +92,8 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     }
 
     [HttpGet("{id:guid}/card")]
-    public async Task<FileContentResult> Export(Guid id, CancellationToken token) =>
-        File(await characters.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, id, token),
+    public async Task<FileContentResult> Export(Guid id, [FromQuery] long? expectedVersion, CancellationToken token) =>
+        File(await characters.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, id, token, expectedVersion),
             "application/json; charset=utf-8", $"tavern-character-{id:D}.json");
 
     [HttpPut("{id:guid}/card-link"), Consumes("application/json"), RequestSizeLimit(8192)]
@@ -115,8 +115,8 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
     }
 
     [HttpGet("{id:guid}/card.png")]
-    public async Task<FileContentResult> ExportPng(Guid id, CancellationToken token) =>
-        File(await characters.ExportPngAsync((await identity.ReadAsync(HttpContext)).Actor, id, token),
+    public async Task<FileContentResult> ExportPng(Guid id, [FromQuery] long? expectedVersion, CancellationToken token) =>
+        File(await characters.ExportPngAsync((await identity.ReadAsync(HttpContext)).Actor, id, token, expectedVersion),
             "image/png", $"tavern-character-{id:D}.png");
 
     [HttpPut("{id:guid}/card.charx"), Consumes("application/zip", "application/x-zip-compressed", "application/octet-stream"),
@@ -149,8 +149,8 @@ public sealed class TavernCharactersController(TavernCharacters characters, Term
         result.Character?.Version == 1 ? CreatedAtAction(nameof(Get), new { id }, result.Character) : Ok(result.Character);
 
     [HttpGet("{id:guid}/card.charx")]
-    public async Task<FileContentResult> ExportCharx(Guid id, CancellationToken token) =>
-        File(await characters.ExportCharxAsync((await identity.ReadAsync(HttpContext)).Actor, id, token),
+    public async Task<FileContentResult> ExportCharx(Guid id, [FromQuery] long? expectedVersion, CancellationToken token) =>
+        File(await characters.ExportCharxAsync((await identity.ReadAsync(HttpContext)).Actor, id, token, expectedVersion),
             "application/zip", $"tavern-character-{id:D}.charx");
 
     [HttpPut("{id:guid}"), Consumes("application/json")]

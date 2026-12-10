@@ -1944,6 +1944,7 @@ function regexFixtureState() {
     ]),
     denied: false,
     compareKnownRules: false,
+    characterVersion: 1,
     writes: 0,
     tests: 0,
   }
@@ -2049,6 +2050,7 @@ async function regexFixtureRoutes(page: Page, state: ReturnType<typeof regexFixt
       }
       state.scopes.set(id!, from)
       state.scopes.set(body.targetId, to)
+      if (id === characterId || body.targetId === characterId) state.characterVersion++
       state.writes++
       return respond({ source: from, target: to })
     }
@@ -2072,6 +2074,7 @@ async function regexFixtureRoutes(page: Page, state: ReturnType<typeof regexFixt
       }))
       const next = { ...current, version: current.version + 1, scripts }
       state.scopes.set(id!, next)
+      if (id === characterId) state.characterVersion++
       state.writes++
       return respond(next)
     }
@@ -2082,6 +2085,7 @@ async function regexFixtureRoutes(page: Page, state: ReturnType<typeof regexFixt
       scripts: body.scripts,
     }
     state.scopes.set(id!, structuredClone(next))
+    if (id === characterId) state.characterVersion++
     state.writes++
     return respond(next)
   })
@@ -2247,6 +2251,38 @@ test('installed regex helper verifies consent, read-only comparison, conflicts a
   state.scopes.get(globalRegexTarget)!.scripts = []
   state.compareKnownRules = true
   await regexFixtureRoutes(page, state)
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/tavern/characters/' + characterId ||
+      url.pathname === '/api/v1/tavern/characters/' + characterId + '/card',
+    async (route) => {
+      const url = new URL(route.request().url())
+      if (!url.pathname.endsWith('/card'))
+        return route.fulfill({
+          json: {
+            id: characterId,
+            version: state.characterVersion,
+            draft: { name: characterName },
+          },
+        })
+      if (Number(url.searchParams.get('expectedVersion')) !== state.characterVersion)
+        return route.fulfill({ status: 409, json: { code: 'TAVERN_CHARACTER_VERSION_CHANGED' } })
+      return route.fulfill({
+        json: {
+          data: {
+            extensions: {
+              regex_scripts: state.scopes
+                .get(characterId)!
+                .scripts.map((rule) => ({
+                  ...rule.source,
+                  ...Object.fromEntries(Object.entries(rule).filter(([key]) => key !== 'source')),
+                })),
+            },
+          },
+        },
+      })
+    },
+  )
   await page.goto('/ai/chat?characterId=' + characterId)
   await page.getByLabel('新聊天标题', { exact: true }).fill('共享正则实装验收')
   await page.getByRole('button', { name: '新建聊天', exact: true }).click()
@@ -2282,8 +2318,27 @@ test('installed regex helper verifies consent, read-only comparison, conflicts a
   expect(proof.explicitKeepCancelDiscardVerified).toBe(true)
   expect(proof.originalEmptyScopesRestored).toBe(true)
   expect(proof.chatAndHistoryUnchanged).toBe(true)
+  expect(proof.cardScopeExportVerified).toBe(true)
+  expect(proof.staleCardExportRejected).toBe(true)
+  expect(proof.cardRulesClearedOnRestore).toBe(true)
   expect(proof.finalModelPromptVerified).toBe(false)
   expect(proof.stscriptIntegrationVerified).toBe(false)
   expect(state.tests).toBe(2)
   expect(errors).toEqual([])
+})
+
+test('installed Tavern runner rejects cross-account variable scope mistakes before a VM launch', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--test',
+      fileURLToPath(
+        new URL('../../deploy/validation/test_installed_tavern_runner.mjs', import.meta.url),
+      ),
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(result.status, result.stdout + result.stderr).toBe(0)
 })

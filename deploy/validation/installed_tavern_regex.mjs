@@ -88,6 +88,16 @@ export async function verifyInstalledRegex({ page, read, expect, lab, preparePag
   assert.ok(inspected.result.decisions.some(row => row.scope === 'character' && row.status === 'applied'))
   await expect(dialog.getByLabel('正则测试输出', { exact: true })).toHaveText(expectedText)
   await expect(dialog.locator('img')).toHaveCount(0)
+  const savedCard = await read(page, '/api/v1/tavern/characters/' + roleId)
+  assert.equal(savedCard.status, 200); assert.ok(savedCard.data.version > 1)
+  const cardPath = '/api/v1/tavern/characters/' + roleId + '/card?expectedVersion='
+  const encoded = await read(page, cardPath + savedCard.data.version)
+  assert.equal(encoded.status, 200)
+  const embedded = encoded.data.data.extensions.regex_scripts
+  assert.equal(embedded.length, 1); assert.equal(embedded[0].id, scopedId)
+  assert.equal(embedded[0].replaceString, replacement)
+  assert.deepEqual(embedded[0].vendor, portable.scripts[0].vendor)
+  assert.equal((await read(page, cardPath + (savedCard.data.version - 1))).status, 409)
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
     const output = dialog.getByLabel('正则测试输出', { exact: true })
@@ -138,6 +148,9 @@ export async function verifyInstalledRegex({ page, read, expect, lab, preparePag
   const finalGlobal = await get(globalPath), finalRole = await get(rolePath)
   assert.deepEqual(finalGlobal.scripts, []); assert.deepEqual(finalRole.scripts, [])
   assert.equal(finalGlobal.enabled, initialGlobal.enabled); assert.equal(finalRole.enabled, initialRole.enabled)
+  const restoredCard = await read(page, '/api/v1/tavern/characters/' + roleId)
+  const restoredExport = await read(page, cardPath + restoredCard.data.version)
+  assert.equal(restoredExport.status, 200); assert.deepEqual(restoredExport.data.data.extensions.regex_scripts, [])
   assert.deepEqual((await read(page, chatPath)).data, beforeChat.data)
   if (viewport) await page.setViewportSize(viewport)
   await page.goto(returnUrl)
@@ -146,7 +159,7 @@ export async function verifyInstalledRegex({ page, read, expect, lab, preparePag
     moveFencedBothVersions: true, importedScopeConsentPreserved: true, opaqueMetadataRoundTripped: true,
     readOnlyIdentityMacroComparison: true, literalOutputVerified: true, invalidImportAtomic: true,
     competingTabConflictVerified: true, explicitKeepCancelDiscardVerified: true, originalEmptyScopesRestored: true,
-    chatAndHistoryUnchanged: true, exportSha256: createHash('sha256').update(exportedBytes).digest('hex'),
+    chatAndHistoryUnchanged: true, cardScopeExportVerified: true, staleCardExportRejected: true, cardRulesClearedOnRestore: true, exportSha256: createHash('sha256').update(exportedBytes).digest('hex'),
     finalModelPromptVerified: false, stscriptIntegrationVerified: false, completePermissionsVerified: false }
 
   async function get(path) { const value = await read(page, path); assert.equal(value.status, 200); return value.data }

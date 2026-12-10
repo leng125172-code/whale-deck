@@ -142,7 +142,7 @@ public static partial class TavernRegex
                 if (script is null || string.IsNullOrWhiteSpace(script.Id) || script.Id.Length > 128 || !ids.Add(script.Id) ||
                     string.IsNullOrWhiteSpace(script.ScriptName) || script.ScriptName.Length > 120 ||
                     script.FindRegex is null || script.ReplaceString is null || script.TrimStrings is not { Length: <= 64 } ||
-                    script.TrimStrings.Any(value => value is null) || script.Placement is not { Length: > 0 and <= 7 } ||
+                    script.TrimStrings.Any(value => value is null) || script.Placement is not { Length: <= 7 } ||
                     script.Placement.Distinct().Count() != script.Placement.Length || script.Placement.Any(value => value is < 0 or > 6) ||
                     script.SubstituteRegex is < 0 or > 2 || script.MinDepth is < -1 or > 10000 || script.MaxDepth is < -1 or > 10000) throw Invalid();
                 foreach (var value in new[] { script.Id, script.ScriptName, script.FindRegex, script.ReplaceString }.Concat(script.TrimStrings))

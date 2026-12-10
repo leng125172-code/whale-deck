@@ -87,7 +87,8 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal("TAVERN_REGEX_BUDGET", (await Assert.ThrowsAsync<InvalidOperationException>(() => repo.SaveAsync(owner, roles[^1], new(0, false, [rule]), "save", now, ct => access.GetAsync(owner, roles[^1], ct), token))).Message);
         Assert.Equal(0, (await repo.ReadAsync(owner.Subject, roles[^1], token)).Version);
         Assert.Equal(auditBefore, await db.AuditEvents.CountAsync(row => row.ActorSubject == owner.Subject, token));
-        await access.DeleteAsync(owner, roles[0], 1, token);
+        Assert.Equal("TAVERN_CHARACTER_VERSION_CHANGED", (await Assert.ThrowsAsync<InvalidOperationException>(() => access.DeleteAsync(owner, roles[0], 1, token))).Message);
+        await access.DeleteAsync(owner, roles[0], (await access.GetAsync(owner, roles[0], token)).Version, token);
         await repo.SaveAsync(owner, roles[^1], new(0, false, [rule]), "save", now, ct => access.GetAsync(owner, roles[^1], ct), token);
         Assert.Equal(1, (await repo.ReadAsync(owner.Subject, roles[^1], token)).Version);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => repo.ReadAsync(owner.Subject, roles[0], token));
@@ -180,7 +181,9 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(raw, reopened.Messages[0].Text); Assert.Equal(4, reopened.Regex!.Global.Version); Assert.Equal(6, reopened.Regex.Character.Version);
         Assert.Null(reopened.TimedWorld?.State.Sticky.FirstOrDefault());
         using (var response = await owner.PutAsJsonAsync(globalPath, new SaveTavernRegexSettings(4, true, []))) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        using (var response = await owner.DeleteAsync($"/api/v1/tavern/characters/{role:D}?expectedVersion=1")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using (var response = await owner.DeleteAsync($"/api/v1/tavern/characters/{role:D}?expectedVersion=1")) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var latestRole = (await owner.GetFromJsonAsync<TavernCharacter>($"/api/v1/tavern/characters/{role:D}"))!;
+        using (var response = await owner.DeleteAsync($"/api/v1/tavern/characters/{role:D}?expectedVersion={latestRole.Version}")) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         using (var response = await owner.GetAsync(path)) Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         var cleared = await db.Database.SqlQuery<bool>($"""SELECT (NOT enabled AND scripts_json = '[]'::jsonb AND version = 7) AS "Value" FROM tavern_regex_settings WHERE owner_subject = {"tavern-http-source-order"} AND target_id = {role}""").SingleAsync(token);
         Assert.True(cleared);

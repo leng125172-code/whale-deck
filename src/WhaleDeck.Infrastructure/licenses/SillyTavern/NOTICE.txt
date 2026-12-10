@@ -3,7 +3,8 @@ SillyTavern regex behavior adaptation
 Upstream project: SillyTavern, by the SillyTavern contributors
 Source: https://github.com/SillyTavern/SillyTavern
 Pinned commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9
-Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js
+Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js;
+  public/scripts/extensions/regex/index.js
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:
@@ -18,6 +19,10 @@ Modified/adapted for Whale Deck on 2026-12-10:
   portable rule fields, opaque metadata preservation and explicit scope consent.
 - web/src/components/TavernRegexSettings.vue: native Vue rule editing, order,
   transfer and read-only comparison workflow.
+
+- src/WhaleDeck.Application/Services/TavernCharacterCard.Regex.cs: embedded
+  regex_scripts preservation and stable legacy identities; C# repositories keep
+  card import, copy, scope transfer and export consistent without granting execution.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
