@@ -401,6 +401,12 @@ class ExecutionIdentityTests(unittest.TestCase):
         (self.group / 'cgroup.events').write_bytes(b'populated 0\npopulated 1\n')
         with self.assertRaisesRegex(fixture.files.Rejected, 'EXECUTION_INVALID'): self.execution.settled(self.proof)
 
+    def test_empty_population_from_existing_scope_is_not_a_stop_proof(self):
+        (self.group / 'cgroup.events').write_bytes(b'')
+        with self.assertRaisesRegex(fixture.files.Rejected, 'STOP_UNCONFIRMED'):
+            self.execution.settled(self.proof, stop=True)
+        self.assertEqual(b'0', (self.group / 'cgroup.kill').read_bytes())
+
     def test_stop_waits_for_exact_scope_to_be_empty(self):
         failures = []
         def kernel_double():
@@ -409,7 +415,12 @@ class ExecutionIdentityTests(unittest.TestCase):
                 while (self.group / 'cgroup.kill').read_bytes() != b'1':
                     if time.monotonic() >= end: raise AssertionError('No scoped kill')
                     time.sleep(0.005)
-                (self.group / 'cgroup.events').write_bytes(b'populated 0\n')
+                # A kernel cgroup.events read is not a regular-file truncate/write.
+                # Publish the double atomically so the observer cannot see an
+                # empty intermediate file and correctly refuse STOP_UNCONFIRMED.
+                pending = self.group / 'events.next'
+                pending.write_bytes(b'populated 0\n')
+                os.replace(pending, self.group / 'cgroup.events')
             except BaseException as error: failures.append(error)
         thread = threading.Thread(target=kernel_double); thread.start()
         try: self.assertTrue(self.execution.settled(self.proof, stop=True))

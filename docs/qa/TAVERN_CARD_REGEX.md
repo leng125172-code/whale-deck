@@ -38,3 +38,11 @@ node --test deploy/validation/test_installed_tavern_runner.mjs
 ```
 
 本批准确提交CI、发布包和新安装态尚待完成。全部59主任务、272ST、6PET及16子门槛、采购单、同版本干净在线/无网卡离线首装、实体机与最终可部署master保持，master未提升。
+
+## 52393c69准确发布与新来宾启动
+
+产品52393c6924621246fedce8197376d6c8431a5f12发布驱动2026-12-10 14:03:36退出0：732安装器文件、708独立宿主摘要、六组件实际版本与三镜像许可证/本批NOTICE逐字一致。归档2470072320字节，独立SHA256为9d246e9fc9c544c3927be8f5e4c7b31d0ef6fd7576e09d63a20b2e221631db80。发布克隆只创建候选master引用，实际master未提升。
+
+14:05:00独立16核/32GiB无桌面KVM实际启动，产品与QA同为52393c69，21份helper摘要一致、qaOutsideProductArchive=false，生成完整runner通过语法与no-undef门禁。NVMe可写、HDD只读基线，后台QEMU不登记libvirt；当前升级/真实Authentik/浏览器整轮未通过，仍不是干净在线或无网卡离线首装、实体机验收。541失败盘保持。
+
+准确CI [48483468337](https://github.com/leng125172-code/whale-deck/actions/runs/48483468337)的installer作业失败在既有归档执行测试：普通文件double使用write_bytes先截断再写，观察线程读到短暂空内容后，产品按原有规则拒绝STOP_UNCONFIRMED。保留原始CI日志；只将double事件更新改为原子替换，另增加现存范围空事件必须拒绝且不写kill的测试，产品控制逻辑未改。独立只读源码/无网络/临时文件系统容器29/29通过0.510秒；同一精确范围停止场景独立重复100/100通过5.206秒，未延长超时；该夹具不代替真实systemd cgroup终验。修正提交CI继续观察。
