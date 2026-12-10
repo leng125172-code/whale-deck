@@ -6,7 +6,7 @@
 
 准确发布构建2026-12-10 11:33:18至11:37:51正常退出0。四镜像及Agent/MaintenanceHost产物已读取版本，六组件均为54112a56；Gateway读取实际镜像内build-info。独立安装器732文件通过，另行SHA256SUMS检查708宿主文件通过。release.tar为2469990400字节，SHA-256为d6899bde318aaa5b681360c17bd28f97ba8a9c186d2a95c467b63812ffc54536；数据库平台固定5b7ffaf3e9216e47ccab956dadef12f900891e07。Agent/MaintenanceHost自包含.NET/ASP.NET/Pkcs均10.0.13。
 
-API/Worker/Migrator实际镜像中的SillyTavern LICENSE摘要8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef，NOTICE摘要e678a560a820c8ef0c86d176da4fa4f4af2c0f22ba1b858a6361f884ba82f1aa，与54112a56源码相同。这里只证明产物和来源，不代表新来宾安装态通过。准确CI 48465110883仍在运行，不借用旧提交的CI。
+API/Worker/Migrator实际镜像中的SillyTavern LICENSE摘要8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef，NOTICE摘要e678a560a820c8ef0c86d176da4fa4f4af2c0f22ba1b858a6361f884ba82f1aa，与54112a56源码相同。这里只证明产物和来源，不代表新来宾安装态通过。[准确CI 48465110883](https://github.com/leng125172-code/whale-deck/actions/runs/48465110883)全13作业成功；六份原始浏览器日志逐份下载并摘要核对，157/166/157/151/152/139，实际共922通过，不借用旧提交通过数。
 
 ## 共享脚本覆盖
 
@@ -22,4 +22,11 @@ API/Worker/Migrator实际镜像中的SillyTavern LICENSE摘要8486a10c4393cee1c2
 
 将从既有已验证基线创建独立NVMe可写子盘，原f4085254通过盘、HDD失败盘和诊断盘不改写。计划16核/32GiB、QEMU/KVM无桌面、不注册libvirt，沿用产品版本证明与3600秒整轮上限；只有实际观察到QEMU进程才记启动，只有正常终态和独立回执复核后才记通过。
 
-新正则来宾尚未启动。预计还验证匿名401、跨主体角色404、无组403及原会话实时撤权403；未取得回执前不算通过。角色卡regex_scripts互通、预设、STscript、完整发送/生成、干净在线/无网卡离线首装、实体机和最终master继续。全部59主任务、272ST、6PET及16子门槛、采购单集成范围保持。
+准备阶段新正则来宾尚未启动。还需验证匿名401、跨主体角色404、无组403及原会话实时撤权403；未取得回执前不算通过。角色卡regex_scripts互通、预设、STscript、完整发送/生成、干净在线/无网卡离线首装、实体机和最终master继续。全部59主任务、272ST、6PET及16子门槛、采购单集成范围保持。
+
+
+## 11:48 独立来宾实际启动
+
+产品54112a56、QA ae31367261e3447a62724c1a7330cff7f987e717均已推dev。21份helper从QA提交冻结并逐份校验，qaOutsideProductArchive=true，明确区分产品归档与追加QA。2026-12-10 11:48:04实际QEMU/KVM启动，11:48:42核对PID/启动标识/工作目录、16核/32GiB、无图形设备及专用MAC一致；实际进程存活，串口日志持续产生，独立可写盘在NVMe。原通过盘和失败盘保留。
+
+来宾当前已进入标准安装器Stage 1/7，正在归档摘要校验与准备，整轮尚未通过；不因出现进程或日志而记安装成功。产品版本证明、3600秒整轮上限及基线均保持。准确产品CI已全13成功，六份原始浏览器日志及922通过数独立核实；这不等于272条移植完成或新来宾实装通过。全部范围与master未提升状态保持。
