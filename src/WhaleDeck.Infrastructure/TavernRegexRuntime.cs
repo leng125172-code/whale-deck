@@ -35,18 +35,21 @@ public sealed class TavernRegexRuntimeFactory : ITavernRegexRuntimeFactory
                             ? new RegExp(expression) : new RegExp(parts[2], parts[3]);
                     } catch { return null; }
                     const result = []; let retained = 0;
-                    text.replace(regex, function(match, ...args) {
-                        const named = typeof args[args.length - 1] === 'object';
-                        const offsetIndex = args.length - (named ? 3 : 2);
-                        const captures = [match, ...args.slice(0, offsetIndex)];
-                        const groups = named ? args[args.length - 1] : {};
+                    let found;
+                    while ((found = regex.exec(text)) !== null) {
+                        const captures = Array.from(found);
+                        const groups = found.groups ?? {};
                         for (const value of captures) retained += value?.length ?? 0;
                         for (const key of Object.keys(groups)) retained += key.length + (groups[key]?.length ?? 0);
                         if (result.length >= 4096 || retained > 4 * 1024 * 1024) throw new RangeError('TAVERN_REGEX_LIMIT');
-                        result.push({ Index: args[offsetIndex], Length: match.length,
+                        result.push({ Index: found.index, Length: found[0].length,
                             Captures: captures.map(value => value ?? null), Named: groups });
-                        return match;
-                    });
+                        if (!regex.global) break;
+                        if (found[0].length === 0) {
+                            const index = regex.lastIndex;
+                            regex.lastIndex = index + (regex.unicode && text.codePointAt(index) > 0xffff ? 2 : 1);
+                        }
+                    }
                     return result;
                 }
                 """);
@@ -82,6 +85,8 @@ public sealed class TavernRegexRuntimeFactory : ITavernRegexRuntimeFactory
                 return values;
             }
             catch (RegexMatchTimeoutException) { throw new TimeoutException("TAVERN_REGEX_TIMEOUT"); }
+            catch (Exception error) when (error is Jint.Runtime.MemoryLimitExceededException or Jint.Runtime.StatementsCountOverflowException)
+            { throw new ArgumentException("TAVERN_REGEX_LIMIT", error); }
             catch (Jint.Runtime.JavaScriptException error) when (error.Message == "TAVERN_REGEX_LIMIT")
             { throw new ArgumentException("TAVERN_REGEX_LIMIT", error); }
         }

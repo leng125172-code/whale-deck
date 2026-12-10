@@ -15,6 +15,20 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_REGEX_INVALID" or "TAVERN_REGEX_CAPTURE_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_REGEX_INVALID", "Use valid bounded regex rules and capture references."),
+            ArgumentException { Message: "TAVERN_REGEX_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_REGEX_LIMIT", "The regex operation exceeds its bounded processing budget."),
+            InvalidOperationException { Message: "TAVERN_REGEX_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_REGEX_CHANGED", "Reload both saved rule scopes before changing them."),
+            InvalidOperationException { Message: "TAVERN_REGEX_BUDGET" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_REGEX_BUDGET", "The private regex configuration storage budget has been reached."),
+            InvalidOperationException { Message: "TAVERN_REGEX_BUSY" } =>
+                (StatusCodes.Status429TooManyRequests, "TAVERN_REGEX_BUSY", "Wait for the current rule operation before retrying."),
+            InvalidOperationException { Message: "TAVERN_REGEX_REQUIRES_MACROS" } =>
+                (StatusCodes.Status422UnprocessableEntity, "TAVERN_REGEX_REQUIRES_MACROS", "The replacement requires an unavailable macro."),
+            TimeoutException { Message: "TAVERN_REGEX_TIMEOUT" } =>
+                (StatusCodes.Status422UnprocessableEntity, "TAVERN_REGEX_TIMEOUT", "The regex expression exceeded its time budget."),
             ArgumentException { Message: "TAVERN_WORLD_FILTER_INVALID" or "TAVERN_WORLD_FILTER_REFERENCE_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_WORLD_FILTER_INVALID", "Select bounded references from your current character and tag catalog."),
             ArgumentException { Message: "TAVERN_WORLD_FILTER_LIMIT" } =>

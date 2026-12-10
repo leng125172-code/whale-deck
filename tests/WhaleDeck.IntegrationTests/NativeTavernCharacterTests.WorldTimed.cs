@@ -160,9 +160,11 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(1L, (await conversations.ReadContextAsync(owner.Subject, branchId, 1, token))!.TimedWorld!.Version);
 
         // Only this disposable native database is downgraded; the existing chat transcript survives.
-        var migrations = db.Database.GetMigrations().ToArray(); Assert.EndsWith("TavernWorldTimedState", migrations[^1]);
+        var migrations = db.Database.GetMigrations().ToArray();
+        var timedMigration = Array.FindIndex(migrations, migration => migration.EndsWith("TavernWorldTimedState", StringComparison.Ordinal));
+        Assert.True(timedMigration > 0);
         var beforeMessages = await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM tavern_messages WHERE owner_subject={owner.Subject}").SingleAsync(token);
-        await db.GetService<IMigrator>().MigrateAsync(migrations[^2], token);
+        await db.GetService<IMigrator>().MigrateAsync(migrations[timedMigration - 1], token);
         Assert.Equal(beforeMessages, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM tavern_messages WHERE owner_subject={owner.Subject}").SingleAsync(token));
         await db.Database.MigrateAsync(token);
         Assert.False(db.Database.HasPendingModelChanges());

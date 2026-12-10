@@ -360,6 +360,8 @@ public static class DependencyInjection
         services.AddScoped<ITavernWorldTimedRepository, TavernWorldTimedRepository>();
         services.AddScoped<TavernWorldTimedActivation>();
         services.AddSingleton<ITavernRegexRuntimeFactory, TavernRegexRuntimeFactory>();
+        services.AddScoped<ITavernRegexSettingsRepository, TavernRegexSettingsRepository>();
+        services.AddScoped<TavernRegexSettingsService>();
         services.AddSingleton<ITavernWorldKeywordRuntimeFactory, TavernWorldKeywordRuntimeFactory>();
         services.AddScoped<TavernWorldKeywordScan>();
         services.AddScoped<ITavernCharacterWorldBookRepository, TavernCharacterWorldBookRepository>();

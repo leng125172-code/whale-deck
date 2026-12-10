@@ -14,6 +14,11 @@ Modified/adapted for Whale Deck on 2026-12-10:
 - src/WhaleDeck.Application/Services/TavernWorldRegex.cs: post-selection world
   information routing, without rewriting saved source/history or committing state.
 
+- src/WhaleDeck.Application/Services/TavernRegexJson.cs and TavernRegexSettings.cs:
+  portable rule fields, opaque metadata preservation and explicit scope consent.
+- web/src/components/TavernRegexSettings.vue: native Vue rule editing, order,
+  transfer and read-only comparison workflow.
+
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
 callback-argument/capture-index defects are explicitly rejected; see the QA

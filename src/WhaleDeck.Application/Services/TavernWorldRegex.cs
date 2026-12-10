@@ -7,6 +7,14 @@ public sealed record TavernWorldRegexPlacement(TavernWorldPlacementPlan Plan, Ta
 // content, while all eight routed destinations receive the transformed text. No persistence here.
 public static class TavernWorldRegex
 {
+    public static TavernWorldRegexPlacement BuildConfigured(TavernContextSource source, TavernWorldActivationResult activation,
+        TavernPersonaSelection? selection, ITavernRegexRuntime runtime, CancellationToken token)
+    {
+        var snapshot = source.Regex ?? new(TavernRegexSettingsService.Empty(Guid.Empty), TavernRegexSettingsService.Empty(source.Character.Id));
+        var persona = TavernPersonaBindings.Resolve(source.Personas ?? TavernPersonas.Empty, source.Conversation, selection);
+        return Build(activation, snapshot.Rules, new(source, persona, token), runtime, token);
+    }
+
     public static TavernWorldRegexPlacement Build(TavernWorldActivationResult activation, TavernRegexRules rules,
         TavernIdentityMacros macros, ITavernRegexRuntime runtime, CancellationToken token)
     {

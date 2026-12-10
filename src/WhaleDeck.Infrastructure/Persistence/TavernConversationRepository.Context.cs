@@ -54,8 +54,12 @@ public sealed partial class TavernConversationRepository
         var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
             ?? TavernPersonas.Empty;
         var persona = TavernPersonaBindings.Resolve(personas, conversation.View(), selection);
+        var regexRows = await db.TavernRegexSettings.AsNoTracking().Where(row => row.OwnerSubject == owner &&
+            (row.TargetId == Guid.Empty || row.TargetId == character.Id)).ToArrayAsync(token);
+        var regex = new TavernRegexSnapshot(regexRows.SingleOrDefault(row => row.TargetId == Guid.Empty)?.View() ?? TavernRegexSettingsService.Empty(Guid.Empty),
+            regexRows.SingleOrDefault(row => row.TargetId == character.Id)?.View() ?? TavernRegexSettingsService.Empty(character.Id));
         bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
-            Encoding.UTF8.GetByteCount(persona?.Description ?? ""));
+            Encoding.UTF8.GetByteCount(persona?.Description ?? "") + JsonSerializer.SerializeToUtf8Bytes(regex).Length);
         if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
         var worldBooks = await TavernWorldBookContextReader.ReadAsync(db, owner, character.Id, id, persona?.Id,
             TavernContext.MaximumBytes - bytes, token);
@@ -79,7 +83,7 @@ public sealed partial class TavernConversationRepository
         }
         var timed = (await db.TavernWorldTimedStates.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.ConversationId == id, token))?.View(token)
             ?? TavernWorldTimedSnapshot.Empty;
-        return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed);
+        return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex);
     }
 
     private static string? DepthPrompt(string? source)

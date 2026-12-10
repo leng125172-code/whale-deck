@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { bindingFixture, chooseBinding, saveBinding } from './fixtures/worldbookBindings'
 import type { TavernPersonaSettings, TavernPersonaSelection } from '../src/services/tavernPersonas'
 import type { TavernPromptSettings } from '../src/services/tavernPrompts'
+import type { TavernRegexSettings, TavernRegexScript } from '../src/services/tavernRegex'
 import type {
   TavernBranchKind,
   TavernChatMessage,
@@ -1915,4 +1916,298 @@ test('world book keyword inspection paginates one snapshot and clears private re
   await panel.getByRole('button', { name: '下一页扫描结果', exact: true }).click()
   await expect(panel).toHaveCount(0)
   await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+})
+
+const globalRegexTarget = '00000000-0000-0000-0000-000000000000'
+function regexFixtureState() {
+  const script: TavernRegexScript = {
+    id: 'original',
+    scriptName: '原有正则',
+    findRegex: '/seed/g',
+    replaceString: 'one',
+    trimStrings: [],
+    placement: [5],
+    disabled: false,
+    markdownOnly: false,
+    promptOnly: true,
+    runOnEdit: false,
+    substituteRegex: 0,
+    minDepth: null,
+    maxDepth: null,
+    source: { vendor: { keep: '<img src=x onerror=alert(1)>' }, legacy: null },
+  }
+  return {
+    scopes: new Map<string, TavernRegexSettings>([
+      [
+        globalRegexTarget,
+        { targetId: globalRegexTarget, version: 3, enabled: true, scripts: [script] },
+      ],
+      [characterId, { targetId: characterId, version: 0, enabled: false, scripts: [] }],
+    ]),
+    denied: false,
+    writes: 0,
+    tests: 0,
+  }
+}
+async function regexFixtureRoutes(page: Page, state: ReturnType<typeof regexFixtureState>) {
+  await page.route('**/api/v1/tavern/regex/**', async (route) => {
+    if (state.denied) return route.fulfill({ status: 403, json: {} })
+    const request = route.request(),
+      url = new URL(request.url())
+    const rest = url.pathname.split('/tavern/regex/')[1]!,
+      [id, operation] = rest.split('/')
+    const respond = (json: unknown, status = 200) => route.fulfill({ json, status })
+    if (rest === 'test') {
+      const body = request.postDataJSON()
+      expect(request.headers()['x-xsrf-token']).toBe('local-browser')
+      expect(body.globalVersion).toBe(state.scopes.get(globalRegexTarget)!.version)
+      expect(body.characterVersion).toBe(state.scopes.get(characterId)!.version)
+      expect(body.conversationVersion).toBeGreaterThan(0)
+      expect(body.text).toBe('seed')
+      expect(body.context.isPrompt).toBe(true)
+      state.tests++
+      return respond({
+        globalVersion: body.globalVersion,
+        characterVersion: body.characterVersion,
+        conversationVersion: body.conversationVersion,
+        persisted: false,
+        result: {
+          text: '<img src=x onerror=alert(1)> 对照输出',
+          decisions: [
+            {
+              scope: 'character',
+              id: state.scopes.get(characterId)!.scripts[0]?.id,
+              status: 'applied',
+              matches: 1,
+            },
+          ],
+        },
+      })
+    }
+    const current = state.scopes.get(id!)!
+    if (request.method() === 'GET' && !operation) return respond(current)
+    if (request.method() === 'GET' && operation === 'export') {
+      if (Number(url.searchParams.get('expectedVersion')) !== current.version)
+        return respond({ code: 'TAVERN_REGEX_CHANGED' }, 409)
+      return respond({
+        schemaVersion: 1,
+        scripts: current.scripts.map((rule) => ({
+          ...rule.source,
+          ...Object.fromEntries(Object.entries(rule).filter(([key]) => key !== 'source')),
+        })),
+      })
+    }
+    expect(request.headers()['x-xsrf-token']).toBe('local-browser')
+    const body = request.postDataJSON()
+    const expected =
+      operation === 'import'
+        ? Number(url.searchParams.get('expectedVersion'))
+        : body.expectedVersion
+    if (expected !== current.version) return respond({ code: 'TAVERN_REGEX_CHANGED' }, 409)
+    if (operation === 'move') {
+      const target = state.scopes.get(body.targetId)!
+      if (body.targetExpectedVersion !== target.version)
+        return respond({ code: 'TAVERN_REGEX_CHANGED' }, 409)
+      const script = current.scripts.find((rule) => rule.id === body.scriptId)!
+      expect(script).toBeTruthy()
+      expect(target.scripts.some((rule) => rule.id === script.id)).toBe(false)
+      const from = {
+        ...current,
+        version: current.version + 1,
+        scripts: current.scripts.filter((rule) => rule.id !== script.id),
+      }
+      const to = {
+        ...target,
+        version: target.version + 1,
+        scripts: [...target.scripts, structuredClone(script)],
+      }
+      state.scopes.set(id!, from)
+      state.scopes.set(body.targetId, to)
+      state.writes++
+      return respond({ source: from, target: to })
+    }
+    if (operation === 'import') {
+      if (!Array.isArray(body.scripts)) return respond({ code: 'TAVERN_REGEX_INVALID' }, 400)
+      const scripts: TavernRegexScript[] = body.scripts.map((raw: Record<string, unknown>) => ({
+        id: String(raw.id),
+        scriptName: String(raw.scriptName),
+        findRegex: String(raw.findRegex),
+        replaceString: String(raw.replaceString),
+        trimStrings: [],
+        placement: [5],
+        disabled: false,
+        markdownOnly: false,
+        promptOnly: true,
+        runOnEdit: false,
+        substituteRegex: 0,
+        minDepth: null,
+        maxDepth: null,
+        source: structuredClone(raw),
+      }))
+      const next = { ...current, version: current.version + 1, scripts }
+      state.scopes.set(id!, next)
+      state.writes++
+      return respond(next)
+    }
+    const next = {
+      ...current,
+      version: current.version + 1,
+      enabled: body.enabled,
+      scripts: body.scripts,
+    }
+    state.scopes.set(id!, structuredClone(next))
+    state.writes++
+    return respond(next)
+  })
+}
+async function openRegexFixture(page: Page, state: ReturnType<typeof regexFixtureState>) {
+  await fixture(page, true)
+  await regexFixtureRoutes(page, state)
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByLabel('新聊天标题', { exact: true }).fill('正则配置与对照')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '正则规则', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '正则规则', exact: true })
+  await expect(dialog.getByLabel('规则名称', { exact: true })).toHaveValue(
+    state.scopes.get(globalRegexTarget)!.scripts[0]!.scriptName,
+  )
+  return dialog
+}
+async function respondRegexConfirmation(page: Page, name: '确认' | '取消' = '确认') {
+  const confirmation = page.getByRole('dialog', { name: '确认操作', exact: true })
+  await confirmation.getByRole('button', { name, exact: true }).click()
+  await expect(confirmation).toBeHidden()
+}
+for (const width of [1440, 390])
+  test(`regex scopes preserve opaque metadata, import atomically, move with consent and render tests safely at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const errors: string[] = []
+    page.on('pageerror', (reason) => errors.push(reason.message))
+    const state = regexFixtureState(),
+      dialog = await openRegexFixture(page, state)
+    const longName = 'R'.repeat(120)
+    await dialog.getByLabel('规则名称', { exact: true }).fill(longName)
+    await dialog.getByText('限制最小深度', { exact: true }).click()
+    await expect(dialog.getByRole('checkbox', { name: '限制最小深度', exact: true })).toBeChecked()
+    await dialog.getByRole('spinbutton', { name: '最小深度', exact: true }).fill('2')
+    await dialog.getByRole('spinbutton', { name: '最小深度', exact: true }).blur()
+    await dialog.getByRole('button', { name: '新增移除片段', exact: true }).click()
+    await dialog.getByLabel('移除片段 1', { exact: true }).fill('第一行\n第二行')
+    await dialog.getByRole('button', { name: '复制当前规则', exact: true }).click()
+    await dialog.getByLabel('规则名称', { exact: true }).fill('复制规则')
+    await dialog.getByText('停用此规则', { exact: true }).click()
+    await expect(dialog.getByRole('checkbox', { name: '停用此规则', exact: true })).toBeChecked()
+    await dialog.getByRole('button', { name: '上移规则', exact: true }).click()
+    await dialog.getByRole('button', { name: '保存正则规则', exact: true }).click()
+    await expect(dialog.getByText('正则规则已保存。', { exact: true })).toBeVisible()
+    const saved = state.scopes.get(globalRegexTarget)!
+    expect(saved.scripts.map((rule) => rule.scriptName)).toEqual(['复制规则', longName])
+    expect(saved.scripts[0]!.id).not.toBe(saved.scripts[1]!.id)
+    expect(saved.scripts[0]!.source).toEqual(saved.scripts[1]!.source)
+    expect(saved.scripts[0]!.trimStrings).toEqual(['第一行\n第二行'])
+    expect(saved.scripts[0]!.minDepth).toBe(2)
+    expect(saved.scripts[0]!.disabled).toBe(true)
+    await dialog.getByLabel('规则名称', { exact: true }).fill('失败后保留草稿')
+    await dialog
+      .getByLabel('导入正则文件', { exact: true })
+      .setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{}') })
+    await respondRegexConfirmation(page)
+    await expect(
+      dialog.getByText('规则字段、文件格式或捕获引用无效。草稿已保留。', { exact: true }),
+    ).toBeVisible()
+    await expect(dialog.getByLabel('规则名称', { exact: true })).toHaveValue('失败后保留草稿')
+    expect(state.scopes.get(globalRegexTarget)!.version).toBe(4)
+    await dialog.getByRole('button', { name: '重新读取规则', exact: true }).click()
+    await respondRegexConfirmation(page)
+    const raw = {
+      id: 'imported',
+      scriptName: '导入规则',
+      findRegex: '/seed/g',
+      replaceString: '{{char}}-$0',
+      placement: [5],
+      promptOnly: true,
+      vendor: { keep: '<img src=x onerror=alert(1)>' },
+      characterAllowed: true,
+    }
+    await dialog.getByLabel('导入正则文件', { exact: true }).setInputFiles({
+      name: 'rules.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ schemaVersion: 1, enabled: true, scripts: [raw] })),
+    })
+    await respondRegexConfirmation(page)
+    await expect(dialog.getByLabel('规则名称', { exact: true })).toHaveValue('导入规则')
+    const downloading = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: '导出已保存规则', exact: true }).click()
+    const file = await downloading,
+      exported = JSON.parse(await readFile((await file.path())!, 'utf8'))
+    expect(exported.scripts[0].vendor).toEqual(raw.vendor)
+    await dialog.getByRole('button', { name: '移动到当前角色', exact: true }).click()
+    await respondRegexConfirmation(page)
+    await expect(dialog.getByText('规则已完整移动。', { exact: true })).toBeVisible()
+    expect(state.scopes.get(globalRegexTarget)!.scripts).toHaveLength(0)
+    expect(state.scopes.get(characterId)!.enabled).toBe(false)
+    await dialog.getByRole('button', { name: '当前角色规则', exact: true }).click()
+    await expect(
+      dialog.getByRole('checkbox', { name: '允许执行当前角色规则', exact: true }),
+    ).not.toBeChecked()
+    await dialog.getByText('允许执行当前角色规则', { exact: true }).click()
+    await expect(
+      dialog.getByRole('checkbox', { name: '允许执行当前角色规则', exact: true }),
+    ).toBeChecked()
+    await dialog.getByRole('button', { name: '保存正则规则', exact: true }).click()
+    await expect(dialog.getByText('正则规则已保存。', { exact: true })).toBeVisible()
+    await dialog.getByLabel('正则测试输入', { exact: true }).fill('seed')
+    await dialog.getByRole('button', { name: '运行正则对照', exact: true }).click()
+    await expect(dialog.getByLabel('正则测试输出', { exact: true })).toHaveText(
+      '<img src=x onerror=alert(1)> 对照输出',
+    )
+    await expect(dialog.locator('img')).toHaveCount(0)
+    expect(state.tests).toBe(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`regex-${width}.png`), fullPage: true })
+    await dialog.getByRole('button', { name: '移除当前规则', exact: true }).click()
+    await dialog.getByRole('button', { name: '保存正则规则', exact: true }).click()
+    await expect(dialog.getByText('正则规则已保存。', { exact: true })).toBeVisible()
+    expect(state.scopes.get(characterId)!.scripts).toHaveLength(0)
+    expect(errors).toEqual([])
+  })
+
+test('regex competing tabs retain drafts on actual version conflict and clear private forms after denial', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const state = regexFixtureState(),
+    first = await openRegexFixture(page, state)
+  await first.getByLabel('替换文本', { exact: true }).fill('首个标签页的草稿')
+  const secondPage = await page.context().newPage()
+  try {
+    const second = await openRegexFixture(secondPage, state)
+    await second.getByLabel('替换文本', { exact: true }).fill('竞争标签页已保存')
+    await second.getByRole('button', { name: '保存正则规则', exact: true }).click()
+    await expect(second.getByText('正则规则已保存。', { exact: true })).toBeVisible()
+    await first.getByRole('button', { name: '保存正则规则', exact: true }).click()
+    await expect(
+      first.getByText('规则已被其他会话修改。草稿保留，请明确保留或放弃后重新读取。', {
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(first.getByLabel('替换文本', { exact: true })).toHaveValue('首个标签页的草稿')
+    await first.getByRole('button', { name: '保留正则草稿', exact: true }).click()
+    await first.getByRole('button', { name: '放弃正则草稿并重载', exact: true }).click()
+    await respondRegexConfirmation(page, '取消')
+    await expect(first.getByLabel('替换文本', { exact: true })).toHaveValue('首个标签页的草稿')
+    await first.getByRole('button', { name: '放弃正则草稿并重载', exact: true }).click()
+    await respondRegexConfirmation(page)
+    await expect(first.getByLabel('替换文本', { exact: true })).toHaveValue('竞争标签页已保存')
+    state.denied = true
+    await first.getByRole('button', { name: '保存正则规则', exact: true }).click()
+    await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+    await expect(first).toHaveCount(0)
+    expect(state.scopes.get(globalRegexTarget)!.version).toBe(4)
+  } finally {
+    await secondPage.close()
+  }
 })

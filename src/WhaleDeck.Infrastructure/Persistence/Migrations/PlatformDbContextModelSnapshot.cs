@@ -10643,6 +10643,49 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernRegexSettingsRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<Guid?>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("ScriptsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("scripts_json");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "TargetId");
+
+                    b.HasIndex("OwnerSubject", "CharacterId");
+
+                    b.ToTable("tavern_regex_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_regex_scripts", "jsonb_typeof(scripts_json) = 'array' AND jsonb_array_length(scripts_json) <= 64 AND octet_length(scripts_json::text) <= 2500000");
+
+                            t.HasCheckConstraint("ck_tavern_regex_target", "target_id = coalesce(character_id, '00000000-0000-0000-0000-000000000000'::uuid) AND (character_id IS NULL OR character_id <> '00000000-0000-0000-0000-000000000000'::uuid)");
+
+                            t.HasCheckConstraint("ck_tavern_regex_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBindingRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11706,6 +11749,14 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OwnerSubject")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernRegexSettingsRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernWorldBookBindingRecord", b =>

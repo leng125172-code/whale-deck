@@ -60,6 +60,7 @@ const replacements = [
  ['/(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)/','$10-$1','abcdefghij'],
  ['/./gu','[{{match}}]','😀甲'],
  ['/(?=a)/g','X','aa'],
+  ['/(?:)/gu','X','😀'],
  ['/^|$/gm','X','a\nb'],
  ['/a/i','X','AaA'],
  ['/a/g','X','aba'],
@@ -76,6 +77,8 @@ add('disabled-script','seed',[script({disabled:true})])
 add('empty-input','',[script()])
 add('empty-pattern','seed',[script({findRegex:''})])
 add('empty-replacement','seed',[script({replaceString:''})])
+add('legacy-send-as-is-inactive','seed',[script({placement:[4]})],{placement:5})
+add('legacy-send-as-can-coexist-with-active-placement','seed',[script({placement:[4,5]})],{placement:5})
 for (const presetAllowed of [false,true]) for(const characterAllowed of [false,true]) for(const disabled of [false,true]){
  cases.push({name:`scope-order-${presetAllowed}-${characterAllowed}-${disabled}`,text:'seed',context:{placement:5},rules:rules(
  [script({id:'global',replaceString:'global'})],

@@ -80,7 +80,7 @@ public sealed class TavernRegexTests
         using var runtime = new ForbiddenRuntime();
         Assert.Equal("TAVERN_REGEX_LIMIT", Assert.Throws<ArgumentException>(() =>
             TavernRegex.Apply(Rules(Script()), new string('甲', TavernRegex.MaximumTextBytes / 3 + 1), new(5), runtime, Identity, CancellationToken.None)).Message);
-        foreach (var invalid in new[] { Script() with { Placement = [4] }, Script() with { SubstituteRegex = 3 },
+        foreach (var invalid in new[] { Script() with { Placement = [7] }, Script() with { SubstituteRegex = 3 },
             Script() with { MinDepth = -2 }, Script() with { MaxDepth = 10001 } })
             Assert.Equal("TAVERN_REGEX_INVALID", Assert.Throws<ArgumentException>(() =>
                 TavernRegex.Apply(Rules(invalid), "seed", new(5), runtime, Identity, CancellationToken.None)).Message);
@@ -131,6 +131,16 @@ public sealed class TavernRegexTests
         var result = TavernRegex.Apply(Rules(Script() with { FindRegex = "/./g", ReplaceString = "{{match}}" }),
             "😀", new(5), runtime, Identity, CancellationToken.None);
         Assert.Equal("😀", result.Text);
+    }
+
+    [Fact]
+    public void SimpleGlobalMatchesDoNotChargeJavascriptCallbacksToTheNativeRegexTimeout()
+    {
+        using var runtime = new TavernRegexRuntimeFactory().Create(CancellationToken.None);
+        var matches = runtime.Matches("/a/g", new string('a', 512))!;
+        Assert.Equal(512, matches.Length); Assert.Equal(511, matches[^1].Index);
+        var unicode = runtime.Matches("/(?:)/gu", "😀")!;
+        Assert.Equal([0, 2], unicode.Select(match => match.Index));
     }
 
     [Fact]

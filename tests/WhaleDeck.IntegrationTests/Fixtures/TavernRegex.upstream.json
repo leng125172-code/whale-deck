@@ -24415,6 +24415,44 @@
     },
     {
       "name": "replacement-295",
+      "text": "😀",
+      "rules": {
+        "global": [
+          {
+            "id": "r",
+            "scriptName": "rule",
+            "findRegex": "/(?:)/gu",
+            "replaceString": "X",
+            "trimStrings": [],
+            "placement": [
+              1,
+              2,
+              3,
+              5,
+              6
+            ],
+            "disabled": false,
+            "markdownOnly": false,
+            "promptOnly": false,
+            "runOnEdit": false,
+            "substituteRegex": 0,
+            "minDepth": null,
+            "maxDepth": null
+          }
+        ],
+        "preset": [],
+        "character": [],
+        "presetAllowed": false,
+        "characterAllowed": false,
+        "disabled": false
+      },
+      "context": {
+        "placement": 1
+      },
+      "expected": "X😀X"
+    },
+    {
+      "name": "replacement-296",
       "text": "a\nb",
       "rules": {
         "global": [
@@ -24452,7 +24490,7 @@
       "expected": "XaX\nXbX"
     },
     {
-      "name": "replacement-296",
+      "name": "replacement-297",
       "text": "AaA",
       "rules": {
         "global": [
@@ -24490,7 +24528,7 @@
       "expected": "XaA"
     },
     {
-      "name": "replacement-297",
+      "name": "replacement-298",
       "text": "aba",
       "rules": {
         "global": [
@@ -24528,7 +24566,7 @@
       "expected": "XbX"
     },
     {
-      "name": "replacement-298",
+      "name": "replacement-299",
       "text": "aba",
       "rules": {
         "global": [
@@ -24566,7 +24604,7 @@
       "expected": "Xba"
     },
     {
-      "name": "replacement-299",
+      "name": "replacement-300",
       "text": "aba",
       "rules": {
         "global": [
@@ -24604,7 +24642,7 @@
       "expected": "aba"
     },
     {
-      "name": "replacement-300",
+      "name": "replacement-301",
       "text": "aba /a/z",
       "rules": {
         "global": [
@@ -24642,7 +24680,7 @@
       "expected": "aba X"
     },
     {
-      "name": "replacement-301",
+      "name": "replacement-302",
       "text": "seed",
       "rules": {
         "global": [
@@ -24680,7 +24718,7 @@
       "expected": "seed"
     },
     {
-      "name": "replacement-302",
+      "name": "replacement-303",
       "text": "a",
       "rules": {
         "global": [
@@ -25039,6 +25077,75 @@
         "placement": 5
       },
       "expected": ""
+    },
+    {
+      "name": "legacy-send-as-is-inactive",
+      "text": "seed",
+      "rules": {
+        "global": [
+          {
+            "id": "r",
+            "scriptName": "rule",
+            "findRegex": "/seed/g",
+            "replaceString": "next",
+            "trimStrings": [],
+            "placement": [
+              4
+            ],
+            "disabled": false,
+            "markdownOnly": false,
+            "promptOnly": false,
+            "runOnEdit": false,
+            "substituteRegex": 0,
+            "minDepth": null,
+            "maxDepth": null
+          }
+        ],
+        "preset": [],
+        "character": [],
+        "presetAllowed": false,
+        "characterAllowed": false,
+        "disabled": false
+      },
+      "context": {
+        "placement": 5
+      },
+      "expected": "seed"
+    },
+    {
+      "name": "legacy-send-as-can-coexist-with-active-placement",
+      "text": "seed",
+      "rules": {
+        "global": [
+          {
+            "id": "r",
+            "scriptName": "rule",
+            "findRegex": "/seed/g",
+            "replaceString": "next",
+            "trimStrings": [],
+            "placement": [
+              4,
+              5
+            ],
+            "disabled": false,
+            "markdownOnly": false,
+            "promptOnly": false,
+            "runOnEdit": false,
+            "substituteRegex": 0,
+            "minDepth": null,
+            "maxDepth": null
+          }
+        ],
+        "preset": [],
+        "character": [],
+        "presetAllowed": false,
+        "characterAllowed": false,
+        "disabled": false
+      },
+      "context": {
+        "placement": 5
+      },
+      "expected": "next"
     },
     {
       "name": "scope-order-false-false-false",

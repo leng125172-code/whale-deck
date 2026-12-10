@@ -71,6 +71,9 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernWorldScanSettingsService>();
         builder.Services.AddSingleton<ITavernWorldKeywordRuntimeFactory, TavernWorldKeywordRuntimeFactory>();
         builder.Services.AddScoped<TavernWorldKeywordScan>();
+        builder.Services.AddSingleton<ITavernRegexRuntimeFactory, TavernRegexRuntimeFactory>();
+        builder.Services.AddScoped<ITavernRegexSettingsRepository, TavernRegexSettingsRepository>();
+        builder.Services.AddScoped<TavernRegexSettingsService>();
         builder.Services.AddScoped<ITavernCharacterWorldBookRepository, TavernCharacterWorldBookRepository>();
         builder.Services.AddScoped<TavernCharacterWorldBooks>();
         builder.Services.AddSingleton(_ => new TavernCardImportPreviews(previewClock));
@@ -226,6 +229,8 @@ public sealed partial class NativeTavernCharacterTests
             await VerifyWorldActivationSettings(sourceOrderOwner, other, anonymous, denied,
                 settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
             await VerifyWorldEntryOptions(sourceOrderOwner, other,
+                settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+            await VerifyRegexSettings(sourceOrderOwner, other, anonymous, denied,
                 settingsScope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         }
         await using (var scope = app.Services.CreateAsyncScope())
