@@ -18,6 +18,7 @@
     <EmbeddedResource Include="Fixtures/TavernNativeDateMacros.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernIdleTimeMacros.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernTimeMacroChain.upstream.json" />
+    <EmbeddedResource Include="Fixtures/TavernAuthorNotes.upstream.json" />
   </ItemGroup>
 
   <PropertyGroup>

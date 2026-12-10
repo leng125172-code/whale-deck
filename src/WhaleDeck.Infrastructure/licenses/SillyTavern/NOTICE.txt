@@ -1,10 +1,11 @@
-SillyTavern regex and persisted-history macro behavior adaptation
+SillyTavern regex, persisted-history macros and author-note behavior adaptation
 
 Upstream project: SillyTavern, by the SillyTavern contributors
 Source: https://github.com/SillyTavern/SillyTavern
 Pinned commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9
 Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js;
-  public/scripts/extensions/regex/index.js; public/scripts/macros.js
+  public/scripts/extensions/regex/index.js; public/scripts/macros.js;
+  public/scripts/authors-note.js; public/script.js
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:
@@ -32,6 +33,13 @@ Modified/adapted for Whale Deck on 2026-12-10:
 - TavernChoiceMacros.cs and TavernIdentityMacros.Choices.cs: ordered random/pick,
   cached chat seed and cyrb53 behavior; numeric seedrandom adaptation is separately
   attributed under licenses/seedrandom with its full MIT notice.
+
+Additional adaptation on 2026-12-11:
+- src/WhaleDeck.Application/Services/TavernAuthorNoteRules.cs: C# nullish default
+  resolution, full user-message frequency gating, character note composition and
+  Persona note-top/note-bottom composition, preserving empty values and newlines.
+  deploy/validation/verify_author_note_upstream.mjs executes three fixed upstream
+  functions only as an independent offline oracle. It is not a Node backend.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
