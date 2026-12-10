@@ -15,13 +15,19 @@ public sealed partial class TavernIdentityMacros
     private readonly (string Key, string Value)[] history;
     private readonly CancellationToken token;
     private readonly string choiceSeed;
+    private readonly ITavernTimeFormatter? time;
+    private readonly TavernIdleTimeSnapshot? idleTime;
     private long work;
     private int replacements;
     public bool UsedRandomChoice { get; private set; }
+    public bool UsedTimeMacro { get; private set; }
 
-    public TavernIdentityMacros(TavernContextSource source, TavernPersona? persona, CancellationToken token, Action? check = null)
+    public TavernIdentityMacros(TavernContextSource source, TavernPersona? persona, CancellationToken token, Action? check = null,
+        ITavernTimeFormatter? time = null)
     {
         this.token = token;
+        this.time = time;
+        idleTime = source.IdleTime;
         choiceSeed = source.ChoiceSeed ?? TavernChoiceMacros.ResolveSeed(source.Conversation.Id, null, token);
         token.ThrowIfCancellationRequested(); check?.Invoke();
         var role = source.Character;
@@ -67,6 +73,7 @@ public sealed partial class TavernIdentityMacros
         foreach (var (key, value) in history) text = Replace(text, key, transform?.Invoke(value) ?? value, check, maximumBytes);
         text = ReplaceText(text, ReverseMatches(text, check), check, maximumBytes, transform);
         text = ReplaceText(text, CommentMatches(text), check, maximumBytes, transform);
+        text = ReplaceTime(text, check, maximumBytes, transform);
         text = ReplaceText(text, ChoiceMatches(text, false, 0, check), check, maximumBytes, transform);
         if (Find(text, "{{pick", 0) >= 0)
             text = ReplaceText(text, ChoiceMatches(text, true, TavernChoiceMacros.Hash(rawContent, token), check), check, maximumBytes, transform);

@@ -85,6 +85,20 @@ public sealed class TavernTimeFormattingTests
     }
 
     [Fact]
+    public void ConcurrentEnginesKeepSeparateCapturedClocksLocalesAndTimeZones()
+    {
+        Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, index =>
+        {
+            var now = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).AddDays(index);
+            var east = index % 2 == 1;
+            using var formatter = new TavernTimeFormatterFactory().Create(new(now, east ? "Asia/Shanghai" : "UTC", east ? "de" : "en"), CancellationToken.None);
+            var expected = now.AddHours(east ? 8 : 0).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            for (var pass = 0; pass < 8; pass++) Assert.Equal(expected, formatter.Format("YYYY-MM-DD HH:mm:ss"));
+            Assert.Equal(east ? "de" : "en", formatter.Locale);
+        });
+    }
+
+    [Fact]
     public void CancellationAndInputLimitsRemainBounded()
     {
         var factory = new TavernTimeFormatterFactory();

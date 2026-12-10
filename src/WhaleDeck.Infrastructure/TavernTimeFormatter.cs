@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using Acornima.Ast;
 using Jint;
 using Jint.Native;
@@ -12,6 +14,7 @@ namespace WhaleDeck.Infrastructure;
 // order, context ownership and snapshots remain in the C# application layer.
 public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
 {
+    private static readonly SemaphoreSlim InitializationGate = new(1, 1);
     private static readonly Lazy<Prepared<Script>> Library = new(() =>
     {
         using var stream = typeof(TavernTimeFormatterFactory).Assembly.GetManifestResourceStream("WhaleDeck.Moment.2.30.1.js")
@@ -43,7 +46,39 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
         private readonly DefaultTimeSystem original = new(zone, CultureInfo.InvariantCulture);
         public DateTimeOffset GetUtcNow() => now;
         public TimeZoneInfo DefaultTimeZone => zone;
-        public bool TryParse(string date, out long epochMilliseconds) => original.TryParse(date, out epochMilliseconds);
+        public bool TryParse(string date, out long epochMilliseconds)
+        {
+            // Moment's ISO/RFC paths run before this native-Date fallback.
+            // Preserve the pinned evaluator's legacy short-number convention.
+            var value = date.AsSpan().Trim();
+            if (value.Length is > 0 and < 4 && !value.ContainsAnyExceptInRange('0', '9') &&
+                int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            {
+                var year = number >= 100 ? number : number >= 50 ? 1900 + number : number >= 32 ? 2000 + number : number == 0 ? 2000 : 2001;
+                var month = number is >= 1 and <= 12 ? number : 1;
+                if (number is >= 13 and <= 31) { epochMilliseconds = long.MinValue; return false; }
+                return original.TryParse(string.Create(CultureInfo.InvariantCulture, $"{month:00}/01/{year:0000} 00:00:00"), out epochMilliseconds);
+            }
+            // A padded/commented date falls through to the legacy local-date
+            // parser, rather than the exact ISO date-only UTC production.
+            var comment = value.IndexOf('(');
+            var plain = (comment < 0 ? value : value[..comment]).Trim();
+            if (plain.Length == 10 && plain[4] == '-' && plain[7] == '-' &&
+                !plain[..4].ContainsAnyExceptInRange('0', '9') && !plain.Slice(5, 2).ContainsAnyExceptInRange('0', '9') &&
+                !plain.Slice(8, 2).ContainsAnyExceptInRange('0', '9') &&
+                (comment >= 0 || value.Length != date.Length))
+                return original.TryParse($"{plain.Slice(5, 2)}/{plain.Slice(8, 2)}/{plain[..4]} 00:00:00", out epochMilliseconds);
+            // Avoid the general MIME fallback dropping a time beside GMT+HHMM.
+            var gmt = date.IndexOf(" GMT", StringComparison.OrdinalIgnoreCase);
+            if (gmt >= 0 && gmt + 4 < date.Length && date[gmt + 4] is '+' or '-' &&
+                DateTimeOffset.TryParse(date.Remove(gmt + 1, 3), CultureInfo.InvariantCulture,
+                    DateTimeStyles.AllowWhiteSpaces, out var offsetDate))
+            {
+                epochMilliseconds = offsetDate.ToUnixTimeMilliseconds();
+                return true;
+            }
+            return original.TryParse(date, out epochMilliseconds);
+        }
         public TimeSpan GetUtcOffset(long epochMilliseconds) => original.GetUtcOffset(epochMilliseconds);
     }
 
@@ -68,17 +103,9 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
             // No CLR exposure, host delegates, modules, file/network access or
             // evaluation of user code. Only the fixed library and expressions
             // below are parsed; every input is a primitive argument.
-            engine = new Engine(options =>
-            {
-                options.LimitMemory(128 * 1024 * 1024).MaxStatements(2000000)
-                    .TimeoutInterval(TimeSpan.FromSeconds(2)).CancellationToken(token);
-                options.TimeSystem = new FrozenTimeSystem(zone, environment.Now);
-                options.Culture = CultureInfo.InvariantCulture;
-                options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(25);
-            });
+            engine = Initialize(environment, zone, token);
             try
             {
-                engine.Execute(Library.Value);
                 var configure = engine.Evaluate("""
                     (requested) => {
                         moment.suppressDeprecationWarnings = true;
@@ -107,6 +134,56 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
                 engine.Dispose();
                 throw;
             }
+        }
+
+        private static Engine Initialize(TavernTimeEnvironment environment, TimeZoneInfo zone, CancellationToken token)
+        {
+            // Static parsing is shared once, as before; no caller data enters
+            // it. The execution budget starts after this immutable preparation.
+            var library = Library.Value;
+            token.ThrowIfCancellationRequested();
+            var started = Stopwatch.StartNew();
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            var budget = TimeSpan.FromSeconds(2);
+            if (!InitializationGate.Wait(budget, token)) throw new ArgumentException("TAVERN_TIME_LIMIT");
+            try
+            {
+                for (var attempt = 1; ; attempt++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var remaining = budget - started.Elapsed;
+                    if (remaining <= TimeSpan.Zero || GC.GetAllocatedBytesForCurrentThread() - allocated > 128 * 1024 * 1024)
+                        throw new ArgumentException("TAVERN_TIME_LIMIT");
+                    var candidate = new Engine(options =>
+                    {
+                        options.LimitMemory(128 * 1024 * 1024).MaxStatements(2000000)
+                            .TimeoutInterval(remaining).CancellationToken(token);
+                        options.TimeSystem = new FrozenTimeSystem(zone, environment.Now);
+                        options.Culture = CultureInfo.InvariantCulture;
+                        options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(25);
+                    });
+                    try
+                    {
+                        // Only the fixed embedded library runs here, before any
+                        // caller input. Serialize cold AST/regex materialization.
+                        candidate.Execute(library);
+                        if (started.Elapsed >= budget || GC.GetAllocatedBytesForCurrentThread() - allocated > 128 * 1024 * 1024)
+                            throw new ArgumentException("TAVERN_TIME_LIMIT");
+                        return candidate;
+                    }
+                    catch (RegexMatchTimeoutException error)
+                    {
+                        candidate.Dispose();
+                        // Compilation of a fixed custom-regex literal also uses
+                        // Jint's 25ms match budget. Retry only this input-free
+                        // initialization, within one shared 2s/128MiB budget.
+                        if (attempt >= 3 || started.Elapsed >= budget)
+                            throw new ArgumentException("TAVERN_TIME_LIMIT", error);
+                    }
+                    catch { candidate.Dispose(); throw; }
+                }
+            }
+            finally { InitializationGate.Release(); }
         }
 
         public string Format(string pattern) => Invoke(format, pattern);

@@ -52,3 +52,18 @@ JS真值、数字正则之前的ToString、数组和对象转换、最大Date范
 时效准备校验序列化整个来源，新快照改变其来源契约，因此摘要前缀从WorldTimedContext.v3升至v4，并验证null/Empty/消息ID/时间变化均区分。正式宏profile及明确字段构造的Context.v10/WorldScan.v7保持；本批尚未让正式宏输出时间。操作时间/语言时区入口、统一宏链、关键词/正则/时效求值、分页复用与来源变化保护、Vue和真实安装态仍需实现。ST-MACRO-03未签收，不转记当前7d34d56b采购验收机已含本改动。
 
 先行idle组件提交6e7006cf的[准确CI](https://github.com/leng125172-code/whale-deck/actions/runs/48592883297)首次尝试13作业全部成功，六份原始浏览器日志924项已独立核对提交号、终态、各分片数量及摘要；本节新增仓储快照须由其自己的提交和CI继续验证。
+
+
+## 12月11日：统一宏链时间遍与真实CI冷初始化故障
+
+统一C#展开器新增显式冻结formatter入口。时间、日期、星期、ISO时间/日期、datetimeformat、idle_duration、UTC偏移和timeDiff按固定参考顺序位于身份/历史/反转/注释之后、随机/固定选择之前；不在每个宏内部读取新时钟。时间值沿用同一替换计数、累计128MiB工作/16MiB输出、取消和调用方检查，支持正则转义后处理；未知语法、缺操作formatter、未捕获idle历史和参考不支持值继续保留未解析。当前只有显式传入formatter的内部链启用，正式profile仍是identity-history-text-choice-v1；服务、HTTP和Vue尚未默认启用，不能把本节记作时间宏端到端完成。
+
+新增verify_time_macro_chain_upstream.mjs核对固定源和Moment/seedrandom字节，实际执行17个固定参考函数，覆盖八组时间/语言/时区、125种组合，共1000条结果。包括40种日期输入（含非ISO）、语法大小写/空格/跨行/畸形边界、格式串、UTC特殊偏移、idle各JSON类型/系统历史、身份及历史插入时间、嵌套timeDiff、随机与pick顺序、正则转义。首次对照68处不一致都保留在原失败日志/TRX；短数字日期、带注释/空白的本地日期和GMT+HHMM解析修后1000条全部通过，没有删反例或修改期望。原1148格式与372 idle对照同轮保持通过；其他原生Date非标准拼法仍需继续扩展核对，不能据这40种输入声称任意运行时的日期容错已穷尽。
+
+先行[836886f7 CI](https://github.com/leng125172-code/whale-deck/actions/runs/48600071648)及[96d44bfb CI](https://github.com/leng125172-code/whale-deck/actions/runs/48600752584)均真实失败：各13作业中后端失败，其余12成功、六份原始浏览器924通过。前者两项、后者一项时间测试在固定Moment库初始化时触发RegexMatchTimeoutException，两个原始后端日志、六分片摘要和失败终态已独立保留，没有重跑覆盖。
+
+按NuGet实际SourceLink提交3670c1bd核对[Jint固定实现](https://github.com/sebastienros/jint/blob/3670c1bdad156f150bee7f1b397c6e02a1927e70/Jint/Native/RegExp/RegExpConstructor.cs)：自定义正则编译也使用该正则的超时。修复串行固定库的冷AST/正则实例化，仅在输入尚未进入前对固定库装载的RegexMatchTimeoutException有限重试，最多三次，共享两秒执行和128MiB分配预算；每条正则仍25ms，普通调用没有失败重试。固定嵌入源的静态准备仍共享一次并位于引擎执行计时之外，与原PrepareScript边界一致；没有修改Jint包或使用私有反射接口。
+
+专项13项通过后新增四引擎并发隔离检查。最终完整Tavern原生327/327、零跳过、49.0625秒，1799源码文件前后摘要一致，临时固定digest PostgreSQL/network none及socket均在独立确认停止后清理。最终TRX SHA256：`802f52e474730ee57c90d7f3c70609701adcae95a0ec178e54f70149a0757493`。额外冷启动夹具首次漏复制Jint依赖，原失败保留；补齐夹具依赖后，以三个真正全新进程分别限定两个CPU、同时创建四引擎，最终12引擎/96次格式检查全部通过，实际加载程序集摘要与本批构建一致。该压力证据不替代本批准确CI，后续须继续核对其终态。
+
+下一步接服务端操作时间/浏览器语言与时区入口、统一上下文/关键词/正则/递归时效、分页复用及来源变化拒绝，升级正式profile与各摘要、Vue和准确新包实装；完整生成与原清单继续。ST-MACRO-03、完整P4及master不签收，7d34d56b已验采购/干净安装证据不借给本批代码。
