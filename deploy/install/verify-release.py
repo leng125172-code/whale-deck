@@ -30,6 +30,15 @@ RUNTIME_FILE = re.compile(r'runtimes/[a-z0-9]+(?:-[a-z0-9]+)*\.oci\.tar\Z')
 RELEASE_IMAGE_LOCK = 'images/dependencies.lock'
 RUNTIME_LOCK = 'runtimes/references.lock'
 RUNTIME_REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]{2,199}@sha256:[0-9a-f]{64}\Z')
+PURCHASE_ROOT = 'applications/purchase-list-generator/'
+PURCHASE_METADATA = PURCHASE_ROOT + 'metadata.json'
+PURCHASE_SOURCE = PURCHASE_ROOT + 'source.tar'
+PURCHASE_IMAGE = 'images/purchase-list-generator.tar'
+PURCHASE_FILES = frozenset((PURCHASE_METADATA, PURCHASE_SOURCE, PURCHASE_IMAGE,
+    *(PURCHASE_ROOT + name for name in ('compose.yml', 'prepare.py', 'README.md', 'THIRD-PARTY-NOTICES.txt'))))
+PURCHASE_SOURCE_ROOTS = frozenset(('Dockerfile', 'requirements.container.txt', 'app.py', 'workbook.py', 'bom_sheets.py'))
+PURCHASE_SOURCE_FILE = re.compile(r'(?:assets|web|outputs/database-schema)/(?:' + SAFE_COMPONENT + r'/){0,5}' + SAFE_COMPONENT + r'\Z')
+PURCHASE_SENSITIVE_FILE = re.compile(r'(?:^|/)(?:[^/]*(?:password|credential|secret|token)[^/]*\.(?:json|ya?ml|env|txt)|[^/]*\.(?:pem|key|p12|pfx|db|sqlite3?|xlsx|xlsm))\Z', re.IGNORECASE)
 REQUIRED = frozenset((
     'repositories/whaledeck.bundle',
     'repositories/database-platform.bundle',
@@ -62,7 +71,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name in REPOSITORIES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK) or
+            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK) or
              HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
@@ -87,6 +96,8 @@ def parse_manifest(data):
     files = manifest['files']
     if not isinstance(files, dict) or not REQUIRED <= files.keys() or len(files) > MAX_FILES:
         raise InvalidRelease('Incomplete release file manifest')
+    if PURCHASE_FILES.intersection(files) and (not PURCHASE_FILES <= files.keys() or target['architecture'] != 'amd64'):
+        raise InvalidRelease('The complete amd64 purchase application payload must be supplied together')
     total = 0
     for name, item in files.items():
         if (not valid_name(name) or not isinstance(item, dict) or set(item) != {'bytes', 'sha256'}
@@ -97,10 +108,65 @@ def parse_manifest(data):
             raise InvalidRelease('Release database image lock exceeds the size limit')
         if name == RUNTIME_LOCK and item['bytes'] > 16384:
             raise InvalidRelease('Release runtime lock exceeds the size limit')
+        if name in PURCHASE_FILES and item['bytes'] > (4 * GIB if name == PURCHASE_IMAGE else 64 * 1024 * 1024 if name == PURCHASE_SOURCE else 1024 * 1024):
+            raise InvalidRelease('Purchase application payload exceeds the size limit')
         total += item['bytes']
     if total > MAX_ARCHIVE_BYTES:
         raise InvalidRelease('Release contents exceed the size limit')
     return manifest
+
+
+def purchase_source_name(name):
+    return (isinstance(name, str) and PURCHASE_SENSITIVE_FILE.search(name) is None and
+            (name in PURCHASE_SOURCE_ROOTS or PURCHASE_SOURCE_FILE.fullmatch(name) is not None))
+
+
+def check_purchase_metadata(data, source_files, files):
+    try:
+        metadata = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
+    except (ValueError, UnicodeError, RecursionError) as error:
+        raise InvalidRelease('Invalid purchase application metadata') from error
+    if (not isinstance(metadata, dict) or set(metadata) != {'schemaVersion', 'applicationId', 'imageId', 'platform',
+            'sourceFiles', 'sourceSnapshotSha256', 'recipeSha256', 'pythonDependencies', 'productionDatabaseBundled', 'historicalReportsBundled'}
+            or type(metadata['schemaVersion']) is not int or metadata['schemaVersion'] != 1
+            or metadata['applicationId'] != 'purchase-list-generator' or metadata['platform'] != 'linux/amd64'
+            or not isinstance(metadata['imageId'], str) or not re.fullmatch(r'sha256:[a-f0-9]{64}', metadata['imageId'])
+            or metadata['productionDatabaseBundled'] is not False or metadata['historicalReportsBundled'] is not False
+            or metadata['sourceFiles'] != source_files or not PURCHASE_SOURCE_ROOTS <= source_files.keys()):
+        raise InvalidRelease('Purchase metadata does not match the verified source snapshot')
+    canonical = json.dumps(source_files, ensure_ascii=True, separators=(',', ':'), sort_keys=True).encode('utf-8')
+    if metadata['sourceSnapshotSha256'] != hashlib.sha256(canonical).hexdigest():
+        raise InvalidRelease('Purchase source snapshot checksum mismatch')
+    if metadata['recipeSha256'] != {name: files[PURCHASE_ROOT + name]['sha256'] for name in ('compose.yml', 'prepare.py')}:
+        raise InvalidRelease('Purchase deployment recipe checksum mismatch')
+    dependencies = metadata['pythonDependencies']
+    if (not isinstance(dependencies, dict) or set(dependencies) != {'openpyxl', 'Pillow', 'defusedxml', 'et-xmlfile'}
+            or any(not isinstance(value, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,3}', value) for value in dependencies.values())):
+        raise InvalidRelease('Purchase Python dependency versions are not fixed')
+
+
+def check_purchase_source(data):
+    files = {}
+    stream = io.BytesIO(data)
+    with tarfile.open(fileobj=stream, mode='r:') as archive:
+        total = 0
+        while (entry := archive.next()) is not None:
+            if (not purchase_source_name(entry.name) or entry.name in files or not 0 < entry.size <= 16 * 1024 * 1024
+                    or len(files) >= 512):
+                raise InvalidRelease('Invalid purchase runtime source member')
+            total += entry.size
+            if total > 32 * 1024 * 1024:
+                raise InvalidRelease('Purchase runtime source exceeds the size limit')
+            with content(archive, entry) as member:
+                files[entry.name] = {'bytes': entry.size, 'sha256': digest(member)}
+        end = archive.offset
+    padding = data[end:]
+    if (not 2 * tarfile.BLOCKSIZE <= len(padding) <= tarfile.RECORDSIZE + tarfile.BLOCKSIZE
+            or len(padding) % tarfile.BLOCKSIZE or padding.strip(b'\0')):
+        raise InvalidRelease('Invalid purchase source archive terminator')
+    if not PURCHASE_SOURCE_ROOTS <= files.keys():
+        raise InvalidRelease('Purchase runtime source is incomplete')
+    return files
 
 
 def check_runtime_lock(data, archives):
@@ -173,6 +239,8 @@ def check_payload(stream, staging=None, platform=None):
             with (staging / MANIFEST).open('xb') as output:
                 output.write(metadata)
         runtime_lock = None
+        purchase_metadata = None
+        purchase_source = None
         seen = set()
         while (entry := archive.next()) is not None:
             name = entry.name
@@ -192,6 +260,12 @@ def check_payload(stream, staging=None, platform=None):
                 if name == RUNTIME_LOCK:
                     runtime_lock = data.read()
                     initial = runtime_lock
+                if name == PURCHASE_METADATA:
+                    purchase_metadata = data.read()
+                    initial = purchase_metadata
+                if name == PURCHASE_SOURCE:
+                    initial = data.read()
+                    purchase_source = check_purchase_source(initial)
                 if staging is None:
                     actual = digest(data, initial)
                 else:
@@ -204,6 +278,8 @@ def check_payload(stream, staging=None, platform=None):
         if not files.keys() <= seen:
             raise InvalidRelease('Release archive is missing a declared file')
         check_runtime_lock(runtime_lock, {name for name in files if RUNTIME_FILE.fullmatch(name)})
+        if PURCHASE_FILES.intersection(files):
+            check_purchase_metadata(purchase_metadata, purchase_source, files)
         end = archive.offset
     stream.seek(end)
     # The two end blocks can cross a record boundary. A writer may then
@@ -262,7 +338,7 @@ def payload_file(root, name):
             yield data
 
 
-def create_release(staging, destination, platform, source, database):
+def create_release(staging, destination, platform, source, database, purchase=None):
     names = set()
     for directory, subdirectories, filenames in os.walk(staging):
         for name in filenames:
@@ -276,11 +352,27 @@ def create_release(staging, destination, platform, source, database):
     if not REQUIRED <= names:
         raise InvalidRelease('Incomplete release staging directory')
 
+    if purchase is not None:
+        additional = set()
+        for directory, subdirectories, filenames in os.walk(purchase):
+            if any((Path(directory) / name).is_symlink() for name in subdirectories):
+                raise InvalidRelease('Linked purchase payload directory')
+            additional.update((Path(directory) / name).relative_to(purchase).as_posix() for name in filenames)
+        if additional != PURCHASE_FILES or names.intersection(PURCHASE_FILES) or len(names) + len(additional) > MAX_FILES:
+            raise InvalidRelease('Supply exactly one complete purchase application payload')
+        names.update(additional)
+
     root = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    purchase_root = None
     try:
+        if purchase is not None:
+            purchase_root = os.open(purchase, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        def selected_root(name):
+            return purchase_root if purchase_root is not None and name in PURCHASE_FILES else root
+
         files, versions = {}, {}
         for name in sorted(names):
-            with payload_file(root, name) as data:
+            with payload_file(selected_root(name), name) as data:
                 version = file_version(data)
                 files[name] = {'bytes': version[2], 'sha256': digest(data)}
                 if file_version(data) != version:
@@ -298,7 +390,7 @@ def create_release(staging, destination, platform, source, database):
                 entry.size = len(metadata)
                 archive.addfile(entry, io.BytesIO(metadata))
                 for name, item in files.items():
-                    with payload_file(root, name) as data:
+                    with payload_file(selected_root(name), name) as data:
                         if file_version(data) != versions[name]:
                             raise InvalidRelease('Release input changed before packaging')
                         entry = tarfile.TarInfo(name)
@@ -321,6 +413,8 @@ def create_release(staging, destination, platform, source, database):
                 raise InvalidRelease('Release destination already exists') from error
         return result
     finally:
+        if purchase_root is not None:
+            os.close(purchase_root)
         os.close(root)
 
 
@@ -343,12 +437,13 @@ def main():
     create.add_argument('--architecture', choices=('amd64', 'arm64'), required=True)
     create.add_argument('--source', required=True)
     create.add_argument('--database', required=True)
+    create.add_argument('--purchase-payload', type=Path, help='Complete prepared purchase application payload')
     args = parser.parse_args()
     os.umask(0o077)
     try:
         if args.action == 'create':
             platform = {'distribution': args.distribution, 'version': args.version, 'architecture': args.architecture}
-            print(create_release(args.staging, args.archive, platform, args.source, args.database))
+            print(create_release(args.staging, args.archive, platform, args.source, args.database, args.purchase_payload))
             return 0
         if args.action == 'stage':
             platform = dict(zip(('distribution', 'version', 'architecture'), args.platform)) if args.platform else None

@@ -407,4 +407,34 @@ load_release_images() {
   for image in "${services[@]}"; do
     docker image tag "whaledeck-release/$image:$release_source_revision" "whaledeck-$image:latest"
   done
+  load_release_purchase_image
+}
+
+load_release_purchase_image() {
+  local metadata="$release_directory/applications/purchase-list-generator/metadata.json" expected identity
+  [[ -f $metadata ]] || return 0
+  # The complete optional payload and its bounded metadata were verified before staging.
+  expected=$(python3 -I - "$metadata" "$release_architecture" <<'PY'
+import json
+import re
+import sys
+
+with open(sys.argv[1], 'rb') as stream:
+    data = stream.read(1024 * 1024 + 1)
+if len(data) > 1024 * 1024:
+    sys.exit('Purchase application metadata exceeds its size limit.')
+value = json.loads(data)
+image = value.get('imageId')
+if (sys.argv[2] != 'amd64' or value.get('platform') != 'linux/amd64' or
+        not isinstance(image, str) or not re.fullmatch(r'sha256:[a-f0-9]{64}', image)):
+    sys.exit('Purchase application image identity or platform is invalid.')
+print(image)
+PY
+  )
+  docker image load --input "$release_directory/images/purchase-list-generator.tar"
+  identity=$(docker image inspect --platform "linux/$release_architecture" --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$expected") ||
+    fail 'The bundled purchase image is unavailable after loading.'
+  [[ $identity == "$expected linux/$release_architecture" ]] ||
+    fail 'The bundled purchase image does not match its complete identity and platform.'
+  log 'The bundled purchase image is available. Existing purchase data and services were not changed.'
 }

@@ -90,3 +90,28 @@ python3 -W error::ResourceWarning -m unittest discover -s tests -p test_platform
 ```
 
 独立Docker身份复验使用`deploy/validation/verify_purchase_image_identity.py`，要求普通用户、准确的既有本机镜像ID和一个全新的私有输出目录。它不验证采购页面、SQLite业务模型或Excel导出，不替代前述业务验收。
+
+## 同版在线与离线发布载荷
+
+`package.py`为核心发布准备固定的七文件采购载荷：原生架构镜像、对应运行源码档案、源码/镜像元数据、Compose配方、准备程序、说明和第三方许可。它只接受已存在的完整本机镜像ID，不拉取镜像。运行源码从固定白名单读取，与镜像内实际文件逐字节摘要核对；包括应用自带的参考TSV和前端资源，不包含生产SQLite、备份或两份历史业务工作簿。四个Python依赖必须同时符合哈希锁与镜像内实际版本。Vue、Element Plus及四个Python包许可随载荷保留，不将此检查当作基础系统全部许可审计。
+
+在Whale Deck仓库根目录准备一个全新输出目录，再交给核心发布器：
+
+```bash
+python3 deploy/applications/purchase-list-generator/package.py \
+  --source "$HOME/GitRepos/采购单生成器" \
+  --image sha256:221d69131819daf506b14819760eae006909b521277b20af364fb6928cc5b7a4 \
+  --output /path/to/new-purchase-payload
+python3 deploy/install/verify-release.py create /path/to/core-staging /path/to/new-release.tar \
+  --distribution ubuntu --version 26.04 --architecture amd64 \
+  --source "$whaledeck_revision" --database "$database_revision" \
+  --purchase-payload /path/to/new-purchase-payload
+```
+
+两个revision必须为本次实际构建的完整提交SHA。发布器从各自固定目录读取文件，拒绝不完整载荷、多余文件、符号链接、异常嵌套源码档案及源码/配方摘要不一致，不向输入目录合并或写入。采购载荷目前只支持Linux amd64；旧版不含采购载荷的核心包继续可验证，但不能作为最终采购离线交付。
+
+可移动安装脚本的在线下载与离线本地包使用同一个校验及导入过程，加载采购镜像后复核完整原生镜像ID和架构，不自动启动采购实例或切换原服务。对应源码和配方保存在同一发布档案中；镜像可用并不代表已完成托管目录、数据迁移或Whale Deck网页验收。
+
+实际本机探针核对30个源码文件、29个镜像运行文件及四个依赖；探针禁网、只读、普通UID、移除全部capability、限制内存与进程数，不启动采购服务。首次导出发现原构建ID为OCI索引，限定平台的保存/加载产生另一原生manifest身份，严格导入检查因此拒绝。失败记录保留；修正为导出前解析并固定linux/amd64的完整身份`sha256:94aa41dcfa5e97e403e5f576d2bf22d779c246aea326cca8e543cb48822526ae`，实际重新加载和身份核对通过，未放宽身份校验。运行源码清单SHA256为`50308de335ba16b7eab38fa21f9af2ef77b295af93647139e2cb533d6f29165a`。
+
+9项发布专项、包含它们的76项平台回归、34项安装器回归及安装CLI检查通过。可移动脚本在仓库外验证合成完整载荷通过；实际采购载荷已由本机Docker核对，但本次完整核心发布包与新的在线/无网卡离线实装仍待，不能把合成检查或单独镜像加载算成整包部署通过。
