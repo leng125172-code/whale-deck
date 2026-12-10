@@ -49,6 +49,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddDbContext<PlatformDbContext>(options =>
             options.UseNpgsql(Connection(), npgsql => npgsql.EnableRetryOnFailure(3)).AddInterceptors(keywordScanGate));
         builder.Services.AddSingleton(TimeProvider.System);
+        var macroClock = new TimeMacroClock();
+        builder.Services.AddSingleton(new TavernTimeOperations(macroClock, new TavernTimeFormatterFactory()));
         builder.Services.AddSingleton<IPrivilegedIdentityDirectory>(directory);
         builder.Services.AddSingleton<ILoginSessionRegistry>(storage);
         builder.Services.AddSingleton(new TavernAccessPolicy(UseGroup.ToString("D"), TransferGroup.ToString("D")));
@@ -260,6 +262,8 @@ public sealed partial class NativeTavernCharacterTests
             textOwner.DefaultRequestHeaders.Add(CsrfHeader, (await textOwner.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Token);
             await VerifyTextMacros(textOwner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
             await VerifyChoiceMacros(textOwner, other, anonymous, denied, scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
+            await VerifyTimeMacroOperations(textOwner, other, anonymous, denied,
+                scope.ServiceProvider.GetRequiredService<PlatformDbContext>(), macroClock);
         }
         directory.RevokedSubject = "tavern-http-owner";
         using (var response = await owner.GetAsync(path))

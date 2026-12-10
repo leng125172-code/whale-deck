@@ -1,6 +1,7 @@
 import { apiRequest } from '@/services/apiClient'
 import type { TavernConversation } from '@/services/tavernConversations'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
+import { browserTavernTime, type TavernMacroTime } from '@/services/tavernTime'
 
 export interface TavernWorldScanSettings {
   version: number
@@ -21,6 +22,7 @@ export interface TavernWorldScanSettings {
   }
 }
 export interface TavernWorldKeywordScanResult {
+  macroTime?: TavernMacroTime | null
   settingsVersion: number
   settings: TavernWorldScanSettings['draft']
   entries: number
@@ -68,6 +70,7 @@ export const tavernWorldScan = {
       offset: String(offset),
       take: '30',
       generationMode,
+      ...browserTavernTime(),
     })
     if (snapshot) query.set('snapshot', snapshot)
     if (persona) {

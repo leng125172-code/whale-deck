@@ -15,6 +15,10 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_TIME_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_TIME_INVALID", "Use a supported time zone and bounded locale name."),
+            ArgumentException { Message: "TAVERN_TIME_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_TIME_LIMIT", "The time operation exceeds its bounded processing budget."),
             ArgumentException { Message: "TAVERN_REGEX_INVALID" or "TAVERN_REGEX_CAPTURE_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_REGEX_INVALID", "Use valid bounded regex rules and capture references."),
             ArgumentException { Message: "TAVERN_REGEX_LIMIT" } =>

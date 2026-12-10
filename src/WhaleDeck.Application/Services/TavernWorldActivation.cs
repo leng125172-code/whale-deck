@@ -20,13 +20,15 @@ public static class TavernWorldActivation
 {
     public static TavernWorldTimedPreparation EvaluateTimedConfigured(TavernContextSource source, TavernPersonaSelection? personaSelection,
         int maximumContextTokens, TavernTokenizer encoding, ITavernWorldKeywordRuntime runtime, ITavernTextTokenizer tokenizer,
-        CancellationToken token, Func<double>? random = null, string generationMode = "normal", bool dryRun = false)
+        CancellationToken token, Func<double>? random = null, string generationMode = "normal", bool dryRun = false,
+        TavernTimeOperation? time = null)
     {
         var timeline = TavernWorldTimedEffects.Create(source, token, dryRun);
         var result = EvaluateConfigured(source, personaSelection, maximumContextTokens, encoding, runtime, tokenizer,
-            token, timeline.Facts, random, generationMode);
+            token, timeline.Facts, random, generationMode, time: time);
         var state = timeline.Complete(result.Selected.Select(item => Key(item.Source)));
-        return new(TavernWorldTimedActivation.Fingerprint(source, token), source.TimedWorld?.Version ?? 0, result, state, dryRun);
+        return new(TavernWorldTimedActivation.Fingerprint(source, token, time?.Environment), source.TimedWorld?.Version ?? 0,
+            result, state, dryRun, time?.Environment);
     }
 
     // Resolve configuration from the same private snapshot as books and history. Context size and
@@ -34,7 +36,7 @@ public static class TavernWorldActivation
     public static TavernWorldActivationResult EvaluateConfigured(TavernContextSource source, TavernPersonaSelection? personaSelection,
         int maximumContextTokens, TavernTokenizer encoding, ITavernWorldKeywordRuntime runtime, ITavernTextTokenizer tokenizer,
         CancellationToken token, IReadOnlyDictionary<TavernWorldEntryKey, TavernWorldTimedFact>? timedFacts = null,
-        Func<double>? random = null, string generationMode = "normal", string[]? injections = null)
+        Func<double>? random = null, string generationMode = "normal", string[]? injections = null, TavernTimeOperation? time = null)
     {
         token.ThrowIfCancellationRequested();
         var settings = source.WorldBooks?.ScanSettings ?? TavernWorldScanSettingsService.Empty;
@@ -42,14 +44,14 @@ public static class TavernWorldActivation
         var result = Evaluate(source, personaSelection,
             new(new(maximumContextTokens, draft.BudgetPercent, draft.BudgetCap, encoding, draft.UseGroupScoring),
                 draft.Recursive, draft.MaximumSteps, draft.MinimumActivations, draft.MinimumDepthMaximum),
-            runtime, tokenizer, token, timedFacts, random, generationMode, injections);
+            runtime, tokenizer, token, timedFacts, random, generationMode, injections, time);
         return result with { SettingsVersion = settings.Version, ShowOverflowAlert = draft.NotifyOnOverflow && result.BudgetOverflowed };
     }
 
     public static TavernWorldActivationResult Evaluate(TavernContextSource source, TavernPersonaSelection? personaSelection,
         TavernWorldActivationOptions options, ITavernWorldKeywordRuntime runtime, ITavernTextTokenizer tokenizer, CancellationToken token,
         IReadOnlyDictionary<TavernWorldEntryKey, TavernWorldTimedFact>? timedFacts = null, Func<double>? random = null,
-        string generationMode = "normal", string[]? injections = null)
+        string generationMode = "normal", string[]? injections = null, TavernTimeOperation? time = null)
     {
         var started = Stopwatch.StartNew(); long work = 0;
         void Check() { token.ThrowIfCancellationRequested(); if (started.Elapsed > TimeSpan.FromSeconds(2)) throw Limit(); }
@@ -87,7 +89,7 @@ public static class TavernWorldActivation
             throw new InvalidOperationException("TAVERN_WORLD_TIMED_SNAPSHOT_REQUIRED");
         var decorations = entries.ToDictionary(Key, item => Decorators(item.Entry.Content ?? "", Check));
         var persona = TavernPersonaBindings.Resolve(source.Personas ?? TavernPersonas.Empty, source.Conversation, personaSelection);
-        var macros = new TavernIdentityMacros(source, persona, token, Check);
+        var macros = new TavernIdentityMacros(source, persona, token, Check, time);
         string Expand(string text)
         {
             Check(); var expanded = macros.Expand(text, Check); Charge(expanded);

@@ -27,7 +27,7 @@ public sealed partial class NativeTavernCharacterTests
         var books = new TavernWorldBookRepository(db); var bindings = new TavernWorldBookBindingRepository(db);
         var settings = new TavernWorldScanSettingsRepository(db); var repository = new TavernWorldTimedRepository(db);
         var service = new TavernWorldTimedActivation(characters, conversations, repository, new TavernWorldKeywordRuntimeFactory(),
-            new TavernTextTokenizer(), TimeProvider.System);
+            new TavernTextTokenizer(), new(TimeProvider.System, new TavernTimeFormatterFactory()));
         async Task Authorize(CancellationToken ct) { await characters.GetAsync(owner, role, ct); }
         async Task AuthorizePeer(CancellationToken ct) { await characters.GetAsync(peer, role, ct); }
         await characters.SaveAsync(owner, role, new(0, new("Timed role", "", "", "", "seed", [], "")), token);
@@ -46,6 +46,7 @@ public sealed partial class NativeTavernCharacterTests
         Task<TavernWorldTimedCommit> Prepare() => service.PrepareAsync(owner, chat, current.Version, 10000, TavernTokenizer.Cl100kBase, "normal", token);
         async Task<TavernContextSource> Source() => (await conversations.ReadContextAsync(owner.Subject, chat, current.Version, token))!;
         var first = await Prepare(); Assert.Empty(first.Activation.Selected); Assert.Equal(1L, first.Version);
+        Assert.NotNull(first.MacroTime); Assert.Equal("UTC", first.MacroTime.TimeZoneId);
         var added = Guid.NewGuid(); current = await conversations.AppendAsync(owner, chat, added, current.Version, "seed", now, token);
         var activated = await Prepare(); Assert.Equal("TIMED_BODY", Assert.Single(activated.Activation.Selected).Content);
         var persisted = await Source(); Assert.Equal(2L, persisted.TimedWorld!.Version);

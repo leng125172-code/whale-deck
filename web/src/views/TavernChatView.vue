@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TavernMacroTime from '@/components/TavernMacroTime.vue'
 import TavernWorldKeywordScan from '@/components/TavernWorldKeywordScan.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElMessageBox, ElPagination } from 'element-plus'
@@ -764,21 +765,26 @@ async function removeMessages(ids: string[]) {
               已替换用户名、角色和 Persona
               基础字段宏及已保存聊天的末条发言、消息编号和候选编号宏；历史消息保留原文。
               显式引用历史宏会读取整段聊天，包括已排除的发言，不受当前分页影响。
-              时间、变量、生成状态及脚本宏尚未执行。
+              变量、生成状态及脚本宏尚未执行。
             </p>
-            <p v-if="context?.macroProfile === 'identity-history-text-choice-v1'">
+            <p v-if="context?.macroProfile === 'identity-history-text-time-choice-v1'">
               支持换行 <code v-pre>{{ newline }}</code
               >、相邻换行裁剪 <code v-pre>{{ trim }}</code
               >、空操作 <code v-pre>{{ noop }}</code
               >、文本反转 <code v-pre>{{reverse:文本}}</code> 和注释 <code v-pre>{{//注释}}</code
               >。 这些语法按固定顺序处理，引用历史后不会重新执行较早的身份、换行和裁剪替换。
             </p>
-            <p v-if="context?.macroProfile === 'identity-history-text-choice-v1'">
+            <p v-if="context?.macroProfile === 'identity-history-text-time-choice-v1'">
               随机选择 <code v-pre>{{random:甲,乙}}</code> 每次检查可变化；固定选择
               <code v-pre>{{pick:甲,乙}}</code>
               按聊天种子、原始正文和宏位置决定，改名和分支保留种子。
               双冒号列表保留选项空白，逗号列表会裁剪；导出档案携带种子。
             </p>
+            <p v-if="context?.macroProfile === 'identity-history-text-time-choice-v1'">
+              日期、时间、星期、自定义时间格式、UTC 偏移、时间差及 idle_duration
+              使用服务端捕获的同一时间，默认语言和时区来自浏览器。历史消息正文保留原文。
+            </p>
+            <TavernMacroTime v-if="context?.macroTime" :value="context.macroTime" />
             <el-alert
               v-if="context?.unresolvedMacroItems"
               type="warning"

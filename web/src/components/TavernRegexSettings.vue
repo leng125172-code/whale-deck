@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TavernMacroTime from '@/components/TavernMacroTime.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElCheckboxGroup, ElMessageBox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
@@ -551,6 +552,7 @@ function inspect() {
       </div>
       <template v-if="result"
         ><h4>测试输出</h4>
+        <TavernMacroTime v-if="result.macroTime" :value="result.macroTime" />
         <pre class="regex-result" aria-label="正则测试输出">{{ result.result.text }}</pre>
         <ul>
           <li v-for="(decision, index) in result.result.decisions" :key="index">

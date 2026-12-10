@@ -29,15 +29,17 @@ public sealed record TavernContextInspection(Guid ConversationId, long Conversat
     int ExcludedMessages, string SnapshotHash, TavernContextItem[] Items, long PromptVersion = 0, string GenerationMode = "normal",
     long PersonaSettingsVersion = 0, Guid? PersonaId = null, TavernContextWorldBook[]? WorldBooks = null,
     TavernWorldBookContextScope[]? WorldBookScopes = null, bool WorldBooksApplied = false,
-    string? MacroProfile = null, int UnresolvedMacroItems = 0);
+    string? MacroProfile = null, int UnresolvedMacroItems = 0, TavernTimeEnvironment? MacroTime = null);
 
-public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer)
+public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer,
+    TavernTimeOperations times)
 {
     public const int MaximumBytes = 16 * 1024 * 1024;
     public const int MaximumMessages = 10000;
 
     public async Task<TavernContextInspection> InspectAsync(TerminalActor actor, Guid id, long version,
-        string? requestedEncoding, int maximumTextTokens, string generationMode, CancellationToken token, TavernPersonaSelection? selection = null)
+        string? requestedEncoding, int maximumTextTokens, string generationMode, CancellationToken token, TavernPersonaSelection? selection = null,
+        TavernTimeRequest? requestedTime = null)
     {
         await access.RequireAccessAsync(actor, token);
         var encoding = requestedEncoding switch
@@ -55,7 +57,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         var prompts = source.Prompts ?? TavernPrompts.Empty;
         var personas = source.Personas ?? TavernPersonas.Empty;
         var persona = TavernPersonaBindings.Resolve(personas, source.Conversation, selection);
-        var macros = new TavernIdentityMacros(source, persona, token);
+        using var time = times.Capture(requestedTime, token);
+        var macros = new TavernIdentityMacros(source, persona, token, time: time);
         var unresolvedMacroItems = 0;
         var worldBooks = source.WorldBooks ?? new TavernWorldBookContextSource(
             TavernWorldBookContext.EmptyScopes(source.Character.Id, id, persona?.Id), []);
@@ -92,7 +95,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v10", TavernIdentityMacros.Profile, source.ChoiceSeed ?? "", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            "WhaleDeck.Context.v11", TavernIdentityMacros.Profile, source.ChoiceSeed ?? "", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
             source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
             prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode,
             personas.Version.ToString(CultureInfo.InvariantCulture), persona?.Id.ToString("D") ?? ""
@@ -100,6 +103,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         Hash(JsonSerializer.Serialize(source.WorldFilters));
         Hash(JsonSerializer.Serialize(source.Regex));
         Hash(JsonSerializer.Serialize(source.HistoryMacros));
+        Hash(JsonSerializer.Serialize(source.IdleTime));
+        Hash(macros.UsedTimeMacro ? JsonSerializer.Serialize(time.Snapshot) : "");
         Hash(worldBooks.Scopes.Length.ToString(CultureInfo.InvariantCulture));
         foreach (var scope in worldBooks.Scopes)
         {
@@ -122,7 +127,8 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         return new(id, source.Conversation.Version, source.Character.Id, source.Character.Version, name,
             maximumTextTokens, total, total <= maximumTextTokens, source.ExcludedMessages, hash, items.ToArray(), prompts.Version, generationMode,
             personas.Version, persona?.Id, TavernWorldBookContext.Describe(worldBooks), worldBooks.Scopes,
-            MacroProfile: TavernIdentityMacros.Profile, UnresolvedMacroItems: unresolvedMacroItems);
+            MacroProfile: TavernIdentityMacros.Profile, UnresolvedMacroItems: unresolvedMacroItems,
+            MacroTime: macros.UsedTimeMacro ? time.Snapshot : null);
 
         void Add(string kind, string role, string content, Guid? messageId = null, string? name = null)
         {

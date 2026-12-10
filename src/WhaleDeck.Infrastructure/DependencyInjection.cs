@@ -346,6 +346,15 @@ public static class DependencyInjection
         services.AddScoped<ITavernConversationRepository, TavernConversationRepository>();
         services.AddScoped<TavernConversations>();
         services.AddSingleton<ITavernTextTokenizer, TavernTextTokenizer>();
+        services.AddSingleton<ITavernTimeFormatterFactory, TavernTimeFormatterFactory>();
+        services.AddSingleton(provider =>
+        {
+            var factory = provider.GetRequiredService<ITavernTimeFormatterFactory>();
+            // Fixed code only: prepare before a request's bounded world scan.
+            using var warmup = factory.Create(new(DateTimeOffset.UnixEpoch, "UTC"), CancellationToken.None);
+            warmup.Format("x");
+            return new TavernTimeOperations(provider.GetRequiredService<TimeProvider>(), factory);
+        });
         services.AddScoped<TavernContext>();
         services.AddScoped<ITavernPromptRepository, TavernPromptRepository>();
         services.AddScoped<TavernPrompts>();

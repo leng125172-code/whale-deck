@@ -1,6 +1,7 @@
 import { apiRequest } from '@/services/apiClient'
 import type { TavernConversation } from '@/services/tavernConversations'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
+import { browserTavernTime, type TavernMacroTime } from '@/services/tavernTime'
 
 export const globalRegexTarget = '00000000-0000-0000-0000-000000000000'
 export interface TavernRegexScript {
@@ -26,6 +27,7 @@ export interface TavernRegexSettings {
   scripts: TavernRegexScript[]
 }
 export interface TavernRegexInspection {
+  macroTime?: TavernMacroTime | null
   globalVersion: number
   characterVersion: number
   conversationVersion: number
@@ -119,6 +121,7 @@ export const tavernRegex = {
         text,
         context,
         persona,
+        time: browserTavernTime(),
       }),
     })
   },

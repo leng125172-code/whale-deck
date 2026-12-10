@@ -10,6 +10,83 @@ import type {
   TavernConversation,
 } from '../src/services/tavernConversations'
 
+test.describe('captured macro time', () => {
+  test.use({ timezoneId: 'America/New_York', locale: 'en-US' })
+  for (const width of [390, 768, 1440])
+    test(`shows the server time and clears it after revocation at ${width}px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 })
+      await fixture(page, true)
+      let revoked = false
+      let calls = 0
+      await page.route('**/api/v1/ai/conversations/*/context?*', async (route) => {
+        if (revoked) return route.fulfill({ status: 403, json: {} })
+        const query = new URL(route.request().url()).searchParams
+        expect(query.get('timeZoneId')).toBe('America/New_York')
+        expect(query.get('locale')).toBe('en-US')
+        expect(query.has('now')).toBe(false)
+        calls++
+        return route.fulfill({
+          json: {
+            conversationId: new URL(route.request().url()).pathname.split('/').at(-2),
+            conversationVersion: Number(query.get('expectedVersion')),
+            characterId,
+            characterVersion: 1,
+            tokenizer: query.get('tokenizer'),
+            maximumTextTokens: 8192,
+            textTokens: 4,
+            fitsTextBudget: true,
+            excludedMessages: 0,
+            snapshotHash: 'c'.repeat(64),
+            macroProfile: 'identity-history-text-time-choice-v1',
+            macroTime: {
+              now: '2024-03-10T06:59:59.123+00:00',
+              timeZoneId: 'America/New_York',
+              locale: 'en',
+            },
+            unresolvedMacroItems: 0,
+            items: [
+              {
+                kind: 'prompt.auxiliary',
+                role: 'system',
+                content: '2024-03-10 01:59',
+                textTokens: 4,
+                messageId: null,
+              },
+            ],
+          },
+        })
+      })
+      await page.goto('/ai/chat?characterId=' + characterId)
+      await page.getByLabel('新聊天标题', { exact: true }).fill('同一时间检查')
+      await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+      await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+      const panel = page.getByRole('region', { name: '基础上下文检查', exact: true })
+      const time = panel.getByLabel('宏时间快照', { exact: true })
+      await expect(time).toContainText('2024-03-10T06:59:59.123+00:00')
+      await expect(time).toContainText('America/New_York')
+      await expect(time.locator('time')).toHaveAttribute(
+        'datetime',
+        '2024-03-10T06:59:59.123+00:00',
+      )
+      await expect(panel.getByText('2024-03-10 01:59', { exact: true })).toBeVisible()
+      await expect(panel.getByText(/使用服务端捕获的同一时间/)).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await page.screenshot({
+        path: testInfo.outputPath('captured-time-' + width + '.png'),
+        fullPage: true,
+      })
+      expect(calls).toBe(1)
+      revoked = true
+      await page.getByRole('button', { name: '检查基础上下文', exact: true }).click()
+      await expect(page.getByLabel('宏时间快照', { exact: true })).toHaveCount(0)
+      await expect(panel).toHaveCount(0)
+    })
+})
+
 test('installed identity macro helper saves and restores prompt settings through the closing product dialog', async ({
   page,
 }) => {
@@ -505,7 +582,7 @@ async function fixture(page: Page, allowed: boolean, rows = new Map<string, Fixt
         excludedMessages: row.messages.filter((message) => message.excluded).length,
         snapshotHash: 'a'.repeat(64),
         generationMode: query.get('generationMode') ?? 'normal',
-        macroProfile: 'identity-history-text-choice-v1',
+        macroProfile: 'identity-history-text-time-choice-v1',
         unresolvedMacroItems: 1,
         worldBooksApplied: false,
         worldBooks: [
@@ -1921,7 +1998,9 @@ test('world book keyword inspection paginates one snapshot and clears private re
   failure = 409
   await panel.getByRole('button', { name: '上一页扫描结果', exact: true }).click()
   await expect(
-    panel.getByText('扫描来源已变化，请重新检查全部条目。', { exact: true }),
+    panel.getByText('扫描来源或时间偏好已变化，或结果已过期，请重新检查全部条目。', {
+      exact: true,
+    }),
   ).toBeVisible()
   await expect(panel.getByRole('listitem')).toHaveCount(0)
   failure = 0

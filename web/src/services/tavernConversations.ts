@@ -1,5 +1,6 @@
 import { apiRequest as baseRequest } from '@/services/apiClient'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
+import { browserTavernTime, type TavernMacroTime } from '@/services/tavernTime'
 
 function apiRequest<T>(
   path: string,
@@ -51,6 +52,7 @@ export interface TavernConversationDetail {
 }
 
 export interface TavernContextInspection {
+  macroTime?: TavernMacroTime | null
   macroProfile?: string | null
   unresolvedMacroItems?: number
   worldBooks?: {
@@ -118,6 +120,7 @@ export const tavernConversations = {
           tokenizer,
           maximumTextTokens: String(maximumTextTokens),
           generationMode,
+          ...browserTavernTime(),
           ...(persona
             ? {
                 personaSettingsVersion: String(persona.settingsVersion),

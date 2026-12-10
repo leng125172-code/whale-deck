@@ -5,6 +5,7 @@ import { authSession } from '@/services/authSession'
 import type { TavernConversation } from '@/services/tavernConversations'
 import type { TavernPersonaSelection } from '@/services/tavernPersonas'
 import { tavernWorldScan, type TavernWorldKeywordScanResult } from '@/services/tavernWorldScan'
+import TavernMacroTime from '@/components/TavernMacroTime.vue'
 const props = defineProps<{
   conversation: TavernConversation
   personaSelection: TavernPersonaSelection | null
@@ -95,7 +96,7 @@ async function scan(page = 0) {
       result.value = null
       error.value =
         reason instanceof ApiError && reason.status === 409
-          ? '扫描来源已变化，请重新检查全部条目。'
+          ? '扫描来源或时间偏好已变化，或结果已过期，请重新检查全部条目。'
           : reason instanceof ApiError && reason.status === 413
             ? '扫描达到工作量上限，请减少连接条目或扫描深度后重新检查。'
             : '关键词检查未完成，请稍后重试。'
@@ -115,6 +116,7 @@ async function scan(page = 0) {
     <el-button :disabled="busy || disabled" @click="scan()">检查已保存世界书关键词</el-button>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="result">
+      <TavernMacroTime v-if="result.macroTime" :value="result.macroTime" />
       <p role="status">
         扫描配置版本 {{ result.settingsVersion }}；共 {{ result.entries }} 条，命中或常驻
         {{ result.matched }} 条，尚未判定 {{ result.unresolved }} 条。

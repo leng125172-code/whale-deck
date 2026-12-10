@@ -15,6 +15,7 @@ namespace WhaleDeck.Infrastructure;
 public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
 {
     private static readonly SemaphoreSlim InitializationGate = new(1, 1);
+    private static int libraryMaterialized;
     private static readonly Lazy<Prepared<Script>> Library = new(() =>
     {
         using var stream = typeof(TavernTimeFormatterFactory).Assembly.GetManifestResourceStream("WhaleDeck.Moment.2.30.1.js")
@@ -32,13 +33,26 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
 
     public ITavernTimeFormatter Create(TavernTimeEnvironment environment, CancellationToken token)
     {
+        return new Runtime(environment, ValidateEnvironment(environment, token), token);
+    }
+
+    public void Validate(TavernTimeEnvironment environment, CancellationToken token) => ValidateEnvironment(environment, token);
+
+    private static TimeZoneInfo ValidateEnvironment(TavernTimeEnvironment environment, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-        if (environment.TimeZoneId is null || environment.TimeZoneId.Length > 128 ||
-            !Zones.Value.TryGetValue(environment.TimeZoneId, out var zone) ||
+        if (string.IsNullOrEmpty(environment.TimeZoneId) || environment.TimeZoneId.Length > 128 ||
             string.IsNullOrEmpty(environment.Locale) || environment.Locale.Length > 64 ||
             environment.Locale.Any(character => character is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_')))
             throw new ArgumentException("TAVERN_TIME_INVALID");
-        return new Runtime(environment, zone, token);
+        if (Zones.Value.TryGetValue(environment.TimeZoneId, out var zone)) return zone;
+        // Browsers can report valid IANA aliases absent from zone.tab. Restrict
+        // the identifier shape before asking the system timezone registry.
+        var id = environment.TimeZoneId;
+        if (id[0] != '/' && id[^1] != '/' && !id.Contains("//", StringComparison.Ordinal) &&
+            id.All(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '_' or '+' or '-') &&
+            TimeZoneInfo.TryFindSystemTimeZoneById(id, out zone)) return zone;
+        throw new ArgumentException("TAVERN_TIME_INVALID");
     }
 
     private sealed class FrozenTimeSystem(TimeZoneInfo zone, DateTimeOffset now) : ITimeSystem
@@ -129,6 +143,11 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
                 sinceValue = engine.Evaluate("(json) => moment.duration(moment().diff(moment(JSON.parse(json)))).humanize()");
                 stringify = engine.Evaluate("(json) => String(JSON.parse(json))");
             }
+            catch (Exception error) when (error is MemoryLimitExceededException or StatementsCountOverflowException or TimeoutException)
+            {
+                engine.Dispose();
+                throw new ArgumentException("TAVERN_TIME_LIMIT", error);
+            }
             catch
             {
                 engine.Dispose();
@@ -142,48 +161,68 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
             // it. The execution budget starts after this immutable preparation.
             var library = Library.Value;
             token.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref libraryMaterialized) == 0)
+            {
+                if (!InitializationGate.Wait(TimeSpan.FromSeconds(2), token)) throw new ArgumentException("TAVERN_TIME_LIMIT");
+                try
+                {
+                    if (Volatile.Read(ref libraryMaterialized) == 0)
+                    {
+                        var first = InitializeCore(environment, zone, library, token);
+                        Volatile.Write(ref libraryMaterialized, 1);
+                        return first;
+                    }
+                }
+                finally { InitializationGate.Release(); }
+            }
+            return InitializeCore(environment, zone, library, token);
+        }
+
+        private static Engine InitializeCore(TavernTimeEnvironment environment, TimeZoneInfo zone, Prepared<Script> library,
+            CancellationToken token)
+        {
             var started = Stopwatch.StartNew();
             var allocated = GC.GetAllocatedBytesForCurrentThread();
             var budget = TimeSpan.FromSeconds(2);
-            if (!InitializationGate.Wait(budget, token)) throw new ArgumentException("TAVERN_TIME_LIMIT");
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                for (var attempt = 1; ; attempt++)
+                token.ThrowIfCancellationRequested();
+                var remaining = budget - started.Elapsed;
+                if (remaining <= TimeSpan.Zero || GC.GetAllocatedBytesForCurrentThread() - allocated > 128 * 1024 * 1024)
+                    throw new ArgumentException("TAVERN_TIME_LIMIT");
+                var candidate = new Engine(options =>
                 {
-                    token.ThrowIfCancellationRequested();
-                    var remaining = budget - started.Elapsed;
-                    if (remaining <= TimeSpan.Zero || GC.GetAllocatedBytesForCurrentThread() - allocated > 128 * 1024 * 1024)
+                    options.LimitMemory(128 * 1024 * 1024).MaxStatements(2000000)
+                        .TimeoutInterval(remaining).CancellationToken(token);
+                    options.TimeSystem = new FrozenTimeSystem(zone, environment.Now);
+                    options.Culture = CultureInfo.InvariantCulture;
+                    options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(25);
+                });
+                try
+                {
+                    // Only the fixed embedded library runs here, before any
+                    // caller input. Only first AST materialization is serialized.
+                    candidate.Execute(library);
+                    if (started.Elapsed >= budget || GC.GetAllocatedBytesForCurrentThread() - allocated > 128 * 1024 * 1024)
                         throw new ArgumentException("TAVERN_TIME_LIMIT");
-                    var candidate = new Engine(options =>
-                    {
-                        options.LimitMemory(128 * 1024 * 1024).MaxStatements(2000000)
-                            .TimeoutInterval(remaining).CancellationToken(token);
-                        options.TimeSystem = new FrozenTimeSystem(zone, environment.Now);
-                        options.Culture = CultureInfo.InvariantCulture;
-                        options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(25);
-                    });
-                    try
-                    {
-                        // Only the fixed embedded library runs here, before any
-                        // caller input. Serialize cold AST/regex materialization.
-                        candidate.Execute(library);
-                        if (started.Elapsed >= budget || GC.GetAllocatedBytesForCurrentThread() - allocated > 128 * 1024 * 1024)
-                            throw new ArgumentException("TAVERN_TIME_LIMIT");
-                        return candidate;
-                    }
-                    catch (RegexMatchTimeoutException error)
-                    {
-                        candidate.Dispose();
-                        // Compilation of a fixed custom-regex literal also uses
-                        // Jint's 25ms match budget. Retry only this input-free
-                        // initialization, within one shared 2s/128MiB budget.
-                        if (attempt >= 3 || started.Elapsed >= budget)
-                            throw new ArgumentException("TAVERN_TIME_LIMIT", error);
-                    }
-                    catch { candidate.Dispose(); throw; }
+                    return candidate;
                 }
+                catch (RegexMatchTimeoutException error)
+                {
+                    candidate.Dispose();
+                    // Compilation of a fixed custom-regex literal also uses
+                    // Jint's 25ms match budget. Retry only this input-free
+                    // initialization, within one shared 2s/128MiB budget.
+                    if (attempt >= 3 || started.Elapsed >= budget)
+                        throw new ArgumentException("TAVERN_TIME_LIMIT", error);
+                }
+                catch (Exception error) when (error is MemoryLimitExceededException or StatementsCountOverflowException or TimeoutException)
+                {
+                    candidate.Dispose();
+                    throw new ArgumentException("TAVERN_TIME_LIMIT", error);
+                }
+                catch { candidate.Dispose(); throw; }
             }
-            finally { InitializationGate.Release(); }
         }
 
         public string Format(string pattern) => Invoke(format, pattern);

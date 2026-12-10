@@ -6,7 +6,7 @@ namespace WhaleDeck.Application.Services;
 // The ordered passes follow the pinned default (non-experimental) upstream environment.
 public sealed partial class TavernIdentityMacros
 {
-    public const string Profile = "identity-history-text-choice-v1";
+    public const string Profile = "identity-history-text-time-choice-v1";
     private const int MaximumReplacements = 4096;
     private const long MaximumWorkBytes = 128 * 1024 * 1024;
     private static readonly string[] LegacyIdentityNames = ["<USER>", "<BOT>", "<CHAR>"];

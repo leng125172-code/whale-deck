@@ -13,9 +13,9 @@ public sealed record TavernRegexSnapshot(TavernRegexSettings Global, TavernRegex
     public TavernRegexRules Rules => new(Global.Scripts, [], Character.Scripts, CharacterAllowed: Character.Enabled, Disabled: !Global.Enabled);
 }
 public sealed record TestTavernRegex(Guid ConversationId, long ConversationVersion, long GlobalVersion, long CharacterVersion,
-    string Text, TavernRegexContext Context, TavernPersonaSelection? Persona = null);
+    string Text, TavernRegexContext Context, TavernPersonaSelection? Persona = null, TavernTimeRequest? Time = null);
 public sealed record TavernRegexInspection(long GlobalVersion, long CharacterVersion, long ConversationVersion,
-    TavernRegexResult Result, bool Persisted = false);
+    TavernRegexResult Result, bool Persisted = false, TavernTimeEnvironment? MacroTime = null);
 
 public interface ITavernRegexSettingsRepository
 {
@@ -27,7 +27,7 @@ public interface ITavernRegexSettingsRepository
 }
 
 public sealed class TavernRegexSettingsService(TavernCharacters access, ITavernRegexSettingsRepository repository,
-    ITavernConversationRepository conversations, ITavernRegexRuntimeFactory runtimes, TimeProvider clock)
+    ITavernConversationRepository conversations, ITavernRegexRuntimeFactory runtimes, TimeProvider clock, TavernTimeOperations times)
 {
     public const int MaximumScripts = 64;
     // Typed fields and their opaque source coexist; the portable projection stays limited to one MiB.
@@ -101,7 +101,8 @@ public sealed class TavernRegexSettingsService(TavernCharacters access, ITavernR
         var snapshot = source.Regex ?? new(Empty(Guid.Empty), Empty(source.Character.Id));
         if (snapshot.Global.Version != command.GlobalVersion || snapshot.Character.Version != command.CharacterVersion) throw Changed();
         var persona = TavernPersonaBindings.Resolve(source.Personas ?? TavernPersonas.Empty, source.Conversation, command.Persona);
-        var macros = new TavernIdentityMacros(source, persona, token);
+        using var time = times.Capture(command.Time, token);
+        var macros = new TavernIdentityMacros(source, persona, token, time: time);
         using var runtime = runtimes.Create(token);
         var result = TavernRegex.Apply(snapshot.Rules, command.Text, command.Context, runtime, (text, escaped) =>
         {
@@ -110,7 +111,8 @@ public sealed class TavernRegexSettingsService(TavernCharacters access, ITavernR
             return expanded;
         }, token);
         await access.RequireAccessAsync(actor, token);
-        return new(snapshot.Global.Version, snapshot.Character.Version, source.Conversation.Version, result);
+        return new(snapshot.Global.Version, snapshot.Character.Version, source.Conversation.Version, result,
+            MacroTime: macros.UsedTimeMacro ? time.Snapshot : null);
     }
 
     public static void Validate(SaveTavernRegexSettings command)

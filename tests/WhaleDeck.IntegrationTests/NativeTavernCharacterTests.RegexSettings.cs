@@ -55,7 +55,8 @@ public sealed partial class NativeTavernCharacterTests
         var results = await Task.WhenAll(Compete(), Compete()); Assert.Single(results, result => result);
         Assert.Equal(3, (await reread.ReadAsync(owner.Subject, Guid.Empty, token)).Version);
         Assert.Equal(before + 1, await reopened.AuditEvents.CountAsync(row => row.ActorSubject == owner.Subject, token));
-        using var gate = new RegexPreviewGate(); var service = new TavernRegexSettingsService(access, repo, chats, gate, TimeProvider.System);
+        using var gate = new RegexPreviewGate(); var service = new TavernRegexSettingsService(access, repo, chats, gate, TimeProvider.System,
+            new(TimeProvider.System, new TavernTimeFormatterFactory()));
         var test = new TestTavernRegex(chat, 1, 3, 0, "seed", new(5, IsPrompt: true));
         var pending = Task.Run(() => service.InspectAsync(owner, test, token), token);
         try

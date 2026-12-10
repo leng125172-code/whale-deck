@@ -1,20 +1,19 @@
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace WhaleDeck.Application.Services;
 
 public sealed partial class TavernWorldKeywordScan
 {
-    // One current random inspection per owner; bounded serialized contents and
+    // One current time/random inspection per owner; bounded serialized contents and
     // owner count. Every page still reloads the RR source and rechecks access.
-    private sealed record ChoiceInspection(string SourceHash, TavernWorldKeywordScanResult Result, long Created, int Bytes);
+    private sealed record ChoiceInspection(string SourceHash, TavernWorldKeywordScanResult Result, long Created, int Bytes, TimeProvider Clock);
     private static readonly Dictionary<string, ChoiceInspection> ChoiceInspections = new(StringComparer.Ordinal);
     private const int ChoiceInspectionBytes = 16 * 1024 * 1024;
     private static int choiceInspectionBytes;
 
     private static void ExpireChoices()
     {
-        foreach (var owner in ChoiceInspections.Where(row => Stopwatch.GetElapsedTime(row.Value.Created) >= TimeSpan.FromMinutes(2)).Select(row => row.Key).ToArray())
+        foreach (var owner in ChoiceInspections.Where(row => row.Value.Clock.GetElapsedTime(row.Value.Created) >= TimeSpan.FromMinutes(2)).Select(row => row.Key).ToArray())
             RemoveChoice(owner);
     }
 
@@ -33,7 +32,7 @@ public sealed partial class TavernWorldKeywordScan
         }
     }
 
-    private static void SaveChoiceInspection(string owner, string hash, TavernWorldKeywordScanResult result)
+    private static void SaveChoiceInspection(string owner, string hash, TavernWorldKeywordScanResult result, TimeProvider clock)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(result).Length;
         if (bytes > ChoiceInspectionBytes) throw Limit();
@@ -41,8 +40,8 @@ public sealed partial class TavernWorldKeywordScan
         {
             ExpireChoices(); RemoveChoice(owner);
             while (ChoiceInspections.Count >= 32 || choiceInspectionBytes + bytes > ChoiceInspectionBytes)
-                RemoveChoice(ChoiceInspections.MinBy(row => row.Value.Created).Key);
-            ChoiceInspections.Add(owner, new(hash, result, Stopwatch.GetTimestamp(), bytes));
+                RemoveChoice(ChoiceInspections.MaxBy(row => row.Value.Clock.GetElapsedTime(row.Value.Created)).Key);
+            ChoiceInspections.Add(owner, new(hash, result, clock.GetTimestamp(), bytes, clock));
             choiceInspectionBytes += bytes;
         }
     }

@@ -30,7 +30,7 @@ public sealed class TavernWorldTimedRepository(PlatformDbContext db) : ITavernWo
             var source = await new TavernConversationRepository(db).ReadContextCoreAsync(actor.Subject, conversation,
                 conversationVersion, persona, token) ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
             if (source.TimedWorld!.Version != prepared.TimedVersion ||
-                TavernWorldTimedActivation.Fingerprint(source, token) != prepared.ContextFingerprint) throw Changed();
+                TavernWorldTimedActivation.Fingerprint(source, token, prepared.MacroTime) != prepared.ContextFingerprint) throw Changed();
             var row = await db.TavernWorldTimedStates.SingleOrDefaultAsync(item => item.OwnerSubject == actor.Subject &&
                 item.ConversationId == conversation, token);
             if ((row?.Version ?? 0) != prepared.TimedVersion) throw Changed();
@@ -58,7 +58,7 @@ public sealed class TavernWorldTimedRepository(PlatformDbContext db) : ITavernWo
             { throw Changed(error); }
             await authorize(token);
             await transaction.CommitAsync(token);
-            return new(row.Version, prepared.Activation);
+            return new(row.Version, prepared.Activation, prepared.MacroTime);
         }, token);
 
     private static InvalidOperationException Changed(Exception? error = null) => new("TAVERN_WORLD_TIMED_CHANGED", error);
