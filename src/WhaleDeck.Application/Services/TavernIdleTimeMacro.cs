@@ -11,19 +11,26 @@ public sealed record TavernIdleTimeSnapshot(Guid? MessageId, string? SendDateJso
     public static readonly TavernIdleTimeSnapshot Empty = new(null, null);
 }
 
-public static class TavernIdleTimeMacro
+public static partial class TavernIdleTimeMacro
 {
     // JSON null produces Moment's invalid date. A missing date takes the
     // separate literal "just now" branch before normalization.
     private const string InvalidDateJson = "null";
     private const string Space = @"[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]";
-    private static readonly Regex Meridiem = new(@"([A-Za-z0-9_]+)" + Space + @"([0-9]{1,2})," + Space + @"([0-9]{4})" + Space + @"([0-9]{1,2}):([0-9]{1,2})([aA][mM]|[pP][mM])",
-        RegexOptions.CultureInvariant | RegexOptions.ECMAScript, TimeSpan.FromMilliseconds(25));
-    private static readonly Regex[] Humanized = [
-        Pattern(@"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})@([0-9]{1,2})h([0-9]{1,2})m([0-9]{1,2})s([0-9]{1,3})ms"),
-        Pattern(@"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})@([0-9]{1,2})h([0-9]{1,2})m([0-9]{1,2})s"),
-        Pattern(@"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2}) @([0-9]{1,2})h ([0-9]{1,2})m ([0-9]{1,2})s ([0-9]{1,3})ms")
-    ];
+    private static readonly Regex[] Humanized = [HumanizedMilliseconds(), HumanizedSeconds(), HumanizedSpaced()];
+
+    [GeneratedRegex(@"([A-Za-z0-9_]+)" + Space + @"([0-9]{1,2})," + Space + @"([0-9]{4})" + Space + @"([0-9]{1,2}):([0-9]{1,2})([aA][mM]|[pP][mM])",
+        RegexOptions.CultureInvariant | RegexOptions.ECMAScript, 25)]
+    private static partial Regex Meridiem();
+    [GeneratedRegex(@"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})@([0-9]{1,2})h([0-9]{1,2})m([0-9]{1,2})s([0-9]{1,3})ms",
+        RegexOptions.CultureInvariant | RegexOptions.ECMAScript, 25)]
+    private static partial Regex HumanizedMilliseconds();
+    [GeneratedRegex(@"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})@([0-9]{1,2})h([0-9]{1,2})m([0-9]{1,2})s",
+        RegexOptions.CultureInvariant | RegexOptions.ECMAScript, 25)]
+    private static partial Regex HumanizedSeconds();
+    [GeneratedRegex(@"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2}) @([0-9]{1,2})h ([0-9]{1,2})m ([0-9]{1,2})s ([0-9]{1,3})ms",
+        RegexOptions.CultureInvariant | RegexOptions.ECMAScript, 25)]
+    private static partial Regex HumanizedSpaced();
 
     // null means the pinned evaluator would leave this macro unresolved after
     // its replacement callback failed, rather than inventing a duration.
@@ -93,13 +100,13 @@ public static class TavernIdleTimeMacro
         if (text is null) return null; // Reference falls through to timestamp.match on this unsupported value.
         try
         {
-            var match = Meridiem.Match(text);
+            var match = Meridiem().Match(text);
             if (match.Success)
             {
                 var groups = match.Groups;
                 var month = formatter.CurrentMonthForName(groups[1].Value);
                 var hour = int.Parse(groups[4].Value, CultureInfo.InvariantCulture) % 12 + (groups[6].Value[0] is 'p' or 'P' ? 12 : 0);
-                return JsonSerializer.Serialize($"{groups[3].Value}-{month}-{groups[2].Value.PadLeft(2, '0')}T{hour.ToString("00", CultureInfo.InvariantCulture)}:{groups[5].Value}:00");
+                return JsonSerializer.Serialize($"{groups[3].Value}-{month}-{groups[2].Value.PadLeft(2, '0')}T{hour.ToString("00", CultureInfo.InvariantCulture)}:{groups[5].Value.PadLeft(2, '0')}:00");
             }
             foreach (var pattern in Humanized)
             {
@@ -123,5 +130,4 @@ public static class TavernIdleTimeMacro
         _ => true
     };
 
-    private static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.ECMAScript, TimeSpan.FromMilliseconds(25));
 }

@@ -24,13 +24,6 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
         return Engine.PrepareScript(reader.ReadToEnd(), "moment-2.30.1.js");
     });
 
-    private static readonly Lazy<IReadOnlyDictionary<string, TimeZoneInfo>> Zones = new(() =>
-    {
-        var values = TimeZoneInfo.GetSystemTimeZones().ToDictionary(zone => zone.Id, StringComparer.Ordinal);
-        values["UTC"] = TimeZoneInfo.Utc;
-        return values;
-    });
-
     public ITavernTimeFormatter Create(TavernTimeEnvironment environment, CancellationToken token)
     {
         return new Runtime(environment, ValidateEnvironment(environment, token), token);
@@ -45,55 +38,26 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
             string.IsNullOrEmpty(environment.Locale) || environment.Locale.Length > 64 ||
             environment.Locale.Any(character => character is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_')))
             throw new ArgumentException("TAVERN_TIME_INVALID");
-        if (Zones.Value.TryGetValue(environment.TimeZoneId, out var zone)) return zone;
-        // Browsers can report valid IANA aliases absent from zone.tab. Restrict
-        // the identifier shape before asking the system timezone registry.
         var id = environment.TimeZoneId;
-        if (id[0] != '/' && id[^1] != '/' && !id.Contains("//", StringComparison.Ordinal) &&
-            id.All(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '_' or '+' or '-') &&
-            TimeZoneInfo.TryFindSystemTimeZoneById(id, out zone)) return zone;
-        throw new ArgumentException("TAVERN_TIME_INVALID");
+        if (id[0] == '/' || id[^1] == '/' || id.Contains("//", StringComparison.Ordinal) ||
+            !id.All(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '_' or '+' or '-'))
+            throw new ArgumentException("TAVERN_TIME_INVALID");
+        TavernDateZone.Get(id);
+        // All arithmetic uses the pinned TZDB, including aliases. Jint uses
+        // DefaultTimeZone only for the descriptive parenthesis of Date.toString.
+        return TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) ? zone
+            : TimeZoneInfo.CreateCustomTimeZone(id, TimeSpan.Zero, id, id);
     }
 
-    private sealed class FrozenTimeSystem(TimeZoneInfo zone, DateTimeOffset now) : ITimeSystem
+    private sealed class FrozenTimeSystem(TimeZoneInfo zone, DateTimeOffset now, CancellationToken token) : ITimeSystem
     {
-        private readonly DefaultTimeSystem original = new(zone, CultureInfo.InvariantCulture);
         public DateTimeOffset GetUtcNow() => now;
         public TimeZoneInfo DefaultTimeZone => zone;
-        public bool TryParse(string date, out long epochMilliseconds)
-        {
-            // Moment's ISO/RFC paths run before this native-Date fallback.
-            // Preserve the pinned evaluator's legacy short-number convention.
-            var value = date.AsSpan().Trim();
-            if (value.Length is > 0 and < 4 && !value.ContainsAnyExceptInRange('0', '9') &&
-                int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-            {
-                var year = number >= 100 ? number : number >= 50 ? 1900 + number : number >= 32 ? 2000 + number : number == 0 ? 2000 : 2001;
-                var month = number is >= 1 and <= 12 ? number : 1;
-                if (number is >= 13 and <= 31) { epochMilliseconds = long.MinValue; return false; }
-                return original.TryParse(string.Create(CultureInfo.InvariantCulture, $"{month:00}/01/{year:0000} 00:00:00"), out epochMilliseconds);
-            }
-            // A padded/commented date falls through to the legacy local-date
-            // parser, rather than the exact ISO date-only UTC production.
-            var comment = value.IndexOf('(');
-            var plain = (comment < 0 ? value : value[..comment]).Trim();
-            if (plain.Length == 10 && plain[4] == '-' && plain[7] == '-' &&
-                !plain[..4].ContainsAnyExceptInRange('0', '9') && !plain.Slice(5, 2).ContainsAnyExceptInRange('0', '9') &&
-                !plain.Slice(8, 2).ContainsAnyExceptInRange('0', '9') &&
-                (comment >= 0 || value.Length != date.Length))
-                return original.TryParse($"{plain.Slice(5, 2)}/{plain.Slice(8, 2)}/{plain[..4]} 00:00:00", out epochMilliseconds);
-            // Avoid the general MIME fallback dropping a time beside GMT+HHMM.
-            var gmt = date.IndexOf(" GMT", StringComparison.OrdinalIgnoreCase);
-            if (gmt >= 0 && gmt + 4 < date.Length && date[gmt + 4] is '+' or '-' &&
-                DateTimeOffset.TryParse(date.Remove(gmt + 1, 3), CultureInfo.InvariantCulture,
-                    DateTimeStyles.AllowWhiteSpaces, out var offsetDate))
-            {
-                epochMilliseconds = offsetDate.ToUnixTimeMilliseconds();
-                return true;
-            }
-            return original.TryParse(date, out epochMilliseconds);
-        }
-        public TimeSpan GetUtcOffset(long epochMilliseconds) => original.GetUtcOffset(epochMilliseconds);
+        // Moment's explicit ISO/RFC productions run first. Its native-Date
+        // fallback uses the fixed V8 grammar, with no host-current-year defaults.
+        public bool TryParse(string date, out long epochMilliseconds) =>
+            TavernDateParser.TryParse(date, zone, token, out epochMilliseconds);
+        public TimeSpan GetUtcOffset(long epochMilliseconds) => TavernDateZone.GetUtcOffset(epochMilliseconds, zone.Id);
     }
 
     private sealed class Runtime : ITavernTimeFormatter
@@ -114,8 +78,9 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
         internal Runtime(TavernTimeEnvironment environment, TimeZoneInfo zone, CancellationToken token)
         {
             this.token = token;
-            // No CLR exposure, host delegates, modules, file/network access or
-            // evaluation of user code. Only the fixed library and expressions
+            // No CLR exposure, modules, file/network access or evaluation of
+            // user code. One primitive-only delegate resolves local wall time.
+            // Only the fixed library and expressions
             // below are parsed; every input is a primitive argument.
             engine = Initialize(environment, zone, token);
             try
@@ -194,12 +159,38 @@ public sealed class TavernTimeFormatterFactory : ITavernTimeFormatterFactory
                 {
                     options.LimitMemory(128 * 1024 * 1024).MaxStatements(2000000)
                         .TimeoutInterval(remaining).CancellationToken(token);
-                    options.TimeSystem = new FrozenTimeSystem(zone, environment.Now);
+                    options.TimeSystem = new FrozenTimeSystem(zone, environment.Now, token);
                     options.Culture = CultureInfo.InvariantCulture;
                     options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(25);
                 });
                 try
                 {
+                    candidate.SetValue("__whaleDeckWallTime", new Func<double, double>(wall =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return double.IsFinite(wall) && Math.Abs(wall) <= 8640000000000000d
+                            ? TavernDateZone.ToUtc(wall, zone.Id) : double.NaN;
+                    }));
+                    // Jint's numeric Date constructor uses a two-pass UTC
+                    // estimate, which selects the wrong side of skipped local
+                    // times. Resolve numeric local construction with TZDB's
+                    // compatible disambiguation before fixed Moment executes.
+                    candidate.Execute("""
+                        (() => {
+                            const NativeDate = globalThis.Date, toUtc = __whaleDeckWallTime;
+                            delete globalThis.__whaleDeckWallTime;
+                            function Date(...args) {
+                                if (!new.target) return NativeDate();
+                                return Reflect.construct(NativeDate,
+                                    args.length < 2 ? args : [toUtc(NativeDate.UTC(...args))], new.target);
+                            }
+                            Object.setPrototypeOf(Date, NativeDate);
+                            Date.prototype = NativeDate.prototype;
+                            Object.defineProperty(Date, 'length', { value: 7 });
+                            Object.defineProperty(Date.prototype, 'constructor', { value: Date, writable: true, configurable: true });
+                            globalThis.Date = Date;
+                        })();
+                        """);
                     // Only the fixed embedded library runs here, before any
                     // caller input. Only first AST materialization is serialized.
                     candidate.Execute(library);

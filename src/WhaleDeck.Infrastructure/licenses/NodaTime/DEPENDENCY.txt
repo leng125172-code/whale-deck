@@ -1,0 +1,5 @@
+NodaTime 3.3.6
+Apache-2.0; complete LICENSE.txt and upstream NOTICE.txt retained.
+Pinned source: https://github.com/nodatime/nodatime/tree/3ad5876deb0edfc3c87622a3717801c616ff570a
+NuGet SHA512: vAjAdOvqu5hqgDVgzJxFPhSVy4EM5/tmSHJn/k0lLDIn4637OReqJgvR49fzFzj+5uZfebdJEFbI6LOLazWXog==
+Uses the package embedded TZDB without network lookups. Historical offsets retain seconds; ambiguous and skipped wall times select the preceding interval offset.

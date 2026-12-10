@@ -1,0 +1,15 @@
+C# adaptation of V8 DateParser (ISO and legacy date grammar).
+Copyright 2011 the V8 project authors. All rights reserved.
+BSD-3-Clause; complete upstream license in LICENSE.txt.
+Pinned Node tag: v26.13.0
+Pinned Node source commit: 18b32a3b1552e199a01f1a8d9fd64aa756d3b75b
+V8 reference runtime: 14.6.202.34-node.40, 64-bit Smi, pointer compression disabled.
+Adapted into TavernDateParser.cs and TavernDateParser.Iso.cs with C# bounds/cancellation.
+Time-zone resolution and Gregorian epoch arithmetic are implemented separately.
+Source: https://github.com/nodejs/node/blob/18b32a3b1552e199a01f1a8d9fd64aa756d3b75b/deps/v8/src/date/dateparser.h
+SHA256: 8c4dd28958ac3781d99c038f3fcc9ae70814c34377e314c4867642d5b3466665
+Source: https://github.com/nodejs/node/blob/18b32a3b1552e199a01f1a8d9fd64aa756d3b75b/deps/v8/src/date/dateparser-inl.h
+SHA256: f4d6751423c17f671f383aa4bfa9f8c8158a09fc28f7bc860c71edc2cb01fb73
+Source: https://github.com/nodejs/node/blob/18b32a3b1552e199a01f1a8d9fd64aa756d3b75b/deps/v8/src/date/dateparser.cc
+SHA256: 64ae6bae3ba2438a8a9323a0a1010da285f51bcbab1e02adf753fbbdaffaf461
+License SHA256: 6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509
