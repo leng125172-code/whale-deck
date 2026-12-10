@@ -18,6 +18,17 @@ public sealed record TavernWorldActivationResult(TavernWorldSelectedEntry[] Sele
 // The eventual generation service must reauthorize before dispatch/persistence; this is not an HTTP boundary.
 public static class TavernWorldActivation
 {
+    public static TavernWorldTimedPreparation EvaluateTimedConfigured(TavernContextSource source, TavernPersonaSelection? personaSelection,
+        int maximumContextTokens, TavernTokenizer encoding, ITavernWorldKeywordRuntime runtime, ITavernTextTokenizer tokenizer,
+        CancellationToken token, Func<double>? random = null, string generationMode = "normal", bool dryRun = false)
+    {
+        var timeline = TavernWorldTimedEffects.Create(source, token, dryRun);
+        var result = EvaluateConfigured(source, personaSelection, maximumContextTokens, encoding, runtime, tokenizer,
+            token, timeline.Facts, random, generationMode);
+        var state = timeline.Complete(result.Selected.Select(item => Key(item.Source)));
+        return new(TavernWorldTimedActivation.Fingerprint(source, token), source.TimedWorld?.Version ?? 0, result, state, dryRun);
+    }
+
     // Resolve configuration from the same private snapshot as books and history. Context size and
     // tokenizer remain trusted request/provider inputs, never persisted as a global model budget.
     public static TavernWorldActivationResult EvaluateConfigured(TavernContextSource source, TavernPersonaSelection? personaSelection,

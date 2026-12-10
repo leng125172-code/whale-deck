@@ -18,7 +18,8 @@ public sealed record TavernContextCharacter(Guid Id, long Version, string Name, 
 public sealed record TavernContextMessage(Guid Id, long Position, string Speaker, string Text, string? Name = null);
 public sealed record TavernContextSource(TavernConversation Conversation, TavernContextCharacter Character,
     TavernContextMessage[] Messages, int ExcludedMessages, TavernPromptSettings? Prompts = null, TavernPersonaSettings? Personas = null,
-    TavernWorldBookContextSource? WorldBooks = null, TavernWorldFilterContext? WorldFilters = null);
+    TavernWorldBookContextSource? WorldBooks = null, TavernWorldFilterContext? WorldFilters = null,
+    TavernWorldTimedSnapshot? TimedWorld = null);
 public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
     string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,

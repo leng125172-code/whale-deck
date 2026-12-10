@@ -139,6 +139,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureTavernWorldBookBindings(modelBuilder);
         ConfigureTavernWorldScan(modelBuilder);
         ConfigureTavernWorldFilters(modelBuilder);
+        ConfigureTavernWorldTimed(modelBuilder);
         ConfigureWorkspaceLifecycle(modelBuilder);
         ConfigureWorkspaceArchives(modelBuilder);
         ConfigureWorkspaceRetirements(modelBuilder);

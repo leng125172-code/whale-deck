@@ -183,6 +183,11 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 SELECT owner_subject, scope, {id}, 1, book_ids FROM tavern_worldbook_bindings
                 WHERE owner_subject = {actor.Subject} AND scope = 'chat' AND target_id = {parent.Id}
                 """, token);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO tavern_world_timed_states (owner_subject, conversation_id, version, state_json, updated_at_utc)
+                SELECT owner_subject, {id}, 1, state_json, {now} FROM tavern_world_timed_states
+                WHERE owner_subject = {actor.Subject} AND conversation_id = {parent.Id}
+                """, token);
             await transaction.CommitAsync(token);
             return branch.View();
         }, token);
@@ -212,6 +217,7 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             await CommitChangeAsync(actor, conversation, "delete", now, token);
             await Messages(actor.Subject, id).ExecuteDeleteAsync(token);
             await TavernWorldBookBindingRepository.ClearTargetAsync(db, actor.Subject, "chat", id, token);
+            await db.TavernWorldTimedStates.Where(row => row.OwnerSubject == actor.Subject && row.ConversationId == id).ExecuteDeleteAsync(token);
             await transaction.CommitAsync(token);
         }, token);
 

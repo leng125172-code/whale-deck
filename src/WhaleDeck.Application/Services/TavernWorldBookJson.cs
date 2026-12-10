@@ -54,12 +54,7 @@ public static class TavernWorldBookJson
         for (var index = 0; index < draft.Entries!.Length; index++)
         {
             var entry = draft.Entries[index];
-            var value = Object(entry.Source);
-            value["uid"] = entry.Uid; value["key"] = JsonSerializer.SerializeToNode(entry.Keys); value["keysecondary"] = JsonSerializer.SerializeToNode(entry.SecondaryKeys);
-            value["comment"] = entry.Title ?? ""; value["content"] = entry.Content ?? ""; value["disable"] = !entry.Enabled;
-            value["constant"] = entry.Constant; value["selective"] = entry.Selective; value["selectiveLogic"] = entry.SelectiveLogic;
-            value["order"] = entry.Order; value["position"] = entry.Position; value["depth"] = entry.Depth; value["role"] = entry.Role;
-            value["displayIndex"] = index;
+            var value = ExportEntry(entry, index);
             entries.Add(entry.Uid.ToString(CultureInfo.InvariantCulture), value);
         }
         root["entries"] = entries;
@@ -68,6 +63,17 @@ public static class TavernWorldBookJson
         try { using var validation = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 24 }); }
         catch (JsonException) { throw TavernWorldBooks.Invalid(); }
         return bytes;
+    }
+
+    internal static JsonObject ExportEntry(TavernWorldEntry entry, int displayIndex)
+    {
+        var value = Object(entry.Source);
+        value["uid"] = entry.Uid; value["key"] = JsonSerializer.SerializeToNode(entry.Keys); value["keysecondary"] = JsonSerializer.SerializeToNode(entry.SecondaryKeys);
+        value["comment"] = entry.Title ?? ""; value["content"] = entry.Content ?? ""; value["disable"] = !entry.Enabled;
+        value["constant"] = entry.Constant; value["selective"] = entry.Selective; value["selectiveLogic"] = entry.SelectiveLogic;
+        value["order"] = entry.Order; value["position"] = entry.Position; value["depth"] = entry.Depth; value["role"] = entry.Role;
+        value["displayIndex"] = displayIndex;
+        return value;
     }
 
     internal static void ValidateJson(JsonElement value, int depth)

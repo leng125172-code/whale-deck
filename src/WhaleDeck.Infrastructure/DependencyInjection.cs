@@ -109,14 +109,14 @@ public static class DependencyInjection
         services.AddSingleton<IContainerRecyclePurgeProtector, FilePlanProtector>();
         services.AddScoped<IContainerRecyclePurgeRepository, ContainerRecyclePurgeRepository>();
         services.AddScoped<ContainerRecyclePurgeSourceResolver>();
-        services.AddScoped<IContainerRecyclePurgeSourceCatalog,ContainerRecyclePurgeSourceCatalog>();
+        services.AddScoped<IContainerRecyclePurgeSourceCatalog, ContainerRecyclePurgeSourceCatalog>();
         services.AddScoped<ContainerRecyclePurgeSourcesService>();
         services.AddScoped<ContainerRecyclePurgeWorkflowService>();
         services.AddScoped<ContainerRecyclePurgeDispatcher>();
         services.AddSingleton<IContainerRecycleArchiveProtector, FilePlanProtector>();
         services.AddScoped<IContainerRecycleArchiveRepository, ContainerRecycleArchiveRepository>();
         services.AddScoped<ContainerRecycleArchiveSourceResolver>();
-        services.AddScoped<IContainerRecycleArchiveSourceCatalog,ContainerRecycleArchiveSourceCatalog>();
+        services.AddScoped<IContainerRecycleArchiveSourceCatalog, ContainerRecycleArchiveSourceCatalog>();
         services.AddScoped<ContainerRecycleArchiveSourcesService>();
         services.AddScoped<ContainerRecycleArchiveWorkflowService>();
         services.AddScoped<ContainerRecycleArchiveDispatcher>();
@@ -357,6 +357,8 @@ public static class DependencyInjection
         services.AddScoped<TavernWorldBookBindings>();
         services.AddScoped<ITavernWorldScanSettingsRepository, TavernWorldScanSettingsRepository>();
         services.AddScoped<TavernWorldScanSettingsService>();
+        services.AddScoped<ITavernWorldTimedRepository, TavernWorldTimedRepository>();
+        services.AddScoped<TavernWorldTimedActivation>();
         services.AddSingleton<ITavernWorldKeywordRuntimeFactory, TavernWorldKeywordRuntimeFactory>();
         services.AddScoped<TavernWorldKeywordScan>();
         services.AddScoped<ITavernCharacterWorldBookRepository, TavernCharacterWorldBookRepository>();
