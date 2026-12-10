@@ -149,6 +149,8 @@ public sealed class PermissionSnapshotTests
         Assert.True((await warm.ResolveCurrentAsync(Subject, "User", [], default)).IsAdministrator);
         var factory = new StubClientFactory(HttpStatusCode.OK, LiveUser(true, false));
         var changed = Directory(factory, cache, "test-token");
+        Assert.True((await changed.ResolveCurrentAsync(Subject, "User", ["admin-id"], default)).IsAdministrator);
+        Assert.Null(factory.LastRequestUri);
         Assert.False((await changed.ResolveForPrivilegedActionAsync(Subject, "User", default)).IsAdministrator);
         Assert.NotNull(factory.LastRequestUri);
         Assert.False((await changed.ResolveCurrentAsync(Subject, "User", ["admin-id"], default)).IsAdministrator);

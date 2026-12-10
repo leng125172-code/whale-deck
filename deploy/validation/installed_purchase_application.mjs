@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 
-export async function verifyInstalledPurchaseApplication({ page, read, expect, lab, guest }) {
+export async function verifyInstalledPurchaseApplication({ page, read, expect, lab, guest, productSource, qaSource }) {
+  assert.match(productSource, /^[a-f0-9]{40}$/)
+  assert.match(qaSource, /^[a-f0-9]{40}$/)
   const slug = 'purchase-list-generator'
   const jobs = []
   const resource = 'application:' + slug
@@ -87,7 +90,9 @@ export async function verifyInstalledPurchaseApplication({ page, read, expect, l
   const started = await running()
   assert.equal(started.containerId, initial.containerId)
   assert.equal(started.listPayloadSha256, initial.listPayloadSha256)
+  await row.scrollIntoViewIfNeeded()
   await page.screenshot({ path: lab + '/installed-purchase-applications-1440.png' })
+  await row.screenshot({ path: lab + '/installed-purchase-card-1440.png' })
 
   await page.goto(new URL('/compose-projects', page.url()).href)
   const project = page.locator('article.compose-project').filter({
@@ -112,9 +117,34 @@ export async function verifyInstalledPurchaseApplication({ page, read, expect, l
   assert.equal(redeployed.xlsxContainsSavedTitle, true)
   assert.equal(redeployed.inputFilesUnchanged, true)
   await page.screenshot({ path: lab + '/installed-purchase-compose-1440.png' })
-  return { resource, imageId: initial.imageId, jobs, managedDirectoryDiscovered: true,
+  const result = { resource, imageId: initial.imageId, jobs, managedDirectoryDiscovered: true,
     missingCsrfRejected: true, anonymousReadRejected: true, realRestartPreservedContainer: true,
     realStopRetainedData: true, realStartPreservedList: true, plannedRedeployReplacedContainer: true,
     savedListAndWorkbookPreserved: true, originalPrivateInputsUnchanged: true,
     productionDataRead: false, physicalWorkstationDeployment: false }
+  await writeFile(lab + '/purchase-lifecycle-receipt.json', JSON.stringify({
+    productSource, qaSource, lifecyclePassed: true, wholeAcceptancePassed: false, result,
+  }, null, 2) + '\n', { mode: 0o600 })
+  return result
+}
+
+export async function verifyInstalledPurchaseAdministratorRevalidation({ page, read, expect, lab, guest, rejectWrite }) {
+  const reference = JSON.parse(guest('purchase-inspect'))
+  guest('revoke')
+  // The documented navigation snapshot lasts up to two hours. A real protected
+  // Tavern request rechecks Authentik authoritatively and refreshes that shared
+  // snapshot. No cache deletion, expiry edits, logout or second login is used.
+  const before = await read(page, '/api/v1/applications')
+  assert.ok([200, 403].includes(before.status))
+  assert.equal((await read(page, '/api/v1/tavern/characters')).status, 403)
+  await expect.poll(async () => (await read(page, '/api/v1/applications')).status,
+    { timeout: 90000, intervals: [1500] }).toBe(403)
+  await rejectWrite()
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('article.compose-project')).toHaveCount(0)
+  await page.screenshot({ path: lab + '/installed-purchase-revalidated-1440.png' })
+  assert.deepEqual(JSON.parse(guest('purchase-inspect')), reference)
+  return { cachedAdministratorReadBeforeRecheckStatus: before.status,
+    authoritativeTavernRecheckRejected: true, administratorReadAndWriteAfterRecheckRejected: true,
+    revokedUiDataCleared: true, revalidatedRejectionsPreservedRuntimeAndData: true }
 }

@@ -137,24 +137,26 @@ public sealed class TavernWorldSelectionTests
     }
 
     [Fact]
-    public async Task ConcurrentPassDoesNotDisturbTheRunningPass()
+    public void ConcurrentPassDoesNotDisturbTheRunningPass()
     {
-        using var resume = new ManualResetEventSlim();
-        var entered = new TaskCompletionSource<TavernWorldSelectionAttempt>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var running = Task.Run(() =>
+        var attempt = new TavernWorldSelectionAttempt(new(100, 100), new LengthTokenizer(), CancellationToken.None);
+        Exception? passError = null, readError = null;
+        // A paused product operation still spends its real two-second budget.
+        // Do not hand its release to a potentially starved pool continuation.
+        var competitor = new Thread(() =>
         {
-            var attempt = new TavernWorldSelectionAttempt(new(100, 100), new LengthTokenizer(), CancellationToken.None);
-            return attempt.RunPass([Candidate(0, "one")], "", item => { entered.TrySetResult(attempt); resume.Wait(); return item.Entry.Content!; });
+            passError = Record.Exception(() => attempt.RunPass([], "", _ => ""));
+            readError = Record.Exception(() => attempt.Selected);
+        }) { IsBackground = true };
+        var result = attempt.RunPass([Candidate(0, "one")], "", item =>
+        {
+            competitor.Start();
+            if (!competitor.Join(TimeSpan.FromSeconds(5))) throw new TimeoutException("Concurrent selection test did not finish.");
+            return item.Entry.Content!;
         });
-        try
-        {
-            var attempt = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal("TAVERN_WORLD_SELECTION_BUSY", Assert.Throws<InvalidOperationException>(() =>
-                attempt.RunPass([], "", _ => "")).Message);
-            Assert.Equal("TAVERN_WORLD_SELECTION_BUSY", Assert.Throws<InvalidOperationException>(() => attempt.Selected).Message);
-        }
-        finally { resume.Set(); }
-        Assert.Single((await running).Selected);
+        Assert.Equal("TAVERN_WORLD_SELECTION_BUSY", Assert.IsType<InvalidOperationException>(passError).Message);
+        Assert.Equal("TAVERN_WORLD_SELECTION_BUSY", Assert.IsType<InvalidOperationException>(readError).Message);
+        Assert.Single(result.Selected);
     }
 
     [Fact]
