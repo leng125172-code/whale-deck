@@ -28,3 +28,11 @@ python3 -W error::ResourceWarning deploy/validation/verify_purchase_release_busi
 新增`installed_purchase_fixture.py`与`installed_purchase_application.mjs`，准备在独立无桌面QA来宾中验证已安装应用目录、真实页面发现、Worker/Agent任务、重启/停止/启动及有预检计划的重部署，再核对容器身份和清单/XLSX。夹具只允许虚拟机内root运行，宿主普通用户执行已确认拒绝；只创建全新的专属夹具及固定采购安装目录，不读取或迁移生产采购数据。初始化和业务写入都调用随包实际运行时，保存清单的POST只允许尝试一次。
 
 页面helper已通过Node语法检查，夹具已通过Python编译与宿主拒绝检查。它们尚未取得真实安装态执行回执，以上仍是待执行的验收准备，不算页面或Agent已经通过。计划使用独立合成Authentik管理员及普通用户，并核验管理员当前组撤权；不得复用真实工作站人类凭据或把账号密码写入日志。
+
+随后产品固定c1935e63、QA固定618da753的独立基线升级来宾已实际启动：16vCPU/32GiB、无桌面、受限虚拟网卡。独立核对QEMU3282195及启动标识/cwd、后台驱动独立session与宿主监督进程接管、全部冻结脚本摘要保持；启动前70GiB与运行20GiB门槛保留。宿主普通用户对setup/write/inspect/cleanup四种夹具调用均明确拒绝；页面helper亦通过无未定义变量检查。专属真实Authentik身份、应用目录及页面/任务闭环仍在准备与执行，尚无通过回执。此轮非干净安装或无NIC离线，不替代并行的干净矩阵。
+
+## 已安装管理链实际失败与父目录修复
+
+上述来宾最终退出1并正常关机，准备程序失败于浏览器启动之前，页面与Agent业务未通过。独立副本确认apps归Agent所有但父目录root:root/0700使其无法穿过；只在诊断副本赋予服务组父目录search后，同一原prepare成功，源数据库字节保持。原失败盘校验归档保留，不回填。安装器最小权限修复及93项平台、跨用户原生证据见[托管父目录](MANAGED_APPLICATION_PARENT.md)，新包与真实管理验收仍待。
+
+QA提交618da753自己的[CI 48554530911](https://github.com/leng125172-code/whale-deck/actions/runs/48554530911)已全13作业成功；六份原始浏览器日志独立核对139/152/151/159/166/157，共924通过。它不替代上述实际失败或新产品修复的CI。

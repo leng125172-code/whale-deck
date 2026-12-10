@@ -14,6 +14,7 @@ import runpy
 import shutil
 import sqlite3
 import subprocess
+import time
 import traceback
 import zipfile
 import xml.etree.ElementTree as ET
@@ -27,8 +28,32 @@ STATE = BASE / 'qa-state.json'
 PORT = 18766
 
 
+class FixtureCommandFailure(Exception):
+    def __init__(self, kind, elapsed_ms, exit_code=None, stderr=b'', timeout=False):
+        text = stderr.decode(errors='replace')
+        self.details = {'commandKind': kind, 'elapsedMs': elapsed_ms, 'exitCode': exit_code,
+                        'timeout': timeout, 'permissionDenied': 'Permission denied' in text or 'permission denied' in text,
+                        'imageInspectionTimeout': 'TimeoutExpired' in text and 'could not be inspected' in text,
+                        'sourceInputsMissing': 'source database and both downloadable workbooks must exist' in text,
+                        'imageIdentityMismatch': 'image identity no longer matches' in text,
+                        'stderrClasses': [name for name in ['TimeoutExpired', 'PermissionError', 'OperationalError',
+                            'ModuleNotFoundError', 'FileNotFoundError', 'ValueError'] if name in text]}
+        super().__init__('A fixed QA command failed')
+
+
 def run(*args, timeout=90):
-    result = subprocess.run(args, capture_output=True, check=True, timeout=timeout)
+    kind = ('docker-' + args[1] if args[0] == 'docker' and args[1] in
+            ['image', 'ps', 'network', 'create', 'start', 'rm', 'compose'] else
+            'unprivileged-prepare' if args[0] == 'runuser' else 'checkout-version' if args[0] == 'git' else 'fixed-command')
+    started = time.monotonic()
+    try:
+        result = subprocess.run(args, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise FixtureCommandFailure(kind, round((time.monotonic() - started) * 1000),
+                                    stderr=error.stderr or b'', timeout=True) from None
+    if result.returncode:
+        raise FixtureCommandFailure(kind, round((time.monotonic() - started) * 1000),
+                                    result.returncode, result.stderr) from None
     return result.stdout.decode().strip()
 
 
@@ -242,6 +267,8 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as error:
+        if isinstance(error, FixtureCommandFailure):
+            raise SystemExit('Installed purchase fixture command failed ' + json.dumps(error.details, separators=(',', ':'))) from None
         frame = traceback.extract_tb(error.__traceback__)[-1]
         raise SystemExit('Installed purchase fixture failed (' + type(error).__name__ + ', '
                          + Path(frame.filename).name + ':' + str(frame.lineno) + ').') from None

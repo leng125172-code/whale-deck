@@ -37,6 +37,10 @@
 
 ## 3. 当前证据与暂停恢复点
 
+2026-12-10，c1935e63通用干净在线/实际无VNIC离线首次、重复、独立重启六阶段整轮退出0，四次启动结束、六次采购镜像身份及36次OIDC核对通过。但产品c193/QA618采购管理整轮实际退出1、浏览器尚未开始；独立副本复现父目录root:root/0700阻断Agent，仅副本改为root:whaledeck/0710后原prepare成功。安装器最小search权限修复候选通过93平台、12宿主运行时、34安装器CLI及实际跨用户拒绝/允许验证；新包及加Agent可达性的新六阶段、采购页面仍待。618自身CI全13/原始924通过，原失败保持，实体机/完整目标/master继续。[矩阵终态](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#c1935e63干净六阶段整轮通过)、[权限根因与候选](qa/MANAGED_APPLICATION_PARENT.md)。
+
+2026-12-10，c1935e63干净在线首次/重复/独立重启三阶段及各阶段采购镜像身份均通过，随后无NIC离线首次实际启动并独立核对-net none/无netdev。产品c193/QA618的另一台16核/32GiB采购管理验收来宾亦实际启动，冻结脚本及驱动独立接管核对，页面/Agent尚无通过回执；bbd78886准确CI全13/原始924独立通过。两轮均继续，原30离线失败及全部目标/master保持。[干净安装](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#在线三阶段通过无nic离线实际启动)、[采购管理待验](qa/PURCHASE_RELEASE_BUSINESS.md#已安装管理链验收准备)。
+
 2026-12-10 20:51:55，c1935e63含采购载荷的干净在线首装KVM已实际启动，独立核对16核/32GiB、真实PID/启动标识/cwd和全部冻结脚本。原30a1fe2a失败盘53文件/1链接校验归档完成，旧路径/后备引用及独立失败证明与日志SHA保持，原退出1不改；80GiB原门槛放行。离线尚未启动，整轮与正式采购网页/实体机/master继续。[启动和归档](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#2051新干净矩阵实际启动)。
 
 2026-12-10，c1935e63准确CI全13作业及六原始924独立通过；同版739文件包内采购七文件进一步完成真实准备/Compose、清单写入、实际容器替换后读回、前后XLSX及两份合成工作簿下载、Host/Origin拒绝和SQLite核验，最终0且测试资源独立确认清理。保留初始化tmpfs与SQLite协调文件两次QA失败，原生产采购未读取或切换；新干净矩阵等待旧失败盘校验归档，网页/Agent正式托管、实体机和master继续。[采购发布业务](qa/PURCHASE_RELEASE_BUSINESS.md)。
