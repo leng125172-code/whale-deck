@@ -41,6 +41,8 @@ try
         .ValidateOnStart();
 
     var oidcSettings = builder.Configuration.GetSection(OidcSettings.SectionName).Get<OidcSettings>() ?? new();
+    if (oidcSettings.Enabled)
+        builder.Configuration["AllowedHosts"] = OidcBrowserAddress.IncludeConfiguredHosts(builder.Configuration["AllowedHosts"], oidcSettings);
     if (!oidcSettings.Enabled && !builder.Environment.IsDevelopment())
     {
         throw new InvalidOperationException("OIDC authentication must be enabled outside Development.");
@@ -128,9 +130,9 @@ try
             // Returning 401 in the OIDC redirect event is too late: the
             // handler has already minted nonce/correlation cookies. Anonymous
             // API calls must challenge Cookies, never enter the OIDC handler.
-            options.ForwardDefaultSelector = context => OidcChallengeBehavior.SelectChallengeScheme(context.Request))
-        .AddOpenIdConnect("AuthentikInternal", options => ConfigureOidc(options, oidcSettings.Internal, "AuthentikInternal"))
-        .AddOpenIdConnect("AuthentikExternal", options => ConfigureOidc(options, oidcSettings.External, "AuthentikExternal"));
+            options.ForwardDefaultSelector = context => OidcChallengeBehavior.SelectChallengeScheme(context.Request, oidcSettings.Internal.Authority))
+        .AddOpenIdConnect("AuthentikInternal", options => ConfigureOidc(options, oidcSettings.Internal, "AuthentikInternal", builder.Configuration["AllowedHosts"]))
+        .AddOpenIdConnect("AuthentikExternal", options => ConfigureOidc(options, oidcSettings.External, "AuthentikExternal", builder.Configuration["AllowedHosts"]));
     }
     else
     {
@@ -216,13 +218,13 @@ finally
 }
 
 static bool ValidEndpoint(OidcEndpointSettings settings) =>
-    Uri.TryCreate(settings.Authority, UriKind.Absolute, out _) &&
+    OidcBrowserAddress.IsValidAuthority(settings.Authority) &&
     !string.IsNullOrWhiteSpace(settings.BackchannelHost) &&
     settings.BackchannelPort is > 0 and <= 65535 &&
     !string.IsNullOrWhiteSpace(settings.ClientId) &&
     !string.IsNullOrWhiteSpace(settings.ClientSecret);
 
-static void ConfigureOidc(OpenIdConnectOptions options, OidcEndpointSettings settings, string scheme)
+static void ConfigureOidc(OpenIdConnectOptions options, OidcEndpointSettings settings, string scheme, string? allowedHosts)
 {
     options.Authority = settings.Authority;
     // The browser must see the IP-based Authentik issuer, while containers
@@ -279,19 +281,8 @@ static void ConfigureOidc(OpenIdConnectOptions options, OidcEndpointSettings set
             return Task.CompletedTask;
         }
 
-        var host = context.Request.Host.Host;
-        var approvedHostName = string.Equals(host, "precision-7920-tower.local", StringComparison.OrdinalIgnoreCase);
-        if (!approvedHostName &&
-            (!IPAddress.TryParse(host, out var address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)))
-        {
-            throw new InvalidOperationException("Whale Deck OIDC requires an approved workstation IP address or mDNS host name.");
-        }
-
-        context.ProtocolMessage.IssuerAddress = new UriBuilder(context.ProtocolMessage.IssuerAddress)
-        {
-            Host = host,
-            Port = 8081
-        }.Uri.AbsoluteUri;
+        context.ProtocolMessage.IssuerAddress = OidcBrowserAddress.Resolve(
+            context.Request, context.ProtocolMessage.IssuerAddress, settings.Authority, allowedHosts);
         return Task.CompletedTask;
     };
     options.Events.OnTokenValidated = context =>
@@ -308,16 +299,8 @@ static void ConfigureOidc(OpenIdConnectOptions options, OidcEndpointSettings set
     };
     options.Events.OnRedirectToIdentityProviderForSignOut = context =>
     {
-        // Match the browser's actual workstation NIC, just like login does.
-        var host = context.Request.Host.Host;
-        if (!string.Equals(host, "precision-7920-tower.local", StringComparison.OrdinalIgnoreCase) &&
-            (!IPAddress.TryParse(host, out var address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)))
-            throw new InvalidOperationException("Whale Deck OIDC requires an approved workstation IP address or mDNS host name.");
-        context.ProtocolMessage.IssuerAddress = new UriBuilder(context.ProtocolMessage.IssuerAddress)
-        {
-            Host = host,
-            Port = 8081
-        }.Uri.AbsoluteUri;
+        context.ProtocolMessage.IssuerAddress = OidcBrowserAddress.Resolve(
+            context.Request, context.ProtocolMessage.IssuerAddress, settings.Authority, allowedHosts);
         return Task.CompletedTask;
     };
     options.Events.OnRemoteFailure = context =>

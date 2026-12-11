@@ -47,6 +47,6 @@ public sealed class ManagementRouteTests
         var context = new DefaultHttpContext();
         context.Request.Path = path;
         context.Request.Host = new HostString(host, 8080);
-        Assert.Equal(expected, OidcChallengeBehavior.SelectChallengeScheme(context.Request));
+        Assert.Equal(expected, OidcChallengeBehavior.SelectChallengeScheme(context.Request, "http://192.168.22.19:8081/application/o/whaledeck-internal/"));
     }
 }

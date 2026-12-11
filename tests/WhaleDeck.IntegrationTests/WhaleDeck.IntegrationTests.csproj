@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="../../deploy/validation/validate_instance_oidc_runtime.py"
+                      LogicalName="WhaleDeck.IntegrationTests.Fixtures.InstanceOidcRuntime.py" />
     <EmbeddedResource Include="Fixtures/TavernWorldScan.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernWorldFilters.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernWorldSourceOrder.upstream.json" />

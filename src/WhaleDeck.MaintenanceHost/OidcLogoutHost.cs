@@ -60,11 +60,12 @@ public static class OidcLogoutHost
             if (claims.Length != 1 || claims[0].Value.ValueKind != JsonValueKind.String) return null;
             var issuer = claims[0].Value.GetString();
             if (issuer is null || issuer != approvedIssuer || issuer.Length > 512 || !Uri.TryCreate(issuer, UriKind.Absolute, out var uri) ||
-                uri.Scheme != request.Scheme || uri.Scheme is not ("http" or "https") || uri.Port != 8081 ||
+                uri.Scheme != request.Scheme || uri.Scheme is not ("http" or "https") || uri.Port is < 1 or > 65535 ||
                 uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
                 uri.AbsolutePath != "/application/o/" + provider + "/") return null;
-            if (!string.Equals(uri.Host, "precision-7920-tower.local", StringComparison.OrdinalIgnoreCase) &&
-                (!IPAddress.TryParse(uri.Host.Trim('[', ']'), out var ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))) return null;
+            var host = uri.IdnHost.Trim('[', ']');
+            if (host.Contains('%') || host.EndsWith('.') || Uri.CheckHostName(host) == UriHostNameType.Unknown ||
+                (IPAddress.TryParse(host, out var ip) && (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)))) return null;
             return uri.Authority;
         }
         catch (Exception error) when (error is JsonException or FormatException or ArgumentException) { return null; }

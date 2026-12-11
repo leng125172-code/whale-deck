@@ -40,6 +40,20 @@ public sealed class OidcLogoutHostTests
     }
 
     [Theory]
+    [InlineData("http://panel.example.test:8081/application/o/whaledeck-external/", "panel.example.test:8081")]
+    [InlineData("http://10.32.4.7:9081/application/o/whaledeck-external/", "10.32.4.7:9081")]
+    [InlineData("https://identity.example.test/application/o/whaledeck-external/", "identity.example.test")]
+    [InlineData("http://[2001:db8::42]:8081/application/o/whaledeck-external/", "[2001:db8::42]:8081")]
+    public void ExplicitInstanceIssuerSupportsOtherHostsSchemesAndPorts(string issuer, string expected)
+    {
+        var request = Request(issuer).Request;
+        request.Scheme = new Uri(issuer).Scheme;
+        Assert.Equal(expected, OidcLogoutHost.Resolve(request, issuer));
+        Assert.Equal("127.0.0.1:8081", request.Host.Value);
+        Assert.Null(OidcLogoutHost.Resolve(Request(Canonical).Request, issuer));
+    }
+
+    [Theory]
     [InlineData("https://192.168.100.13:8081/application/o/whaledeck-external/")]
     [InlineData("http://192.168.100.13:9000/application/o/whaledeck-external/")]
     [InlineData("http://user@192.168.100.13:8081/application/o/whaledeck-external/")]
@@ -91,22 +105,25 @@ public sealed class OidcLogoutHostTests
         { context.Request.QueryString = QueryString.Create("id_token_hint", value); Assert.Null(Resolve(context.Request)); }
     }
 
-    [Fact]
-    public async Task ActualProxyChangesOnlyIssuerHostAndNeverUsesItAsNetworkDestination()
+    [Theory]
+    [InlineData(Canonical, "192.168.100.13:8081")]
+    [InlineData("http://identity.example.test:9081/application/o/whaledeck-external/", "identity.example.test:9081")]
+    [InlineData("http://[2001:db8::42]:8081/application/o/whaledeck-external/", "[2001:db8::42]:8081")]
+    public async Task ActualProxyChangesOnlyIssuerHostAndNeverUsesItAsNetworkDestination(string issuer, string expectedHost)
     {
         var upstreamBuilder = Builder(); await using var upstream = upstreamBuilder.Build();
         upstream.MapGet("/{**path}", (HttpContext ctx) => Results.Json(new { host = ctx.Request.Host.Value, forwarded = ctx.Request.Headers["X-Forwarded-Host"].ToString(), path = ctx.Request.Path.Value, query = ctx.Request.QueryString.Value }));
         await upstream.StartAsync();
         var builder = Builder();
         builder.Services.AddReverseProxy().LoadFromMemory([new RouteConfig { RouteId = "fixture", ClusterId = "authentik", Match = new() { Path = "{**path}" }, Transforms = [new Dictionary<string,string> { ["RequestHeaderOriginalHost"] = "true" }] }],
-            [new ClusterConfig { ClusterId = "authentik", Destinations = new Dictionary<string,DestinationConfig> { ["fixed"] = new() { Address = Assert.Single(upstream.Urls) } } }]).AddTransforms(context => OidcLogoutHost.Configure(context, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Maintenance:Oidc:ExternalIssuer"] = Canonical }).Build()));
+            [new ClusterConfig { ClusterId = "authentik", Destinations = new Dictionary<string,DestinationConfig> { ["fixed"] = new() { Address = Assert.Single(upstream.Urls) } } }]).AddTransforms(context => OidcLogoutHost.Configure(context, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Maintenance:Oidc:ExternalIssuer"] = issuer }).Build()));
         await using var proxy = builder.Build(); proxy.MapReverseProxy(); await proxy.StartAsync();
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(Assert.Single(proxy.Urls)) };
-        var hint = Hint("{\"iss\":\"http://192.168.100.13:8081/application/o/whaledeck-external/\"}");
+        var hint = Hint(JsonSerializer.Serialize(new { iss = issuer }));
         var query = QueryString.Create(new Dictionary<string,string?> { ["id_token_hint"] = hint, ["state"] = "opaque-fixture", ["post_logout_redirect_uri"] = "http://127.0.0.1:8080/signout-callback-oidc/external" }).Value!;
         using var result = JsonDocument.Parse(await client.GetStringAsync(End + query));
-        Assert.Equal("192.168.100.13:8081", result.RootElement.GetProperty("host").GetString());
-        Assert.Equal("192.168.100.13:8081", result.RootElement.GetProperty("forwarded").GetString());
+        Assert.Equal(expectedHost, result.RootElement.GetProperty("host").GetString());
+        Assert.Equal(expectedHost, result.RootElement.GetProperty("forwarded").GetString());
         Assert.Equal(End, result.RootElement.GetProperty("path").GetString()); Assert.Equal(query, result.RootElement.GetProperty("query").GetString());
         using var other = JsonDocument.Parse(await client.GetStringAsync("/api/v3/core/users/me/" + query));
         Assert.Equal(client.BaseAddress.Authority, other.RootElement.GetProperty("host").GetString());

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using WhaleDeck.Api.Options;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Services;
@@ -15,11 +17,11 @@ public sealed class AuthController(IIdentityDirectory identityDirectory, IAntifo
 {
     [AllowAnonymous]
     [HttpGet("login")]
-    public IActionResult Login([FromQuery] string returnUrl = "/")
+    public IActionResult Login([FromServices] IOptions<OidcSettings> settings, [FromQuery] string returnUrl = "/")
     {
         var safeReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
         if (User.Identity?.IsAuthenticated == true) return LocalRedirect(safeReturnUrl);
-        var network = Request.Host.Host == "192.168.22.19" ? "internal" : "external";
+        var network = OidcChallengeBehavior.SelectNetwork(Request, settings.Value.Internal.Authority);
         // Callback-scoped cookies are not sent to /api/v1/auth/login. Visit a
         // path beneath the callback first so old interrupted-login cookies can
         // be removed before creating a fresh OIDC challenge.
