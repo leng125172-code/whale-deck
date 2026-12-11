@@ -21,7 +21,7 @@ public sealed partial class NativeTavernCharacterTests
         var identities = new Directory(); var sessions = new Sessions(); using var previews = new TavernCardImportPreviews(TimeProvider.System);
         TavernCharacters Access(PlatformDbContext context) => new(new(UseGroup.ToString("D")), identities, sessions, new TavernCharacterRepository(context), TimeProvider.System, previews);
         var access = Access(db); await access.SaveAsync(owner, role, new(0, new("Regex role", "", "", "", "seed", [], "")), token);
-        var chats = new TavernConversationRepository(db); await chats.CreateAsync(owner, chat, role, "regex transactions", now, token);
+        var chats = new TavernConversationRepository(db); await chats.CreateAsync(owner, chat, role, "regex transactions", now, static _ => Task.CompletedTask, token);
         var repo = new TavernRegexSettingsRepository(db);
         var rule = new TavernRegexScript("r", "rule", "/seed/g", "out", [], [5], PromptOnly: true);
         async Task Authorize(CancellationToken ct) { await access.GetAsync(owner, role, ct); }

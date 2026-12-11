@@ -27,7 +27,7 @@ public sealed partial class NativeTavernCharacterTests
         foreach (var actor in new[] { owner, peer })
         {
             await characters.SaveAsync(actor, role, new(0, new(actor == owner ? "a+b" : "peer", "", "", "", "seed {{char}}", [], "")), token);
-            await conversations.CreateAsync(actor, chat, role, "regex chat", now, token);
+            await conversations.CreateAsync(actor, chat, role, "regex chat", now, static _ => Task.CompletedTask, token);
         }
         using var metadata = JsonDocument.Parse("""{"sticky":2,"outletName":"slot","vendor":{"raw":true}}""");
         var entry = new TavernWorldEntry(0, ["seed"], [], "entry", "seed {{char}}", Position: 7, Source: metadata.RootElement.Clone());

@@ -86,7 +86,7 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(legacyScript.Id, Assert.Single((await new TavernRegexSettingsRepository(reopened).ReadAsync(owner.Subject, legacyId, token)).Scripts).Id);
         Assert.Equal(beforeReads, await db.AuditEvents.CountAsync(row => row.ActorSubject == owner.Subject, token));
         var chatId = Guid.NewGuid(); var chats = new TavernConversationRepository(db);
-        await chats.CreateAsync(owner, chatId, legacyId, "legacy card", now, token);
+        await chats.CreateAsync(owner, chatId, legacyId, "legacy card", now, static _ => Task.CompletedTask, token);
         var beforeContext = await db.AuditEvents.CountAsync(row => row.ActorSubject == owner.Subject, token);
         var snapshot = (await chats.ReadContextAsync(owner.Subject, chatId, 1, token))!;
         Assert.False(snapshot.Regex!.Character.Enabled);

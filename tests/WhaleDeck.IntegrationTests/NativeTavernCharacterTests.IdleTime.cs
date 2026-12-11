@@ -50,7 +50,7 @@ public sealed partial class NativeTavernCharacterTests
             };
             var id = Guid.NewGuid();
             var archive = await Parse("{\"chat_metadata\":{}}\n" + string.Join('\n', rows) + "\n");
-            await repository.ImportJsonlAsync(actor, id, character, archive, created, token);
+            await repository.ImportJsonlAsync(actor, id, character, archive, created, static _ => Task.CompletedTask, token);
             var detail = (await repository.ReadAsync(actor.Subject, id, null, null, token))!;
             var before = await repository.ExportJsonlAsync(actor.Subject, id, 1, token);
             var audit = await db.AuditEvents.CountAsync(token);
@@ -67,13 +67,13 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Null(await repository.ReadContextAsync("different-owner", id, 1, token));
             await Assert.ThrowsAsync<InvalidOperationException>(() => repository.ReadContextAsync(actor.Subject, id, 2, token));
             var imported = Guid.NewGuid();
-            await repository.ImportJsonlAsync(actor, imported, character, await Parse(Encoding.UTF8.GetString(before)), created.AddDays(1), token);
+            await repository.ImportJsonlAsync(actor, imported, character, await Parse(Encoding.UTF8.GetString(before)), created.AddDays(1), static _ => Task.CompletedTask, token);
             var roundTrip = (await repository.ReadContextAsync(actor.Subject, imported, 1, token))!;
             Assert.NotEqual(source.IdleTime.MessageId, roundTrip.IdleTime!.MessageId);
             Assert.Equal(expected, TavernIdleTimeMacro.Resolve(roundTrip.IdleTime, formatter, token));
         }
         var empty = Guid.NewGuid();
-        await repository.ImportJsonlAsync(actor, empty, character, await Parse("{\"chat_metadata\":{}}\n{\"is_user\":true,\"mes\":\"only-user\"}\n"), created, token);
+        await repository.ImportJsonlAsync(actor, empty, character, await Parse("{\"chat_metadata\":{}}\n{\"is_user\":true,\"mes\":\"only-user\"}\n"), created, static _ => Task.CompletedTask, token);
         Assert.Equal(TavernIdleTimeSnapshot.Empty, (await repository.ReadContextAsync(actor.Subject, empty, 1, token))!.IdleTime);
 
         async Task<TavernChatArchive> Parse(string json)
@@ -95,13 +95,13 @@ public sealed partial class NativeTavernCharacterTests
         var repository = new TavernConversationRepository(db);
         var id = Guid.NewGuid(); var first = Guid.NewGuid(); var last = Guid.NewGuid(); var copy = Guid.NewGuid();
         var now = DateTimeOffset.Parse("2025-01-01T00:00:00Z", CultureInfo.InvariantCulture);
-        await repository.CreateAsync(actor, id, character, "local history", now, token);
-        await repository.AppendAsync(actor, id, first, 1, "first", now.AddHours(1), token);
-        await repository.AppendAsync(actor, id, last, 2, "last", now.AddHours(2), token);
+        await repository.CreateAsync(actor, id, character, "local history", now, static _ => Task.CompletedTask, token);
+        await repository.AppendAsync(actor, id, first, 1, "first", now.AddHours(1), static _ => Task.CompletedTask, token);
+        await repository.AppendAsync(actor, id, last, 2, "last", now.AddHours(2), static _ => Task.CompletedTask, token);
         var gate = new IdleTimeReadGate(async () =>
         {
             await using var writer = new PlatformDbContext(options);
-            await new TavernConversationRepository(writer).CopyAsync(actor, id, first, copy, 3, now.AddHours(3), token);
+            await new TavernConversationRepository(writer).CopyAsync(actor, id, first, copy, 3, now.AddHours(3), static _ => Task.CompletedTask, token);
         });
         await using var reader = new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql(Connection()).AddInterceptors(gate).Options);
@@ -115,7 +115,7 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(copy, current.IdleTime!.MessageId);
         Assert.Equal(now.AddHours(3).ToString("O", CultureInfo.InvariantCulture), JsonSerializer.Deserialize<string>(current.IdleTime.SendDateJson!));
         var branch = Guid.NewGuid();
-        await repository.CreateBranchAsync(actor, branch, new(id, last, "branch"), 4, "branch", now.AddDays(1), token);
+        await repository.CreateBranchAsync(actor, branch, new(id, last, "branch"), 4, "branch", now.AddDays(1), static _ => Task.CompletedTask, token);
         var branched = (await repository.ReadContextAsync(actor.Subject, branch, 1, token))!;
         Assert.Equal(current.IdleTime.SendDateJson, branched.IdleTime!.SendDateJson);
         // Simulate large retained legacy metadata directly in this disposable DB.

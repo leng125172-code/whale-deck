@@ -49,7 +49,7 @@ public sealed partial class NativeTavernCharacterTests
             await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await notes.SaveAsync(owner, new(1, new("LATER_DEFAULT"), false), token);
             var changed = await notes.SaveChatAsync(owner, chat.Id, new(chat.Version, new("LATER_NOTE")), token);
-            await new TavernConversationRepository(db).AppendAsync(owner, chat.Id, Guid.NewGuid(), changed.ConversationVersion, "new user", DateTimeOffset.UtcNow, token);
+            await new TavernConversationRepository(db).AppendAsync(owner, chat.Id, Guid.NewGuid(), changed.ConversationVersion, "new user", DateTimeOffset.UtcNow, static _ => Task.CompletedTask, token);
             gate.Continue.TrySetResult();
             var frozen = (await reading)!;
             Assert.Equal(initial.AuthorNote, frozen.AuthorNote); Assert.Equal(initial.Conversation.Version, frozen.Conversation.Version);

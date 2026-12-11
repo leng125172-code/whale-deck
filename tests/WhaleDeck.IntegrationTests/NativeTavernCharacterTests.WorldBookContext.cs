@@ -24,7 +24,7 @@ public sealed partial class NativeTavernCharacterTests
         var character = Guid.NewGuid(); var chat = Guid.NewGuid();
         await new TavernCharacterRepository(db).CreateAsync(actor, character, new("Bounded role", "", "", "", "", [], ""), now, "save", token);
         var conversations = new TavernConversationRepository(db);
-        await conversations.CreateAsync(actor, chat, character, "Bounded chat", now, token);
+        await conversations.CreateAsync(actor, chat, character, "Bounded chat", now, static _ => Task.CompletedTask, token);
         var books = new TavernWorldBookRepository(db);
         var bindings = new TavernWorldBookBindingRepository(db);
         static Task Authorize(CancellationToken _) => Task.CompletedTask;

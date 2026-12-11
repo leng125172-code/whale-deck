@@ -75,10 +75,9 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
         }, token);
 
     public Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, Guid character, string title,
-        DateTimeOffset now, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
             var existing = await db.TavernConversations.AsNoTracking()
                 .SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject && row.Id == id, token);
             if (existing is not null)
@@ -88,7 +87,6 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
             var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
             var noteDefaults = await TavernAuthorNoteRepository.DefaultsAsync(db, actor.Subject, token);
             var openings = await db.Database.SqlQuery<CharacterOpening>($"""
@@ -121,15 +119,13 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             }
             Audit(actor, id, "create", now);
             await SaveAsync(token);
-            await transaction.CommitAsync(token);
             return conversation.View();
-        }, token);
+        }, authorize, token);
 
     public Task<TavernConversation> CreateBranchAsync(TerminalActor actor, Guid id, TavernConversationOrigin origin,
-        long expectedVersion, string title, DateTimeOffset now, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        long expectedVersion, string title, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
             var existing = await db.TavernConversations.AsNoTracking()
                 .SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject && row.Id == id, token);
             if (existing is not null)
@@ -139,7 +135,6 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
             await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             await ReadPersonaForWriteAsync(actor.Subject, token);
             // Keep the verified transcript stable against versioned writes until the new archive commits.
@@ -192,25 +187,23 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
                 SELECT owner_subject, {id}, 1, state_json, {now} FROM tavern_world_timed_states
                 WHERE owner_subject = {actor.Subject} AND conversation_id = {parent.Id}
                 """, token);
-            await transaction.CommitAsync(token);
             return branch.View();
-        }, token);
+        }, authorize, token);
 
-    public async Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, long version, string title,
-        DateTimeOffset now, CancellationToken token)
-    {
-        var conversation = await FindAsync(actor.Subject, id, token);
-        CheckVersion(conversation, version);
-        if (conversation.Title == title) return conversation.View();
-        conversation.Title = title;
-        return await CommitChangeAsync(actor, conversation, "rename", now, token);
-    }
-
-    public Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
+    public Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, long version, string title,
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var conversation = await FindAsync(actor.Subject, id, token);
+            CheckVersion(conversation, version);
+            if (conversation.Title == title) return conversation.View();
+            conversation.Title = title;
+            return await CommitChangeAsync(actor, conversation, "rename", now, token);
+        }, authorize, token);
+
+    public Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
+        {
             var conversation = await FindAsync(actor.Subject, id, token);
             CheckVersion(conversation, version);
             conversation.Deleted = true;
@@ -222,15 +215,13 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             await Messages(actor.Subject, id).ExecuteDeleteAsync(token);
             await TavernWorldBookBindingRepository.ClearTargetAsync(db, actor.Subject, "chat", id, token);
             await db.TavernWorldTimedStates.Where(row => row.OwnerSubject == actor.Subject && row.ConversationId == id).ExecuteDeleteAsync(token);
-            await transaction.CommitAsync(token);
-        }, token);
+            return true;
+        }, authorize, token);
 
     public Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
-        DateTimeOffset now, CancellationToken token, TavernPersonaSelection? persona = null) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token, TavernPersonaSelection? persona = null) =>
+        WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
             var conversation = await FindAsync(actor.Subject, id, token);
             var existing = await Messages(actor.Subject, id).SingleOrDefaultAsync(row => row.Id == message, token);
             if (existing is not null)
@@ -250,16 +241,13 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             db.TavernMessages.Add(row);
             conversation.LastActivityAtUtc = now;
             var result = await CommitChangeAsync(actor, conversation, "append", now, token);
-            await transaction.CommitAsync(token);
             return result;
-        }, token);
+        }, authorize, token);
 
     public Task<TavernConversation> SyncPersonaAsync(TerminalActor actor, Guid id, long version, TavernPersonaSelection persona,
-        DateTimeOffset now, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
             var conversation = await FindAsync(actor.Subject, id, token);
             CheckVersion(conversation, version);
             var settings = await ReadPersonaForWriteAsync(actor.Subject, token);
@@ -269,9 +257,8 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             await Messages(actor.Subject, id).Where(row => !row.Deleted && row.Speaker == "user")
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.IdentityJson, identity)
                     .SetProperty(row => row.UpdatedAtUtc, now), token);
-            await transaction.CommitAsync(token);
             return result;
-        }, token);
+        }, authorize, token);
 
     private static void AutoLockPersona(TavernConversationRecord chat, TavernPersonaSettings settings)
     {
@@ -289,42 +276,42 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
         return rows.SingleOrDefault()?.View() ?? TavernPersonas.Empty;
     }
 
-    public async Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
-        bool excluded, DateTimeOffset now, CancellationToken token)
-    {
-        var conversation = await FindAsync(actor.Subject, id, token);
-        CheckVersion(conversation, version);
-        var row = await FindMessageAsync(actor.Subject, id, message, token);
-        if (row.Text == text && row.Excluded == excluded) return conversation.View();
-        if (row.Text != text) row.SourceJson = TavernChatSwipes.Edit(row.SourceJson, row.Speaker, row.Text, text);
-        row.Text = text;
-        row.Excluded = excluded;
-        row.UpdatedAtUtc = now;
-        return await CommitChangeAsync(actor, conversation, "edit-message", now, token);
-    }
+    public Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
+        bool excluded, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
+        {
+            var conversation = await FindAsync(actor.Subject, id, token);
+            CheckVersion(conversation, version);
+            var row = await FindMessageAsync(actor.Subject, id, message, token);
+            if (row.Text == text && row.Excluded == excluded) return conversation.View();
+            if (row.Text != text) row.SourceJson = TavernChatSwipes.Edit(row.SourceJson, row.Speaker, row.Text, text);
+            row.Text = text;
+            row.Excluded = excluded;
+            row.UpdatedAtUtc = now;
+            return await CommitChangeAsync(actor, conversation, "edit-message", now, token);
+        }, authorize, token);
 
-    public async Task<TavernConversation> SelectSwipeAsync(TerminalActor actor, Guid id, Guid message, long version,
-        int index, DateTimeOffset now, CancellationToken token)
-    {
-        var conversation = await FindAsync(actor.Subject, id, token);
-        CheckVersion(conversation, version);
-        var row = await FindMessageAsync(actor.Subject, id, message, token);
-        if (TavernChatSwipes.Describe(row.SourceJson, row.Speaker, row.Text)?.Selected == index)
-            return conversation.View();
-        var selection = TavernChatSwipes.Select(row.SourceJson, row.Speaker, row.Text, index);
-        if (selection.Source == row.SourceJson && selection.Text == row.Text) return conversation.View();
-        row.SourceJson = selection.Source;
-        row.Text = selection.Text;
-        row.UpdatedAtUtc = now;
-        return await CommitChangeAsync(actor, conversation, "select-swipe", now, token);
-    }
+    public Task<TavernConversation> SelectSwipeAsync(TerminalActor actor, Guid id, Guid message, long version,
+        int index, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
+        {
+            var conversation = await FindAsync(actor.Subject, id, token);
+            CheckVersion(conversation, version);
+            var row = await FindMessageAsync(actor.Subject, id, message, token);
+            if (TavernChatSwipes.Describe(row.SourceJson, row.Speaker, row.Text)?.Selected == index)
+                return conversation.View();
+            var selection = TavernChatSwipes.Select(row.SourceJson, row.Speaker, row.Text, index);
+            if (selection.Source == row.SourceJson && selection.Text == row.Text) return conversation.View();
+            row.SourceJson = selection.Source;
+            row.Text = selection.Text;
+            row.UpdatedAtUtc = now;
+            return await CommitChangeAsync(actor, conversation, "select-swipe", now, token);
+        }, authorize, token);
 
     public Task<TavernConversation> CopyAsync(TerminalActor actor, Guid id, Guid source, Guid destination, long version,
-        DateTimeOffset now, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
             var conversation = await FindAsync(actor.Subject, id, token);
             var rows = Messages(actor.Subject, id);
             var existing = await rows.SingleOrDefaultAsync(row => row.Id == destination, token);
@@ -343,44 +330,49 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
             var result = await CommitChangeAsync(actor, conversation, "copy-message", now, token);
             await rows.Where(row => !row.Deleted && row.Id != destination && row.Position >= position)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.Position, row => row.Position + 1), token);
-            await transaction.CommitAsync(token);
             return result;
-        }, token);
+        }, authorize, token);
 
-    public async Task<TavernConversation> MoveAsync(TerminalActor actor, Guid id, Guid message, long version, bool earlier,
-        DateTimeOffset now, CancellationToken token)
-    {
-        var conversation = await FindAsync(actor.Subject, id, token);
-        CheckVersion(conversation, version);
-        var row = await FindMessageAsync(actor.Subject, id, message, token);
-        var others = Messages(actor.Subject, id).Where(item => !item.Deleted);
-        var adjacent = earlier
-            ? others.Where(item => item.Position < row.Position).OrderByDescending(item => item.Position)
-            : others.Where(item => item.Position > row.Position).OrderBy(item => item.Position);
-        var neighbor = await adjacent.FirstOrDefaultAsync(token);
-        if (neighbor is null) return conversation.View();
-        (row.Position, neighbor.Position) = (neighbor.Position, row.Position);
-        return await CommitChangeAsync(actor, conversation, "move-message", now, token);
-    }
-
-    public async Task<TavernConversation> RemoveAsync(TerminalActor actor, Guid id, long version, Guid[] ids,
-        DateTimeOffset now, CancellationToken token)
-    {
-        var conversation = await FindAsync(actor.Subject, id, token);
-        var rows = await Messages(actor.Subject, id).Where(row => ids.Contains(row.Id)).ToArrayAsync(token);
-        if (rows.Length != ids.Length) throw new KeyNotFoundException("TAVERN_CHAT_MESSAGE_NOT_FOUND");
-        if (rows.All(row => row.Deleted)) return conversation.View();
-        CheckVersion(conversation, version);
-        foreach (var row in rows.Where(row => !row.Deleted))
+    public Task<TavernConversation> MoveAsync(TerminalActor actor, Guid id, Guid message, long version, bool earlier,
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        WriteAsync(async () =>
         {
-            row.Text = "";
-            row.SourceJson = null;
-            row.IdentityJson = null;
-            row.Excluded = true;
-            row.Deleted = true;
-            row.UpdatedAtUtc = now;
-        }
-        return await CommitChangeAsync(actor, conversation, "remove-messages", now, token);
+            var conversation = await FindAsync(actor.Subject, id, token);
+            CheckVersion(conversation, version);
+            var row = await FindMessageAsync(actor.Subject, id, message, token);
+            var others = Messages(actor.Subject, id).Where(item => !item.Deleted);
+            var adjacent = earlier
+                ? others.Where(item => item.Position < row.Position).OrderByDescending(item => item.Position)
+                : others.Where(item => item.Position > row.Position).OrderBy(item => item.Position);
+            var neighbor = await adjacent.FirstOrDefaultAsync(token);
+            if (neighbor is null) return conversation.View();
+            (row.Position, neighbor.Position) = (neighbor.Position, row.Position);
+            return await CommitChangeAsync(actor, conversation, "move-message", now, token);
+        }, authorize, token);
+
+    public Task<TavernConversation> RemoveAsync(TerminalActor actor, Guid id, long version, Guid[] ids,
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        if (ids is not { Length: > 0 and <= 100 }) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        var frozen = ids.ToArray();
+        return WriteAsync(async () =>
+        {
+            var conversation = await FindAsync(actor.Subject, id, token);
+            var rows = await Messages(actor.Subject, id).Where(row => frozen.Contains(row.Id)).ToArrayAsync(token);
+            if (rows.Length != frozen.Length) throw new KeyNotFoundException("TAVERN_CHAT_MESSAGE_NOT_FOUND");
+            if (rows.All(row => row.Deleted)) return conversation.View();
+            CheckVersion(conversation, version);
+            foreach (var row in rows.Where(row => !row.Deleted))
+            {
+                row.Text = "";
+                row.SourceJson = null;
+                row.IdentityJson = null;
+                row.Excluded = true;
+                row.Deleted = true;
+                row.UpdatedAtUtc = now;
+            }
+            return await CommitChangeAsync(actor, conversation, "remove-messages", now, token);
+        }, authorize, token);
     }
 
     // Extract only a bounded legacy name in PostgreSQL; never load swipe/archive payloads just to label history.
@@ -427,8 +419,22 @@ public sealed partial class TavernConversationRepository(PlatformDbContext db) :
 
     private static void CheckVersion(TavernConversationRecord conversation, long version)
     {
+        if (version is < 1 or long.MaxValue) throw new ArgumentException("TAVERN_CHAT_INVALID");
         if (conversation.Version != version) throw new InvalidOperationException("TAVERN_CHAT_VERSION_CHANGED");
     }
+
+    private Task<T> WriteAsync<T>(Func<Task<T>> operation, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<T>(async _ =>
+        {
+            db.ChangeTracker.Clear();
+            token.ThrowIfCancellationRequested();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var result = await operation();
+            await authorize(token);
+            token.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(token);
+            return result;
+        }, token);
 
     private async Task<TavernConversation> CommitChangeAsync(TerminalActor actor, TavernConversationRecord conversation,
         string action, DateTimeOffset now, CancellationToken token)

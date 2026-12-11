@@ -46,7 +46,7 @@ public sealed partial class NativeTavernCharacterTests
         var bookId = Guid.NewGuid(); var repository = new TavernWorldBookRepository(db);
         var saved = await repository.SaveAsync(actor, bookId, new(0, draft with { Entries = entries[..128] }), "save", now, Authorize, token);
         var conversations = new TavernConversationRepository(db);
-        await conversations.CreateAsync(actor, chat, role, "refs", now, token);
+        await conversations.CreateAsync(actor, chat, role, "refs", now, static _ => Task.CompletedTask, token);
         await new TavernWorldBookBindingRepository(db).SaveAsync(actor, "chat", chat, new(0, 1, [bookId]), now, Authorize, token);
         var source = (await conversations.ReadContextAsync(actor.Subject, chat, 1, token))!;
         Assert.Equal(128, Assert.Single(source.WorldBooks!.Books).Draft.Entries!.Length); Assert.Empty(source.WorldFilters!.KnownCharacterIds);

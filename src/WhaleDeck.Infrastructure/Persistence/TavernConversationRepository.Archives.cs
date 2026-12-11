@@ -41,19 +41,20 @@ public sealed partial class TavernConversationRepository
         }, token);
 
     public Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character, TavernChatArchive archive,
-        DateTimeOffset now, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<TavernConversation>(async _ =>
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        if (archive.Messages is not { Length: <= TavernChatJsonl.MaximumMessages }) throw new ArgumentException("TAVERN_CHAT_ARCHIVE_INVALID");
+        var frozen = archive with { Messages = archive.Messages.ToArray() };
+        return WriteAsync(async () =>
         {
-            db.ChangeTracker.Clear();
             var existing = await db.TavernConversations.AsNoTracking()
                 .SingleOrDefaultAsync(row => row.OwnerSubject == actor.Subject && row.Id == id, token);
             if (existing is not null)
             {
-                if (!existing.Deleted && existing.ImportDigest == archive.Digest && existing.CharacterId == character)
+                if (!existing.Deleted && existing.ImportDigest == frozen.Digest && existing.CharacterId == character)
                     return existing.View();
                 throw new InvalidOperationException("TAVERN_CHAT_ID_USED");
             }
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
             await TavernWorldBookRepository.LockBudgetAsync(db, actor.Subject, token);
             var personas = await ReadPersonaForWriteAsync(actor.Subject, token);
             var noteDefaults = await TavernAuthorNoteRepository.DefaultsAsync(db, actor.Subject, token);
@@ -70,24 +71,24 @@ public sealed partial class TavernConversationRepository
                 MacroOriginId = id,
                 CharacterId = character,
                 CharacterName = selected.Name,
-                Title = archive.Title,
-                CreatedAtUtc = archive.CreatedAtUtc,
+                Title = frozen.Title,
+                CreatedAtUtc = frozen.CreatedAtUtc,
                 UpdatedAtUtc = now,
                 LastActivityAtUtc = now,
-                HeaderJson = TavernAuthorNoteMetadata.FreezeDefaults(archive.HeaderJson, noteDefaults.Draft, token),
-                ImportDigest = archive.Digest
+                HeaderJson = TavernAuthorNoteMetadata.FreezeDefaults(frozen.HeaderJson, noteDefaults.Draft, token),
+                ImportDigest = frozen.Digest
             };
-            var linked = TavernChatJsonl.StoredPersonaId(archive.HeaderJson);
+            var linked = TavernChatJsonl.StoredPersonaId(frozen.HeaderJson);
             if (linked.HasValue && personas.Draft.Personas!.Any(item => item.Id == linked)) chat.PersonaId = linked;
             AutoLockPersona(chat, personas);
             db.TavernConversations.Add(chat);
-            var sourceBooks = TavernChatJsonl.StoredWorldBookIds(archive.HeaderJson);
+            var sourceBooks = TavernChatJsonl.StoredWorldBookIds(frozen.HeaderJson);
             var ownedBooks = await db.TavernWorldBooks.AsNoTracking()
                 .Where(row => row.OwnerSubject == actor.Subject && !row.Deleted && sourceBooks.Contains(row.Id)).Select(row => row.Id).ToArrayAsync(token);
             if (ownedBooks.Length > 0)
                 db.TavernWorldBookBindings.Add(new() { OwnerSubject = actor.Subject, Scope = "chat", TargetId = id, Version = 1, BookIds = JsonSerializer.Serialize(ownedBooks) });
             long position = 0;
-            foreach (var source in archive.Messages)
+            foreach (var source in frozen.Messages)
             {
                 var message = NewMessage(chat, Guid.NewGuid(), ++position, source.Speaker, source.Text, source.CreatedAtUtc, source.Excluded);
                 message.SourceJson = source.SourceJson;
@@ -95,7 +96,7 @@ public sealed partial class TavernConversationRepository
             }
             Audit(actor, id, "import-jsonl", now);
             await SaveAsync(token);
-            await transaction.CommitAsync(token);
             return chat.View();
-        }, token);
+        }, authorize, token);
+    }
 }

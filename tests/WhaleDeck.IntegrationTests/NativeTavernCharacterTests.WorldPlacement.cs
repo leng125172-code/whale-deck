@@ -29,8 +29,8 @@ public sealed partial class NativeTavernCharacterTests
         async Task AuthorizePeer(CancellationToken ct) { await characters.GetAsync(peer, role, ct); }
         await characters.SaveAsync(owner, role, new(0, new("旅人", "", "", "", "saved {{outlet::slot}}", [], "<START>\nbase {{char}}")), token);
         await characters.SaveAsync(peer, role, new(0, new("Peer role", "", "", "", "peer greeting", [], "")), token);
-        await conversations.CreateAsync(owner, chat, role, "private placement", now, token);
-        await conversations.CreateAsync(peer, chat, role, "peer placement", now, token);
+        await conversations.CreateAsync(owner, chat, role, "private placement", now, static _ => Task.CompletedTask, token);
+        await conversations.CreateAsync(peer, chat, role, "peer placement", now, static _ => Task.CompletedTask, token);
         using var outlet = JsonDocument.Parse("""{"outletName":"slot"}""");
         string[] labels = ["before", "after", "note-before", "note-after", "depth", "front", "tail", "value"];
         var draft = new TavernWorldBookDraft("Owner destinations", "", labels.Select((label, position) =>

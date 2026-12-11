@@ -32,8 +32,8 @@ public sealed partial class NativeTavernCharacterTests
         async Task AuthorizePeer(CancellationToken ct) { await characters.GetAsync(peer, role, ct); }
         await characters.SaveAsync(owner, role, new(0, new("Timed role", "", "", "", "seed", [], "")), token);
         await characters.SaveAsync(peer, role, new(0, new("Peer role", "", "", "", "peer seed", [], "")), token);
-        var current = await conversations.CreateAsync(owner, chat, role, "Timed chat", now, token);
-        await conversations.CreateAsync(peer, chat, role, "Peer chat", now, token);
+        var current = await conversations.CreateAsync(owner, chat, role, "Timed chat", now, static _ => Task.CompletedTask, token);
+        await conversations.CreateAsync(peer, chat, role, "Peer chat", now, static _ => Task.CompletedTask, token);
         using var metadata = JsonDocument.Parse("""{"sticky":2,"cooldown":3,"delay":2,"vendor":{"preserved":true}}""");
         var entry = new TavernWorldEntry(42, ["seed"], [], "timed", "TIMED_BODY", Source: metadata.RootElement.Clone());
         var draft = new TavernWorldBookDraft("Timed book", "", [entry]);
@@ -47,14 +47,14 @@ public sealed partial class NativeTavernCharacterTests
         async Task<TavernContextSource> Source() => (await conversations.ReadContextAsync(owner.Subject, chat, current.Version, token))!;
         var first = await Prepare(); Assert.Empty(first.Activation.Selected); Assert.Equal(1L, first.Version);
         Assert.NotNull(first.MacroTime); Assert.Equal("UTC", first.MacroTime.TimeZoneId);
-        var added = Guid.NewGuid(); current = await conversations.AppendAsync(owner, chat, added, current.Version, "seed", now, token);
+        var added = Guid.NewGuid(); current = await conversations.AppendAsync(owner, chat, added, current.Version, "seed", now, static _ => Task.CompletedTask, token);
         var activated = await Prepare(); Assert.Equal("TIMED_BODY", Assert.Single(activated.Activation.Selected).Content);
         var persisted = await Source(); Assert.Equal(2L, persisted.TimedWorld!.Version);
         Assert.Equal(2, Assert.Single(persisted.TimedWorld.State.Sticky).Start);
         Assert.Equal(4, Assert.Single(persisted.TimedWorld.State.Sticky).End);
-        current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, "unrelated", now, token);
+        current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, "unrelated", now, static _ => Task.CompletedTask, token);
         Assert.Single((await Prepare()).Activation.Selected); // Sticky bypasses absent current keywords.
-        current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, "unrelated", now, token);
+        current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, "unrelated", now, static _ => Task.CompletedTask, token);
         Assert.Empty((await Prepare()).Activation.Selected);
         var ended = await Source(); Assert.Empty(ended.TimedWorld!.State.Sticky);
         var cooldown = Assert.Single(ended.TimedWorld.State.Cooldown);
@@ -62,14 +62,14 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Empty((await Prepare()).Activation.Selected);
         Assert.Equal(cooldown, Assert.Single((await Source()).TimedWorld!.State.Cooldown));
         var branchId = Guid.NewGuid();
-        await conversations.CreateBranchAsync(owner, branchId, new(chat, added, "branch"), current.Version, "Timed branch", now, token);
+        await conversations.CreateBranchAsync(owner, branchId, new(chat, added, "branch"), current.Version, "Timed branch", now, static _ => Task.CompletedTask, token);
         var branch = (await conversations.ReadContextAsync(owner.Subject, branchId, 1, token))!;
         Assert.Equal(1L, branch.TimedWorld!.Version); Assert.Equal(2, branch.Messages.Length);
         Assert.Equal(cooldown, Assert.Single(branch.TimedWorld.State.Cooldown));
         var branchTimeline = TavernWorldTimedEffects.Create(branch, token);
         Assert.True(branchTimeline.Facts[new(book, 42)].Cooldown); // Protected restart follows the pinned rewind rule.
         for (var index = 0; index < 3; index++)
-            current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, index == 2 ? "seed" : "unrelated", now, token);
+            current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, index == 2 ? "seed" : "unrelated", now, static _ => Task.CompletedTask, token);
         Assert.Single((await Prepare()).Activation.Selected);
         Assert.Equal(7, Assert.Single((await Source()).TimedWorld!.State.Sticky).Start);
 
@@ -109,7 +109,7 @@ public sealed partial class NativeTavernCharacterTests
         Assert.Equal(stateBefore.Version + 1, (await Source()).TimedWorld!.Version);
         Assert.Equal(auditsBefore + 1, await db.AuditEvents.CountAsync(row => row.ActorSubject == owner.Subject && row.Action == "tavern.worldbook.timed-activation", token));
         var previousConversationVersion = current.Version; var oldTranscript = Plan(await Source());
-        current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, "changed transcript", now, token);
+        current = await conversations.AppendAsync(owner, chat, Guid.NewGuid(), current.Version, "changed transcript", now, static _ => Task.CompletedTask, token);
         Assert.Equal("TAVERN_CHAT_VERSION_CHANGED", (await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CommitAsync(owner,
             chat, previousConversationVersion, oldTranscript, null, now, Authorize, token))).Message);
         var beforeCancellation = (await Source()).TimedWorld!; var cancellationPlan = Plan(await Source());
@@ -149,14 +149,14 @@ public sealed partial class NativeTavernCharacterTests
             "{\"name\":\"imported\",\"is_user\":true,\"is_system\":false,\"mes\":\"seed\",\"send_date\":\"2026-12-10T00:00:00Z\"}\n";
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(jsonl));
         var archive = await TavernChatJsonl.ReadAsync(stream, now, token);
-        await conversations.ImportJsonlAsync(owner, importId, role, archive, now, token);
+        await conversations.ImportJsonlAsync(owner, importId, role, archive, now, static _ => Task.CompletedTask, token);
         var imported = (await conversations.ReadContextAsync(owner.Subject, importId, 1, token))!;
         Assert.Equal(0L, imported.TimedWorld!.Version); Assert.Empty(imported.TimedWorld.State.Sticky);
         Assert.Empty(Plan(imported).Activation.Selected); // Delay is derived from the real one-message transcript.
         var exported = await conversations.ExportJsonlAsync(owner.Subject, importId, 1, token);
         Assert.Contains("forged", Encoding.UTF8.GetString(exported));
         Assert.Equal("seed", Assert.Single(imported.Messages).Text);
-        await conversations.DeleteAsync(owner, chat, current.Version, now, token);
+        await conversations.DeleteAsync(owner, chat, current.Version, now, static _ => Task.CompletedTask, token);
         Assert.Equal(0, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM tavern_world_timed_states WHERE owner_subject={owner.Subject} AND conversation_id={chat}").SingleAsync(token));
         Assert.Equal(1L, (await conversations.ReadContextAsync(owner.Subject, branchId, 1, token))!.TimedWorld!.Version);
 

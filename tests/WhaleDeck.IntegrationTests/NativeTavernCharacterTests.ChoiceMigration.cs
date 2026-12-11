@@ -21,12 +21,12 @@ public sealed partial class NativeTavernCharacterTests
         var role = Guid.NewGuid(); var root = Guid.NewGuid(); var branch = Guid.NewGuid(); var nested = Guid.NewGuid();
         await characters.SaveAsync(owner, role, new(0, new("choice migration", "", "", "", "seed", [], "")), token);
         var repository = new TavernConversationRepository(db);
-        await repository.CreateAsync(owner, root, role, "root", now, token);
+        await repository.CreateAsync(owner, root, role, "root", now, static _ => Task.CompletedTask, token);
         var message = Assert.Single((await repository.ReadAsync(owner.Subject, root, null, null, token))!.Messages);
-        await repository.CreateBranchAsync(owner, branch, new(root, message.Id, "branch"), 1, "branch", now, token);
+        await repository.CreateBranchAsync(owner, branch, new(root, message.Id, "branch"), 1, "branch", now, static _ => Task.CompletedTask, token);
         var branchMessage = Assert.Single((await repository.ReadAsync(owner.Subject, branch, null, null, token))!.Messages);
-        await repository.CreateBranchAsync(owner, nested, new(branch, branchMessage.Id, "checkpoint"), 1, "nested", now, token);
-        await repository.DeleteAsync(owner, root, 1, now, token);
+        await repository.CreateBranchAsync(owner, nested, new(branch, branchMessage.Id, "checkpoint"), 1, "nested", now, static _ => Task.CompletedTask, token);
+        await repository.DeleteAsync(owner, root, 1, now, static _ => Task.CompletedTask, token);
         var before = (await repository.ReadContextAsync(owner.Subject, nested, 1, token))!;
         Assert.Equal(TavernChoiceMacros.ResolveSeed(root, null), before.ChoiceSeed);
         var migrations = db.Database.GetMigrations().ToArray(); var index = Array.FindIndex(migrations, value => value.EndsWith("TavernChoiceMacroOrigins", StringComparison.Ordinal));

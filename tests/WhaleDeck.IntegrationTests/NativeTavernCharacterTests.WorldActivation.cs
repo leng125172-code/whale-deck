@@ -29,8 +29,8 @@ public sealed partial class NativeTavernCharacterTests
         async Task AuthorizePeer(CancellationToken ct) { await characters.GetAsync(peer, role, ct); }
         await characters.SaveAsync(owner, role, new(0, new("数据库旅人", "", "", "", "seed", [], "")), token);
         await characters.SaveAsync(peer, role, new(0, new("Peer role", "", "", "", "peer seed", [], "")), token);
-        await conversations.CreateAsync(owner, chat, role, "private activation", now, token);
-        await conversations.CreateAsync(peer, chat, role, "peer activation", now, token);
+        await conversations.CreateAsync(owner, chat, role, "private activation", now, static _ => Task.CompletedTask, token);
+        await conversations.CreateAsync(peer, chat, role, "peer activation", now, static _ => Task.CompletedTask, token);
         using var priority = JsonDocument.Parse("""{"group":"g","groupOverride":true}""");
         using var ordinary = JsonDocument.Parse("""{"group":"g"}""");
         using var delay = JsonDocument.Parse("""{"delayUntilRecursion":2}""");

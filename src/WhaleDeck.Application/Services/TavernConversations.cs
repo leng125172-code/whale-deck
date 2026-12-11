@@ -30,31 +30,31 @@ public interface ITavernConversationRepository
     Task<TavernContextSource?> ReadContextAsync(string owner, Guid id, long version, CancellationToken token, TavernPersonaSelection? selection = null);
     Task<byte[]> ExportJsonlAsync(string owner, Guid id, long version, CancellationToken token);
     Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character, TavernChatArchive archive,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<byte[]> ExportTextAsync(string owner, Guid id, long version, CancellationToken token);
     Task<TavernConversationPage> ListAsync(string owner, Guid? character, int offset, int take, CancellationToken token);
     Task<TavernConversationDetail?> ReadAsync(string owner, Guid id, long? before, long? version, CancellationToken token);
     Task<TavernConversation> CreateAsync(TerminalActor actor, Guid id, Guid character, string title,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> CreateBranchAsync(TerminalActor actor, Guid id, TavernConversationOrigin origin,
-        long expectedVersion, string title, DateTimeOffset now, CancellationToken token);
+        long expectedVersion, string title, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, long version, string title,
-        DateTimeOffset now, CancellationToken token);
-    Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task DeleteAsync(TerminalActor actor, Guid id, long version, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, Guid message, long version, string text,
-        DateTimeOffset now, CancellationToken token, TavernPersonaSelection? persona = null);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token, TavernPersonaSelection? persona = null);
     Task<TavernConversation> SyncPersonaAsync(TerminalActor actor, Guid id, long version, TavernPersonaSelection persona,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, long version, string text, bool excluded,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> SelectSwipeAsync(TerminalActor actor, Guid id, Guid message, long version, int index,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> CopyAsync(TerminalActor actor, Guid id, Guid source, Guid destination, long version,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> MoveAsync(TerminalActor actor, Guid id, Guid message, long version, bool earlier,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<TavernConversation> RemoveAsync(TerminalActor actor, Guid id, long version, Guid[] ids,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
 }
 
 public sealed class TavernConversations(TavernCharacters access, ITavernConversationRepository repository, TimeProvider clock)
@@ -67,7 +67,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     {
         await access.RequireAccessAsync(actor, token);
         RequireVersion(version);
-        return await repository.ExportJsonlAsync(actor.Subject, id, version, token);
+        return await CurrentAsync(actor, repository.ExportJsonlAsync(actor.Subject, id, version, token), token);
     }
 
     public async Task<TavernConversation> ImportJsonlAsync(TerminalActor actor, Guid id, Guid character,
@@ -80,14 +80,14 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
             ? await TavernChatJsonl.ReadAsync(content, Now(), token)
             : await TavernForeignChat.ReadAsync(content, sourceFormat, historyIndex, Now(), token);
         await access.RequireAccessAsync(actor, token);
-        return await repository.ImportJsonlAsync(actor, id, character, archive, Now(), token);
+        return await CurrentAsync(actor, repository.ImportJsonlAsync(actor, id, character, archive, Now(), Authorize(actor), token), token);
     }
 
     public async Task<byte[]> ExportTextAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
     {
         await access.RequireAccessAsync(actor, token);
         RequireVersion(version);
-        return await repository.ExportTextAsync(actor.Subject, id, version, token);
+        return await CurrentAsync(actor, repository.ExportTextAsync(actor.Subject, id, version, token), token);
     }
 
     public async Task<TavernConversationPage> ListAsync(TerminalActor actor, Guid? character, int offset, int take,
@@ -96,7 +96,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         if (character == Guid.Empty || offset is < 0 or > int.MaxValue - 100 || take is < 1 or > 100)
             throw new ArgumentException("TAVERN_CHAT_PAGE_INVALID");
-        return await repository.ListAsync(actor.Subject, character, offset, take, token);
+        return await CurrentAsync(actor, repository.ListAsync(actor.Subject, character, offset, take, token), token);
     }
 
     public async Task<TavernConversationDetail> ReadAsync(TerminalActor actor, Guid id, long? before, long? version,
@@ -105,7 +105,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         if (before <= 0 || version <= 0 || (before.HasValue != version.HasValue))
             throw new ArgumentException("TAVERN_CHAT_PAGE_INVALID");
-        return await repository.ReadAsync(actor.Subject, id, before, version, token)
+        return await CurrentAsync(actor, repository.ReadAsync(actor.Subject, id, before, version, token), token)
             ?? throw new KeyNotFoundException("TAVERN_CHAT_NOT_FOUND");
     }
 
@@ -114,7 +114,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     {
         await access.RequireAccessAsync(actor, token);
         if (id == Guid.Empty || command.CharacterId == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
-        return await repository.CreateAsync(actor, id, command.CharacterId, Title(command.Title), Now(), token);
+        return await CurrentAsync(actor, repository.CreateAsync(actor, id, command.CharacterId, Title(command.Title), Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> CreateBranchAsync(TerminalActor actor, Guid parent, Guid id,
@@ -125,8 +125,8 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         if (parent == Guid.Empty || id == Guid.Empty || id == parent || command.MessageId == Guid.Empty ||
             command.Kind is not ("branch" or "checkpoint"))
             throw new ArgumentException("TAVERN_CHAT_INVALID");
-        return await repository.CreateBranchAsync(actor, id, new(parent, command.MessageId, command.Kind),
-            command.ExpectedVersion, Title(command.Title), Now(), token);
+        return await CurrentAsync(actor, repository.CreateBranchAsync(actor, id, new(parent, command.MessageId, command.Kind),
+            command.ExpectedVersion, Title(command.Title), Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> RenameAsync(TerminalActor actor, Guid id, RenameTavernConversation command,
@@ -134,14 +134,15 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     {
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
-        return await repository.RenameAsync(actor, id, command.ExpectedVersion, Title(command.Title), Now(), token);
+        return await CurrentAsync(actor, repository.RenameAsync(actor, id, command.ExpectedVersion, Title(command.Title), Now(), Authorize(actor), token), token);
     }
 
     public async Task DeleteAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
     {
         await access.RequireAccessAsync(actor, token);
         RequireVersion(version);
-        await repository.DeleteAsync(actor, id, version, Now(), token);
+        await repository.DeleteAsync(actor, id, version, Now(), Authorize(actor), token);
+        await access.RequireAccessAsync(actor, token);
     }
 
     public async Task<TavernConversation> AppendAsync(TerminalActor actor, Guid id, AppendTavernMessage command,
@@ -150,8 +151,8 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
         if (command.Id == Guid.Empty) throw new ArgumentException("TAVERN_CHAT_INVALID");
-        return await repository.AppendAsync(actor, id, command.Id, command.ExpectedVersion, MessageText(command.Text),
-            Now(), token, command.Persona);
+        return await CurrentAsync(actor, repository.AppendAsync(actor, id, command.Id, command.ExpectedVersion, MessageText(command.Text),
+            Now(), Authorize(actor), token, command.Persona), token);
     }
 
     public async Task<TavernConversation> SyncPersonaAsync(TerminalActor actor, Guid id, SyncTavernPersona command, CancellationToken token)
@@ -159,7 +160,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
         if (command.Persona?.Id is null || command.Persona.Id == Guid.Empty) throw new ArgumentException("TAVERN_PERSONA_INVALID");
-        return await repository.SyncPersonaAsync(actor, id, command.ExpectedVersion, command.Persona, Now(), token);
+        return await CurrentAsync(actor, repository.SyncPersonaAsync(actor, id, command.ExpectedVersion, command.Persona, Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> EditAsync(TerminalActor actor, Guid id, Guid message, EditTavernMessage command,
@@ -167,8 +168,8 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     {
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
-        return await repository.EditAsync(actor, id, message, command.ExpectedVersion, MessageText(command.Text, allowEmpty: true), command.Excluded,
-            Now(), token);
+        return await CurrentAsync(actor, repository.EditAsync(actor, id, message, command.ExpectedVersion, MessageText(command.Text, allowEmpty: true), command.Excluded,
+            Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> CopyAsync(TerminalActor actor, Guid id, Guid message, CopyTavernMessage command,
@@ -177,7 +178,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
         if (command.Id == Guid.Empty || command.Id == message) throw new ArgumentException("TAVERN_CHAT_INVALID");
-        return await repository.CopyAsync(actor, id, message, command.Id, command.ExpectedVersion, Now(), token);
+        return await CurrentAsync(actor, repository.CopyAsync(actor, id, message, command.Id, command.ExpectedVersion, Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> SelectSwipeAsync(TerminalActor actor, Guid id, Guid message,
@@ -187,7 +188,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         RequireVersion(command.ExpectedVersion);
         if (command.Index is < 0 or >= TavernChatSwipes.MaximumCandidates)
             throw new ArgumentException("TAVERN_CHAT_SWIPE_INVALID");
-        return await repository.SelectSwipeAsync(actor, id, message, command.ExpectedVersion, command.Index, Now(), token);
+        return await CurrentAsync(actor, repository.SelectSwipeAsync(actor, id, message, command.ExpectedVersion, command.Index, Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> MoveAsync(TerminalActor actor, Guid id, Guid message, MoveTavernMessage command,
@@ -196,8 +197,8 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
         if (command.Direction is not ("up" or "down")) throw new ArgumentException("TAVERN_CHAT_INVALID");
-        return await repository.MoveAsync(actor, id, message, command.ExpectedVersion, command.Direction == "up",
-            Now(), token);
+        return await CurrentAsync(actor, repository.MoveAsync(actor, id, message, command.ExpectedVersion, command.Direction == "up",
+            Now(), Authorize(actor), token), token);
     }
 
     public async Task<TavernConversation> RemoveAsync(TerminalActor actor, Guid id, RemoveTavernMessages command,
@@ -205,10 +206,19 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
     {
         await access.RequireAccessAsync(actor, token);
         RequireVersion(command.ExpectedVersion);
-        if (command.Ids is not { Length: > 0 and <= 100 } || command.Ids.Contains(Guid.Empty) ||
-            command.Ids.Distinct().Count() != command.Ids.Length)
-            throw new ArgumentException("TAVERN_CHAT_INVALID");
-        return await repository.RemoveAsync(actor, id, command.ExpectedVersion, command.Ids, Now(), token);
+        if (command.Ids is not { Length: > 0 and <= 100 }) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        var ids = command.Ids.ToArray();
+        if (ids.Contains(Guid.Empty) || ids.Distinct().Count() != ids.Length) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        return await CurrentAsync(actor, repository.RemoveAsync(actor, id, command.ExpectedVersion, ids, Now(), Authorize(actor), token), token);
+    }
+
+    private Func<CancellationToken, Task> Authorize(TerminalActor actor) => current => access.RequireAccessAsync(actor, current);
+
+    private async Task<T> CurrentAsync<T>(TerminalActor actor, Task<T> pending, CancellationToken token)
+    {
+        var result = await pending;
+        await access.RequireAccessAsync(actor, token);
+        return result;
     }
 
     private DateTimeOffset Now()
@@ -220,7 +230,7 @@ public sealed class TavernConversations(TavernCharacters access, ITavernConversa
 
     private static void RequireVersion(long version)
     {
-        if (version < 1) throw new ArgumentException("TAVERN_CHAT_INVALID");
+        if (version is < 1 or long.MaxValue) throw new ArgumentException("TAVERN_CHAT_INVALID");
     }
 
     private static string Title(string? value)
