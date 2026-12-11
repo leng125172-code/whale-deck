@@ -35,4 +35,9 @@ public sealed class TavernTemplatesController(TavernTemplateSettingsService sett
     public async Task<FileContentResult> Export(string kind, Guid id, [FromQuery] long expectedVersion, CancellationToken token) =>
         File(await settings.ExportAsync((await identity.ReadAsync(HttpContext)).Actor, kind, id, expectedVersion, token),
             "application/json; charset=utf-8", "tavern-template.json");
+
+    [HttpPost("presets/instruct/{id:guid}/migrate-system-prompt"), Consumes("application/json")]
+    public async Task<TavernTemplateSettings> MigrateSystemPrompt(Guid id, MigrateTavernInstructSystemPrompt command,
+        CancellationToken token) =>
+        await settings.MigrateSystemPromptAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
 }

@@ -1,0 +1,517 @@
+{
+  "revision": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "cases": [
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": []
+      },
+      "expected": {
+        "saved": [],
+        "preview": [],
+        "remaining": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": ""
+          }
+        ]
+      },
+      "expected": {
+        "saved": [],
+        "preview": [],
+        "remaining": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": []
+      },
+      "expected": {
+        "saved": [],
+        "preview": [],
+        "remaining": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": ""
+          }
+        ]
+      },
+      "expected": {
+        "saved": [],
+        "preview": [],
+        "remaining": {
+          "input_sequence": "I",
+          "system_prompt": "",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": " ",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": []
+      },
+      "expected": {
+        "saved": [],
+        "preview": [
+          {
+            "prompt": " "
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": " ",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": " "
+          }
+        ]
+      },
+      "expected": {
+        "saved": [],
+        "preview": [
+          {
+            "prompt": " ",
+            "existing": "Existing"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": " ",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": []
+      },
+      "expected": {
+        "saved": [
+          {
+            "name": "[Migrated] Legacy",
+            "content": " "
+          }
+        ],
+        "preview": [
+          {
+            "prompt": " "
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": " ",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": " "
+          }
+        ]
+      },
+      "expected": {
+        "saved": [
+          {
+            "name": "[Migrated] Legacy",
+            "content": " "
+          }
+        ],
+        "preview": [
+          {
+            "prompt": " ",
+            "existing": "Existing"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "System\n{{char}} {{original}}",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": []
+      },
+      "expected": {
+        "saved": [],
+        "preview": [
+          {
+            "prompt": "System\n{{char}} {{original}}"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "System\n{{char}} {{original}}",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": "System\n{{char}} {{original}}"
+          }
+        ]
+      },
+      "expected": {
+        "saved": [],
+        "preview": [
+          {
+            "prompt": "System\n{{char}} {{original}}",
+            "existing": "Existing"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "System\n{{char}} {{original}}",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": []
+      },
+      "expected": {
+        "saved": [
+          {
+            "name": "[Migrated] Legacy",
+            "content": "System\n{{char}} {{original}}"
+          }
+        ],
+        "preview": [
+          {
+            "prompt": "System\n{{char}} {{original}}"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "System\n{{char}} {{original}}",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": "System\n{{char}} {{original}}"
+          }
+        ]
+      },
+      "expected": {
+        "saved": [
+          {
+            "name": "[Migrated] Legacy",
+            "content": "System\n{{char}} {{original}}"
+          }
+        ],
+        "preview": [
+          {
+            "prompt": "System\n{{char}} {{original}}",
+            "existing": "Existing"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "系统🤍\r\n原文",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": []
+      },
+      "expected": {
+        "saved": [],
+        "preview": [
+          {
+            "prompt": "系统🤍\r\n原文"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "系统🤍\r\n原文",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": false,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": "系统🤍\r\n原文"
+          }
+        ]
+      },
+      "expected": {
+        "saved": [],
+        "preview": [
+          {
+            "prompt": "系统🤍\r\n原文",
+            "existing": "Existing"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "系统🤍\r\n原文",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": []
+      },
+      "expected": {
+        "saved": [
+          {
+            "name": "[Migrated] Legacy",
+            "content": "系统🤍\r\n原文"
+          }
+        ],
+        "preview": [
+          {
+            "prompt": "系统🤍\r\n原文"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "name": "Legacy",
+        "template": {
+          "input_sequence": "I",
+          "system_prompt": "系统🤍\r\n原文",
+          "vendor": {
+            "retained": true
+          }
+        },
+        "confirm": true,
+        "existing": [
+          {
+            "name": "Existing",
+            "content": "系统🤍\r\n原文"
+          }
+        ]
+      },
+      "expected": {
+        "saved": [
+          {
+            "name": "[Migrated] Legacy",
+            "content": "系统🤍\r\n原文"
+          }
+        ],
+        "preview": [
+          {
+            "prompt": "系统🤍\r\n原文",
+            "existing": "Existing"
+          }
+        ],
+        "remaining": {
+          "input_sequence": "I",
+          "vendor": {
+            "retained": true
+          }
+        }
+      }
+    }
+  ]
+}

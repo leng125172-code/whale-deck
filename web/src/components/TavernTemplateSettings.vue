@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { ElDivider } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
@@ -30,6 +30,28 @@ const dirty = computed(
 const upstreamFile = ref<HTMLInputElement | null>(null)
 const builtinCatalog = ref<TavernTemplateCatalog | null>(null)
 const builtinChoice = ref('')
+const migrationName = ref('')
+const legacySystemPrompt = computed(() => {
+  if (tab.value !== 'instruct') return null
+  const source = current.value?.draft.instructPresets.find(
+    (item) => item.id === choice.value,
+  )?.source
+  if (!source) return null
+  try {
+    const value: unknown = JSON.parse(source)
+    if (
+      value &&
+      typeof value === 'object' &&
+      'system_prompt' in value &&
+      typeof value.system_prompt === 'string' &&
+      value.system_prompt.length > 0
+    )
+      return value.system_prompt
+  } catch {
+    /* Imported source is validated again by the server. */
+  }
+  return null
+})
 const builtins = computed(
   () => builtinCatalog.value?.entries.filter((item) => item.kind === tab.value) ?? [],
 )
@@ -81,6 +103,7 @@ onBeforeUnmount(() => {
   loadedDraft.value = ''
   builtinCatalog.value = null
   builtinChoice.value = ''
+  migrationName.value = ''
   transfer = null
 })
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -99,6 +122,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
       loadedDraft.value = ''
       builtinCatalog.value = null
       builtinChoice.value = ''
+      migrationName.value = ''
       transfer = null
       open.value = false
       emit('error', reason)
@@ -118,6 +142,7 @@ function resetChoice() {
   choice.value = ''
   presetName.value = ''
   builtinChoice.value = ''
+  migrationName.value = ''
 }
 function show() {
   open.value = true
@@ -146,6 +171,31 @@ function save() {
 }
 function select() {
   presetName.value = catalog.value?.find((item) => item.id === choice.value)?.name ?? ''
+  migrationName.value = presetName.value
+}
+function migrateSystemPrompt() {
+  if (
+    !current.value ||
+    dirty.value ||
+    legacySystemPrompt.value === null ||
+    !migrationName.value.trim()
+  )
+    return
+  const source = choice.value,
+    id = createIdempotencyKey(),
+    name = migrationName.value,
+    version = current.value.version
+  return run(async (signal) => {
+    const value = await tavernTemplates.migrateSystemPrompt(source, id, name, version, signal)
+    if (signal.aborted) return
+    accept(value)
+    tab.value = 'sysprompt'
+    await nextTick()
+    if (signal.aborted) return
+    choice.value = id
+    select()
+    emit('saved')
+  })
 }
 function loadPreset() {
   if (!current.value) return
@@ -440,6 +490,22 @@ function exportUpstream() {
         <el-button :disabled="!choice || busy" @click="removePreset">删除所选预设</el-button>
       </div>
       <p>预设操作和导入只修改当前草稿，点击“保存设置”后生效。重新加载会丢弃当前草稿。</p>
+      <template v-if="legacySystemPrompt !== null">
+        <el-divider>旧系统提示词</el-divider>
+        <p>
+          所选预设包含旧系统提示词。迁移会立即保存一个独立的系统预设，保留原
+          Instruct，不会载入或启用。请先保存或重新加载当前草稿。
+        </p>
+        <el-form-item label="旧系统提示词预览">
+          <el-input :model-value="legacySystemPrompt" type="textarea" :rows="4" readonly />
+        </el-form-item>
+        <el-form-item label="迁移后的系统预设名称">
+          <el-input v-model="migrationName" :maxlength="120" />
+        </el-form-item>
+        <el-button :disabled="busy || dirty || !migrationName.trim()" @click="migrateSystemPrompt"
+          >迁移为新系统预设</el-button
+        >
+      </template>
       <input
         ref="file"
         aria-label="WhaleDeck 模板草稿文件"

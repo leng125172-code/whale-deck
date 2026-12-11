@@ -116,6 +116,23 @@ export const tavernTemplates = {
       (response) => response.blob(),
     )
   },
+  migrateSystemPrompt(
+    sourceId: string,
+    id: string,
+    name: string,
+    version: number,
+    signal: AbortSignal,
+  ) {
+    return apiRequest<TavernTemplateSettings>(
+      `tavern/templates/presets/instruct/${sourceId}/migrate-system-prompt`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: version, id, name }),
+        signal,
+        timeoutMs: 30_000,
+      },
+    )
+  },
   read(signal: AbortSignal) {
     return apiRequest<TavernTemplateSettings>('tavern/templates', { signal, timeoutMs: 30_000 })
   },

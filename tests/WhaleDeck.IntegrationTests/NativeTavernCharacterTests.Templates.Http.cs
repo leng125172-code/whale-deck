@@ -140,5 +140,57 @@ public sealed partial class NativeTavernCharacterTests
         }
         using (var response = await other.GetAsync($"/api/v1/tavern/templates/presets/sysprompt/{system.Id:D}/export?expectedVersion=0"))
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await VerifyLegacySystemPromptMigration(owner, second, other, anonymous, denied, directory);
+    }
+
+    private static async Task VerifyLegacySystemPromptMigration(HttpClient owner, HttpClient second, HttpClient other,
+        HttpClient anonymous, HttpClient denied, Directory directory)
+    {
+        const string path = "/api/v1/tavern/templates";
+        var source = Guid.NewGuid(); var id = Guid.NewGuid();
+        const string legacy = """{"name":"Legacy HTTP","input_sequence":"I","system_prompt":"LEGACY_HTTP_PRIVATE {{char}}","vendor":{"retained":true}}""";
+        using (var response = await owner.PostAsync($"{path}/presets/instruct/{source:D}/import?expectedVersion=6",
+            new StringContent(legacy, Encoding.UTF8, "application/json"))) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var before = (await second.GetFromJsonAsync<TavernTemplateSettings>(path))!;
+        var command = new MigrateTavernInstructSystemPrompt(7, id, "Migrated HTTP");
+        var migration = $"{path}/presets/instruct/{source:D}/migrate-system-prompt";
+        foreach (var client in new[] { anonymous, denied })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, migration) { Content = JsonContent.Create(command) };
+            request.Headers.Add("Origin", owner.BaseAddress!.GetLeftPart(UriPartial.Authority));
+            if (ReferenceEquals(client, denied)) request.Headers.Add(CsrfHeader, (await denied.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Token);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(ReferenceEquals(client, anonymous) ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        using (var request = new HttpRequestMessage(HttpMethod.Post, migration) { Content = JsonContent.Create(command) })
+        {
+            request.Headers.Add("Origin", "http://other.example");
+            using var response = await owner.SendAsync(request); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        var csrf = owner.DefaultRequestHeaders.GetValues(CsrfHeader).Single(); owner.DefaultRequestHeaders.Remove(CsrfHeader);
+        try { using var response = await owner.PostAsJsonAsync(migration, command); Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode); }
+        finally { owner.DefaultRequestHeaders.Add(CsrfHeader, csrf); }
+        using (var request = new HttpRequestMessage(HttpMethod.Post, migration) { Content = JsonContent.Create(command with { ExpectedVersion = 0 }) })
+        {
+            request.Headers.Add("Origin", other.BaseAddress!.GetLeftPart(UriPartial.Authority));
+            request.Headers.Add(CsrfHeader, (await other.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Token);
+            using var response = await other.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.DoesNotContain("LEGACY_HTTP_PRIVATE", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        using (var response = await owner.PostAsJsonAsync(migration, command))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("no-store", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+        }
+        var saved = (await second.GetFromJsonAsync<TavernTemplateSettings>(path))!; Assert.Equal(8, saved.Version);
+        Assert.Equal(JsonSerializer.Serialize(before.Draft), JsonSerializer.Serialize(saved.Draft with { SystemPromptPresets = before.Draft.SystemPromptPresets }));
+        Assert.Equal("LEGACY_HTTP_PRIVATE {{char}}", saved.Draft.SystemPromptPresets.Single(item => item.Id == id).Definition.Content);
+        Assert.Equal(legacy, saved.Draft.InstructPresets.Single(item => item.Id == source).Source);
+        using (var response = await second.PostAsJsonAsync(migration, command)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        directory.RevokedSubject = "tavern-http-owner";
+        try { using var response = await owner.PostAsJsonAsync(migration, command with { ExpectedVersion = 8, Id = Guid.NewGuid() }); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode); }
+        finally { directory.RevokedSubject = null; }
+        Assert.Equal(8, (await second.GetFromJsonAsync<TavernTemplateSettings>(path))!.Version);
     }
 }

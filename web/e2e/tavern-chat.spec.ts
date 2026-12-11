@@ -67,6 +67,121 @@ function emptyTemplateSettings(): TavernTemplateSettings {
 }
 
 for (const width of [390, 1440]) {
+  test(`legacy Instruct migration preserves active templates and requires explicit loading at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixture(page, true)
+    const sourceId = 'fa8282cf-3510-4e95-89f1-d4ac2bc98b02'
+    const source =
+      '{"name":"Legacy","input_sequence":"I","system_prompt":"旧系统\\n{{char}} 🤍","vendor":{"n":900719925474099312345}}'
+    let stored = emptyTemplateSettings(),
+      failure = 0,
+      migrations = 0
+    stored.version = 1
+    stored.draft.instructPresets = [
+      { id: sourceId, name: 'Legacy', definition: structuredClone(stored.draft.instruct), source },
+    ]
+    const original = structuredClone(stored.draft)
+    await page.route('**/api/v1/tavern/templates', (route) => {
+      if (route.request().method() === 'PUT') {
+        const input = route.request().postDataJSON()
+        expect(input.expectedVersion).toBe(stored.version)
+        stored = { version: stored.version + 1, draft: input.draft }
+      }
+      return route.fulfill({ json: stored })
+    })
+    await page.route(
+      '**/api/v1/tavern/templates/presets/instruct/*/migrate-system-prompt',
+      (route) => {
+        expect(route.request().method()).toBe('POST')
+        const input = route.request().postDataJSON()
+        expect(input.expectedVersion).toBe(stored.version)
+        if (failure) return route.fulfill({ status: failure, json: {} })
+        migrations++
+        stored = {
+          version: stored.version + 1,
+          draft: {
+            ...stored.draft,
+            systemPromptPresets: [
+              ...stored.draft.systemPromptPresets,
+              {
+                id: input.id,
+                name: input.name,
+                definition: { content: '旧系统\n{{char}} 🤍', postHistory: '' },
+              },
+            ],
+          },
+        }
+        return route.fulfill({ json: stored })
+      },
+    )
+    await page.goto('/ai/chat?characterId=' + characterId)
+    await page.getByRole('button', { name: '上下文模板', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '私有上下文与 Instruct 模板', exact: true })
+    const chooseSource = async () => {
+      await dialog.getByRole('tab', { name: 'Instruct', exact: true }).click()
+      const select = dialog.getByRole('combobox', {
+        name: '选择预设（载入会替换上方当前模板草稿）',
+        exact: true,
+      })
+      await select.focus()
+      await select.press('ArrowDown')
+      await page.getByRole('option', { name: 'Legacy', exact: true }).click()
+    }
+    await chooseSource()
+    const preview = dialog.getByLabel('旧系统提示词预览', { exact: true })
+    await expect(preview).toHaveValue('旧系统\n{{char}} 🤍')
+    await expect(preview).toHaveAttribute('readonly', '')
+    await dialog.getByLabel('迁移后的系统预设名称', { exact: true }).fill('独立系统')
+    const migrate = dialog.getByRole('button', { name: '迁移为新系统预设', exact: true })
+    await dialog.getByLabel('输出序列', { exact: true }).fill('未保存的序列')
+    await expect(migrate).toBeDisabled()
+    await dialog.getByLabel('输出序列', { exact: true }).fill('')
+    failure = 409
+    await migrate.click()
+    await expect(dialog.getByRole('alert')).toContainText('当前草稿已保留')
+    await expect(dialog.getByLabel('迁移后的系统预设名称', { exact: true })).toHaveValue('独立系统')
+    expect(migrations).toBe(0)
+    failure = 0
+    await preview.scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: testInfo.outputPath('legacy-system-preview.png') })
+    await migrate.click()
+    await expect(
+      dialog.getByRole('tab', { name: '系统提示词 / Text', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(
+      dialog.getByRole('checkbox', { name: '启用 Text 系统提示词', exact: true }),
+    ).not.toBeChecked()
+    await expect(dialog.getByLabel('Text 系统提示词正文', { exact: true })).toHaveValue('')
+    expect({ ...stored.draft, systemPromptPresets: [] }).toEqual(original)
+    expect(migrations).toBe(1)
+    await expect(dialog.getByLabel('预设名称', { exact: true })).toHaveValue('独立系统')
+    await dialog.getByRole('button', { name: '载入所选预设', exact: true }).click()
+    await expect(
+      dialog.getByRole('checkbox', { name: '启用 Text 系统提示词', exact: true }),
+    ).toBeChecked()
+    await expect(dialog.getByLabel('Text 系统提示词正文', { exact: true })).toHaveValue(
+      '旧系统\n{{char}} 🤍',
+    )
+    await dialog.getByLabel('Text 系统提示词正文', { exact: true }).scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: testInfo.outputPath('legacy-system-loaded.png') })
+    expect(stored.draft.systemPromptEnabled).toBe(false)
+    await dialog.getByRole('button', { name: '保存设置', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    expect(stored.draft.systemPromptEnabled).toBe(true)
+    expect(stored.draft.instructPresets[0]!.source).toBe(source)
+    await page.getByRole('button', { name: '上下文模板', exact: true }).click()
+    await chooseSource()
+    failure = 403
+    await migrate.click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('旧系统提示词预览', { exact: true })).toHaveCount(0)
+    expect(migrations).toBe(1)
+  })
+}
+
+for (const width of [390, 1440]) {
   test(`built-in preset catalog imports private copies without activation at ${width}px`, async ({
     page,
   }, testInfo) => {
