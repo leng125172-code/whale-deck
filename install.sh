@@ -134,6 +134,7 @@ if [[ $dry_run == true ]]; then
     printf '%s\n' 'Acquire the installer lock and check the workstation storage.'
     if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
     printf '%s\n' 'Verify and stage the release archive for this platform.'
+    printf '%s\n' 'Check the release declaration against the registered managed data layout.'
     if [[ $recover_release == true ]]; then
       printf '%s\n' 'Verify the recorded rollback target and installed database image pins.' \
         'Redeploy the bundled Whale Deck host artifacts and application images.' \
@@ -153,9 +154,10 @@ if [[ $dry_run == true ]]; then
   printf '%s\n' '1. Inspect Linux, systemd, storage and existing tools.' '2. Check package sources; measure HTTP response time.' '3. Install missing CLI tools and Docker plugins.' '4. Optionally merge registry mirrors with validation and rollback.'
   [[ $prepare_only == true ]] && exit 0
   printf '5. Clone/update database-platform (%s) under %s.\n' "$database_branch" "$install_root"
+  if [[ $dependencies_only == false ]]; then printf '   Clone/update Whale Deck (%s) and check the immutable source layout declaration.\n' "$source_branch"; fi
   printf '%s\n' '6. Prepare private settings, storage and database-platform-* dependencies.'
   [[ $dependencies_only == true ]] && exit 0
-  printf '7. Clone/update Whale Deck (%s), validate settings, build host services/images, migrate and deploy.\n' "$source_branch"
+  printf '%s\n' '7. Validate Whale Deck settings, build host services/images, migrate and deploy.'
   exit 0
 fi
 
@@ -301,13 +303,17 @@ canonical_repository() {
 }
 
 clone_or_update() {
-  local repository=$1 branch=$2 destination=$3
+  local repository=$1 branch=$2 destination=$3 layout_check=${4:-false} candidate
   if [[ -d $destination/.git ]]; then
     local actual_origin
     actual_origin=$(as_owner git -C "$destination" remote get-url origin)
     [[ $(canonical_repository "$actual_origin") == $(canonical_repository "$repository") ]] || fail "Repository origin does not match the configured source: $destination"
     [[ -z $(as_owner git -C "$destination" status --porcelain) ]] || fail "Repository has local changes: $destination"
     if as_owner timeout 30 git -C "$destination" fetch origin "$branch"; then
+      if [[ $layout_check == true ]]; then
+        candidate=$(as_owner git -C "$destination" rev-parse FETCH_HEAD)
+        check_source_layout "$destination" "$candidate"
+      fi
       as_owner git -C "$destination" checkout "$branch"
       as_owner git -C "$destination" merge --ff-only FETCH_HEAD
     else
@@ -464,6 +470,7 @@ done
 if [[ $release_mode == true ]]; then
   validate_release_storage /data /dataNvme
   stage_install_release
+  check_release_layout
   if [[ $recover_release == true ]]; then
     recover_previous_release
     exit 0
@@ -504,6 +511,13 @@ if [[ $release_mode == true ]]; then
   load_release_images
 else
   clone_or_update "$database_repository" "$database_branch" "$database_dir"
+  if [[ $dependencies_only == false ]]; then
+    clone_or_update "$source_repository" "$source_branch" "$source_dir" true
+  fi
+fi
+if [[ $dependencies_only == false ]]; then
+  selected_source_revision=$(as_owner git -C "$source_dir" rev-parse HEAD)
+  check_source_layout "$source_dir" "$selected_source_revision"
 fi
 
 log 'Stage 6/7: database-platform dependency deployment.'
@@ -515,8 +529,6 @@ if [[ $release_mode == true ]]; then
   if [[ ! -e $source_dir/.images.env && ! -L $source_dir/.images.env ]]; then
     install -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0600 "$source_dir/.images.env.example" "$source_dir/.images.env"
   fi
-else
-  clone_or_update "$source_repository" "$source_branch" "$source_dir"
 fi
 # Tags in the example are for development. A release must supply immutable images.
 [[ -r $source_dir/.images.env ]] || fail 'Create Whale Deck .images.env from .images.env.example and pin all base-image digests before deployment.'

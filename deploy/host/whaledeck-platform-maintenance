@@ -17,6 +17,7 @@ https_env=/etc/whaledeck/https/gateway.env
 state_root=/var/lib/whaledeck-agent/platform-maintenance
 revision_helper=/usr/local/libexec/whaledeck-platform-revisions.py
 recovery_helper=/usr/local/libexec/whaledeck-platform-control-recovery.py
+layout_helper=/usr/local/libexec/whaledeck-layout-compatibility.py
 rollback_root=
 status_file=/run/whaledeck/maintenance/status.json
 lock_file=/run/lock/whaledeck-platform-maintenance.lock
@@ -84,6 +85,7 @@ deploy_revision() {
   WHALEDECK_BUILD_REVISION=$(/usr/bin/git -c "safe.directory=$project_root" -C "$project_root" rev-parse HEAD)
   [[ $WHALEDECK_BUILD_REVISION =~ ^[a-f0-9]{40}$ ]] || return 2
   [[ $WHALEDECK_BUILD_REVISION == "$expected_revision" ]] || return 2
+  /usr/bin/python3 -I "$layout_helper" source --repository "$project_root" --revision "$expected_revision" >/dev/null
   if [[ -e $https_env || -L $https_env ]]; then
     compose_for "$project_root" --profile tools config --quiet
     https_preflight=true
@@ -135,12 +137,14 @@ case "$action" in
     branch=$(git_source branch --show-current)
     [[ $branch =~ ^[A-Za-z0-9._/-]{1,120}$ ]] || exit 2
     target=$(git_source rev-parse HEAD)
+    /usr/bin/python3 -I "$layout_helper" source --repository "$source_root" --revision "$target" >/dev/null
     prepared=$(/usr/bin/python3 -I "$revision_helper" prepare update "$target")
     read -r revision attempt extra <<< "$prepared"
     [[ $revision == "$target" && $attempt =~ ^[a-f0-9]{32}$ && -z $extra ]] || exit 2
     capture=$(/usr/bin/python3 -I "$recovery_helper" checkpoint-held update "$revision" "$attempt")
     [[ $capture =~ ^[a-f0-9]{32}$ ]] || exit 2
     revision_helper="$state_root/control-$capture/whaledeck-platform-revisions.py"
+    layout_helper="$state_root/control-$capture/whaledeck-layout-compatibility.py"
     maintenance_started=true
     write_status updating
     deploy_revision "$source_root" true "$revision"
@@ -148,13 +152,18 @@ case "$action" in
     /usr/bin/python3 -I "$recovery_helper" complete-held "$capture" update "$revision" "$attempt"
     ;;
   rollback)
+    target=$(/usr/bin/python3 -I "$revision_helper" preview rollback)
+    [[ $target =~ ^[a-f0-9]{40}$ ]] || exit 2
+    /usr/bin/python3 -I "$layout_helper" source --repository "$source_root" --revision "$target" >/dev/null
     prepared=$(/usr/bin/python3 -I "$revision_helper" prepare rollback)
     read -r revision attempt extra <<< "$prepared"
     [[ $revision =~ ^[a-f0-9]{40}$ && $attempt =~ ^[a-f0-9]{32}$ && -z $extra ]] || exit 2
+    [[ $revision == "$target" ]] || exit 2
     git_source cat-file -e "$revision^{commit}"
     capture=$(/usr/bin/python3 -I "$recovery_helper" checkpoint-held rollback "$revision" "$attempt")
     [[ $capture =~ ^[a-f0-9]{32}$ ]] || exit 2
     revision_helper="$state_root/control-$capture/whaledeck-platform-revisions.py"
+    layout_helper="$state_root/control-$capture/whaledeck-layout-compatibility.py"
     rollback_root="$state_root/rollback-src"
     [[ ! -e $rollback_root ]] || git_source worktree remove --force "$rollback_root"
     maintenance_started=true

@@ -118,6 +118,19 @@ print(receipt["release"]["database"])
   log "Release verified for $ID $VERSION_ID $release_architecture: Whale Deck $release_source_revision, database-platform $release_database_revision."
 }
 
+check_release_layout() {
+  python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" release \
+    --release-root "$release_directory" --revision "$release_source_revision" --data-root "$managed_data_root" >/dev/null ||
+    fail 'The release does not declare support for this managed data layout.'
+}
+
+check_source_layout() {
+  local selected=$1 selected_revision=$2
+  python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" source \
+    --repository "$selected" --revision "$selected_revision" --data-root "$managed_data_root" >/dev/null ||
+    fail 'The selected source does not declare support for this managed data layout.'
+}
+
 install_release_packages() {
   local tool
   local packages=()
@@ -235,6 +248,7 @@ begin_release_upgrade() {
   lock_release_maintenance
   prepare_release_upgrade_checkout "$database_repository" main "$database_dir" database-platform-history.bundle "$release_database_revision"
   prepare_release_upgrade_checkout "$source_repository" master "$source_dir" whaledeck-history.bundle "$release_source_revision"
+  check_source_layout "$source_dir" "$release_source_revision"
   read_release_database_images "$database_dir/.images.env"
   start_release_maintenance update updating "$release_source_revision"
 }
@@ -311,6 +325,7 @@ recover_previous_release() {
   export WHALEDECK_BUILD_REVISION=$release_source_revision
   mkdir -m 0700 -- "$selected"
   materialize_release_checkout master "$selected" whaledeck.bundle "$release_source_revision"
+  check_source_layout "$selected" "$release_source_revision"
   local compose=(docker compose --project-directory "$source_dir"
     --env-file "$source_dir/.env" --env-file "$source_dir/.images.env" -f "$selected/compose.yml")
   if [[ -e $https_env || -L $https_env ]]; then

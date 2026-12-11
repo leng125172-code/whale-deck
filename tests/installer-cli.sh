@@ -6,7 +6,7 @@ bash_path=$(command -v bash)
 # An empty PATH proves the dry-run neither contacts the network nor invokes
 # package managers, Docker, sudo, systemd, Git or filesystem mutation utilities.
 full=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run)
-[[ $full == *'7. Clone/update Whale Deck'* ]]
+[[ $full == *'7. Validate Whale Deck settings'* && $full == *'check the immutable source layout declaration.'* ]]
 dependencies=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --dependencies-only)
 [[ $dependencies == *'6. Prepare private settings'* && $dependencies != *'7.'* ]]
 prepare=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --prepare-only)

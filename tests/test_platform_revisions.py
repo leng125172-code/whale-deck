@@ -59,6 +59,20 @@ class RevisionLedgerTests(unittest.TestCase):
         p.chmod(0o600)
         return p
 
+    def test_rollback_preview_selects_original_target_without_writing_or_probing_running_services(self):
+        with self.ledger() as ledger:
+            with self.assertRaises(M.Rejected): ledger.rollback_target()
+            self.assertEqual([], list(self.state.iterdir()))
+            self.finish_b(ledger)
+            for action, selected in [(None, self.a), ('update', self.b), ('rollback', self.b)]:
+                if action == 'update': ledger.prepare('update', self.c)
+                if action == 'rollback': ledger.prepare('rollback')
+                before = {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes()) for p in self.state.iterdir()}
+                inspections = self.inspections
+                self.assertEqual(selected, ledger.rollback_target())
+                self.assertEqual(before, {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes()) for p in self.state.iterdir()})
+                self.assertEqual(inspections, self.inspections)
+
     def finish_b(self, ledger):
         op = ledger.prepare('update', self.b)
         self.live = self.b

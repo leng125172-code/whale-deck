@@ -227,6 +227,41 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0, self.cli(first.stdout.strip()).returncode)
         self.assertIn('Release destination already exists', create(self.archive).stderr)
 
+    def test_optional_layout_contract_is_versioned_revision_bound_and_checksumming_is_preserved(self):
+        name = 'capabilities/managed-layout.json'
+        for value, valid in [({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': 'a' * 40}, True),
+                             ({'schemaVersion': 1, 'managedDataLayoutVersions': [True], 'sourceRevision': 'a' * 40}, False),
+                             ({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': 'c' * 40}, False)]:
+            payload = dict(FILES); payload[name] = json.dumps(value).encode()
+            metadata = manifest(); metadata['files'][name] = {'bytes': len(payload[name]), 'sha256': hashlib.sha256(payload[name]).hexdigest()}
+            result = self.cli(self.write_archive(metadata, payload=payload.items()))
+            self.assertEqual(0 if valid else 2, result.returncode, result.stderr)
+
+    def test_packager_generates_layout_capability_from_actual_immutable_source(self):
+        repository = self.archive.parent / 'source'; repository.mkdir()
+        subprocess.run(['git', '-C', str(repository), 'init', '-q', '-b', 'master'], check=True)
+        descriptor = repository / 'deploy/host/managed-layout.json'; descriptor.parent.mkdir(parents=True)
+        descriptor.write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1]}))
+        subprocess.run(['git', '-C', str(repository), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(repository), '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'contract'], check=True)
+        revision = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
+        bundle = self.archive.parent / 'source.bundle'
+        subprocess.run(['git', '-C', str(repository), 'bundle', 'create', str(bundle), 'master'], check=True)
+        staging = self.archive.parent / 'layout-staging'
+        payload = dict(FILES); payload['repositories/whaledeck.bundle'] = bundle.read_bytes()
+        for name, data in payload.items():
+            path = staging / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data)
+        descriptor.write_text('not a committed contract')
+        result = subprocess.run(['python3', '-I', str(ROOT / 'deploy/install/verify-release.py'), 'create', str(staging), str(self.archive),
+                                 '--distribution', 'ubuntu', '--version', '24.04', '--architecture', 'amd64', '--source', revision,
+                                 '--database', 'b' * 40, '--source-repository', str(repository)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, result.returncode, result.stderr)
+        with tarfile.open(self.archive) as archive:
+            value = json.load(archive.extractfile('capabilities/managed-layout.json'))
+            self.assertEqual({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': revision}, value)
+        self.assertFalse((staging / 'capabilities').exists())
+        self.assertEqual(0, self.cli(result.stdout.strip()).returncode)
+
     def test_stage_validates_all_files_before_returning_and_cleans_failed_extraction(self):
         directory = self.archive.parent / 'prepared'
         directory.mkdir()

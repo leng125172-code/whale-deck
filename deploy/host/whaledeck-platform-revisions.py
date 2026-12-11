@@ -186,6 +186,17 @@ class Ledger:
         else:
             self.write(PREVIOUS, (value['previousRevision'] + '\n').encode())
 
+    def rollback_target(self):
+        return self._rollback_target(self.load())
+
+    def _rollback_target(self, value):
+        require(value is not None)
+        pending = value['pending']
+        target = (pending['revision'] if pending['action'] == 'rollback' else value['currentRevision']) if pending else value['previousRevision']
+        revision(target)
+        require(self.exists(target))
+        return target
+
     def prepare(self, action, target=None):
         require(action in ('update', 'rollback') and (action == 'update' or target is None))
         if action == 'update':
@@ -206,8 +217,7 @@ class Ledger:
                     self.write('previous-revision.legacy', old)
             value = dict(schemaVersion=1, currentRevision=current, previousRevision=None, pending=None, lastCompleted=None)
         if action == 'rollback':
-            pending = value['pending']
-            target = (pending['revision'] if pending['action'] == 'rollback' else value['currentRevision']) if pending else value['previousRevision']
+            target = self._rollback_target(value)
         if action == 'rollback':
             revision(target)
             require(self.exists(target))
@@ -319,7 +329,9 @@ def main(args):
         write_status(STATUS, args[1], grp.getgrnam('whaledeck').gr_gid)
         return
     with Ledger(STATE, commit_exists, RunningRevision()) as ledger:
-        if len(args) in (2, 3) and args[0] == 'prepare':
+        if args == ['preview', 'rollback']:
+            print(ledger.rollback_target())
+        elif len(args) in (2, 3) and args[0] == 'prepare':
             require((args[1] == 'update' and len(args) == 3) or (args[1] == 'rollback' and len(args) == 2))
             op = ledger.prepare(args[1], args[2] if len(args) == 3 else None)
             print(op['revision'] + ' ' + op['token'])

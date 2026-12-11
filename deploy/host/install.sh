@@ -96,6 +96,7 @@ python3 -I "$repository_tool" install "${repository_options[@]}"
 install -o root -g root -m 0750 "$repository_tool" /usr/local/libexec/whaledeck-repository-paths.py
 python3 -I "$managed_tool" install --data-root "$managed_data_root"
 install -o root -g root -m 0750 "$managed_tool" /usr/local/libexec/whaledeck-managed-paths.py
+install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-layout-compatibility.py" /usr/local/libexec/whaledeck-layout-compatibility.py
 install -d -o root -g root -m 0755 /etc/systemd/system/whaledeck-release-scan@.service.d
 scan_sandbox=$(mktemp /etc/systemd/system/whaledeck-release-scan@.service.d/.instance.XXXXXXXX)
 if ! python3 -I "$repository_tool" scan-sandbox > "$scan_sandbox"; then

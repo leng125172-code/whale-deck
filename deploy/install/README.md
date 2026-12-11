@@ -67,6 +67,8 @@ The same `dbd4acc8` application and `120ebcdd` database release passed clean ins
 
 The candidate installer also accepts `--data-root` for the managed application/file namespace. It follows `/etc/whaledeck/managed-paths.json` on an existing instance and rejects conflicting locations; this option does not migrate data. The runtime/backup storage layout and whole-release acceptance are still in progress. See the [managed-root component evidence](../../docs/qa/PORTABLE_MANAGED_PATHS.md) before treating a custom layout as a supported full installation.
 
+Release builders for this layout must pass `--source-repository /absolute/path/to/whale-deck` to `verify-release.py create`, together with the exact `--source` revision. The packager reads `deploy/host/managed-layout.json` from that immutable Git commit and generates the checksummed `capabilities/managed-layout.json`; it does not use a dirty checkout declaration. The new installer checks this capability before starting an upgrade ledger or installing packages. Maintenance checks the selected Git revision before recording update/rollback intent, and source installation checks a fetched revision before moving an existing checkout. A target without a declaration remains eligible only at the legacy managed root `/data/WhaleDeck`; custom roots require an explicit compatible declaration. This is a compatibility gate, not evidence of a complete custom-storage release installation.
+
 An installation at `/data/GitRepos` can upgrade with the standalone installer and the new release checksum. The same upgrade option works with an HTTPS URL or a local archive.
 
 ```bash

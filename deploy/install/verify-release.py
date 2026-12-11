@@ -12,6 +12,8 @@ import re
 import shutil
 import stat
 import sys
+import importlib.util
+import subprocess
 import tarfile
 import tempfile
 
@@ -29,6 +31,7 @@ PACKAGE_FILE = re.compile(r'packages/' + SAFE_COMPONENT + r'\.deb\Z')
 RUNTIME_FILE = re.compile(r'runtimes/[a-z0-9]+(?:-[a-z0-9]+)*\.oci\.tar\Z')
 RELEASE_IMAGE_LOCK = 'images/dependencies.lock'
 RUNTIME_LOCK = 'runtimes/references.lock'
+LAYOUT_CONTRACT = 'capabilities/managed-layout.json'
 RUNTIME_REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]{2,199}@sha256:[0-9a-f]{64}\Z')
 PURCHASE_ROOT = 'applications/purchase-list-generator/'
 PURCHASE_METADATA = PURCHASE_ROOT + 'metadata.json'
@@ -71,7 +74,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK) or
+            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT) or
              HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
@@ -222,6 +225,13 @@ def check_staging_space(staging, files, directories, manifest_size):
         raise InvalidRelease(f'Release staging needs {required} bytes but only {available} bytes are available')
 
 
+def layout_tools():
+    path = Path(__file__).resolve().parent.parent / 'host/whaledeck-layout-compatibility.py'
+    specification = importlib.util.spec_from_file_location('layout_compatibility', path)
+    module = importlib.util.module_from_spec(specification); specification.loader.exec_module(module)
+    return module
+
+
 def check_payload(stream, staging=None, platform=None):
     with tarfile.open(fileobj=stream, mode='r|') as archive:
         entry = archive.next()
@@ -260,6 +270,11 @@ def check_payload(stream, staging=None, platform=None):
                 if name == RUNTIME_LOCK:
                     runtime_lock = data.read()
                     initial = runtime_lock
+                if name == LAYOUT_CONTRACT:
+                    if entry.size > 4096: raise InvalidRelease('Layout contract exceeds the size limit')
+                    initial = data.read()
+                    try: layout_tools().contract(initial, revision=manifest['source'])
+                    except (ValueError, TypeError, KeyError): raise InvalidRelease('Invalid release layout contract') from None
                 if name == PURCHASE_METADATA:
                     purchase_metadata = data.read()
                     initial = purchase_metadata
@@ -338,7 +353,7 @@ def payload_file(root, name):
             yield data
 
 
-def create_release(staging, destination, platform, source, database, purchase=None):
+def create_release(staging, destination, platform, source, database, purchase=None, source_repository=None):
     names = set()
     for directory, subdirectories, filenames in os.walk(staging):
         for name in filenames:
@@ -351,6 +366,16 @@ def create_release(staging, destination, platform, source, database, purchase=No
                 raise InvalidRelease('Linked directory in release staging')
     if not REQUIRED <= names:
         raise InvalidRelease('Incomplete release staging directory')
+
+    generated = {}
+    if source_repository is not None:
+        if LAYOUT_CONTRACT in names: raise InvalidRelease('Supply exactly one layout contract source')
+        try:
+            declaration = layout_tools().source_contract(source_repository, source)
+            if declaration is None: raise InvalidRelease('The source revision has no layout declaration')
+        except (ValueError, OSError, TypeError, subprocess.SubprocessError): raise InvalidRelease('Cannot verify the source layout declaration') from None
+        generated[LAYOUT_CONTRACT] = json.dumps({**declaration, 'sourceRevision': source}, sort_keys=True).encode()
+        names.add(LAYOUT_CONTRACT)
 
     if purchase is not None:
         additional = set()
@@ -372,8 +397,17 @@ def create_release(staging, destination, platform, source, database, purchase=No
 
         files, versions = {}, {}
         for name in sorted(names):
+            if name in generated:
+                raw = generated[name]
+                files[name] = {'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
+                continue
             with payload_file(selected_root(name), name) as data:
                 version = file_version(data)
+                if name == LAYOUT_CONTRACT:
+                    if version[2] > 4096: raise InvalidRelease('Layout contract exceeds the size limit')
+                    try: layout_tools().contract(data.read(4097), revision=source)
+                    except (ValueError, TypeError, KeyError): raise InvalidRelease('Invalid release layout contract') from None
+                    data.seek(0)
                 files[name] = {'bytes': version[2], 'sha256': digest(data)}
                 if file_version(data) != version:
                     raise InvalidRelease('Release input changed during hashing')
@@ -390,6 +424,10 @@ def create_release(staging, destination, platform, source, database, purchase=No
                 entry.size = len(metadata)
                 archive.addfile(entry, io.BytesIO(metadata))
                 for name, item in files.items():
+                    if name in generated:
+                        entry = tarfile.TarInfo(name); entry.size = len(generated[name])
+                        archive.addfile(entry, io.BytesIO(generated[name]))
+                        continue
                     with payload_file(selected_root(name), name) as data:
                         if file_version(data) != versions[name]:
                             raise InvalidRelease('Release input changed before packaging')
@@ -436,6 +474,7 @@ def main():
     create.add_argument('--version', required=True)
     create.add_argument('--architecture', choices=('amd64', 'arm64'), required=True)
     create.add_argument('--source', required=True)
+    create.add_argument('--source-repository', type=Path, help='Generate the layout declaration from the immutable source revision')
     create.add_argument('--database', required=True)
     create.add_argument('--purchase-payload', type=Path, help='Complete prepared purchase application payload')
     args = parser.parse_args()
@@ -443,7 +482,7 @@ def main():
     try:
         if args.action == 'create':
             platform = {'distribution': args.distribution, 'version': args.version, 'architecture': args.architecture}
-            print(create_release(args.staging, args.archive, platform, args.source, args.database, args.purchase_payload))
+            print(create_release(args.staging, args.archive, platform, args.source, args.database, args.purchase_payload, args.source_repository))
             return 0
         if args.action == 'stage':
             platform = dict(zip(('distribution', 'version', 'architecture'), args.platform)) if args.platform else None

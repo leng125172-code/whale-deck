@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import signal
 import unittest
+from container_file_profile_assertions import assert_managed_write_paths
 from unittest.mock import patch
 
 import test_container_file_recursive_acl_restore as kernel
@@ -38,7 +39,7 @@ class RestoreTransportScopeTests(unittest.TestCase):
         host = Path(__file__).resolve().parents[1] / 'host'
         text = (host / 'whaledeck-privileged').read_text()
         block = text.split('  container-file-recursive-acl-restore)', 1)[1].split('  container-file-recursive-acl-restore-stop)', 1)[0]
-        self.assertIn('ReadWritePaths=/var/lib/whaledeck-container-recursive-acl-restore /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups', block)
+        assert_managed_write_paths(self, block.split('    ;;', 1)[0], '/var/lib/whaledeck-container-recursive-acl-restore')
         self.assertIn('CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE', block)
         for value in ('CAP_CHOWN', 'CAP_SYS_ADMIN', 'CAP_NET_ADMIN', 'ReadWritePaths=/var/lib/whaledeck-container-recursive-acl ', 'RestrictAddressFamilies=AF_INET'):
             self.assertNotIn(value, block)

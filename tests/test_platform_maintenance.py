@@ -97,8 +97,16 @@ fi
         paths_file.write_text(paths)
         paths_file.chmod(0o750)
         managed_file = self.libexec / 'whaledeck-managed-paths.py'
-        managed_file.write_bytes((ROOT / 'deploy/host/whaledeck-managed-paths.py').read_bytes())
+        managed_text = (ROOT / 'deploy/host/whaledeck-managed-paths.py').read_text()
+        for constant, name in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
+                               ('FILE_ROOTS', 'file-roots.json'), ('REPOSITORIES', 'repositories.json')]:
+            managed_text = managed_text.replace(f"{constant} = Path('/etc/whaledeck/{name}')",
+                                                constant + ' = Path(' + repr(str(self.root / name)) + ')')
+        managed_file.write_text(managed_text.replace('owner=0', f'owner={os.geteuid()}'))
         managed_file.chmod(0o750)
+        layout_file = self.libexec / 'whaledeck-layout-compatibility.py'
+        layout_file.write_bytes((ROOT / 'deploy/host/whaledeck-layout-compatibility.py').read_bytes())
+        layout_file.chmod(0o750)
         self.helper = self.libexec / 'whaledeck-platform-maintenance'
         self.helper.write_text(shell)
         self.helper.chmod(0o750)
@@ -197,6 +205,55 @@ if 'up' in a:
         self.assertEqual(self.events.read_text().splitlines(),
                          ['compose config', 'install', 'build', 'compose migrate', 'compose up'])
         self.assertEqual(self.live.read_text(), self.git('rev-parse', 'HEAD').strip())
+
+    def custom_layout(self):
+        profile = self.root / 'managed-paths.json'
+        profile.write_text(json.dumps({'schemaVersion': 1, 'dataRoot': '/srv/whaledeck-layout-test/data'}))
+        profile.chmod(0o640)
+
+    def commit_layout(self):
+        (self.source / 'deploy/host/managed-layout.json').write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1]}))
+        self.git('add', '.')
+        self.git('-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'layout contract')
+        return self.git('rev-parse', 'HEAD').strip()
+
+    def test_incompatible_custom_update_stops_before_ledger_or_deployment(self):
+        self.custom_layout()
+        private = [(self.source / name).read_bytes() for name in ['.env', '.images.env']]
+        result = self.execute('update')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('LAYOUT_COMPATIBILITY_REJECTED', result.stderr)
+        self.assertFalse((self.state / 'deployment-revisions.json').exists())
+        self.assertFalse((self.state / 'control-recovery.json').exists())
+        self.assertFalse(self.events.exists())
+        self.assertEqual(self.a, self.live.read_text())
+        self.assertEqual(private, [(self.source / name).read_bytes() for name in ['.env', '.images.env']])
+
+    def test_incompatible_custom_rollback_preserves_ledger_and_live_deployment(self):
+        self.custom_layout(); current = self.commit_layout()
+        result = self.execute('update'); self.assertEqual(0, result.returncode, result.stderr)
+        ledger = (self.state / 'deployment-revisions.json').read_bytes()
+        previous = (self.state / 'previous-revision').read_bytes()
+        events = self.events.read_bytes()
+        result = self.execute('rollback')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('LAYOUT_COMPATIBILITY_REJECTED', result.stderr)
+        self.assertEqual(ledger, (self.state / 'deployment-revisions.json').read_bytes())
+        self.assertEqual(previous, (self.state / 'previous-revision').read_bytes())
+        self.assertEqual(events, self.events.read_bytes())
+        self.assertEqual(current, self.live.read_text())
+        self.assertIsNone(self.ledger()['pending'])
+
+    def test_compatible_custom_versions_allow_manual_rollback(self):
+        self.custom_layout(); previous = self.commit_layout()
+        result = self.execute('update'); self.assertEqual(0, result.returncode, result.stderr)
+        (self.source / 'source').write_text('compatible next source')
+        self.git('add', '.'); self.git('-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'next')
+        result = self.execute('update'); self.assertEqual(0, result.returncode, result.stderr)
+        result = self.execute('rollback'); self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(previous, self.live.read_text())
+        self.assertEqual(previous, self.ledger()['currentRevision'])
+        self.assertIsNone(self.ledger()['pending'])
 
     def test_failed_publish_preserves_baseline_pending_and_failed_status_then_retries(self):
         p = self.execute('update', FAIL_BUILD='1')

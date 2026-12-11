@@ -105,6 +105,7 @@ python3 deploy/applications/purchase-list-generator/package.py \
 python3 deploy/install/verify-release.py create /path/to/core-staging /path/to/new-release.tar \
   --distribution ubuntu --version 26.04 --architecture amd64 \
   --source "$whaledeck_revision" --database "$database_revision" \
+  --source-repository "$whaledeck_checkout" \
   --purchase-payload /path/to/new-purchase-payload
 ```
 

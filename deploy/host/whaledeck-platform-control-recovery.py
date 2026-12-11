@@ -25,7 +25,8 @@ TMPFILES = Path('/etc/tmpfiles.d')
 ACTIVE = 'control-recovery.json'
 LEGACY_CONTROLS = ('whaledeck-platform-maintenance', 'whaledeck-platform-revisions.py', 'whaledeck-privileged')
 REPOSITORY_CONTROLS = (*LEGACY_CONTROLS, 'whaledeck-repository-paths.py')
-CONTROLS = (*REPOSITORY_CONTROLS, 'whaledeck-managed-paths.py')
+MANAGED_CONTROLS = (*REPOSITORY_CONTROLS, 'whaledeck-managed-paths.py')
+CONTROLS = (*MANAGED_CONTROLS, 'whaledeck-layout-compatibility.py')
 REVISION = re.compile('[a-f0-9]{40}')
 TOKEN = re.compile('[a-f0-9]{32}')
 SHA = re.compile('[a-f0-9]{64}')
@@ -66,7 +67,7 @@ def manifest(value):
     require(type(value['capture']) is str and TOKEN.fullmatch(value['capture']))
     operation(value['operation'])
     require(value['phase'] in ('prepared', 'committing'))
-    require(type(value['controls']) is dict and set(value['controls']) in (set(LEGACY_CONTROLS), set(REPOSITORY_CONTROLS), set(CONTROLS)))
+    require(type(value['controls']) is dict and set(value['controls']) in (set(LEGACY_CONTROLS), set(REPOSITORY_CONTROLS), set(MANAGED_CONTROLS), set(CONTROLS)))
     for item in value['controls'].values():
         require(type(item) is dict and set(item) == {'sha256', 'sizeBytes'})
         require(type(item['sha256']) is str and SHA.fullmatch(item['sha256']))

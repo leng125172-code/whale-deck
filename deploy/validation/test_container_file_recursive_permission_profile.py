@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from container_file_profile_assertions import assert_managed_write_paths
 
 HOST=Path(__file__).resolve().parents[1]/'host'
 
@@ -14,8 +15,7 @@ class RecursivePermissionProfileTests(unittest.TestCase):
         block=source.split('  container-file-recursive-permissions)\n',1)[1].split('    ;;',1)[0]
         caps=re.search(r'CapabilityBoundingSet=([^"\n]+)',block)[1].split()
         self.assertEqual(set(caps),{'CAP_DAC_OVERRIDE','CAP_DAC_READ_SEARCH','CAP_FOWNER','CAP_SYS_PTRACE'})
-        paths=re.search(r'ReadWritePaths=([^"\n]+)',block)[1].split()
-        self.assertEqual(set(paths),{'/var/lib/whaledeck-container-recursive-permissions','/data/WhaleDeck/apps','/data/DockerData/whaledeck/file-backups'})
+        assert_managed_write_paths(self, block, '/var/lib/whaledeck-container-recursive-permissions')
         self.assertLessEqual(int(re.search(r'RuntimeMaxSec=(\d+)',block)[1]),340)
         self.assertLessEqual(int(re.search(r'LimitFSIZE=(\d+)',block)[1]),16*1024**2)
         for constraint in ('ProtectSystem=strict','NoNewPrivileges=yes','RestrictAddressFamilies=AF_UNIX','PrivateDevices=yes','KillMode=control-group','Restart=no','BindsTo=whaledeck-agent.service'):
