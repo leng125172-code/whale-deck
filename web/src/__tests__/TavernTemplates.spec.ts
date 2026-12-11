@@ -33,12 +33,12 @@ it('imports complete template drafts without changing multiline fields or stable
   expect(readTemplateFile(JSON.stringify(input))).toEqual(input.draft)
 })
 it('rejects unrelated files and structurally incomplete or incorrectly typed presets before replacing the draft', () => {
-  expect(() => readTemplateFile('{}')).toThrow()
+  expect(() => readTemplateFile('{}')).toThrow('TEMPLATE_FILE_INVALID')
   const input = fixture()
-  expect(() => readTemplateFile(JSON.stringify({ ...input, format: 'other' }))).toThrow()
+  expect(() => readTemplateFile(JSON.stringify({ ...input, format: 'other' }))).toThrow('TEMPLATE_FILE_INVALID')
   expect(() =>
     readTemplateFile(JSON.stringify({ ...input, draft: { ...input.draft, instruct: {} } })),
-  ).toThrow()
+  ).toThrow('TEMPLATE_FILE_INVALID')
   expect(() =>
     readTemplateFile(
       JSON.stringify({
@@ -46,6 +46,6 @@ it('rejects unrelated files and structurally incomplete or incorrectly typed pre
         draft: { ...input.draft, contextPresets: [{ id: 'id', name: 'bad', definition: {} }] },
       }),
     ),
-  ).toThrow()
+  ).toThrow('TEMPLATE_FILE_INVALID')
   expect(readTemplateFile(JSON.stringify(input))).toEqual(input.draft)
 })

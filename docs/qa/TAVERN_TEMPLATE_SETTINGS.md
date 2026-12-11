@@ -21,3 +21,9 @@ Vue 已增加上下文模板入口、Context/Instruct 编辑、分类预设载�
 同一候选整套集成已结束：1257 项中 **1220 通过、37 外部依赖跳过、零失败**，TRX SHA256 `aec99b5dbe218cffa6aecf8cc2883cf0c4b962b454e68f6d1719d1aa0a06bee2`；1858 源码/资源与五程序集前后保持。37 跳过不记实际依赖通过，酒馆实际依赖另有上述 398/398 证据。前端完整单测 77 文件、1504 项通过，最终相关 lint 通过。完整浏览器与进一步预设操作检查仍继续。
 
 最终完整生产构建聊天浏览器 **53/53、6.5 分钟通过**，734 份前端源码/产物前后保持。随后仅扩展测试用例，同一生产代码/产物补验两个尺寸的 Context 载入/删除、Instruct 更新改名与稳定 ID、草稿导出后再导入保存，**2/2、19.8 秒通过**。生产源码/产物及后端源码/五程序集保持；扩展测试最终 lint 通过。原失败未覆盖，完整模型请求、上游预设格式/匹配和本批准确 CI/包/安装态仍待。
+
+## abfd4f89 首次 CI 的真实失败
+
+准确 CI 48702039307 首次终态为失败：backend、native-postgres、installer、native-valkey、maintenance-socket-native 成功；frontend_checks 失败，frontend 聚合作业失败，浏览器矩阵跳过。原始日志定位为新增 TavernTemplates.spec.ts 四个无消息的 toThrow() 违反 Oxlint require-to-throw-message；上轮本地只跑相关 ESLint，遗漏了完整 pnpm lint，不能将其称为全部 lint 已通过。保留原始失败日志及终态作业，未 rerun 远端作业。修订为精确断言 TEMPLATE_FILE_INVALID，不关闭规则或删负例；修订的完整 lint 与专项结果另证。只读 observer 在确认全部作业终态后停止，没有重启 CI。
+
+修订后完整 pnpm lint（Oxlint + ESLint）通过，前端两项导入检查通过；没有关闭规则或改掉拒绝路径，四条错误消息断言均为 TEMPLATE_FILE_INVALID。该 CI 修复单独提交，工作区中的预设互操作代码不随此修复提交。
