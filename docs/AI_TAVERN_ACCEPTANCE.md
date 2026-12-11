@@ -122,16 +122,16 @@
 | ST-PROMPT-03 | 提示词模块添加、编辑、启停和排序。 | DEV-AI-003 / C-PROMPT | 已接通私有持久配置与网页增删改、启停和排序，原生验证版本冲突与同时保存，Chromium 验证草稿保留和权限清理。e4f49f2e 实装通过三模块保存、停用、重排和刷新；删除、并发及恢复等安装态矩阵和最终生成接入继续完成。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
 | ST-PROMPT-04 | 模块消息角色、插入深度与相同深度排序。 | DEV-AI-003 / C-PROMPT | C# 一致快照按 system/user/assistant、深度和列表顺序组合，原生 HTTP/PostgreSQL 验证末尾、同深度、超出历史长度和重排。e4f49f2e 实装通过角色/深度配置与独立场景组合；完整同深度活跃排序等矩阵、物理及模型请求待验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
 | ST-PROMPT-05 | 按普通生成、继续、代写、swipe、重生成等场景配置触发。 | DEV-AI-003 / C-PROMPT | 已实现六种场景配置与上下文模块过滤，原生 HTTP 逐场景验证，Chromium 验证触发项保存。e4f49f2e 实装通过 normal/continue/quiet 过滤；其他场景安装态及实际各生成流程仍待接入验收。见[提示词设置](qa/TAVERN_PROMPT_SETTINGS.md)。 |
-| ST-PROMPT-06 | 场景、性格、世界书等内容的格式包装。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
-| ST-PROMPT-07 | 新聊天、群聊、示例对话的分隔提示。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
-| ST-PROMPT-08 | 群聊发言者引导、继续提示与后缀。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
-| ST-PROMPT-09 | 空消息替代与角色名字处理策略。 | DEV-AI-003 / C-PROMPT | 待实现；无验收 |
+| ST-PROMPT-06 | 场景、性格、世界书等内容的格式包装。 | DEV-AI-003 / C-PROMPT | 实现中；C# Instruct Story前后缀/历史位置跳过包装已按固定函数实现，1502实际原函数对照、7专项及最终386完整真实原生零跳过通过；Story String/场景/性格/世界书的完整模板渲染、保存与模型请求仍待，未签收。[Instruct格式](qa/TAVERN_INSTRUCT_FORMATTING.md) |
+| ST-PROMPT-07 | 新聊天、群聊、示例对话的分隔提示。 | DEV-AI-003 / C-PROMPT | 实现中；C#示例分隔、无可解析消息回退/跳过、群名及说话者类别切换已对照，停止字符串消费Chat Start/Example Separator；1502固定源对照及386完整原生通过。新聊天/群聊分隔进入完整Text/Chat请求、配置及安装态仍待，未签收。[Instruct格式](qa/TAVERN_INSTRUCT_FORMATTING.md) |
+| ST-PROMPT-08 | 群聊发言者引导、继续提示与后缀。 | DEV-AI-003 / C-PROMPT | 实现中；C#群聊名字引导、首末序列、静默/quiet-to-loud/代写预填与后缀按固定函数对照，1502样本及386完整原生通过。继续/群聊实际流程、配置与完整生成请求仍待，未签收。[Instruct格式](qa/TAVERN_INSTRUCT_FORMATTING.md) |
+| ST-PROMPT-09 | 空消息替代与角色名字处理策略。 | DEV-AI-003 / C-PROMPT | 实现中；C# Instruct none/force/always名字策略、空名字/空序列/Unicode空白及群聊示例差别已按实际函数对照，1502样本及386完整原生通过。空消息替代、Chat模式名字策略、配置及完整生成仍待，未签收。[Instruct格式](qa/TAVERN_INSTRUCT_FORMATTING.md) |
 | ST-PROMPT-10 | 聊天专属与默认作者注释，配置位置、深度、注入频率。 | DEV-AI-003 / C-PROMPT | 实现中；C#尝试内规则组件与1513条实际固定三函数对照一致，专项13通过/零跳过，涵盖null/空/零默认、完整用户计数频率、角色覆盖、Persona组合、扫描资格、Unicode/字节/取消。3af9a434准确CI首次全13/六原始927通过，1186集成/23依赖跳过及6321单测独立核对；私有默认/聊天持久保存、EF迁移和BFF API已接，新建/导入冻结、分支保留、版本及提交前核权；24规则/元数据、4实际PG/BFF及最终完整双CPU365原生零跳过通过。4a9077f9准确CI首次13作业/六原始927、1198集成/26依赖跳过及6321单测独立通过；Vue私有默认/当前聊天编辑、双范围草稿、409显式恢复、撤权清空与版本刷新已接，8专项及完整39生产聊天浏览器、1502前端单测/类型/构建/lint通过，731源码/测试/dist保持。8aab7539及9d585285准确CI首次各全13/六原始935、1198集成/26依赖跳过和6321单测独立通过。新增权威RR注释/完整用户计数、SQL头长度预算、三位置/角色/继续、Persona后置及到期扫描、正则后世界书组合；摘要v12/v9/v6、真实BFF旧分页409及39专项、完整双CPU375原生零跳过通过。Vue新计数/撤权与11专项、完整42生产聊天、1502单测/类型/构建/lint通过，1829后端源码/资源及731前端文件保持。252ceb3e准确CI为12/13，六原始938通过但后端1正则超时失败，原记录保留。新增角色专属私有配置、正式迁移、双版本/锁/预算/提交核权、稳定ID改名/复制默认关/删除清空及同RR注释快照v13/v10/v7；18专项及完整379原生零跳过、51生产聊天浏览器（9新增）、1502前端单测/类型/构建/lint通过。高并发整集成5时间宏超时保留，正则/时间运行时集合调度隔离后同宿主整集成1205通过/33依赖跳过/零失败；最终模板/派发/持久生成、新准确CI/包/实装仍待，未签收。[规则与接入](qa/TAVERN_AUTHOR_NOTES.md) |
 | ST-CTX-01 | Text Completion 与 Chat Completion 两种提示词组织方式。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
 | ST-CTX-02 | Context Template / Story String。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
-| ST-CTX-03 | Instruct 模板、输入/输出序列和分隔符。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
+| ST-CTX-03 | Instruct 模板、输入/输出序列和分隔符。 | DEV-AI-003 / C-CTX | 实现中；C# Instruct输入/输出/系统、首末序列、换行/宏/示例和名字策略按六原函数及实际示例解析器对照1502样本；分配放大原失败保留，逐段预算及多行span修正，7专项和完整386真实原生零跳过、同版完整整集成1212通过/33依赖跳过/零失败。私有保存、预设/匹配、Vue、模板/完整请求及准确新CI/包/实装仍待。[Instruct格式](qa/TAVERN_INSTRUCT_FORMATTING.md) |
 | ST-CTX-04 | 系统提示词模板及自动匹配相关设置。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
-| ST-CTX-05 | 回复预填前缀、自定义停止字符串。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
+| ST-CTX-05 | 回复预填前缀、自定义停止字符串。 | DEV-AI-003 / C-CTX | 实现中；C# Instruct预填及停止字符串按换行/去重/宏展开的实际顺序组合，保留展开后重复和Context分隔串；1502固定原函数样本及386完整原生通过。自定义停止配置/持久化、模型能力约束及实际派发仍待，未签收。[Instruct格式](qa/TAVERN_INSTRUCT_FORMATTING.md) |
 | ST-CTX-06 | 上下文与回复 token 预算。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
 | ST-CTX-07 | 历史裁剪、示例对话保留策略及可见上下文范围。 | DEV-AI-003 / C-CTX | 待实现；无验收 |
 | ST-CTX-08 | tokenizer 自动匹配和手动选择。 | DEV-AI-003 / C-CTX | 待实现；无验收 |

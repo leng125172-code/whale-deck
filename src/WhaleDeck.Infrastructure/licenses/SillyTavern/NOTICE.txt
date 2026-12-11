@@ -5,7 +5,8 @@ Source: https://github.com/SillyTavern/SillyTavern
 Pinned commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9
 Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.js;
   public/scripts/extensions/regex/index.js; public/scripts/macros.js;
-  public/scripts/authors-note.js; public/scripts/world-info.js; public/script.js
+  public/scripts/authors-note.js; public/scripts/world-info.js; public/script.js;
+  public/scripts/instruct-mode.js; public/scripts/openai.js
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:
@@ -51,6 +52,15 @@ Additional adaptation on 2026-12-11:
   own versions and a bounded table; native Vue edits are separate from portable
   card data. Rename retention, deletion clearing and copy opt-in are Whale Deck
   persistence behavior, without importing upstream human account settings.
+
+- TavernInstructSettings.cs and TavernInstructFormatter*.cs: bounded C# instruct
+  message/story/example sequences, first/last prefixes, group/name policies,
+  quiet/impersonation prefills and ordered stopping strings. The caller supplies
+  authorized macro expansion. JavaScript replacement-string and whitespace
+  behavior, example speaker transitions and pre-expansion stop deduplication
+  are preserved; no upstream browser state or Node execution is used at runtime.
+  verify_instruct_upstream.mjs executes the six fixed formatting/stop functions
+  and parseExampleIntoIndividual only as an independent offline QA oracle.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
