@@ -1,10 +1,104 @@
 #!/usr/bin/env python3
 """Upgrade only unmodified v1 defaults; preserve custom root policy."""
 import json
+import contextlib
+import grp
 import os
 from pathlib import Path
 import stat
 import uuid
+
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+DEFAULT_ROOTS = {f'whaledeck.files.{key}': f'/data/WhaleDeck/{name}'
+                 for key, name in [('shared', 'files'), ('apps', 'apps'), ('sites', 'sites'), ('workspaces', 'workspaces')]}
+
+
+def open_directory(path):
+    """Walk the approved absolute path without following any ancestor alias."""
+    path = Path(path)
+    if not path.is_absolute() or '..' in path.parts:
+        raise ValueError('FILES_ROOT_PATH_INVALID')
+    descriptor = os.open('/', DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, DIRECTORY, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def identity(info):
+    return (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode, info.st_ctime_ns)
+
+
+def initialize(path, folder, service_gid):
+    """Only a fresh registry adopts current directory ownership; never migrate data.
+
+    file-roots.json remains the historical policy baseline for known upgrades.
+    Fresh installation renders its identities from pinned actual directories.
+    Existing registries retain the original upgrade/custom-preservation rules.
+    """
+    try:
+        os.stat(path, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        return upgrade_defaults(path, folder)
+    if type(service_gid) is not int or not 0 < service_gid < 2 ** 31:
+        raise ValueError('FILES_REGISTRY_GROUP_INVALID')
+    desired = json.loads((folder / 'file-roots.json').read_text(), object_pairs_hook=unique)
+    if (not isinstance(desired, list) or len(desired) != len(DEFAULT_ROOTS)
+            or {item['id']: item['path'] for item in desired} != DEFAULT_ROOTS):
+        raise ValueError('FILES_ROOT_DEFAULTS_INVALID')
+    descriptors = []
+    captured = []
+    parent = None
+    temporary = '.' + path.name + '-' + uuid.uuid4().hex
+    try:
+        for item in desired:
+            descriptor = open_directory(item['path'])
+            descriptors.append((item['path'], descriptor))
+            info = os.fstat(descriptor)
+            if (info.st_mode & 0o002 or any(not 0 <= value < 2 ** 31 for value in (info.st_uid, info.st_gid))):
+                raise ValueError('FILES_ROOT_OWNER_UNSAFE')
+            item.update(ownerUid=info.st_uid, ownerGid=info.st_gid)
+            captured.append(identity(info))
+        parent = open_directory(path.parent)
+        info = os.fstat(parent)
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError('FILES_REGISTRY_DIRECTORY_UNSAFE')
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(json.dumps(desired, ensure_ascii=False, indent=2).encode() + b'\n')
+            stream.flush()
+            os.fchown(stream.fileno(), 0, service_gid)
+            os.fchmod(stream.fileno(), 0o640)
+            os.fsync(stream.fileno())
+        for (root, fd), expected in zip(descriptors, captured):
+            current = open_directory(root)
+            try:
+                if identity(os.fstat(fd)) != expected or identity(os.fstat(current)) != expected:
+                    raise ValueError('FILES_ROOT_CHANGED')
+            finally:
+                os.close(current)
+        # No replace: a competing installer or existing custom registry wins.
+        try:
+            os.link(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+        except FileExistsError:
+            raise ValueError('FILES_REGISTRY_CHANGED') from None
+        os.unlink(temporary, dir_fd=parent)
+        os.fsync(parent)
+        return 'initialized-directory-owners'
+    finally:
+        if parent is not None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=parent)
+            os.close(parent)
+        for _, descriptor in descriptors:
+            os.close(descriptor)
 
 
 def unique(pairs):
@@ -87,7 +181,7 @@ if __name__ == '__main__':
         if os.geteuid() != 0: raise ValueError('FILES_ROOT_REQUIRED')
         folder = Path(__file__).resolve().parent
         path = Path('/etc/whaledeck/file-roots.json')
-        result = upgrade_defaults(path, folder)
+        result = initialize(path, folder, grp.getgrnam('whaledeck').gr_gid)
         print(json.dumps({'fileRootsUpgrade': result}))
     except Exception:
         print(json.dumps({'fileRootsUpgrade': 'rejected'}))

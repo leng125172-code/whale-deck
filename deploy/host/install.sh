@@ -105,12 +105,8 @@ for files_root in /data/WhaleDeck/files /data/WhaleDeck/sites /data/WhaleDeck/wo
 done
 [[ $(stat -c %u /var/lib/whaledeck-files) == 0 ]] || exit 1
 chmod 0700 /var/lib/whaledeck-files
-[[ ! -L /etc/whaledeck/file-roots.json ]] || exit 1
-if [[ ! -e /etc/whaledeck/file-roots.json ]]; then
-  install -o root -g whaledeck -m 0640 "$(dirname "$0")/file-roots.json" /etc/whaledeck/file-roots.json
-fi
-[[ $(stat -c %u /etc/whaledeck/file-roots.json) == 0 ]] || exit 1
-[[ $(stat -c %a /etc/whaledeck/file-roots.json) =~ ^(600|640|644)$ ]] || exit 1
+# The root-owned initializer preserves existing policies and derives a fresh
+# registry from the directories actually prepared on this host, never UID1000.
 python3 "$(dirname "$0")/upgrade-file-roots.py"
 install -d -o root -g root -m 0755 /opt/whaledeck-agent /opt/whaledeck-maintenance /usr/local/libexec
 # GNU cp otherwise truncates an existing executable in place and fails with

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -338,5 +339,148 @@ class FileRootUpgradeTests(unittest.TestCase):
         self.assertEqual(upgrade.upgrade_defaults(self.current, source), 'upgraded-defaults')
         self.assertEqual((backup.stat().st_ino, backup.stat().st_mtime_ns, backup.read_bytes()), before)
         self.assertFalse(any(item.name.startswith('.file-roots.json-') for item in self.folder.iterdir()))
+
+@unittest.skipUnless(os.geteuid() == 0, 'Requires real Linux directory owners and atomic registration')
+class FileRootInitializationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='wd-file-root-owners-')
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = Path(self.temporary.name)
+        self.templates = self.folder / 'templates'
+        self.templates.mkdir()
+        self.current = self.folder / 'file-roots.json'
+        self.source = Path(__file__).resolve().parents[1] / 'host'
+        self.desired = json.loads((self.source / 'file-roots.json').read_text())
+        self.roots = {}
+        for index, item in enumerate(self.desired):
+            root = self.folder / item['id']
+            root.mkdir(mode=0o750)
+            os.chown(root, index * 12345, 23456 + index)
+            item['path'] = str(root)
+            self.roots[item['id']] = str(root)
+        (self.templates / 'file-roots.json').write_text(json.dumps(self.desired))
+        for baseline in self.source.glob('file-roots.v1*.json'):
+            shutil.copyfile(baseline, self.templates / baseline.name)
+        self.addCleanup(patch.stopall)
+        patch.object(upgrade, 'DEFAULT_ROOTS', self.roots).start()
+
+    def apply(self):
+        return upgrade.initialize(self.current, self.templates, 34567)
+
+    def assert_unpublished(self):
+        self.assertFalse(self.current.exists())
+        self.assertFalse(any(p.name.startswith('.file-roots.json-') for p in self.folder.iterdir()))
+
+    def test_fresh_registration_uses_each_actual_owner_and_group_without_changing_data(self):
+        before = {}
+        for root in map(Path, self.roots.values()):
+            payload = root / 'keep.txt'
+            payload.write_bytes(b'existing data')
+            os.chown(payload, 45678, 56789)
+            before[str(root)] = (root.stat(), payload.stat(), payload.read_bytes())
+        self.assertEqual('initialized-directory-owners', self.apply())
+        actual = json.loads(self.current.read_bytes())
+        for old, new in zip(self.desired, actual):
+            info = Path(old['path']).stat()
+            self.assertEqual(dict(old, ownerUid=info.st_uid, ownerGid=info.st_gid), new)
+            root = Path(old['path'])
+            previous, payload, content = before[str(root)]
+            self.assertEqual(upgrade.identity(previous), upgrade.identity(root.stat()))
+            self.assertEqual(upgrade.identity(payload), upgrade.identity((root / 'keep.txt').stat()))
+            self.assertEqual(content, (root / 'keep.txt').read_bytes())
+        info = self.current.stat()
+        self.assertEqual((0, 34567, 0o640, 1), (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), info.st_nlink))
+        original = self.current.read_bytes()
+        inode = info.st_ino
+        # No root is inspected again on replay; preserve the pinned policy.
+        for root in map(Path, self.roots.values()):
+            root.rename(root.with_name(root.name + '.moved'))
+        self.assertEqual('custom-preserved', self.apply())
+        self.assertEqual((original, inode), (self.current.read_bytes(), self.current.stat().st_ino))
+
+    def test_existing_custom_and_legacy_policy_keep_original_identity_and_upgrade_rules(self):
+        legacy = json.loads((self.source / 'file-roots.v1.35.json').read_text())
+        self.current.write_text(json.dumps(legacy)); self.current.chmod(0o640)
+        os.chown(self.current, 0, 45678)
+        with patch.object(upgrade, 'DEFAULT_ROOTS', {}):
+            self.assertEqual('upgraded-defaults', upgrade.initialize(self.current, self.source, 34567))
+        actual = json.loads(self.current.read_bytes())
+        self.assertTrue(all((r['ownerUid'], r['ownerGid']) == (1000, 1000) for r in actual))
+        self.assertEqual(45678, self.current.stat().st_gid)
+        actual[0]['ownerUid'] = 76543
+        self.current.write_text(json.dumps(actual))
+        original = self.current.read_bytes(); inode = self.current.stat().st_ino
+        self.assertEqual('custom-preserved', upgrade.initialize(self.current, self.source, 34567))
+        self.assertEqual((original, inode), (self.current.read_bytes(), self.current.stat().st_ino))
+
+    def test_missing_world_writable_and_symlinked_roots_fail_before_publication(self):
+        root = Path(next(iter(self.roots.values())))
+        root.chmod(0o777)
+        with self.assertRaisesRegex(ValueError, 'FILES_ROOT_OWNER_UNSAFE'): self.apply()
+        self.assert_unpublished()
+        root.chmod(0o750); root.rmdir()
+        with self.assertRaises(FileNotFoundError): self.apply()
+        self.assert_unpublished()
+        root.symlink_to(self.templates, target_is_directory=True)
+        with self.assertRaises(OSError): self.apply()
+        self.assert_unpublished()
+
+    def test_parent_alias_is_not_followed_and_metadata_parent_must_be_private(self):
+        alias = self.folder / 'alias'; alias.symlink_to(self.folder, target_is_directory=True)
+        with self.assertRaises(OSError): upgrade.open_directory(alias / 'templates')
+        self.folder.chmod(0o777)
+        try:
+            with self.assertRaisesRegex(ValueError, 'FILES_REGISTRY_DIRECTORY_UNSAFE'): self.apply()
+            self.assert_unpublished()
+        finally: self.folder.chmod(0o700)
+
+    def test_directory_replacement_and_owner_changes_reject_without_policy(self):
+        root = Path(next(iter(self.roots.values())))
+        fsync = os.fsync
+        def changed(fd):
+            fsync(fd)
+            os.chown(root, 65432, 65431)
+        with patch.object(os, 'fsync', side_effect=changed):
+            with self.assertRaisesRegex(ValueError, 'FILES_ROOT_CHANGED'): self.apply()
+        self.assert_unpublished()
+        def replaced(fd):
+            fsync(fd)
+            root.rename(root.with_suffix('.old'))
+            root.mkdir(mode=0o750)
+        with patch.object(os, 'fsync', side_effect=replaced):
+            with self.assertRaisesRegex(ValueError, 'FILES_ROOT_CHANGED'): self.apply()
+        self.assert_unpublished()
+
+    def test_competing_registry_is_never_overwritten_and_temporary_file_is_cleaned(self):
+        link = os.link
+        winner = b'[]\n'
+        def race(*args, **kwargs):
+            self.current.write_bytes(winner)
+            self.current.chmod(0o640)
+            return link(*args, **kwargs)
+        with patch.object(os, 'link', side_effect=race):
+            with self.assertRaisesRegex(ValueError, 'FILES_REGISTRY_CHANGED'): self.apply()
+        self.assertEqual(winner, self.current.read_bytes())
+        self.assertFalse(any(p.name.startswith('.file-roots.json-') for p in self.folder.iterdir()))
+
+    def test_failed_flush_and_invalid_group_do_not_publish(self):
+        for gid in (True, 0, -1, 2 ** 31, '123'):
+            with self.subTest(gid=gid), self.assertRaisesRegex(ValueError, 'FILES_REGISTRY_GROUP_INVALID'):
+                upgrade.initialize(self.current, self.templates, gid)
+            self.assert_unpublished()
+        with patch.object(os, 'fsync', side_effect=OSError('fixture-full')):
+            with self.assertRaises(OSError): self.apply()
+        self.assert_unpublished()
+
+    def test_existing_alias_or_hardlinked_registry_is_rejected_without_root_scan(self):
+        self.current.write_text('[]'); self.current.chmod(0o640)
+        other = self.folder / 'other.json'
+        os.link(self.current, other)
+        with self.assertRaisesRegex(ValueError, 'FILES_REGISTRY_UNSAFE'): self.apply()
+        self.assertEqual(b'[]', other.read_bytes())
+        self.current.unlink(); self.current.symlink_to(other)
+        with self.assertRaises(OSError): self.apply()
+        self.assertEqual(b'[]', other.read_bytes())
+
 
 if __name__ == '__main__': unittest.main()
