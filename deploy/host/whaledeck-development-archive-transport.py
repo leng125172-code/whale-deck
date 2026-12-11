@@ -11,7 +11,6 @@ import subprocess
 import sys
 
 PRIVILEGED = '/usr/local/libexec/whaledeck-privileged'
-HDD = Path('/data/DevSpace')
 
 
 def attest_runtime(mode, text=None):
@@ -91,8 +90,9 @@ def confine(tasks, value, mode, path_guard, operations, control, directory=None)
             root = scope.enter_context(d.absolute(operations.BASE))
             d.directory(root, private=True); writable.append(root)
         if mode == 'run':
-            hdd = scope.enter_context(d.absolute(HDD))
-            d.directory(hdd, private=True); writable.append(hdd)
+            configuration = tasks.engine.target.declaration()
+            hdd = scope.enter_context(d.absolute(configuration['mountPoint']))
+            tasks.engine.target.attest(hdd, configuration); writable.append(hdd)
         elif mode == 'cancel':
             # A pre-start cancellation needs only the journal. Existing
             # execution authority is narrowed to its exact original cgroup.
@@ -126,6 +126,15 @@ def main():
     null_fd = None
     try:
         args = sys.argv[1:]
+        if os.geteuid() == 0 and args == ['--environment']:
+            files, storage, archives = (load(name) for name in (
+                'whaledeck-files.py', 'whaledeck-development-storage.py', 'whaledeck-development-archives.py'))
+            target = archives.HddArchiveStorage(storage.WorkspaceStorage(files))
+            with target.locked(exclusive=False) as (_, proof):
+                root = proof['mountPoint']
+                if not re.fullmatch(r'/[A-Za-z0-9/_-]+', root): raise ValueError()
+                print('WHALEDECK_DEVELOPMENT_ARCHIVE_ROOT\t' + root)
+            return 0
         if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run'):
             raise PermissionError()
         mode = args[0]

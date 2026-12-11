@@ -3,5 +3,6 @@
   "managedDataLayoutVersions": [1],
   "fileBackupLayoutVersions": [1, 2],
   "applicationBackupLayoutVersions": [1],
-  "runtimeImageCacheLayoutVersions": [1]
+  "runtimeImageCacheLayoutVersions": [1],
+  "developmentStorageLayoutVersions": [1, 2, 3]
 }

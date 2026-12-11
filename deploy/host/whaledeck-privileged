@@ -41,6 +41,19 @@ load_application_backup_paths() {
   readonly approved_application_backup_root
 }
 
+load_development_archive_paths() {
+  local entries key value count=0
+  unset approved_development_archive_root
+  entries=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-archive-transport.py --environment) || exit 2
+  while IFS=$'\t' read -r key value; do
+    [[ $key == WHALEDECK_DEVELOPMENT_ARCHIVE_ROOT && -z ${approved_development_archive_root:-} ]] || exit 2
+    approved_development_archive_root=$value
+    ((count+=1))
+  done <<< "$entries"
+  [[ $count == 1 && -n ${approved_development_archive_root:-} ]] || exit 2
+  readonly approved_development_archive_root
+}
+
 load_repository_paths() {
   repository_environment=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py environment)
   while IFS=$'\t' read -r key value; do
@@ -141,6 +154,7 @@ case "$action" in
   development-retirement-run)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     retirement_task=${2:0:8}-${2:8:4}-${2:12:4}-${2:16:4}-${2:20:12}
+    load_development_archive_paths
     exec /usr/bin/systemd-run --quiet --no-block --collect --service-type=exec \
       --unit="whaledeck-development-retirement-run-$2" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -157,7 +171,7 @@ case "$action" in
       --property='SystemCallFilter=~@chown chmod fchmod fchmodat fchmodat2 utime utimes futimesat utimensat file_setattr setxattr lsetxattr fsetxattr setxattrat removexattr lremovexattr fremovexattr removexattrat' \
       --property=ReadWritePaths=/var/lib/whaledeck-development \
       --property=ReadWritePaths=/var/lib/whaledeck-development-retirement-operations \
-      --property=ReadOnlyPaths=/data/DevSpace \
+      --property="ReadOnlyPaths=$approved_development_archive_root" \
       --property="LoadCredential=retirement-task:/var/lib/whaledeck-development-retirement-operations/$retirement_task/request.json" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-retirement-transport.py run "$2"
     ;;
@@ -185,6 +199,7 @@ case "$action" in
   development-archive-run)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     archive_task=${2:0:8}-${2:8:4}-${2:12:4}-${2:16:4}-${2:20:12}
+    load_development_archive_paths
     # A root-owned immutable journal request is copied by PID 1. No payload,
     # arbitrary path, credential body or command is supplied in the arguments.
     # No Agent BindsTo: admitted archive work survives the initiating RPC/Agent.
@@ -204,7 +219,7 @@ case "$action" in
       --property='SystemCallFilter=~@chown chmod fchmod fchmodat fchmodat2 utime utimes futimesat utimensat file_setattr setxattr lsetxattr fsetxattr setxattrat removexattr lremovexattr fremovexattr removexattrat' \
       --property=ReadWritePaths=/var/lib/whaledeck-development \
       --property=ReadWritePaths=/var/lib/whaledeck-development-archive-operations \
-      --property=ReadWritePaths=/data/DevSpace \
+      --property="ReadWritePaths=$approved_development_archive_root" \
       --property="LoadCredential=archive-task:/var/lib/whaledeck-development-archive-operations/$archive_task/request.json" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-archive-transport.py run "$2"
     ;;

@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,15 @@ class WorkspaceStorage:
         self.sandboxed = sandboxed
         self.quota = quota
         self.read_only = read_only
+        self.registered_paths = None
+
+    def registered(self):
+        if self.registered_paths is None:
+            path = Path(__file__).with_name('whaledeck-development-paths.py')
+            spec = importlib.util.spec_from_file_location('development_backing_paths', path)
+            module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+            self.registered_paths = module.DevelopmentPaths(self)
+        return self.registered_paths
 
     def reject(self, reason):
         raise self.files.Rejected('WORKSPACE_STORAGE_' + reason)
@@ -102,11 +112,13 @@ class WorkspaceStorage:
             self.directory(config_dir)
             config = self.read_json(config_dir, CONFIG.name, 16384)
         if (set(config) != {'schemaVersion', 'roots'} or type(config['schemaVersion']) is not int
-                or config['schemaVersion'] != (2 if self.quota else 1) or not isinstance(config['roots'], dict)
+                or config['schemaVersion'] not in ((2, 3) if self.quota else (1,)) or not isinstance(config['roots'], dict)
                 or not 1 <= len(config['roots']) <= 8):
             self.reject('CONFIGURATION_INVALID')
         ranges = {}
         for key, root in config['roots'].items():
+            if not isinstance(root, dict) or ('registeredBacking' in root) != (config['schemaVersion'] == 3):
+                self.reject('CONFIGURATION_INVALID')
             self.validate_root(key, root)
             if self.quota:
                 first, last = root['projectIdStart'], root['projectIdEnd']
@@ -122,11 +134,16 @@ class WorkspaceStorage:
         fields = {'mountPoint', 'filesystemUuid', 'reserveMiB'}
         if self.quota:
             fields.update(('projectIdStart', 'projectIdEnd'))
+        backing = root.get('registeredBacking') if isinstance(root, dict) else None
+        if isinstance(root, dict) and 'registeredBacking' in root:
+            if not self.quota or 'diskImage' not in root: self.reject('CONFIGURATION_INVALID')
+            fields.add('registeredBacking')
+            self.registered().validate(backing, pinned=True, domain='runtime')
         if isinstance(root, dict) and 'diskImage' in root:
             if not self.quota:
                 self.reject('CONFIGURATION_INVALID')
             fields.add('diskImage')
-            self.validate_image(root['diskImage'])
+            self.validate_image(root['diskImage'], backing=backing)
         if (not isinstance(root_id, str) or len(root_id) > 48 or not re.fullmatch(KEY, root_id)
                 or not isinstance(root, dict)
                 or set(root) != fields
@@ -143,9 +160,13 @@ class WorkspaceStorage:
                 or any(ord(c) < 32 for c in mount) or not (BASE / root_id).is_relative_to(Path(mount))):
             self.reject('CONFIGURATION_INVALID')
 
-    def validate_image(self, image):
+    def validate_image(self, image, *, backing=None):
+        directory = IMAGE_ROOT
+        if backing is not None:
+            self.registered().validate(backing, pinned=True)
+            directory, _ = self.registered().locations(backing['domain'])
         if (not isinstance(image, dict) or set(image) != {'path', 'device', 'inode', 'sizeBytes', 'filesystemUuid'}
-                or not isinstance(image['path'], str) or Path(image['path']).parent != IMAGE_ROOT
+                or not isinstance(image['path'], str) or Path(image['path']).parent != directory
                 or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*\.ext4', Path(image['path']).name)
                 or str(Path(image['path'])) != image['path']
                 or not isinstance(image['device'], str) or not re.fullmatch(r'[0-9]+:[0-9]+', image['device'])
@@ -153,6 +174,9 @@ class WorkspaceStorage:
                 or type(image['inode']) is not int or image['inode'] <= 0
                 or type(image['sizeBytes']) is not int or not 1024**3 <= image['sizeBytes'] <= 1024**4
                 or image['sizeBytes'] % 512):
+            self.reject('CONFIGURATION_INVALID')
+        if backing is not None and (Path(image['path']).name != ('runtime.ext4' if backing['domain'] == 'runtime' else 'archive.ext4')
+                                    or image['filesystemUuid'] != backing['filesystemUuid']):
             self.reject('CONFIGURATION_INVALID')
 
     @staticmethod
@@ -201,7 +225,9 @@ class WorkspaceStorage:
         if uuids != ['E:ID_FS_UUID=' + root['filesystemUuid']] or 'E:ID_FS_USAGE=filesystem' not in records:
             self.reject('DEVICE_MISMATCH')
         if 'diskImage' in root:
-            self.require_nvme_image(dev, root['diskImage'])
+            if 'registeredBacking' in root:
+                self.require_registered_image(dev, root['diskImage'], root['registeredBacking'])
+            else: self.require_nvme_image(dev, root['diskImage'])
         else:
             self.require_nvme(dev)
         return mount_id
@@ -225,6 +251,15 @@ class WorkspaceStorage:
         # to the allocator's PrivateDevices sandbox.
         self.validate_image(image)
         self.require_reserved_image(dev, image, IMAGE_ROOT, self.require_nvme)
+
+    def require_registered_image(self, dev, image, backing):
+        self.validate_image(image, backing=backing)
+        directory = Path(image['path']).parent
+        def verify(device):
+            if device != image['device']: self.reject('IMAGE_MISMATCH')
+            with self.absolute(directory) as descriptor:
+                self.registered().attest(descriptor, backing, pinned=True)
+        self.require_reserved_image(dev, image, directory, verify)
 
     def require_reserved_image(self, dev, image, image_root, backing_verifier):
         """Trusted callers validate their fixed declaration before this check.

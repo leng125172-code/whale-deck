@@ -50,15 +50,16 @@ class HddArchiveStorage:
             d.directory(parent, private=True)
             value = d.read_json(parent, LAYOUT.name, 65536)
         if (set(value) != {'schemaVersion', 'plan', 'planSha256', 'phase', 'images'}
-                or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
+                or type(value['schemaVersion']) is not int or value['schemaVersion'] not in (1, 2)
                 or value['phase'] != 'ready' or not isinstance(value['plan'], dict)
                 or set(value['plan']) != {'runtime', 'archive'}
                 or not isinstance(value['images'], dict) or set(value['images']) != {'runtime', 'archive'}
                 or value['planSha256'] != digest(d, value['plan'])):
             self.reject('LAYOUT_INVALID')
         spec, image = value['plan']['archive'], value['images']['archive']
-        if (not isinstance(spec, dict) or set(spec) != {'target', 'sizeBytes', 'original', 'image', 'filesystemUuid'}
-                or not isinstance(image, dict) or set(image) != {'inode', 'uuid', 'phase'}
+        registered = value['schemaVersion'] == 2
+        if (not isinstance(spec, dict) or set(spec) != {'target', 'sizeBytes', 'original', 'image', 'filesystemUuid'} | ({'registeredBacking'} if registered else set())
+                or not isinstance(image, dict) or set(image) != {'inode', 'uuid', 'phase'} | ({'directoryInode'} if registered else set())
                 or image['phase'] != 'mounted' or type(image['inode']) is not int or image['inode'] <= 0
                 or not isinstance(image['uuid'], str) or not re.fullmatch(UUID, image['uuid'])
                 or not isinstance(spec['filesystemUuid'], str) or not re.fullmatch(UUID, spec['filesystemUuid'])
@@ -69,13 +70,24 @@ class HddArchiveStorage:
                 or not isinstance(spec['original'], dict)
                 or set(spec['original']) != {'device', 'inode', 'uid', 'gid', 'mode', 'mountId'}
                 or not isinstance(spec['original']['device'], str)
-                or not re.fullmatch(r'[0-9]+:[0-9]+', spec['original']['device'])
-                or spec['image'] != str(Path(spec['target']).parent / '.whaledeck-development-disks/archive.ext4')):
+                or not re.fullmatch(r'[0-9]+:[0-9]+', spec['original']['device'])):
             self.reject('LAYOUT_INVALID')
-        return dict(mountPoint=spec['target'], filesystemUuid=image['uuid'],
+        backing = None
+        if registered:
+            d.registered().validate(spec['registeredBacking'], domain='backup')
+            directory, mount = d.registered().locations('backup')
+            if spec['target'] != str(mount) or spec['image'] != str(directory / 'archive.ext4'):
+                self.reject('LAYOUT_INVALID')
+            backing = dict(spec['registeredBacking'], imageDirectoryInode=image['directoryInode'])
+            d.registered().validate(backing, pinned=True, domain='backup')
+        elif spec['image'] != str(Path(spec['target']).parent / '.whaledeck-development-disks/archive.ext4'):
+            self.reject('LAYOUT_INVALID')
+        result = dict(mountPoint=spec['target'], filesystemUuid=image['uuid'],
             layoutSha256=digest(d, value), diskImage=dict(path=spec['image'],
                 device=spec['original']['device'], inode=image['inode'], sizeBytes=spec['sizeBytes'],
                 filesystemUuid=spec['filesystemUuid']))
+        if backing is not None: result['registeredBacking'] = backing
+        return result
 
     def attest(self, target, configuration):
         d = self.d
@@ -93,7 +105,9 @@ class HddArchiveStorage:
                 ['E:ID_FS_UUID=' + configuration['filesystemUuid']] or 'E:ID_FS_USAGE=filesystem' not in records):
             self.reject('DEVICE_MISMATCH')
         image = configuration['diskImage']
-        d.require_reserved_image(dev, image, Path(image['path']).parent, d.require_hdd)
+        if 'registeredBacking' in configuration:
+            d.require_registered_image(dev, image, configuration['registeredBacking'])
+        else: d.require_reserved_image(dev, image, Path(image['path']).parent, d.require_hdd)
         return dict(configuration, mountId=mount_id, device=dev, rootInode=os.fstat(target).st_ino)
 
     @contextlib.contextmanager

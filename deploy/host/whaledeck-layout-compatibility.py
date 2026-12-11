@@ -25,6 +25,8 @@ FILE_BACKUP_CONFIGURATION = Path('/etc/whaledeck/file-backups.json')
 APPLICATION_BACKUP_CONFIGURATION = Path('/etc/whaledeck/application-backups.json')
 APPLICATION_STORAGE_HELPER = Path('/usr/local/libexec/whaledeck-application-storage.py')
 RUNTIME_CACHE_CONFIGURATION = Path('/etc/whaledeck/runtime-image-cache.json')
+DEVELOPMENT_CONFIGURATION = Path('/etc/whaledeck/development-storage.json')
+DEVELOPMENT_LAYOUT = Path('/var/lib/whaledeck-development-disks/layout.json')
 CONFIGURATION_OWNER = 0
 MAXIMUM = 4096
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
@@ -48,7 +50,8 @@ def contract(raw, *, revision=None, database=False):
     versions_key = 'storageLayoutVersions' if database else 'managedDataLayoutVersions'
     revision_key = 'databaseRevision' if database else 'sourceRevision'
     fields = {'schemaVersion', versions_key} | ({revision_key} if revision is not None else set())
-    optional = {'fileBackupLayoutVersions', 'applicationBackupLayoutVersions', 'runtimeImageCacheLayoutVersions'}
+    optional = {'fileBackupLayoutVersions', 'applicationBackupLayoutVersions', 'runtimeImageCacheLayoutVersions',
+                'developmentStorageLayoutVersions'}
     allowed = set() if database else optional
     if isinstance(value, dict): extra = set(value) - fields
     else: extra = {'invalid'}
@@ -122,7 +125,8 @@ def release_contract(root, revision, *, database=False):
     finally: os.close(parent)
 
 
-def require_compatible(profile, declaration, *, backup_version=1, application_version=0, runtime_cache_version=0):
+def require_compatible(profile, declaration, *, backup_version=1, application_version=0, runtime_cache_version=0,
+                       development_version=0):
     if not (declaration is None and profile['dataRoot'] == '/data/WhaleDeck') and (
             declaration is None or profile['schemaVersion'] not in declaration['managedDataLayoutVersions']):
         raise Rejected('LAYOUT_UNSUPPORTED')
@@ -135,6 +139,9 @@ def require_compatible(profile, declaration, *, backup_version=1, application_ve
     if (type(runtime_cache_version) is not int or not 0 <= runtime_cache_version <= 32 or runtime_cache_version
             and runtime_cache_version not in ((declaration or {}).get('runtimeImageCacheLayoutVersions', []))):
         raise Rejected('RUNTIME_IMAGE_CACHE_LAYOUT_UNSUPPORTED')
+    if (type(development_version) is not int or not 0 <= development_version <= 32 or development_version
+            and development_version not in ((declaration or {}).get('developmentStorageLayoutVersions', [1, 2]))):
+        raise Rejected('DEVELOPMENT_STORAGE_LAYOUT_UNSUPPORTED')
 
 
 def database_layout_version():
@@ -196,6 +203,12 @@ def runtime_cache_layout_version():
     return selected or (1 if database_layout_version() is not None else 0)
 
 
+def development_storage_layout_version():
+    selected = layout_version(DEVELOPMENT_CONFIGURATION, maximum=16384)
+    provision = layout_version(DEVELOPMENT_LAYOUT, maximum=65536)
+    return max(selected or 0, 3 if database_layout_version() is not None or provision == 2 else 0)
+
+
 def require_database_compatible(version, declaration, *, required=False):
     if version is None and not required: return
     expected = 1 if version is None else version
@@ -238,12 +251,14 @@ def main():
     backup_version = file_backup_layout_version()
     application_version = application_backup_layout_version()
     runtime_cache_version = runtime_cache_layout_version()
+    development_version = development_storage_layout_version()
     require_compatible(profile, declaration, backup_version=backup_version, application_version=application_version,
-                       runtime_cache_version=runtime_cache_version)
+                       runtime_cache_version=runtime_cache_version, development_version=development_version)
     print(json.dumps({'compatible': True, 'managedDataLayoutVersion': profile['schemaVersion'],
                       'fileBackupLayoutVersion': backup_version,
                       'applicationBackupLayoutVersion': application_version,
                       'runtimeImageCacheLayoutVersion': runtime_cache_version,
+                      'developmentStorageLayoutVersion': development_version,
                       'legacyLocation': profile['dataRoot'] == paths.LEGACY, 'declared': declaration is not None}))
 
 

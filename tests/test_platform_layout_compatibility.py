@@ -119,6 +119,8 @@ class LayoutCompatibilityTests(unittest.TestCase):
                 text = text.replace("Path('/etc/whaledeck/application-backups.json')", 'Path(' + repr(str(self.folder / 'application-backups.json')) + ')')
                 text = text.replace("Path('/usr/local/libexec/whaledeck-application-storage.py')", 'Path(' + repr(str(self.folder / 'application-storage-helper.py')) + ')')
                 text = text.replace("Path('/etc/whaledeck/runtime-image-cache.json')", 'Path(' + repr(str(self.folder / 'runtime-image-cache.json')) + ')')
+                text = text.replace("Path('/etc/whaledeck/development-storage.json')", 'Path(' + repr(str(self.folder / 'development-storage.json')) + ')')
+                text = text.replace("Path('/var/lib/whaledeck-development-disks/layout.json')", 'Path(' + repr(str(self.folder / 'development-layout.json')) + ')')
                 text = text.replace('CONFIGURATION_OWNER = 0', 'CONFIGURATION_OWNER = ' + str(os.geteuid()))
             if name == 'whaledeck-managed-paths.py':
                 for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
@@ -294,6 +296,35 @@ log() { :; }
         with self.assertRaises(M.Rejected):
             M.contract(json.dumps({'schemaVersion': 1, 'storageLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1]}).encode(), database=True)
 
+    def test_registered_development_requires_explicit_source_and_release_support(self):
+        installer = self.fixture_installer(); policy = self.folder / 'development-storage.json'
+        policy.write_text('{"schemaVersion":3}'); policy.chmod(0o600)
+        command = ['python3', '-I', str(installer / 'deploy/host/whaledeck-layout-compatibility.py'), 'source',
+                   '--repository', str(self.repo), '--data-root', '/data/WhaleDeck', '--revision']
+        self.assertEqual(2, subprocess.run([*command, self.current], capture_output=True, timeout=10).returncode)
+        current = self.commit({**self.versions, 'developmentStorageLayoutVersions': [1, 2, 3]})
+        self.path.write_text('uncommitted declaration is ignored')
+        result = subprocess.run([*command, current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(3, json.loads(result.stdout)['developmentStorageLayoutVersion'])
+        with self.assertRaises(M.Rejected): M.require_compatible(self.profile, self.versions, development_version=3)
+        for version in (1, 2): M.require_compatible(self.profile, self.versions, development_version=version)
+        release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
+        path = release / M.RELEASE_CONTRACT
+        path.write_text(json.dumps({**self.versions, 'sourceRevision': current})); path.chmod(0o600)
+        with self.assertRaises(M.Rejected): M.require_compatible(self.profile, M.release_contract(release, current), development_version=3)
+        for versions in [[True], [], [0], [1, 1], [33], '3']:
+            with self.assertRaises(M.Rejected): M.contract(json.dumps({**self.versions, 'developmentStorageLayoutVersions': versions}).encode())
+
+    def test_registered_provision_journal_or_database_requires_new_reader_before_configuration(self):
+        policy, journal = self.folder / 'absent-storage.json', self.folder / 'development-layout.json'
+        with patch.object(M, 'DEVELOPMENT_CONFIGURATION', policy), patch.object(M, 'DEVELOPMENT_LAYOUT', journal), \
+                patch.object(M, 'database_layout_version', return_value=None), patch.object(M, 'CONFIGURATION_OWNER', os.geteuid()):
+            self.assertEqual(0, M.development_storage_layout_version())
+            with patch.object(M, 'database_layout_version', return_value=1): self.assertEqual(3, M.development_storage_layout_version())
+            journal.write_text('{"schemaVersion":2}'); journal.chmod(0o600)
+            self.assertEqual(3, M.development_storage_layout_version())
+
 
 class DatabaseLayoutCompatibilityTests(unittest.TestCase):
     git = LayoutCompatibilityTests.git
@@ -401,7 +432,7 @@ log() { :; }
     def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
         installer = self.fixture_installer(); self.registered()
         release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
-        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'sourceRevision': self.current}))
+        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3], 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
         text = (ROOT / 'install.sh').read_text()
         begin = text.index('  validate_release_storage /data /dataNvme\n')
