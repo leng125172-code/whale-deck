@@ -1001,6 +1001,8 @@ test('a pending stop survives reload and requires fresh authorization before con
   await card.getByRole('button', { name: '核对停用计划', exact: true }).click()
   await card.locator('label.el-checkbox').click()
   await card.getByRole('button', { name: '确认停用空间', exact: true }).click()
+  await expect.poll(() => state.lifecycleKeys.length).toBe(1)
+  await expect(card.getByText('停用确认中', { exact: true })).toBeVisible()
   await page.reload()
   await expect(card.getByText('停用确认中', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: '重新授权继续', exact: true }).click()

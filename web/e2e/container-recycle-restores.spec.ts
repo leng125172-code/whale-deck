@@ -63,12 +63,14 @@ test('lost registration reload only queries original key', async ({ page }) => {
   await modal(page).getByRole('button', { name: '生成独立恢复预检', exact: true }).click()
   await expect(
     modal(page).getByRole('button', { name: '重试原恢复登记', exact: true }),
-  ).toBeVisible()
+  ).toBeEnabled()
+  await expect.poll(() => c.state.writes.length).toBe(1)
+  const readsBeforeReload = c.state.reads.length
   await page.reload()
-  await page.getByRole('button', { name: '详情', exact: true }).first().click()
+  await page.locator('.container-card').filter({ hasText: 'demo-web' }).getByRole('button', { name: '详情', exact: true }).click()
   await page.getByRole('button', { name: '容器文件', exact: true }).click()
   await expect
-    .poll(() => c.state.reads.some((p: string) => p === `/by-key/${c.state.key}`))
+    .poll(() => c.state.reads.slice(readsBeforeReload).some((p: string) => p === `/by-key/${c.state.key}`))
     .toBe(true)
   expect(c.state.writes).toHaveLength(1)
 })

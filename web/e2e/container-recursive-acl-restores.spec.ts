@@ -30,8 +30,14 @@ for(const cause of ['loseQueue','loseConfirm'] as const)test(`${cause}: reload q
  const c=await installContainerRecursiveAclRestoreFixture(page,{[cause]:true});await open(page)
  if(cause==='loseQueue'){await modal(page).getByRole('button',{name:'生成递归ACL恢复预检',exact:true}).click();await expect(modal(page).getByRole('alert').last()).toBeVisible()}
  else{await plan(page);await modal(page).getByRole('button',{name:'确认递归ACL恢复',exact:true}).click();await expect(modal(page).getByRole('alert').last()).toBeVisible()}
+ await expect(modal(page).getByRole('button',{name:'查询原递归ACL恢复任务',exact:true})).toBeEnabled()
+ await expect.poll(()=>writes(c,'').length).toBe(1)
+ if(cause==='loseConfirm')await expect.poll(()=>writes(c,'/confirm').length).toBe(1)
+ const readsBeforeReload=c.state.reads.length
  await page.reload();await page.locator('.container-card').filter({hasText:'demo-web'}).getByRole('button',{name:'详情',exact:true}).click();await page.getByRole('button',{name:'容器文件',exact:true}).click()
  await page.getByRole('button',{name:'查看递归ACL恢复任务',exact:true}).click();await expect(modal(page)).toBeVisible()
+ const originalRead=cause==='loseQueue'?'/by-key/'+c.state.key:'/'+c.id
+ await expect.poll(()=>c.state.reads.slice(readsBeforeReload).some((path:string)=>path===originalRead)).toBe(true)
  expect(writes(c,'')).toHaveLength(1);expect(writes(c,'/confirm')).toHaveLength(cause==='loseConfirm'?1:0)
 })
 for(const state of ['Partial','Unknown'])test(`${state}: preserve facts, never offer retry or confirm`,async({page})=>{
