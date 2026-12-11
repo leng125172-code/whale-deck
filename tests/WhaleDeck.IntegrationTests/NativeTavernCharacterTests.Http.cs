@@ -66,6 +66,10 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<ITavernTemplateRepository, TavernTemplateRepository>();
         builder.Services.AddScoped<ITavernStorySyntaxParser, TavernStorySyntaxParser>();
         builder.Services.AddScoped<TavernTemplateSettingsService>();
+        builder.Services.AddSingleton(new AiProviderPolicy(TransferGroup.ToString("D"), null));
+        builder.Services.AddSingleton<IAiCredentialProtector>(new WhaleDeck.Infrastructure.Ai.AiCredentialProtector(protection));
+        builder.Services.AddScoped<IAiProviderRepository, AiProviderRepository>();
+        builder.Services.AddScoped<AiProviderRegistryService>();
         builder.Services.AddSingleton<ITavernTemplateCatalog, TavernBuiltinTemplateCatalog>();
         builder.Services.AddScoped<TavernTemplateCatalogService>();
         builder.Services.AddScoped<ITavernAuthorNoteRepository, TavernAuthorNoteRepository>();
@@ -187,6 +191,7 @@ public sealed partial class NativeTavernCharacterTests
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
         await VerifyAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyTemplates(owner, secondOwnerSession, other, anonymous, denied, directory);
+        await VerifyAiProviderRegistry(owner, secondOwnerSession, other, transferPeer, anonymous, denied, directory);
         await VerifyCharacterAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyPromptOverrides(owner, secondOwnerSession, other);
         // Other native fixtures legitimately save Personas for independent subjects in this database.

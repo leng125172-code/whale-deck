@@ -16,6 +16,7 @@
     <PackageReference Include="Grpc.Net.Client" Version="2.84.0" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.8" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.8" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" Version="10.0.13" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.ML.Tokenizers.Data.Cl100kBase" Version="3.0.0" />
     <PackageReference Include="Microsoft.ML.Tokenizers.Data.O200kBase" Version="3.0.0" />
@@ -35,6 +36,9 @@
 
   <ItemGroup>
     <None Include="licenses/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_AspNetCore_DataProtection_Abstractions)/THIRD-PARTY-NOTICES.TXT"
+          Link="licenses/Microsoft.AspNetCore.DataProtection.Abstractions/THIRD-PARTY-NOTICES.TXT"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Vendor/Moment/moment-with-locales.min.js" LogicalName="WhaleDeck.Moment.2.30.1.js" />
     <EmbeddedResource Include="Vendor/Handlebars/handlebars-4.7.9.js" LogicalName="WhaleDeck.Handlebars.4.7.9.js" />
     <EmbeddedResource Include="Vendor/SillyTavern/template-catalog.json" LogicalName="WhaleDeck.TavernTemplateCatalog.json" />

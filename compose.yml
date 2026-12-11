@@ -105,6 +105,8 @@ services:
       Authentication__Authentik__AdministratorGroupId: ${WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID:?set WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID}
       Tavern__UseGroupIds: "${WHALEDECK_TAVERN_USE_GROUP_IDS:-}"
       Tavern__TransferGroupIds: "${WHALEDECK_TAVERN_TRANSFER_GROUP_IDS:-}"
+      AiProviders__EditOwnGroupIds: "${WHALEDECK_AI_PROVIDER_EDIT_GROUP_IDS:-}"
+      AiProviders__LocalConnectionGroupIds: "${WHALEDECK_AI_PROVIDER_LOCAL_GROUP_IDS:-}"
       Tavern__CardEgressProxy: "${WHALEDECK_TAVERN_CARD_EGRESS_PROXY:-}"
       DataProtection__KeyDirectory: /var/lib/whaledeck/data-protection
     volumes:

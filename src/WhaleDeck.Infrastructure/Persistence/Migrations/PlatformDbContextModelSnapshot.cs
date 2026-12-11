@@ -10214,6 +10214,193 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiConnectionRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition_json");
+
+                    b.Property<Guid>("ProviderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("provider_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Id");
+
+                    b.HasIndex("OwnerSubject", "ProviderId");
+
+                    b.ToTable("ai_provider_connections", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_connection_payload", "octet_length(definition_json::text) <= 16384");
+
+                            t.HasCheckConstraint("ck_ai_connection_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiCredentialRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<byte[]>("ProtectedValue")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_value");
+
+                    b.HasKey("OwnerSubject", "ConnectionId");
+
+                    b.ToTable("ai_provider_credentials", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_credential_bytes", "octet_length(protected_value) BETWEEN 1 AND 65536");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiModelRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition_json");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Id");
+
+                    b.HasIndex("OwnerSubject", "ConnectionId");
+
+                    b.ToTable("ai_provider_models", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_model_payload", "octet_length(definition_json::text) <= 16384");
+
+                            t.HasCheckConstraint("ck_ai_model_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiProviderRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition_json");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Id");
+
+                    b.ToTable("ai_providers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_provider_payload", "octet_length(definition_json::text) <= 16384");
+
+                            t.HasCheckConstraint("ck_ai_provider_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiPurposeRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<string>("Purpose")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("purpose");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition_json");
+
+                    b.Property<Guid>("ModelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("model_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "Purpose");
+
+                    b.HasIndex("OwnerSubject", "ModelId");
+
+                    b.ToTable("ai_provider_purposes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_purpose_payload", "octet_length(definition_json::text) <= 4096");
+
+                            t.HasCheckConstraint("ck_ai_purpose_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiRegistryRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject");
+
+                    b.ToTable("ai_provider_registries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_registry_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernAuthorNoteSettingsRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11800,6 +11987,51 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Domain.Entities.DevelopmentWorkspaceRecord", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiConnectionRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.AiProviderRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "ProviderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiCredentialRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.AiConnectionRecord", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Infrastructure.Persistence.AiCredentialRecord", "OwnerSubject", "ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiModelRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.AiConnectionRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "ConnectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiProviderRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.AiRegistryRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.AiPurposeRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.AiModelRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "ModelId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

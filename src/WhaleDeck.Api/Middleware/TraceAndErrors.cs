@@ -15,6 +15,14 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "AI_PROVIDER_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "AI_PROVIDER_INVALID", "Use valid provider references, bounded connection settings and explicit credential input."),
+            ArgumentException { Message: "AI_PROVIDER_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "AI_PROVIDER_LIMIT", "The provider configuration exceeds its byte or item budget."),
+            InvalidOperationException { Message: "AI_PROVIDER_CHANGED" or "AI_PROVIDER_REMOVAL_CONFIRMATION_REQUIRED" or "AI_PROVIDER_IN_USE" or "AI_PROVIDER_CREDENTIAL_REBIND_REQUIRED" } =>
+                (StatusCodes.Status409Conflict, exception.Message, "Reload current providers, review references and confirm removals. Clear credentials explicitly before changing their destination."),
+            InvalidOperationException { Message: "AI_PROVIDER_CREDENTIAL_UNAVAILABLE" } =>
+                (StatusCodes.Status503ServiceUnavailable, "AI_PROVIDER_CREDENTIAL_UNAVAILABLE", "Credential protection is unavailable. Existing saved credentials have been retained."),
             ArgumentException { Message: "TAVERN_TEMPLATE_INVALID" or "TAVERN_INSTRUCT_INVALID" or "TAVERN_STORY_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_TEMPLATE_INVALID", "Use valid private templates, names and preset references."),
             ArgumentException { Message: "TAVERN_TEMPLATE_LIMIT" or "TAVERN_INSTRUCT_LIMIT" or "TAVERN_STORY_LIMIT" } =>

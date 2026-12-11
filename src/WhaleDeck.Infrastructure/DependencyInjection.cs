@@ -7,6 +7,7 @@ using WhaleDeck.Application.Development;
 using WhaleDeck.Application.Security;
 using WhaleDeck.Application.Services;
 using WhaleDeck.Infrastructure.Agent;
+using WhaleDeck.Infrastructure.Ai;
 using WhaleDeck.Infrastructure.Catalog;
 using WhaleDeck.Infrastructure.Identity;
 using WhaleDeck.Infrastructure.Notifications;
@@ -17,6 +18,15 @@ namespace WhaleDeck.Infrastructure;
 
 public static class DependencyInjection
 {
+    // Management lives in the BFF with its persistent data-protection key ring.
+    public static IServiceCollection AddAiProviderManagement(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton(new AiProviderPolicy(configuration["AiProviders:EditOwnGroupIds"], configuration["AiProviders:LocalConnectionGroupIds"]));
+        services.AddSingleton<IAiCredentialProtector, AiCredentialProtector>();
+        services.AddScoped<IAiProviderRepository, AiProviderRepository>();
+        services.AddScoped<AiProviderRegistryService>();
+        return services;
+    }
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)

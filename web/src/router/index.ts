@@ -44,6 +44,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         {
+          path: 'settings/ai/providers',
+          name: 'ai-providers',
+          component: () => import('@/views/AiProvidersView.vue'),
+          meta: { title: 'AI 供应商' },
+        },
+        {
           path: '',
           name: 'overview',
           component: OverviewView,

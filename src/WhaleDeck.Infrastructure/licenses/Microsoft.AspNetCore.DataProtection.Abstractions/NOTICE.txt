@@ -1,0 +1,5 @@
+Microsoft.AspNetCore.DataProtection.Abstractions 10.0.13
+License: MIT; Copyright (c) .NET Foundation and Contributors
+Package: https://www.nuget.org/packages/Microsoft.AspNetCore.DataProtection.Abstractions/10.0.13
+License source: https://raw.githubusercontent.com/dotnet/aspnetcore/v10.0.13/LICENSE.txt
+The NuGet package THIRD-PARTY-NOTICES.TXT is copied beside this notice during build/publish.
