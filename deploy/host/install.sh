@@ -16,7 +16,23 @@ fi
 
 python3 "$(dirname "$0")/validate-runtime.py" "$source_root"
 address_tool="$(dirname "$0")/../install/instance-addresses.py"
-runtime_environment="$(dirname "$0")/../../.env"
+repository_tool="$(dirname "$0")/whaledeck-repository-paths.py"
+repository_options=()
+project_checkout=$(cd "$(dirname "$0")/../.." && pwd -P)
+# A source copy used for manual recovery has no private runtime environment.
+# In that case use the registered live checkout, never the temporary build tree.
+if [[ ! -e /etc/whaledeck/repositories.json && ! -L /etc/whaledeck/repositories.json && -f $project_checkout/.env ]]; then
+  repository_options=(--source "$project_checkout" --database "$(dirname "$project_checkout")/database-platform")
+fi
+python3 -I "$repository_tool" validate "${repository_options[@]}"
+if ((${#repository_options[@]})); then
+  WHALEDECK_SOURCE_REPOSITORY_PATH=$project_checkout
+  WHALEDECK_DATABASE_REPOSITORY_PATH="$(dirname "$project_checkout")/database-platform"
+else
+  repository_environment=$(python3 -I "$repository_tool" environment)
+  while IFS=$'\t' read -r key value; do export "$key=$value"; done <<< "$repository_environment"
+fi
+runtime_environment="$WHALEDECK_SOURCE_REPOSITORY_PATH/.env"
 [[ -n ${WHALEDECK_INSTANCE_ADDRESS_PROFILE:-} || -f $runtime_environment ]] || {
   echo 'Host installation requires resolved instance addresses or the existing private runtime environment.' >&2; exit 1;
 }
@@ -62,6 +78,17 @@ install -d -o whaledeck-shell -g whaledeck-shell -m 0700 /var/lib/whaledeck-shel
 install -d -o root -g root -m 0700 /var/lib/whaledeck-terminal
 
 install -d -o root -g whaledeck -m 0750 /etc/whaledeck
+python3 -I "$repository_tool" install "${repository_options[@]}"
+install -o root -g root -m 0750 "$repository_tool" /usr/local/libexec/whaledeck-repository-paths.py
+install -d -o root -g root -m 0755 /etc/systemd/system/whaledeck-release-scan@.service.d
+scan_sandbox=$(mktemp /etc/systemd/system/whaledeck-release-scan@.service.d/.instance.XXXXXXXX)
+if ! python3 -I "$repository_tool" scan-sandbox > "$scan_sandbox"; then
+  unlink "$scan_sandbox"
+  exit 1
+fi
+chown root:root "$scan_sandbox"
+chmod 0644 "$scan_sandbox"
+mv -T "$scan_sandbox" /etc/systemd/system/whaledeck-release-scan@.service.d/instance-repositories.conf
 python3 -I "$address_tool" install-maintenance --runtime-env "$runtime_environment"
 # Attest the HDD before creating data roots or replacing any installed binary.
 # A missing/wrong mount must not leave files on the OS-disk fallback path.
@@ -101,7 +128,14 @@ if [[ ! -f /etc/whaledeck/agent-capability.key ]]; then
 fi
 chown root:whaledeck /etc/whaledeck/agent-capability.key
 chmod 0640 /etc/whaledeck/agent-capability.key
-install -o root -g whaledeck -m 0640 "$(dirname "$0")/resources.json" /etc/whaledeck/resources.json
+registry_temporary=$(mktemp /etc/whaledeck/.resources.XXXXXXXX)
+if ! python3 -I "$repository_tool" registry --template "$(dirname "$0")/resources.json" > "$registry_temporary"; then
+  unlink "$registry_temporary"
+  exit 1
+fi
+chown root:whaledeck "$registry_temporary"
+chmod 0640 "$registry_temporary"
+mv -T "$registry_temporary" /etc/whaledeck/resources.json
 printf 'Agent__AllowedPeerGid=%s\n' "$(getent group whaledeck | cut -d: -f3)" > /etc/whaledeck/agent.env
 chown root:whaledeck /etc/whaledeck/agent.env
 chmod 0640 /etc/whaledeck/agent.env

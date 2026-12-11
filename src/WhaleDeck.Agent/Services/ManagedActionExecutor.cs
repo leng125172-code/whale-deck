@@ -11,7 +11,6 @@ public sealed partial class ManagedActionExecutor(
     DockerEngine docker)
 {
     private const string PrivilegedHelper = "/usr/local/libexec/whaledeck-privileged";
-    private const string DatabaseRepository = "/data/GitRepos/database-platform";
     private const string AppsRoot = "/data/WhaleDeck/apps";
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan LongTimeout = TimeSpan.FromHours(2);
@@ -222,8 +221,7 @@ public sealed partial class ManagedActionExecutor(
             null,
             LongTimeout,
             "BACKUP_OPERATION_FAILED",
-            cancellationToken,
-            DatabaseRepository);
+            cancellationToken);
         var resultJson = result.StandardOutput.Trim();
         using var _ = JsonDocument.Parse(resultJson);
         return resultJson;
@@ -469,11 +467,22 @@ public sealed partial class ManagedActionExecutor(
         foreach (var file in Directory.EnumerateFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
     }
 
-    private async Task ExecuteRepositoryAsync(RegisteredResource resource, string action, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    private static string RegisteredRepositoryPath(RegisteredResource resource)
     {
         var path = resource.Path ?? throw new InvalidOperationException("The repository path is not registered.");
-        if (!string.Equals(Path.GetFullPath(path), DatabaseRepository, StringComparison.Ordinal))
+        if (resource.Id != "database-platform.repository" || resource.Type != "GitRepository" ||
+            path.Length > 4096 || path.Any(c => c is not ('/' or '.' or '_' or '-') && !char.IsAsciiLetterOrDigit(c)) ||
+            !Path.IsPathFullyQualified(path) || !string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal) ||
+            Path.GetFileName(path) != "database-platform")
             throw new InvalidOperationException("The repository path is not approved for configuration snapshots.");
+        // The root helper independently requires this path in root-owned
+        // registration; request parameters cannot select a different repository.
+        return path;
+    }
+
+    private async Task ExecuteRepositoryAsync(RegisteredResource resource, string action, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    {
+        var path = RegisteredRepositoryPath(resource);
         await EnsureRepositorySafeAsync(path, cancellationToken);
         if (action == "snapshot") return;
         if (action != "commit-push") throw new InvalidOperationException("The repository action is unsupported.");

@@ -3,9 +3,22 @@ set -Eeuo pipefail
 
 [[ $EUID -eq 0 ]] || { echo 'This helper must run as root.' >&2; exit 1; }
 action=${1:-}
-approved_repository=/data/GitRepos/database-platform
+load_repository_paths() {
+  repository_environment=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py environment)
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      WHALEDECK_SOURCE_REPOSITORY_PATH) approved_source=$value ;;
+      WHALEDECK_DATABASE_REPOSITORY_PATH) approved_repository=$value ;;
+      *) exit 2 ;;
+    esac
+  done <<< "$repository_environment"
+  [[ -n ${approved_source:-} && -n ${approved_repository:-} ]] || exit 2
+  readonly approved_source approved_repository
+}
+
 
 validate_repository() {
+  load_repository_paths
   [[ $# -eq 1 && "$1" == "$approved_repository" && -d "$1/.git" ]] || exit 2
 }
 
@@ -1144,7 +1157,8 @@ case "$action" in
     ;;
   platform-plan-update-host)
     [[ $# -eq 1 ]] || exit 2
-    for repository in /data/GitRepos/whale-deck /data/GitRepos/database-platform; do
+    load_repository_paths
+    for repository in "$approved_source" "$approved_repository"; do
       [[ -d "$repository/.git" ]] || exit 2
       /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
         /usr/bin/git -C "$repository" status --short
@@ -1156,7 +1170,8 @@ case "$action" in
     ;;
   platform-diagnose-host)
     [[ $# -eq 1 ]] || exit 2
-    exec /data/GitRepos/database-platform/scripts/check-all.sh
+    load_repository_paths
+    exec "$approved_repository/scripts/check-all.sh"
     ;;
   platform-diagnostic-bundle)
     [[ $# -eq 1 ]] || exit 2
@@ -1164,6 +1179,7 @@ case "$action" in
     ;;
   platform-diagnostic-bundle-host)
     [[ $# -eq 1 ]] || exit 2
+    load_repository_paths
     diagnostics_root=/var/lib/whaledeck-agent/diagnostics
     /usr/bin/install -d -o root -g whaledeck -m 0750 "$diagnostics_root"
     /usr/bin/find "$diagnostics_root" -maxdepth 1 -type f -name '*.tar.gz' -mmin +1440 -delete
@@ -1175,8 +1191,8 @@ case "$action" in
     /usr/bin/jq -cn \
       --arg generatedAtUtc "$(/usr/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" \
       --arg hostName "$(/usr/bin/hostname)" \
-      --arg whaleDeckRevision "$(/usr/bin/git -C /data/GitRepos/whale-deck rev-parse HEAD 2>/dev/null || true)" \
-      --arg databasePlatformRevision "$(/usr/bin/git -C /data/GitRepos/database-platform rev-parse HEAD 2>/dev/null || true)" \
+      --arg whaleDeckRevision "$(/usr/bin/git -C "$approved_source" rev-parse HEAD 2>/dev/null || true)" \
+      --arg databasePlatformRevision "$(/usr/bin/git -C "$approved_repository" rev-parse HEAD 2>/dev/null || true)" \
       '{generatedAtUtc:$generatedAtUtc,hostName:$hostName,whaleDeckRevision:$whaleDeckRevision,databasePlatformRevision:$databasePlatformRevision}' \
       > "$temporary/metadata.json"
     /usr/bin/uname -a > "$temporary/kernel.txt"
@@ -1287,6 +1303,7 @@ case "$action" in
     [[ "$retention_days" =~ ^[0-9]+$ && "$retention_days" -ge 1 && "$retention_days" -le 3650 ]] || exit 2
     [[ "$retention_count" =~ ^[0-9]+$ && "$retention_count" -ge 1 && "$retention_count" -le 365 ]] || exit 2
     [[ "$verify_after_backup" == true || "$verify_after_backup" == false ]] || exit 2
+    load_repository_paths
     if [[ "$verb" == run ]]; then
       used_percent=$(/usr/bin/df --output=pcent /data/DockerData | /usr/bin/tail -n 1 | /usr/bin/tr -dc '0-9')
       [[ -n "$used_percent" && "$used_percent" -lt "$critical_percent" ]] || {
@@ -1294,16 +1311,16 @@ case "$action" in
         exit 75
       }
       export BACKUP_RETENTION_DAYS="$retention_days" BACKUP_RETENTION_COUNT="$retention_count"
-      "/data/GitRepos/database-platform/$engine/scripts/backup.sh" >&2
+      "$approved_repository/$engine/scripts/backup.sh" >&2
       if [[ "$verify_after_backup" == true ]]; then
-        "/data/GitRepos/database-platform/$engine/scripts/verify-backup.sh" >&2
+        "$approved_repository/$engine/scripts/verify-backup.sh" >&2
       fi
     else
       verify_after_backup=true
-      "/data/GitRepos/database-platform/$engine/scripts/verify-backup.sh" >&2
+      "$approved_repository/$engine/scripts/verify-backup.sh" >&2
     fi
     export BACKUP_VERIFIED="$verify_after_backup"
-    exec /data/GitRepos/database-platform/scripts/backup-metadata.sh "$engine"
+    exec "$approved_repository/scripts/backup-metadata.sh" "$engine"
     ;;
   platform-update-schedule)
     [[ $# -eq 1 ]] || exit 2

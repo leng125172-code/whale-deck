@@ -16,7 +16,13 @@ import subprocess
 import sys
 import uuid
 
-SOURCE = Path('/data/GitRepos/whale-deck')
+def source_repository():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('whaledeck_repository_paths', Path(__file__).with_name('whaledeck-repository-paths.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return Path(module.load()['sourceRepository'])
+
 STATE = Path('/var/lib/whaledeck-agent/platform-maintenance')
 STATUS = Path('/run/whaledeck/maintenance/status.json')
 REVISION = re.compile(r'[a-f0-9]{40}')
@@ -238,7 +244,8 @@ def run(arguments):
 
 def commit_exists(value):
     revision(value)
-    return run(['/usr/bin/git', '-c', 'safe.directory=' + str(SOURCE), '-C', str(SOURCE), 'cat-file', '-t', value]) == 'commit'
+    source = source_repository()
+    return run(['/usr/bin/git', '-c', 'safe.directory=' + str(source), '-C', str(source), 'cat-file', '-t', value]) == 'commit'
 
 
 class RunningRevision:

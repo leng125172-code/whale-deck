@@ -93,6 +93,20 @@ class ControlRecoveryTests(unittest.TestCase):
         self.assertIsNone(self.recovery().recover())
         self.assertEqual(before, [(p.name, p.stat().st_mtime_ns) for p in self.libexec.iterdir()])
 
+    def test_legacy_three_controller_checkpoint_restores_only_its_original_set(self):
+        with patch.object(M, 'CONTROLS', M.LEGACY_CONTROLS):
+            capture = self.checkpoint()
+        self.install({name: b'replacement controller' for name in M.CONTROLS})
+        ledger = (self.state / 'deployment-revisions.json').read_bytes()
+        result = self.recovery().recover()
+        self.assertEqual('interrupted', result['outcome'])
+        for name in M.LEGACY_CONTROLS:
+            self.assertEqual(self.originals[name], (self.libexec / name).read_bytes())
+        self.assertEqual(b'replacement controller', (self.libexec / 'whaledeck-repository-paths.py').read_bytes())
+        self.assertEqual(ledger, (self.state / 'deployment-revisions.json').read_bytes())
+        saved = json.loads((self.state / ('control-' + capture) / 'checkpoint.json').read_text())
+        self.assertEqual(set(M.LEGACY_CONTROLS), set(saved['controls']))
+
     def test_finished_update_keeps_new_controls_instead_of_downgrading_them(self):
         self.op['action'] = 'update'
         self.save_ledger()

@@ -7,7 +7,12 @@ export GIT_OPTIONAL_LOCKS=0
 
 [[ $EUID -eq 0 ]] || { echo 'Platform maintenance must run as root.' >&2; exit 1; }
 action=${1:-}
-source_root=/data/GitRepos/whale-deck
+repository_environment=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py environment)
+while IFS=$'\t' read -r key value; do
+  if [[ $key == WHALEDECK_SOURCE_REPOSITORY_PATH ]]; then source_root=$value; fi
+done <<< "$repository_environment"
+[[ -n ${source_root:-} ]] || exit 2
+readonly source_root
 https_env=/etc/whaledeck/https/gateway.env
 state_root=/var/lib/whaledeck-agent/platform-maintenance
 revision_helper=/usr/local/libexec/whaledeck-platform-revisions.py

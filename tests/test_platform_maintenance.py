@@ -21,8 +21,8 @@ class MaintenanceShellTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='wd-maintenance-shell-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.source = self.root / 'repo'
-        self.source.mkdir()
+        self.source = self.root / 'repositories/whale-deck'
+        self.source.mkdir(parents=True)
         self.state = self.root / 'state'
         self.state.mkdir(mode=0o700)
         self.libexec = self.root / 'libexec'
@@ -74,7 +74,6 @@ fi
         (self.source / '.images.env').write_text('PINNED_FIXTURE=not-a-real-image\n')
         shell = (ROOT / 'deploy/host/whaledeck-platform-maintenance').read_text()
         substitutions = {
-            '/data/GitRepos/whale-deck': str(self.source),
             '/etc/whaledeck/https/gateway.env': str(self.https_env),
             '/var/lib/whaledeck-agent/platform-maintenance': str(self.state),
             '/run/whaledeck/maintenance/status.json': str(self.root / 'status/status.json'),
@@ -85,11 +84,22 @@ fi
         for old, new in substitutions.items():
             self.assertIn(old, shell)
             shell = shell.replace(old, new)
+        # Exercise the actual installed registration reader with private test
+        # metadata, relocating only its fixed file/required owner in this fixture.
+        registration = self.root / 'repositories.json'
+        registration.write_text(json.dumps({'schemaVersion': 1, 'sourceRepository': str(self.source),
+            'databaseRepository': str(self.source.parent / 'database-platform')}))
+        registration.chmod(0o640)
+        paths = (ROOT / 'deploy/host/whaledeck-repository-paths.py').read_text()
+        paths = paths.replace("CONFIGURATION = Path('/etc/whaledeck/repositories.json')", 'CONFIGURATION = Path(' + repr(str(registration)) + ')')
+        paths = paths.replace('owner=0', f'owner={os.geteuid()}')
+        paths_file = self.libexec / 'whaledeck-repository-paths.py'
+        paths_file.write_text(paths)
+        paths_file.chmod(0o750)
         self.helper = self.libexec / 'whaledeck-platform-maintenance'
         self.helper.write_text(shell)
         self.helper.chmod(0o750)
         manager = (ROOT / 'deploy/host/whaledeck-platform-revisions.py').read_text()
-        manager = manager.replace("SOURCE = Path('/data/GitRepos/whale-deck')", 'SOURCE = Path(' + repr(str(self.source)) + ')')
         manager = manager.replace("STATE = Path('/var/lib/whaledeck-agent/platform-maintenance')", 'STATE = Path(' + repr(str(self.state)) + ')')
         manager = manager.replace("STATUS = Path('/run/whaledeck/maintenance/status.json')", 'STATUS = Path(' + repr(str(self.root / 'status/status.json')) + ')')
         manager = manager.replace("grp.getgrnam('whaledeck').gr_gid", 'os.getgid()')

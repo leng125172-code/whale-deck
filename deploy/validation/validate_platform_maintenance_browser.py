@@ -51,7 +51,7 @@ def protected():
     paths += [Path('/data/GitRepos/whale-deck') / name for name in ('.env', '.images.env')]
     paths += [Path('/etc/sudoers.d') / name for name in ('whaledeck-agent', '90-whaledeck-development-user')]
     paths += [Path('/usr/local/libexec') / name for name in
-        ('whaledeck-platform-control-recovery.py', 'whaledeck-platform-revisions.py', 'whaledeck-platform-maintenance', 'whaledeck-privileged')]
+        ('whaledeck-platform-control-recovery.py', 'whaledeck-platform-revisions.py', 'whaledeck-platform-maintenance', 'whaledeck-privileged', 'whaledeck-repository-paths.py')]
     assert not (state / 'control-recovery.json').exists()
     return {str(path): fingerprint(path) for path in paths}
 

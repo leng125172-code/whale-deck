@@ -556,8 +556,13 @@ check_release_recovery_target "$2"
                         planned.stdout.index('Verify and stage the release archive'))
         self.assertIn('complete the rollback ledger', planned.stdout)
         self.assertNotIn('prerequisite packages', planned.stdout)
+        custom = subprocess.run(launcher + package + ['--install-root', '/opt/whaledeck'], check=False, text=True, capture_output=True, timeout=10)
+        self.assertEqual(0, custom.returncode, custom.stderr)
+        self.assertEqual(planned.stdout, custom.stdout)
+        # Actual execution validates root-owned repository registration before
+        # package/service changes; dry-run remains entirely side-effect free.
         for arguments in ([], package + ['--upgrade'], package + ['--prepare-only'],
-                          package + ['--dependencies-only'], package + ['--install-root', '/opt/whaledeck']):
+                          package + ['--dependencies-only']):
             with self.subTest(arguments=arguments):
                 result = subprocess.run(launcher + arguments, check=False, text=True, capture_output=True, timeout=10)
                 self.assertEqual(2, result.returncode)

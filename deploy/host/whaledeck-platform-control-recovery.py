@@ -23,7 +23,8 @@ STATUS = Path('/run/whaledeck/maintenance/status.json')
 SYSTEMD = Path('/etc/systemd/system')
 TMPFILES = Path('/etc/tmpfiles.d')
 ACTIVE = 'control-recovery.json'
-CONTROLS = ('whaledeck-platform-maintenance', 'whaledeck-platform-revisions.py', 'whaledeck-privileged')
+LEGACY_CONTROLS = ('whaledeck-platform-maintenance', 'whaledeck-platform-revisions.py', 'whaledeck-privileged')
+CONTROLS = (*LEGACY_CONTROLS, 'whaledeck-repository-paths.py')
 REVISION = re.compile('[a-f0-9]{40}')
 TOKEN = re.compile('[a-f0-9]{32}')
 SHA = re.compile('[a-f0-9]{64}')
@@ -64,7 +65,7 @@ def manifest(value):
     require(type(value['capture']) is str and TOKEN.fullmatch(value['capture']))
     operation(value['operation'])
     require(value['phase'] in ('prepared', 'committing'))
-    require(type(value['controls']) is dict and set(value['controls']) == set(CONTROLS))
+    require(type(value['controls']) is dict and set(value['controls']) in (set(LEGACY_CONTROLS), set(CONTROLS)))
     for item in value['controls'].values():
         require(type(item) is dict and set(item) == {'sha256', 'sizeBytes'})
         require(type(item['sha256']) is str and SHA.fullmatch(item['sha256']))
@@ -204,9 +205,9 @@ class Recovery:
         manifest(saved)
         require(saved['phase'] == 'prepared')
         require({**saved, 'phase': value['phase']} == value)
-        require(set(os.listdir(directory.fd)) <= {*CONTROLS, 'checkpoint.json', 'receipt.json'})
+        require(set(os.listdir(directory.fd)) <= {*value['controls'], 'checkpoint.json', 'receipt.json'})
         result = {}
-        for name in CONTROLS:
+        for name in value['controls']:
             raw = directory.read(name, limit=LIMIT)
             item = value['controls'][name]
             require(raw is not None and len(raw) == item['sizeBytes'] and hashlib.sha256(raw).hexdigest() == item['sha256'])

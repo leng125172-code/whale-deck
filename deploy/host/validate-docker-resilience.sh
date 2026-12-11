@@ -2,8 +2,14 @@
 set -Eeuo pipefail
 
 [[ $EUID -eq 0 ]] || { echo 'Run this validator with sudo.' >&2; exit 1; }
-repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-database_root=/data/GitRepos/database-platform
+repository_environment=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py environment)
+while IFS=$'\t' read -r key value; do
+  case "$key" in
+    WHALEDECK_SOURCE_REPOSITORY_PATH) repo_root=$value ;;
+    WHALEDECK_DATABASE_REPOSITORY_PATH) database_root=$value ;;
+  esac
+done <<< "$repository_environment"
+[[ -n ${repo_root:-} && -n ${database_root:-} ]] || exit 2
 expected=(
   database-platform-postgres
   database-platform-mariadb

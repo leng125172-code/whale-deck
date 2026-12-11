@@ -4,6 +4,8 @@ umask 077
 
 installer_version="0.1.0"
 install_root="${WHALEDECK_INSTALL_ROOT:-/data/GitRepos}"
+install_root_explicit=false
+if [[ -n ${WHALEDECK_INSTALL_ROOT:-} ]]; then install_root_explicit=true; fi
 database_repository="${WHALEDECK_DATABASE_REPOSITORY:-https://github.com/leng125172-code/database-platform.git}"
 database_branch="${WHALEDECK_DATABASE_BRANCH:-main}"
 source_repository="${WHALEDECK_SOURCE_REPOSITORY:-https://github.com/leng125172-code/whale-deck.git}"
@@ -41,7 +43,7 @@ Usage: sudo ./install.sh [options]
   --release-sha256 SHA256  Expected complete archive checksum in release modes.
   --upgrade               Fast-forward an installed system from a prebuilt release.
   --recover-previous      Redeploy the recorded previous version from its prebuilt release.
-  --install-root PATH      Repository parent directory (default /data/GitRepos).
+  --install-root PATH      Repository parent (registered instance, else /data/GitRepos).
   --host HOST              Panel host or IP; automatically inspected when omitted.
   --external-host HOST     Optional second host; defaults to the selected host.
   --database-branch NAME   database-platform branch (default main).
@@ -64,7 +66,7 @@ while (($#)); do
     --release-sha256) release_sha256=${2:?missing value}; shift ;;
     --upgrade) upgrade_release=true ;;
     --recover-previous) recover_release=true ;;
-    --install-root) install_root=${2:?missing value}; shift ;;
+    --install-root) install_root=${2:?missing value}; install_root_explicit=true; shift ;;
     --host) instance_host=${2:?missing value}; shift ;;
     --external-host) instance_external_host=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
@@ -119,9 +121,8 @@ if [[ $upgrade_release == true && $recover_release == true ]]; then
   exit 2
 fi
 if [[ $upgrade_release == true || $recover_release == true ]]; then
-  [[ $release_mode == true && $prepare_only == false && $dependencies_only == false &&
-     $install_root == /data/GitRepos ]] || {
-    echo 'Release maintenance requires a full release installation at /data/GitRepos.' >&2
+  [[ $release_mode == true && $prepare_only == false && $dependencies_only == false ]] || {
+    echo 'Release maintenance requires a full release installation at the registered repository paths.' >&2
     exit 2
   }
 fi
@@ -343,6 +344,30 @@ write_secret_setting() {
   printf "%s='%s'\n" "$key" "$value"
 }
 
+select_registered_repository_root() {
+  if [[ $install_root_explicit == true ]]; then return; fi
+  local entries key value registered_source=
+  entries=$(python3 -I "$installer_root/deploy/host/whaledeck-repository-paths.py" environment) ||
+    fail 'Could not read the installed repository registration.'
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      WHALEDECK_SOURCE_REPOSITORY_PATH) registered_source=$value ;;
+      WHALEDECK_DATABASE_REPOSITORY_PATH) ;;
+      *) fail 'Invalid repository registration response.' ;;
+    esac
+  done <<< "$entries"
+  [[ -n $registered_source ]] || fail 'Missing installed source repository.'
+  install_root=${registered_source%/whale-deck}
+}
+
+resolve_repository_paths() {
+  select_registered_repository_root
+  database_dir="$install_root/database-platform"
+  source_dir="$install_root/whale-deck"
+  python3 -I "$installer_root/deploy/host/whaledeck-repository-paths.py" validate --source "$source_dir" --database "$database_dir" ||
+    fail 'The repository installation path conflicts with the installed instance.'
+}
+
 resolve_instance_addresses() {
   export WHALEDECK_INSTALL_HOST="$instance_host" WHALEDECK_INSTALL_EXTERNAL_HOST="$instance_external_host"
   resolved_addresses=$(python3 -I "$installer_root/deploy/install/instance-addresses.py" environment --runtime-env "$source_dir/.env") ||
@@ -408,6 +433,11 @@ write_runtime_environment() {
 log 'Stage 1/7: system preflight.'
 database_dir="$install_root/database-platform"
 source_dir="$install_root/whale-deck"
+# Prebuilt modes require Python before staging. Source bootstrap can install
+# that prerequisite first, before any Docker/service or credential changes.
+if [[ $release_mode == true ]] || command -v python3 >/dev/null 2>&1; then
+  resolve_repository_paths
+fi
 for mount in /data /dataNvme; do
   [[ -d $mount ]] || fail "Required storage path is missing: $mount"
   used=$(df -P "$mount" | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
@@ -428,6 +458,7 @@ if [[ $release_mode == true ]]; then
 else
   log 'Stage 2/7: package-source checks and latency probes.'
   install_base_tools
+  resolve_repository_paths
   resolve_instance_addresses
   probe_url GitHub https://github.com/
   probe_url Docker https://download.docker.com/

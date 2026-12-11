@@ -88,6 +88,31 @@ public sealed class ManagedActionExecutorTests
         Assert.Equal(false, method.Invoke(null, ["Mon@20:00-23:59", sunday2030]));
     }
 
+    [Theory]
+    [InlineData("/data/GitRepos/database-platform")]
+    [InlineData("/srv/whaledeck/repos/database-platform")]
+    public void ConfigurationRepositoryUsesTheRegisteredNormalizedPath(string path)
+    {
+        var resource = new RegisteredResource("database-platform.repository", "GitRepository", "database-platform", "CriticalData", path);
+        var method = typeof(ManagedActionExecutor).GetMethod("RegisteredRepositoryPath", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException("RegisteredRepositoryPath was not found.");
+        Assert.Equal(path, method.Invoke(null, [resource]));
+    }
+
+    [Fact]
+    public async Task ConfigurationRepositoryRejectsWrongResourceAndUnsafePathsBeforeAnyProcess()
+    {
+        var executor = new ManagedActionExecutor(null!, null!);
+        var valid = new RegisteredResource("database-platform.repository", "GitRepository", "database-platform", "CriticalData", "/srv/repos/database-platform");
+        RegisteredResource[] rejected = [valid with { Id = "another-resource" }, valid with { Type = "ManagedDirectory" },
+            valid with { Path = null }, valid with { Path = "relative/database-platform" }, valid with { Path = "/srv/../database-platform" },
+            valid with { Path = "/srv//database-platform" }, valid with { Path = "/srv/database-platform/" },
+            valid with { Path = "/srv/other" }, valid with { Path = "/srv/$HOME/database-platform" },
+            valid with { Path = "/srv/a b/database-platform" }, valid with { Path = "/srv/a\0/database-platform" }];
+        foreach (var resource in rejected)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync("ConfigRepository", resource, "snapshot", new Dictionary<string, string>(), CancellationToken.None));
+    }
+
     private static void InvokeValidateImage(string image)
         => InvokePrivate("ValidateImage", image);
 
