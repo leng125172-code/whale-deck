@@ -7,7 +7,9 @@ Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.
   public/scripts/extensions/regex/index.js; public/scripts/macros.js;
   public/scripts/authors-note.js; public/scripts/world-info.js; public/script.js;
   public/scripts/instruct-mode.js; public/scripts/openai.js;
-  public/scripts/power-user.js
+  public/scripts/power-user.js;
+  default/content/presets/context/*.json (34 files);
+  default/content/presets/instruct/*.json (38 files)
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:

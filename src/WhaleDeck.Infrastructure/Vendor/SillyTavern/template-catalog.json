@@ -1,0 +1,653 @@
+{
+  "revision": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "entries": [
+    {
+      "id": "84e0c70d-678a-e7bb-b32c-6cf8167f3be5",
+      "kind": "context",
+      "name": "Adventure",
+      "path": "default/content/presets/context/Adventure.json",
+      "sha256": "8f6fee53a0db25251bd0adba8c8d887461a42764fdc577d2b7b4424696c06025",
+      "gitBlob": "feb9c7d0e8ba67ddef37b2988f1cf06a7570241a",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": false,\n    \"trim_sentences\": false,\n    \"single_line\": true,\n    \"name\": \"Adventure\"\n}\n"
+    },
+    {
+      "id": "64d2d7b1-ea9f-017a-fb29-37ac6a54a8a1",
+      "kind": "context",
+      "name": "Alpaca-Single-Turn",
+      "path": "default/content/presets/context/Alpaca-Single-Turn.json",
+      "sha256": "88e0bdec60617ad9d33a451727ef8e0e6daf58e338f5d63e6b950679a21835df",
+      "gitBlob": "5f66c1b4f7fd7b19a1e26ba67f306053caa713e3",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": false,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Alpaca-Single-Turn\"\n}\n"
+    },
+    {
+      "id": "303e663b-5c8a-b20c-1e98-4795e0199d48",
+      "kind": "context",
+      "name": "Alpaca",
+      "path": "default/content/presets/context/Alpaca.json",
+      "sha256": "5b6dd66b41b8100fae585a389ffe9c0801e5d414ce41d3d64b8bbc59ec9cc3eb",
+      "gitBlob": "7a919a8d2e0c26e138e930cbbba80701be0923f7",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Alpaca\"\n}\n"
+    },
+    {
+      "id": "868456e1-bb90-ad2c-396e-fae5ea19cd49",
+      "kind": "context",
+      "name": "ChatML-Names",
+      "path": "default/content/presets/context/ChatML-Names.json",
+      "sha256": "c87008547980ec6a228dce0c69af489b7a7ca4c8329a360337e81e1196f14a9f",
+      "gitBlob": "ad5ff57f11210aecb5ec98bbc84abba48e4eabd5",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"ChatML-Names\"\n}\n"
+    },
+    {
+      "id": "026391fd-fe4a-b973-3504-bcf5db6716f1",
+      "kind": "context",
+      "name": "ChatML",
+      "path": "default/content/presets/context/ChatML.json",
+      "sha256": "f818ec35136a8a517059638d8586e186679479f34130ecf6f0ee79452c23d02e",
+      "gitBlob": "ea53c2b9cb3d199c258e791486d649b26780a1a3",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"ChatML\"\n}\n"
+    },
+    {
+      "id": "2b4f7584-4a8c-1dd6-bb36-5fa25446b958",
+      "kind": "context",
+      "name": "Command R",
+      "path": "default/content/presets/context/Command R.json",
+      "sha256": "14f0c238738c7e407070cefdf647307e3bb76595c6f886395dec752bf62f04cf",
+      "gitBlob": "97e79f55749cb59764bf818b12c3257deacc2bc8",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Command R\"\n}\n"
+    },
+    {
+      "id": "f09d4fe0-8a07-12c3-139d-6e7ec322c2f5",
+      "kind": "context",
+      "name": "DeepSeek-V2.5",
+      "path": "default/content/presets/context/DeepSeek-V2.5.json",
+      "sha256": "976875b234db3e94d7e5b5c5bc8a48cbe665f05f1ea5486ea329cf29a124cce8",
+      "gitBlob": "a5ae529f7c6c64e3fed2208895b3473286855da7",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"DeepSeek-V2.5\"\n}\n"
+    },
+    {
+      "id": "ebb852c2-a214-a3fb-9544-9a913232f624",
+      "kind": "context",
+      "name": "Default",
+      "path": "default/content/presets/context/Default.json",
+      "sha256": "e3c31deba3ef2857c4a43e7d8f25149ca75f7ed68962a63f40f10b72d830ccc1",
+      "gitBlob": "8803b067efa333a1f71a63011c5c2734862f9ab1",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"***\",\n    \"chat_start\": \"***\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Default\"\n}\n"
+    },
+    {
+      "id": "736b520b-2186-cfdb-f7d3-1df1a5c61f32",
+      "kind": "context",
+      "name": "Dots1",
+      "path": "default/content/presets/context/Dots1.json",
+      "sha256": "3a99f6eeb42a59a6e1277f654a66c0352caff46bf4f54519d6797ae23606aad7",
+      "gitBlob": "dc8ce28aecf6a54c4182188cce6fcb1ce42ca36f",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Dots1\"\n}\n"
+    },
+    {
+      "id": "7398e21d-813c-cb84-1475-2ec2e2c5d2da",
+      "kind": "context",
+      "name": "GLM-4",
+      "path": "default/content/presets/context/GLM-4.json",
+      "sha256": "a651ab25f9726bc12fdb4f2551c18670611b87e4f21d418bb53c7ae5c02c01a2",
+      "gitBlob": "28f9d73c5dbaedddc76d4d4b66a4b1964a68638e",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"GLM-4\"\n}\n"
+    },
+    {
+      "id": "bc4308d5-8218-822e-06fa-3b776532f4dc",
+      "kind": "context",
+      "name": "Gemma 2",
+      "path": "default/content/presets/context/Gemma 2.json",
+      "sha256": "8526d23b85efcb42045e6e13d037c66a453044cd38ff411673da8ce62a91794b",
+      "gitBlob": "9cebe9c691e07b8da20b65767e2f37a885f11d79",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Gemma 2\"\n}\n"
+    },
+    {
+      "id": "882bedcf-df58-8ed3-b3c4-5ff8696b2714",
+      "kind": "context",
+      "name": "Gemma 4",
+      "path": "default/content/presets/context/Gemma 4.json",
+      "sha256": "c73fb0b0145d19d6d3004c3150838f1ad67cc9f50a532a6baa92eba2b8320c2d",
+      "gitBlob": "8bc758ff0f7b00510218b97eca83dc358eebde38",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Gemma 4\"\n}\n"
+    },
+    {
+      "id": "e26f3bbc-9a2b-0c23-d3b0-9505eba0d66c",
+      "kind": "context",
+      "name": "Libra-32B",
+      "path": "default/content/presets/context/Libra-32B.json",
+      "sha256": "a9b8814a5040e77126279ffbf62342391fb646e0995597dac226a5d41db28022",
+      "gitBlob": "efd874c56fc97322560fb863a75b64b05b251cd5",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"### Example:\",\n    \"chat_start\": \"### START ROLEPLAY:\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Libra-32B\"\n}\n"
+    },
+    {
+      "id": "f1c04d85-9d3b-8fb7-1120-0ddc39d9813f",
+      "kind": "context",
+      "name": "Lightning 1.1",
+      "path": "default/content/presets/context/Lightning 1.1.json",
+      "sha256": "d8e914990a7727e9f369c19884ba13f429d5a7607aa000820b7facb7fcd27e19",
+      "gitBlob": "7b979c571638b73026926d21ab275b3ccc21419f",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"Example of an interaction:\\n\",\n    \"chat_start\": \"This is the history of the roleplay:\\n\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Lightning 1.1\"\n}\n"
+    },
+    {
+      "id": "2fc2f966-928b-eb78-1a73-0e8ce57d6828",
+      "kind": "context",
+      "name": "Llama 2 Chat",
+      "path": "default/content/presets/context/Llama 2 Chat.json",
+      "sha256": "5ff8983605efe00af7f91d6d6d6e4ed4efe432ae3d65a45d556592abae1fded7",
+      "gitBlob": "6b3c354dccfa705fb4d617f8bd7e1e441390dc82",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Llama 2 Chat\"\n}\n"
+    },
+    {
+      "id": "b90f9495-062d-fa14-1d52-9237dcd6239f",
+      "kind": "context",
+      "name": "Llama 3 Instruct",
+      "path": "default/content/presets/context/Llama 3 Instruct.json",
+      "sha256": "75e03c49d5845caf2079cc0b3e80037d0121f0410a10ed1e77624cae2e31b545",
+      "gitBlob": "c220f92ee439dd131196e025d3d0281721716c0c",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Llama 3 Instruct\"\n}\n"
+    },
+    {
+      "id": "0bf5ed3e-bce5-504c-cba2-fed795d39ec9",
+      "kind": "context",
+      "name": "Llama 4 Instruct",
+      "path": "default/content/presets/context/Llama 4 Instruct.json",
+      "sha256": "1b509c13037b2c9eaf94b3a78632a3e57770346448f86ad45630fdae16a4e6f2",
+      "gitBlob": "f60bb94b0ab8cdcb153eaaa0c337dce4af8e68e5",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Llama 4 Instruct\"\n}\n"
+    },
+    {
+      "id": "3b8f006f-aeb3-a6ba-956f-baf3f575395d",
+      "kind": "context",
+      "name": "Llama-3-Instruct-Names",
+      "path": "default/content/presets/context/Llama-3-Instruct-Names.json",
+      "sha256": "859071917419895b87a6c603e21b9c0f0ab764069f7666b970d4e8d3bd7d6dbb",
+      "gitBlob": "62e7cdce847a1ae0314d4795ea0d26c099c750b8",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Llama-3-Instruct-Names\"\n}\n"
+    },
+    {
+      "id": "a1df3a19-375c-b95a-5729-2cd0a9ea86f3",
+      "kind": "context",
+      "name": "Metharme",
+      "path": "default/content/presets/context/Metharme.json",
+      "sha256": "9c62ebb06665a6c17d882e907b466f3a68d1bdea798c313701304a274d98e337",
+      "gitBlob": "305fd857d761ad07b512237c13ee53dc6792c5b7",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Metharme\"\n}\n"
+    },
+    {
+      "id": "2d263607-3c0f-2e69-2974-a182059d15dc",
+      "kind": "context",
+      "name": "Minimalist",
+      "path": "default/content/presets/context/Minimalist.json",
+      "sha256": "d66109a5311c5c61fb6efae797278e00edff9b14d50370a484cafd83194b89d1",
+      "gitBlob": "b79b09063114aa71eda1ee8b423f145b299223af",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Minimalist\"\n}\n"
+    },
+    {
+      "id": "c55d0308-8639-2fcd-71cb-5a138c637f34",
+      "kind": "context",
+      "name": "Mistral V1",
+      "path": "default/content/presets/context/Mistral V1.json",
+      "sha256": "5ec9359c07bda4184840186901350e2a58779eb1e32baabdde48463ced4cbf03",
+      "gitBlob": "e832bcb274bd499ddc5a8b97ebf7581737156426",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Mistral V1\"\n}\n"
+    },
+    {
+      "id": "28620a0b-e6c8-d285-5f27-3692c9cb5a68",
+      "kind": "context",
+      "name": "Mistral V2 & V3",
+      "path": "default/content/presets/context/Mistral V2 & V3.json",
+      "sha256": "b2ba0ac1238c0434599b49e155a586bd609ca0aad7ffea92d4f7b14b8fc5f260",
+      "gitBlob": "d9bedf0ac090abb7236b8eaa8980968a77926fca",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Mistral V2 & V3\"\n}\n"
+    },
+    {
+      "id": "a9b87054-4f0a-0f06-dbe5-47c6bbce5acf",
+      "kind": "context",
+      "name": "Mistral V3-Tekken",
+      "path": "default/content/presets/context/Mistral V3-Tekken.json",
+      "sha256": "196b6299a32b2aebfcbaf92cf0188f9679aebb4fb45c447cfc47b332fbd26757",
+      "gitBlob": "8f9c91bd6017ffa2421899128aa99de90ecf8a96",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Mistral V3-Tekken\"\n}\n"
+    },
+    {
+      "id": "4f63e75b-5533-892f-5899-2fc4f00db304",
+      "kind": "context",
+      "name": "Mistral V7-Tekken",
+      "path": "default/content/presets/context/Mistral V7-Tekken.json",
+      "sha256": "678e4de11ab2df643106cc96284f75f8ce5d9d4fa1091c36c466c1874c65a505",
+      "gitBlob": "f144ae19193aa348623fd75090adb927541f968c",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Mistral V7-Tekken\"\n}\n"
+    },
+    {
+      "id": "2ca04668-dff5-7cf2-ec61-12827825c186",
+      "kind": "context",
+      "name": "Mistral V7",
+      "path": "default/content/presets/context/Mistral V7.json",
+      "sha256": "fdf72d4893b589ea21f1e877abac8fdfdd30c7c4aab6cb13dafd33f4e4b9a6ff",
+      "gitBlob": "b13e1a74c0ec954b81dfa94c777ab8e6677ea6d5",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Mistral V7\"\n}\n"
+    },
+    {
+      "id": "9e0ddc5c-65ca-65df-f210-082030a04558",
+      "kind": "context",
+      "name": "Moonshot AI",
+      "path": "default/content/presets/context/Moonshot AI.json",
+      "sha256": "3e8515424fdf4ddec0f05566cc956f398820cb0ce6e324c177f6d2fb9e1387d4",
+      "gitBlob": "46b268ffc868e4b5b478d8720ff35e083807e668",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Moonshot AI\"\n}\n"
+    },
+    {
+      "id": "4d3e0803-abcc-50ce-81e8-5696a4d597c0",
+      "kind": "context",
+      "name": "NovelAI",
+      "path": "default/content/presets/context/NovelAI.json",
+      "sha256": "9b73d710a15bb51ba67a01530818963da2820ec44ad8c3b20b366f2071b54a08",
+      "gitBlob": "8b278c7b690e7ae047ad89c7195c23acf314dd64",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"***\",\n    \"chat_start\": \"***\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"NovelAI\"\n}\n"
+    },
+    {
+      "id": "9f0b7fb1-2c61-3f05-83ed-49e3b795d29c",
+      "kind": "context",
+      "name": "OldDefault",
+      "path": "default/content/presets/context/OldDefault.json",
+      "sha256": "29aaf2df139558798174de42e9990e38a4665ce3d4e0184e0db43b03342af2eb",
+      "gitBlob": "4b32e3947931d03645153204fa7f4cde4d8c330b",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{char}}'s personality: {{personality}}\\n{{/if}}{{#if scenario}}Circumstances and context of the dialogue: {{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}\",\n    \"example_separator\": \"This is how {{char}} should talk\",\n    \"chat_start\": \"\\nThen the roleplay chat between {{user}} and {{char}} begins.\\n\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"OldDefault\"\n}\n"
+    },
+    {
+      "id": "a87cd4b9-1036-ff3e-f932-67808092ab9c",
+      "kind": "context",
+      "name": "OpenAI Harmony",
+      "path": "default/content/presets/context/OpenAI Harmony.json",
+      "sha256": "0f461a5f9c00471aa13f6a2b2547e484c9b3d246d6de4ba8190059a5e3ff2837",
+      "gitBlob": "de516b7db243905b0662c442a921228590613cff",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"OpenAI Harmony\"\n}\n"
+    },
+    {
+      "id": "7b52deef-d9bf-71f4-22cd-e3104507c6e5",
+      "kind": "context",
+      "name": "Phi",
+      "path": "default/content/presets/context/Phi.json",
+      "sha256": "7e53ac47730997ae35823387cfd025ccf6418d719fff14a1bf40fdc6e5ccdbd9",
+      "gitBlob": "97c68609c18de6dacc4b0d750f005647bfe6e686",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Phi\"\n}\n"
+    },
+    {
+      "id": "0ffb41e1-ee9e-67e0-b51e-87d9c3d9d423",
+      "kind": "context",
+      "name": "Story",
+      "path": "default/content/presets/context/Story.json",
+      "sha256": "1a27af7873e184352a56a57de305e973128d11bbbfe2e35c88ff891881ce4bde",
+      "gitBlob": "3e673b677ff01ff6966232097e0dc170ecac337e",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Story\"\n}\n"
+    },
+    {
+      "id": "19db9bbf-3ff1-0541-f927-21747a9122b3",
+      "kind": "context",
+      "name": "Synthia",
+      "path": "default/content/presets/context/Synthia.json",
+      "sha256": "d7f470e285b98af3e5f2e0e5b670ca55890bdd118bbfd3128b9634c07f9b4846",
+      "gitBlob": "29f5a9e5445609ce8077b2a2d90273f678e41242",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Synthia\"\n}\n"
+    },
+    {
+      "id": "6db772ea-2658-faa4-7587-f74f2530d529",
+      "kind": "context",
+      "name": "Tulu",
+      "path": "default/content/presets/context/Tulu.json",
+      "sha256": "4138354ae74f1340e03013c6b57736594cb5ef5a1b27443105ad22b12ae90478",
+      "gitBlob": "5ba942009272b57f9de409cc1f10fabb1c7ead9f",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{personality}}\\n{{/if}}{{#if scenario}}{{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}{{trim}}\",\n    \"example_separator\": \"\",\n    \"chat_start\": \"\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"Tulu\"\n}\n"
+    },
+    {
+      "id": "7532d3d4-3ada-5ade-ac01-6e0cacec539d",
+      "kind": "context",
+      "name": "simple-proxy-for-tavern",
+      "path": "default/content/presets/context/simple-proxy-for-tavern.json",
+      "sha256": "67e891c6e2874f9bf692b638a7aee733718a2ba8ac2e45233d1ff1922a54bfdb",
+      "gitBlob": "986378e1de16fe43e1e61f70dc8fc5dcc7378236",
+      "source": "{\n    \"story_string\": \"{{#if anchorBefore}}{{anchorBefore}}\\n{{/if}}{{#if system}}{{system}}\\n{{/if}}{{#if wiBefore}}{{wiBefore}}\\n{{/if}}{{#if description}}{{description}}\\n{{/if}}{{#if personality}}{{char}}'s personality: {{personality}}\\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\\n{{/if}}{{#if wiAfter}}{{wiAfter}}\\n{{/if}}{{#if persona}}{{persona}}\\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\\n{{/if}}\",\n    \"example_separator\": \"### New Roleplay:\",\n    \"chat_start\": \"### New Roleplay:\",\n    \"use_stop_strings\": false,\n    \"names_as_stop_strings\": true,\n    \"story_string_position\": 0,\n    \"story_string_depth\": 1,\n    \"story_string_role\": 0,\n    \"always_force_name2\": true,\n    \"trim_sentences\": false,\n    \"single_line\": false,\n    \"name\": \"simple-proxy-for-tavern\"\n}\n"
+    },
+    {
+      "id": "20c0a33d-0f15-e3ed-b201-52ee307892c3",
+      "kind": "instruct",
+      "name": "Adventure",
+      "path": "default/content/presets/instruct/Adventure.json",
+      "sha256": "cfd2193894604766899132553ce53b7119688c034d1164e23259abdd892974ee",
+      "gitBlob": "37a864586dcb074cdd4cb0b47d628908326eb4cc",
+      "source": "{\n    \"input_sequence\": \"\",\n    \"output_sequence\": \"\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"none\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"Adventure\"\n}\n"
+    },
+    {
+      "id": "a72cc2d8-a646-be10-cf06-6d1a3bb634f5",
+      "kind": "instruct",
+      "name": "Alpaca-Single-Turn",
+      "path": "default/content/presets/instruct/Alpaca-Single-Turn.json",
+      "sha256": "afb8a25bb44a031630d4f63040012c7a2e54a176c8324b7a81b96bb0612b5dd1",
+      "gitBlob": "592ac3a63a498a3e6bb8392136bef18a2f7f9137",
+      "source": "{\n    \"input_sequence\": \"\",\n    \"output_sequence\": \"\",\n    \"last_output_sequence\": \"\\n### Response:\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"<START OF CHAT>\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"Below is an instruction that describes a task. Write a response that appropriately completes the request.\\n\\n### Instruction:\",\n    \"story_string_suffix\": \"\\n\",\n    \"name\": \"Alpaca-Single-Turn\"\n}\n"
+    },
+    {
+      "id": "ae22c732-623f-aeca-19d8-9eb7d846004b",
+      "kind": "instruct",
+      "name": "Alpaca",
+      "path": "default/content/presets/instruct/Alpaca.json",
+      "sha256": "24979aeb1fbb029b0f11f4674bda3df89c6fcd221a7aa64c900fab3bbde46696",
+      "gitBlob": "5fa19bbc28959b590295da4df8e5d4a2ac692147",
+      "source": "{\n    \"input_sequence\": \"### Instruction:\",\n    \"output_sequence\": \"### Response:\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"### Input:\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\\n\\n\",\n    \"input_suffix\": \"\\n\\n\",\n    \"system_suffix\": \"\\n\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\\n\\n\",\n    \"name\": \"Alpaca\"\n}\n"
+    },
+    {
+      "id": "db42d664-0a85-76b0-209e-71ecca3d997c",
+      "kind": "instruct",
+      "name": "ChatML-Names",
+      "path": "default/content/presets/instruct/ChatML-Names.json",
+      "sha256": "fff186d34de418ef71da00da96c30336effdcdfd4201823df1ca79944214cea7",
+      "gitBlob": "774d947234ef9d772863a975f989fc3bc8428100",
+      "source": "{\n    \"input_sequence\": \"<|im_start|>{{name}}\",\n    \"output_sequence\": \"<|im_start|>{{name}}\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|im_start|>system\",\n    \"stop_sequence\": \"<|im_end|>\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"none\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|im_end|>\\n\",\n    \"input_suffix\": \"<|im_end|>\\n\",\n    \"system_suffix\": \"<|im_end|>\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|im_start|>system\",\n    \"story_string_suffix\": \"<|im_end|>\\n\",\n    \"name\": \"ChatML-Names\"\n}\n"
+    },
+    {
+      "id": "d00228bb-b290-f53c-3caf-dd76fbce206a",
+      "kind": "instruct",
+      "name": "ChatML",
+      "path": "default/content/presets/instruct/ChatML.json",
+      "sha256": "78d9b539e134364fab3c2fc99f95e09cb9d09302c36731c32d9b820f913ac97f",
+      "gitBlob": "2bfc4ec3f8d479070d452ec113a3ff96aa517dec",
+      "source": "{\n    \"input_sequence\": \"<|im_start|>user\",\n    \"output_sequence\": \"<|im_start|>assistant\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|im_start|>system\",\n    \"stop_sequence\": \"<|im_end|>\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|im_end|>\\n\",\n    \"input_suffix\": \"<|im_end|>\\n\",\n    \"system_suffix\": \"<|im_end|>\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|im_start|>system\",\n    \"story_string_suffix\": \"<|im_end|>\\n\",\n    \"name\": \"ChatML\"\n}\n"
+    },
+    {
+      "id": "b13d7ec6-5926-0dcb-5eb3-d42289a686be",
+      "kind": "instruct",
+      "name": "Command R",
+      "path": "default/content/presets/instruct/Command R.json",
+      "sha256": "d3ec2ecf32cf0148cbca7c1495da1e0aff051a2f55224651a98f4bb7ce2079a7",
+      "gitBlob": "c9c2a6979573ea8ca6117b5241526f66d0a55d9d",
+      "source": "{\n    \"input_sequence\": \"<|START_OF_TURN_TOKEN|><|USER_TOKEN|>\",\n    \"output_sequence\": \"<|START_OF_TURN_TOKEN|><|CHATBOT_TOKEN|>\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|START_OF_TURN_TOKEN|><|SYSTEM_TOKEN|>\",\n    \"stop_sequence\": \"<|END_OF_TURN_TOKEN|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|END_OF_TURN_TOKEN|>\",\n    \"input_suffix\": \"<|END_OF_TURN_TOKEN|>\",\n    \"system_suffix\": \"<|END_OF_TURN_TOKEN|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|START_OF_TURN_TOKEN|><|SYSTEM_TOKEN|>\",\n    \"story_string_suffix\": \"<|END_OF_TURN_TOKEN|>\",\n    \"name\": \"Command R\"\n}\n"
+    },
+    {
+      "id": "e2aebff4-3faa-8b7d-11a7-26649c4312b4",
+      "kind": "instruct",
+      "name": "DeepSeek-V2.5",
+      "path": "default/content/presets/instruct/DeepSeek-V2.5.json",
+      "sha256": "7d41b202fb5de660bdfa64f5d79fb680ed5b46b47921345c3f01aa7dd96e942f",
+      "gitBlob": "b32929918471330199a9d008964fdba6410fbc09",
+      "source": "{\n    \"input_sequence\": \"<｜User｜>\",\n    \"output_sequence\": \"<｜Assistant｜>\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<｜end▁of▁sentence｜>\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"DeepSeek-V2.5\"\n}\n"
+    },
+    {
+      "id": "074f5d08-9df1-9bcb-b332-ae9fc6b4efeb",
+      "kind": "instruct",
+      "name": "Dots1",
+      "path": "default/content/presets/instruct/Dots1.json",
+      "sha256": "6591347926bffd6479bc75432a0a580eecd7e9d802748fe937196e0713b89796",
+      "gitBlob": "6b6e4aea872057f235ee78c8f6b1568d7f66751a",
+      "source": "{\n    \"input_sequence\": \"<|userprompt|>\",\n    \"output_sequence\": \"<|response|>\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|system|>\",\n    \"stop_sequence\": \"<|endofresponse|>\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|endofresponse|>\\n\",\n    \"input_suffix\": \"<|endofuserprompt|>\\n\",\n    \"system_suffix\": \"<|endofsystem|>\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|system|>\",\n    \"story_string_suffix\": \"<|endofsystem|>\\n\",\n    \"name\": \"Dots1\"\n}\n"
+    },
+    {
+      "id": "05310c3b-ec5d-b898-87ba-dd67bbdfe9ff",
+      "kind": "instruct",
+      "name": "GLM-4",
+      "path": "default/content/presets/instruct/GLM-4.json",
+      "sha256": "bcd87ffa0b26dee3ae48cdd1ab55705c090ab18dde638ffc269887c6c0d2e1c5",
+      "gitBlob": "d652ef944dfb0abf98cc88e89e54aa6e5f920820",
+      "source": "{\n    \"input_sequence\": \"<|user|>\\n\",\n    \"output_sequence\": \"<|assistant|>\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"[gMASK]<sop>\",\n    \"story_string_suffix\": \"\\n\",\n    \"name\": \"GLM-4\"\n}\n"
+    },
+    {
+      "id": "9ed9d2ed-848d-78ea-8f89-7d12a1dafb3f",
+      "kind": "instruct",
+      "name": "Gemma 2",
+      "path": "default/content/presets/instruct/Gemma 2.json",
+      "sha256": "c8ba76019e2d1125ffabade7bf9c41e905479cd36363e3d8cf1046d6fd8b64ab",
+      "gitBlob": "18ed3b2acaee36177beb763cb272ec83d525b620",
+      "source": "{\n    \"input_sequence\": \"<start_of_turn>user\",\n    \"output_sequence\": \"<start_of_turn>model\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<start_of_turn>system\",\n    \"stop_sequence\": \"<end_of_turn>\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<end_of_turn>\\n\",\n    \"input_suffix\": \"<end_of_turn>\\n\",\n    \"system_suffix\": \"<end_of_turn>\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<start_of_turn>user\",\n    \"story_string_suffix\": \"<end_of_turn>\\n\",\n    \"name\": \"Gemma 2\"\n}\n"
+    },
+    {
+      "id": "53124145-145d-b0a6-70ac-e24fd428a920",
+      "kind": "instruct",
+      "name": "Gemma 4",
+      "path": "default/content/presets/instruct/Gemma 4.json",
+      "sha256": "650877dd98059156834e2b6d85f08e0923929b2948bba29e2fe0d4f368d25a21",
+      "gitBlob": "b4a9dde993fa207b73974507238e5a4d567919dc",
+      "source": "{\n    \"input_sequence\": \"<|turn>user\\n\",\n    \"output_sequence\": \"<|turn>model\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|turn>system\\n\",\n    \"stop_sequence\": \"<turn|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<turn|>\\n\",\n    \"input_suffix\": \"<turn|>\\n\",\n    \"system_suffix\": \"<turn|>\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|turn>system\\n\",\n    \"story_string_suffix\": \"<turn|>\\n\",\n    \"name\": \"Gemma 4\"\n}\n"
+    },
+    {
+      "id": "e7440343-b009-96ac-7e21-4866cc0c1023",
+      "kind": "instruct",
+      "name": "Koala",
+      "path": "default/content/presets/instruct/Koala.json",
+      "sha256": "0fe43207c2db021e4699c75f08d29977d13282d205de21ae5e8169dae7473c16",
+      "gitBlob": "749992db9c7b68eed2a4556b56ef462bad070c0b",
+      "source": "{\n    \"input_sequence\": \"USER: \",\n    \"output_sequence\": \"GPT: \",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \" \",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"BEGINNING OF CONVERSATION: \",\n    \"story_string_suffix\": \"\\n\",\n    \"name\": \"Koala\"\n}\n"
+    },
+    {
+      "id": "d8172611-924b-85fb-0940-dba75d4b8292",
+      "kind": "instruct",
+      "name": "KoboldAI",
+      "path": "default/content/presets/instruct/KoboldAI.json",
+      "sha256": "a32192f8cf86c5cf2d4f38939f2df4d24d8a346c189f46f4b0404e527bb3cf5c",
+      "gitBlob": "bf78dbb982803cad6b44aa88a13fd68662e3c2f6",
+      "source": "{\n    \"input_sequence\": \"{{[INPUT]}}\",\n    \"output_sequence\": \"{{[OUTPUT]}}\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"{{[SYSTEM]}}\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"{{[OUTPUT_END]}}\",\n    \"input_suffix\": \"{{[INPUT_END]}}\",\n    \"system_suffix\": \"{{[SYSTEM_END]}}\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"{{[SYSTEM]}}\",\n    \"story_string_suffix\": \"{{[SYSTEM_END]}}\",\n    \"name\": \"KoboldAI\"\n}\n"
+    },
+    {
+      "id": "22115abe-d2d0-5a9b-b21c-1c2fc4727e71",
+      "kind": "instruct",
+      "name": "Libra-32B",
+      "path": "default/content/presets/instruct/Libra-32B.json",
+      "sha256": "ed597cb300d0cb0b8677d7baad3a8d8803bbbe9988a207e82a070ef0f6108d9b",
+      "gitBlob": "cb6a6f5faa50342d615f3858adcffad039c27319",
+      "source": "{\n    \"input_sequence\": \"\",\n    \"output_sequence\": \"\",\n    \"last_output_sequence\": \"\\n### Response:\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"always\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"### Instruction:\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"Libra-32B\"\n}\n"
+    },
+    {
+      "id": "e40af765-a40f-194d-b90c-c029d9b53c28",
+      "kind": "instruct",
+      "name": "Lightning 1.1",
+      "path": "default/content/presets/instruct/Lightning 1.1.json",
+      "sha256": "f97043484e5a516e051f1a62246fd85153d8ec24ca18d8a7d050dddd3ee62da4",
+      "gitBlob": "4df2337365ae188c86d62c4736323f54f9c3e232",
+      "source": "{\n    \"input_sequence\": \"### Instruction:\",\n    \"output_sequence\": \"### Response:\",\n    \"last_output_sequence\": \"### Response: (length = unlimited)\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\\n\\n\",\n    \"input_suffix\": \"\\n\\n\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"Below is an instruction that describes a task. Write a response that appropriately completes the request.\\n\\n### Instruction:\",\n    \"story_string_suffix\": \"\\n\\n\",\n    \"name\": \"Lightning 1.1\"\n}\n"
+    },
+    {
+      "id": "5f2a9f82-c911-0399-0cf4-5bfcd94f814f",
+      "kind": "instruct",
+      "name": "Llama 2 Chat",
+      "path": "default/content/presets/instruct/Llama 2 Chat.json",
+      "sha256": "8361104ec1ad1a84c97a6f266c4ec637602a225e98709726ad47afee03dbd7f6",
+      "gitBlob": "6621940fac9e8944dabba51caba63c75793a168d",
+      "source": "{\n    \"input_sequence\": \"[INST] \",\n    \"output_sequence\": \"\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\\n\",\n    \"input_suffix\": \" [/INST]\\n\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"Let's get started. Please respond based on the information and instructions provided above.\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"[INST] <<SYS>>\\n\",\n    \"story_string_suffix\": \"\\n<</SYS>> Understood. [/INST]\",\n    \"name\": \"Llama 2 Chat\"\n}\n"
+    },
+    {
+      "id": "02e608bd-e60f-96f0-e414-516e722a3f4f",
+      "kind": "instruct",
+      "name": "Llama 3 Instruct",
+      "path": "default/content/presets/instruct/Llama 3 Instruct.json",
+      "sha256": "e2f76dcd82997276872826f5283c2ae2e2c67b13332ca06d46d15ed7bd2c6b92",
+      "gitBlob": "e30e59e9ba5d7737b3399eb205f7ea42ce02c315",
+      "source": "{\n    \"input_sequence\": \"<|start_header_id|>user<|end_header_id|>\\n\\n\",\n    \"output_sequence\": \"<|start_header_id|>assistant<|end_header_id|>\\n\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|start_header_id|>system<|end_header_id|>\\n\\n\",\n    \"stop_sequence\": \"<|eot_id|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|eot_id|>\",\n    \"input_suffix\": \"<|eot_id|>\",\n    \"system_suffix\": \"<|eot_id|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|start_header_id|>system<|end_header_id|>\\n\\n\",\n    \"story_string_suffix\": \"<|eot_id|>\",\n    \"name\": \"Llama 3 Instruct\"\n}\n"
+    },
+    {
+      "id": "ab4a250f-0cac-1027-5d02-567261e90e96",
+      "kind": "instruct",
+      "name": "Llama 4 Instruct",
+      "path": "default/content/presets/instruct/Llama 4 Instruct.json",
+      "sha256": "7de20392634677210db7abc36e16cd70287b80afda3840ba6e9300cdc42a73ee",
+      "gitBlob": "592629645aed29646a969a7d27f0a56ce73186cf",
+      "source": "{\n    \"input_sequence\": \"<|header_start|>user<|header_end|>\\n\\n\",\n    \"output_sequence\": \"<|header_start|>assistant<|header_end|>\\n\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|header_start|>system<|header_end|>\\n\\n\",\n    \"stop_sequence\": \"<|eot|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|eot|>\",\n    \"input_suffix\": \"<|eot|>\",\n    \"system_suffix\": \"<|eot|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|begin_of_text|><|header_start|>system<|header_end|>\\n\\n\",\n    \"story_string_suffix\": \"<|eot|>\",\n    \"name\": \"Llama 4 Instruct\"\n}\n"
+    },
+    {
+      "id": "9d7362b3-9103-73d6-a4f6-065dc42afacb",
+      "kind": "instruct",
+      "name": "Llama-3-Instruct-Names",
+      "path": "default/content/presets/instruct/Llama-3-Instruct-Names.json",
+      "sha256": "3e2d0bb0ce95d1819dff14dbbdf3085159f3797e9106dfc53baabaa83e6d0e87",
+      "gitBlob": "8efab145346ba861a8eae71439e76e1ced3a47db",
+      "source": "{\n    \"input_sequence\": \"<|start_header_id|>{{name}}<|end_header_id|>\\n\\n\",\n    \"output_sequence\": \"<|start_header_id|>{{name}}<|end_header_id|>\\n\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|start_header_id|>system<|end_header_id|>\\n\\n\",\n    \"stop_sequence\": \"<|eot_id|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"none\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|eot_id|>\",\n    \"input_suffix\": \"<|eot_id|>\",\n    \"system_suffix\": \"<|eot_id|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|start_header_id|>system<|end_header_id|>\\n\\n\",\n    \"story_string_suffix\": \"<|eot_id|>\",\n    \"name\": \"Llama-3-Instruct-Names\"\n}\n"
+    },
+    {
+      "id": "e879f213-44d1-c4bf-9635-b11f28126f9f",
+      "kind": "instruct",
+      "name": "Metharme",
+      "path": "default/content/presets/instruct/Metharme.json",
+      "sha256": "9dbedc51cd40642da6b4ab7abe91685cb4bd3e8ba5eee413a16415956899ab17",
+      "gitBlob": "b1d41c013f6d322e65a7873bd4bfe8a35e262a11",
+      "source": "{\n    \"input_sequence\": \"<|user|>\",\n    \"output_sequence\": \"<|model|>\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"</s>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|system|>\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"Metharme\"\n}\n"
+    },
+    {
+      "id": "bca1ae5c-931b-de2d-4673-ce337677721a",
+      "kind": "instruct",
+      "name": "Mistral V1",
+      "path": "default/content/presets/instruct/Mistral V1.json",
+      "sha256": "417a87fe41a545fd7ae4f6a80936fbdb5d94242439ccdcef293b93e991a5ccf6",
+      "gitBlob": "81df90279cfa2d3898b59951f7ee9c842d36b914",
+      "source": "{\n    \"input_sequence\": \" [INST] \",\n    \"output_sequence\": \" [/INST] \",\n    \"last_output_sequence\": \" [/INST]\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"Let's get started. Please respond based on the information and instructions provided above.\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \" [INST] \",\n    \"story_string_suffix\": \" [/INST] Understood.</s>\",\n    \"name\": \"Mistral V1\"\n}\n"
+    },
+    {
+      "id": "a36d8890-1f2c-c582-5c07-09c34310a590",
+      "kind": "instruct",
+      "name": "Mistral V2 & V3",
+      "path": "default/content/presets/instruct/Mistral V2 & V3.json",
+      "sha256": "59711599ce72ee8f887163bf8410727282a44fcc21a0f960ebaf5f322fbb0cdf",
+      "gitBlob": "fdc23b6761606b51fb145816001c3fd6bc80f188",
+      "source": "{\n    \"input_sequence\": \"[INST] \",\n    \"output_sequence\": \"[/INST] \",\n    \"last_output_sequence\": \"[/INST]\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"Let's get started. Please respond based on the information and instructions provided above.\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"[INST] \",\n    \"story_string_suffix\": \"[/INST] Understood.</s>\",\n    \"name\": \"Mistral V2 & V3\"\n}\n"
+    },
+    {
+      "id": "926b1395-6a3f-c78c-e320-8a22b85f2abc",
+      "kind": "instruct",
+      "name": "Mistral V3-Tekken",
+      "path": "default/content/presets/instruct/Mistral V3-Tekken.json",
+      "sha256": "d1bbc949434ce1844b29b63f702500b2b1c813db23f3c8db0ba3b4146dd828ed",
+      "gitBlob": "6e5b68b14f2771295d4cf872918199a471fb529f",
+      "source": "{\n    \"input_sequence\": \"[INST]\",\n    \"output_sequence\": \"[/INST]\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"Let's get started. Please respond based on the information and instructions provided above.\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"[INST]\",\n    \"story_string_suffix\": \"[/INST]Understood.</s>\",\n    \"name\": \"Mistral V3-Tekken\"\n}\n"
+    },
+    {
+      "id": "e6a4108e-7b71-1c42-1eca-0d87c4bcc9e7",
+      "kind": "instruct",
+      "name": "Mistral V7-Tekken",
+      "path": "default/content/presets/instruct/Mistral V7-Tekken.json",
+      "sha256": "4851297554bbee8e08d491e23ab4037b5c1083e879e0c176b7c78955f7e1c68b",
+      "gitBlob": "12d891cbb927955f0ba3a37e839ae8b82540d128",
+      "source": "{\n    \"input_sequence\": \"[INST]\",\n    \"output_sequence\": \"\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"[SYSTEM_PROMPT]\",\n    \"stop_sequence\": \"</s>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"[/INST]\",\n    \"system_suffix\": \"[/SYSTEM_PROMPT]\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"[SYSTEM_PROMPT]\",\n    \"story_string_suffix\": \"[/SYSTEM_PROMPT]\",\n    \"name\": \"Mistral V7-Tekken\"\n}\n"
+    },
+    {
+      "id": "141df19f-4c10-5b98-753f-81cd940163b4",
+      "kind": "instruct",
+      "name": "Mistral V7",
+      "path": "default/content/presets/instruct/Mistral V7.json",
+      "sha256": "90d7df1528aad72ea847e2e9d550a1aa312e6e95fe366daa505eaaa19a972cce",
+      "gitBlob": "2a007bd44be46a141fd4e5aa930f57d0bb09050b",
+      "source": "{\n    \"input_sequence\": \"[INST] \",\n    \"output_sequence\": \" \",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"[SYSTEM_PROMPT] \",\n    \"stop_sequence\": \"</s>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"[/INST]\",\n    \"system_suffix\": \"[/SYSTEM_PROMPT]\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"[SYSTEM_PROMPT] \",\n    \"story_string_suffix\": \"[/SYSTEM_PROMPT]\",\n    \"name\": \"Mistral V7\"\n}\n"
+    },
+    {
+      "id": "ebb26a3c-3b36-6691-01fb-9ea96872f079",
+      "kind": "instruct",
+      "name": "Moonshot AI",
+      "path": "default/content/presets/instruct/Moonshot AI.json",
+      "sha256": "b8cba42a89dd628cae49b0deb941bda6a498798aea89a51af9363d525bf43292",
+      "gitBlob": "4ffc95a499ec672459393732e85d0711f6e2c4f6",
+      "source": "{\n    \"input_sequence\": \"<|im_user|>user<|im_middle|>\",\n    \"output_sequence\": \"<|im_assistant|>assistant<|im_middle|>\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|im_system|>system<|im_middle|>\",\n    \"stop_sequence\": \"<|im_end|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|im_end|>\",\n    \"input_suffix\": \"<|im_end|>\",\n    \"system_suffix\": \"<|im_end|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|im_system|>system<|im_middle|>\",\n    \"story_string_suffix\": \"<|im_end|>\",\n    \"name\": \"Moonshot AI\"\n}\n"
+    },
+    {
+      "id": "54422f7f-cd21-3e3e-5ac5-406f80186e32",
+      "kind": "instruct",
+      "name": "OpenAI Harmony (Thinking)",
+      "path": "default/content/presets/instruct/OpenAI Harmony (Thinking).json",
+      "sha256": "a2783c6631cdf4c65c1b1ac094235732de72a11ac84f473caf11818677167577",
+      "gitBlob": "2875ba6c55ffbe46a140765b8c3f4d9059b74902",
+      "source": "{\n    \"input_sequence\": \"<|start|>user<|message|>\",\n    \"output_sequence\": \"<|start|>assistant<|channel|>final<|message|>\",\n    \"last_output_sequence\": \"{{noop}}\",\n    \"system_sequence\": \"<|start|>developer<|message|>\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|end|>\",\n    \"input_suffix\": \"<|end|>\",\n    \"system_suffix\": \"<|end|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"names_behavior\": \"force\",\n    \"sequences_as_stop_strings\": false,\n    \"story_string_prefix\": \"<|start|>system<|message|>\",\n    \"story_string_suffix\": \"<|end|>\",\n    \"name\": \"OpenAI Harmony (Thinking)\"\n}\n"
+    },
+    {
+      "id": "2ed683cb-6488-3e76-ef7e-8a6785a4bf5a",
+      "kind": "instruct",
+      "name": "OpenAI Harmony",
+      "path": "default/content/presets/instruct/OpenAI Harmony.json",
+      "sha256": "d2fac20f27e9401c9069676ecff376c4458df3c428105132225261174d8b8786",
+      "gitBlob": "346187d0e829eccd963355b3104966e3ea150bfc",
+      "source": "{\n    \"input_sequence\": \"<|start|>user<|message|>\",\n    \"output_sequence\": \"<|start|>assistant<|channel|>final<|message|>\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|start|>developer<|message|>\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|end|>\",\n    \"input_suffix\": \"<|end|>\",\n    \"system_suffix\": \"<|end|>\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"names_behavior\": \"force\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|start|>system<|message|>\",\n    \"story_string_suffix\": \"<|end|>\",\n    \"name\": \"OpenAI Harmony\"\n}\n"
+    },
+    {
+      "id": "dda1df3e-b770-f304-16bc-fd09b0a713d6",
+      "kind": "instruct",
+      "name": "OpenOrca-OpenChat",
+      "path": "default/content/presets/instruct/OpenOrca-OpenChat.json",
+      "sha256": "8ff3a498026f19b3005ed079211db66d02622a282db31117ee4e490851ff9328",
+      "gitBlob": "24db83d691cd34d29a2804fd816da4fe914a114c",
+      "source": "{\n    \"input_sequence\": \"\\nUser: \",\n    \"output_sequence\": \"\\nAssistant: \",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|end_of_turn|>\",\n    \"input_suffix\": \"<|end_of_turn|>\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"OpenOrca-OpenChat\"\n}\n"
+    },
+    {
+      "id": "b69acc15-dc30-512d-5f82-fbb72a438a47",
+      "kind": "instruct",
+      "name": "Phi",
+      "path": "default/content/presets/instruct/Phi.json",
+      "sha256": "6545a91584fa6e2cc59d7e0915563bde91285d9042862c8f7eec674fbf777d84",
+      "gitBlob": "63f3327a20c3e3980c73955a5d970c205e5f7c44",
+      "source": "{\n    \"input_sequence\": \"<|user|>\\n\",\n    \"output_sequence\": \"<|assistant|>\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|system|>\\n\",\n    \"stop_sequence\": \"<|end|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|end|>\\n\",\n    \"input_suffix\": \"<|end|>\\n\",\n    \"system_suffix\": \"<|end|>\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|system|>\\n\",\n    \"story_string_suffix\": \"<|end|>\\n\",\n    \"name\": \"Phi\"\n}\n"
+    },
+    {
+      "id": "cecae752-a981-3da9-0b8b-f5f4a7d1af24",
+      "kind": "instruct",
+      "name": "Story",
+      "path": "default/content/presets/instruct/Story.json",
+      "sha256": "6f6f37ab66fd11ee3b9477ace44aa925a9c48e762171986073ad0cd14cde2e20",
+      "gitBlob": "90930211b3368a04de163cef3901caaeaf6dc159",
+      "source": "{\n    \"input_sequence\": \"\",\n    \"output_sequence\": \"\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"none\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"Story\"\n}\n"
+    },
+    {
+      "id": "24665706-e997-3a6e-0618-e85f4ec8666e",
+      "kind": "instruct",
+      "name": "Synthia",
+      "path": "default/content/presets/instruct/Synthia.json",
+      "sha256": "a476546d022ab574ed402b89d3cd4e7e991c86fe16baef17889b3c7f2ab24aa6",
+      "gitBlob": "91e0f26ec5d55f5c6c5e191ed3d3c47f38c0dbc7",
+      "source": "{\n    \"input_sequence\": \"USER: \",\n    \"output_sequence\": \"ASSISTANT: \",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"SYSTEM: \",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\\n\",\n    \"input_suffix\": \"\\n\",\n    \"system_suffix\": \"\\n\",\n    \"user_alignment_message\": \"Let's get started. Please respond based on the information and instructions provided above.\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"SYSTEM: \",\n    \"story_string_suffix\": \"\\n\",\n    \"name\": \"Synthia\"\n}\n"
+    },
+    {
+      "id": "26340cbb-40d5-2f9a-b4eb-bc2b41afc29c",
+      "kind": "instruct",
+      "name": "Tulu",
+      "path": "default/content/presets/instruct/Tulu.json",
+      "sha256": "8cad767d4b3228c045be0c46b2427a4007821e42c1b5045cdcdf1efabcf59b7f",
+      "gitBlob": "ef606c0a2e0842092d55f0474d46f691bb9b8b07",
+      "source": "{\n    \"input_sequence\": \"<|user|>\\n\",\n    \"output_sequence\": \"<|assistant|>\\n\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"<|system|>\\n\",\n    \"stop_sequence\": \"<|end_of_text|>\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"<|end_of_text|>\\n\",\n    \"input_suffix\": \"\\n\",\n    \"system_suffix\": \"\\n\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"<|system|>\\n\",\n    \"story_string_suffix\": \"\\n\",\n    \"name\": \"Tulu\"\n}\n"
+    },
+    {
+      "id": "48610f09-a599-4239-b0dc-38037a1a95ff",
+      "kind": "instruct",
+      "name": "Vicuna 1.0",
+      "path": "default/content/presets/instruct/Vicuna 1.0.json",
+      "sha256": "ca5b47ecc4e98510e95605c3a6f6de9c0104b011612258de154f772c0790a267",
+      "gitBlob": "b45fdba4a9231fa4b5aed24456fda3ddeafde3d8",
+      "source": "{\n    \"input_sequence\": \"### Human:\",\n    \"output_sequence\": \"### Assistant:\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"Vicuna 1.0\"\n}\n"
+    },
+    {
+      "id": "fb051f18-dc3a-ce51-23b1-bd017cb3d226",
+      "kind": "instruct",
+      "name": "Vicuna 1.1",
+      "path": "default/content/presets/instruct/Vicuna 1.1.json",
+      "sha256": "1b894152ff261fa146e6b9986a0faae04e844ed4bc33790da53cfd941b45219e",
+      "gitBlob": "d67b8b4fb2d18fba46571f8db478435e20fcd60f",
+      "source": "{\n    \"input_sequence\": \"\\nUSER: \",\n    \"output_sequence\": \"\\nASSISTANT: \",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": false,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"BEGINNING OF CONVERSATION: \",\n    \"story_string_suffix\": \"\",\n    \"name\": \"Vicuna 1.1\"\n}\n"
+    },
+    {
+      "id": "c0215b0d-c75d-20d4-3e39-6abfe0253da6",
+      "kind": "instruct",
+      "name": "WizardLM-13B",
+      "path": "default/content/presets/instruct/WizardLM-13B.json",
+      "sha256": "e6f0ff8198bc68209d3f9e761ca0ad3bae496b3812387773c4f72c2edbe49e06",
+      "gitBlob": "b898897c5f278856841c06d882519fe005f9c05f",
+      "source": "{\n    \"input_sequence\": \"USER: \",\n    \"output_sequence\": \"ASSISTANT: \",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": true,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"WizardLM-13B\"\n}\n"
+    },
+    {
+      "id": "1d71e525-0fb2-b709-736c-b534fbdd4449",
+      "kind": "instruct",
+      "name": "WizardLM",
+      "path": "default/content/presets/instruct/WizardLM.json",
+      "sha256": "464930d7fd0294ac06dc9e28b0ddf3b4695ff36b8a91b66349c65d3bf9a929d3",
+      "gitBlob": "a3e635b5bd21d3d13063da4c85cac67002ed0453",
+      "source": "{\n    \"input_sequence\": \"\",\n    \"output_sequence\": \"### Response:\",\n    \"last_output_sequence\": \"\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"force\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"</s>\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"\",\n    \"story_string_suffix\": \"\",\n    \"name\": \"WizardLM\"\n}\n"
+    },
+    {
+      "id": "44a9d26e-6b81-963a-7f51-51bb9e5dbabd",
+      "kind": "instruct",
+      "name": "simple-proxy-for-tavern",
+      "path": "default/content/presets/instruct/simple-proxy-for-tavern.json",
+      "sha256": "1e33538e745a1e9261fdb07bf638ed2aeda20c93a5dbe877c829552e91977e58",
+      "gitBlob": "72c941ee65ec252a2b3522039ee0fde520c52a1d",
+      "source": "{\n    \"input_sequence\": \"### Instruction:\\n#### {{name}}:\",\n    \"output_sequence\": \"### Response:\\n#### {{name}}:\",\n    \"last_output_sequence\": \"### Response (2 paragraphs, engaging, natural, authentic, descriptive, creative):\\n#### {{name}}:\",\n    \"system_sequence\": \"\",\n    \"stop_sequence\": \"\",\n    \"wrap\": true,\n    \"macro\": true,\n    \"names_behavior\": \"none\",\n    \"activation_regex\": \"\",\n    \"first_output_sequence\": \"\",\n    \"skip_examples\": false,\n    \"output_suffix\": \"\",\n    \"input_suffix\": \"\",\n    \"system_suffix\": \"\",\n    \"user_alignment_message\": \"\",\n    \"system_same_as_user\": false,\n    \"last_system_sequence\": \"\",\n    \"first_input_sequence\": \"\",\n    \"last_input_sequence\": \"\",\n    \"sequences_as_stop_strings\": true,\n    \"story_string_prefix\": \"## {{char}}\\n- You're \\\"{{char}}\\\" in this never-ending roleplay with \\\"{{user}}\\\".\\n### Input:\",\n    \"story_string_suffix\": \"### Response:\\n(OOC) Understood. I will take this info into account for the roleplay. (end OOC)\\n\",\n    \"name\": \"simple-proxy-for-tavern\"\n}\n"
+    }
+  ]
+}

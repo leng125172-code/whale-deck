@@ -7,6 +7,7 @@ import {
   instructTextFields,
   readTemplateFile,
   tavernTemplates,
+  type TavernTemplateCatalog,
   type TavernTemplateSettings,
 } from '@/services/tavernTemplates'
 
@@ -26,6 +27,40 @@ const dirty = computed(
   () => !!current.value && JSON.stringify(current.value.draft) !== loadedDraft.value,
 )
 const upstreamFile = ref<HTMLInputElement | null>(null)
+const builtinCatalog = ref<TavernTemplateCatalog | null>(null)
+const builtinChoice = ref('')
+const builtins = computed(
+  () => builtinCatalog.value?.entries.filter((item) => item.kind === tab.value) ?? [],
+)
+const builtinExists = computed(
+  () => catalog.value?.some((item) => item.id === builtinChoice.value) ?? false,
+)
+function loadBuiltins() {
+  return run(async (signal) => {
+    const value = await tavernTemplates.catalog(signal)
+    if (!signal.aborted) builtinCatalog.value = value
+  })
+}
+function importBuiltin(replace: boolean) {
+  if (
+    !current.value ||
+    dirty.value ||
+    !builtins.value.some((item) => item.id === builtinChoice.value)
+  )
+    return
+  const id = builtinChoice.value,
+    kind = tab.value,
+    version = current.value.version
+  return run(async (signal) => {
+    const value = await tavernTemplates.importBuiltin(id, version, replace, signal)
+    if (signal.aborted) return
+    accept(value)
+    tab.value = kind
+    choice.value = id
+    select()
+    emit('saved')
+  })
+}
 let transfer: { kind: 'context' | 'instruct'; id: string; replace: boolean } | null = null
 function accept(value: TavernTemplateSettings) {
   current.value = value
@@ -40,6 +75,8 @@ onBeforeUnmount(() => {
   scope.abort()
   current.value = null
   loadedDraft.value = ''
+  builtinCatalog.value = null
+  builtinChoice.value = ''
   transfer = null
 })
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -56,6 +93,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
       scope.abort()
       current.value = null
       loadedDraft.value = ''
+      builtinCatalog.value = null
+      builtinChoice.value = ''
       transfer = null
       open.value = false
       emit('error', reason)
@@ -74,6 +113,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
 function resetChoice() {
   choice.value = ''
   presetName.value = ''
+  builtinChoice.value = ''
 }
 function show() {
   open.value = true
@@ -363,6 +403,36 @@ function exportUpstream() {
       <el-button :disabled="busy" @click="file?.click()">导入 WhaleDeck 模板草稿</el-button>
       <el-button :disabled="busy" @click="exportFile">导出模板草稿</el-button>
       <el-divider>SillyTavern 预设</el-divider>
+      <p>内置完整 Context / Instruct 目录。加入后仅保存为当前账号的私有预设，不自动载入或激活。</p>
+      <el-button :disabled="busy" @click="loadBuiltins">读取内置预设目录</el-button>
+      <template v-if="builtinCatalog">
+        <p>
+          固定来源版本：{{ builtinCatalog.revision }}；目录共
+          {{ builtinCatalog.entries.length }} 份。
+        </p>
+        <el-form-item label="当前分类的内置预设">
+          <el-select v-model="builtinChoice" filterable clearable>
+            <el-option
+              v-for="preset in builtins"
+              :key="preset.id"
+              :value="preset.id"
+              :label="preset.name"
+            />
+          </el-select>
+        </el-form-item>
+        <div class="template-actions">
+          <el-button
+            :disabled="busy || dirty || !builtinChoice || builtinExists"
+            @click="importBuiltin(false)"
+            >加入私有预设库</el-button
+          >
+          <el-button
+            :disabled="busy || dirty || !builtinChoice || !builtinExists"
+            @click="importBuiltin(true)"
+            >用内置版本替换已有私有副本</el-button
+          >
+        </div>
+      </template>
       <p>
         导入会立即保存到当前分类的预设库，不会激活模板。替换仅影响所选预设；请先保存或重新加载上方草稿，再进行操作。文件上限
         128KiB。

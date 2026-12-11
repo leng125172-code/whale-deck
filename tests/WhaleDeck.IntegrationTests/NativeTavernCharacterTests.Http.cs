@@ -66,6 +66,8 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<ITavernTemplateRepository, TavernTemplateRepository>();
         builder.Services.AddScoped<ITavernStorySyntaxParser, TavernStorySyntaxParser>();
         builder.Services.AddScoped<TavernTemplateSettingsService>();
+        builder.Services.AddSingleton<ITavernTemplateCatalog, TavernBuiltinTemplateCatalog>();
+        builder.Services.AddScoped<TavernTemplateCatalogService>();
         builder.Services.AddScoped<ITavernAuthorNoteRepository, TavernAuthorNoteRepository>();
         builder.Services.AddScoped<TavernAuthorNotes>();
         builder.Services.AddScoped<ITavernPersonaRepository, TavernPersonaRepository>();

@@ -16,55 +16,179 @@ import type {
   TavernConversation,
 } from '../src/services/tavernConversations'
 
+function emptyTemplateSettings(): TavernTemplateSettings {
+  return {
+    version: 0,
+    draft: {
+      context: {
+        storyString: '{{description}}',
+        chatStart: '***',
+        exampleSeparator: '***',
+        useStopStrings: true,
+        namesAsStopStrings: true,
+        storyStringPosition: 0,
+        storyStringRole: 'system',
+        storyStringDepth: 1,
+      },
+      instruct: {
+        inputSequence: '',
+        inputSuffix: '',
+        outputSequence: '',
+        outputSuffix: '',
+        systemSequence: '',
+        systemSuffix: '',
+        firstInputSequence: '',
+        lastInputSequence: '',
+        firstOutputSequence: '',
+        lastOutputSequence: '',
+        lastSystemSequence: '',
+        storyStringPrefix: '',
+        storyStringSuffix: '',
+        stopSequence: '',
+        userAlignmentMessage: '',
+        enabled: true,
+        wrap: true,
+        macro: true,
+        systemSameAsUser: false,
+        skipExamples: false,
+        sequencesAsStopStrings: true,
+        namesBehavior: 'force',
+      },
+      contextPresets: [],
+      instructPresets: [],
+      contextPresetId: null,
+      instructPresetId: null,
+    },
+  } as TavernTemplateSettings
+}
+
 for (const width of [390, 1440]) {
+  test(`built-in preset catalog imports private copies without activation at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixture(page, true)
+    const manifest = JSON.parse(
+      await readFile(
+        '../src/WhaleDeck.Infrastructure/Vendor/SillyTavern/template-catalog.json',
+        'utf8',
+      ),
+    ) as {
+      revision: string
+      entries: {
+        id: string
+        kind: 'context' | 'instruct'
+        name: string
+        path: string
+        sha256: string
+      }[]
+    }
+    const entries = manifest.entries.map(({ id, kind, name, path, sha256 }) => ({
+      id,
+      kind,
+      name,
+      path,
+      sha256,
+    }))
+    expect(entries).toHaveLength(72)
+    let stored = emptyTemplateSettings(),
+      failure = 0
+    let writes = 0
+    await page.route('**/api/v1/tavern/templates', (route) => route.fulfill({ json: stored }))
+    await page.route('**/api/v1/tavern/templates/catalog', (route) =>
+      failure === 403
+        ? route.fulfill({ status: 403, json: {} })
+        : route.fulfill({ json: { revision: manifest.revision, entries } }),
+    )
+    await page.route('**/api/v1/tavern/templates/catalog/*/import?*', (route) => {
+      const url = new URL(route.request().url()),
+        id = url.pathname.split('/').at(-2)!
+      expect(route.request().method()).toBe('POST')
+      expect(Number(url.searchParams.get('expectedVersion'))).toBe(stored.version)
+      const entry = entries.find((item) => item.id === id)!
+      const list =
+        entry.kind === 'context' ? stored.draft.contextPresets : stored.draft.instructPresets
+      expect(url.searchParams.get('replace')).toBe(
+        list.some((item) => item.id === id) ? 'true' : 'false',
+      )
+      if (failure) return route.fulfill({ status: failure, json: {} })
+      writes++
+      const draft = structuredClone(stored.draft)
+      if (entry.kind === 'context')
+        draft.contextPresets = [
+          {
+            id,
+            name: entry.name,
+            definition: { ...draft.context, storyString: 'BUILTIN {{description}}' },
+          },
+        ]
+      else
+        draft.instructPresets = [
+          { id, name: entry.name, definition: { ...draft.instruct, outputSequence: 'BUILTIN' } },
+        ]
+      stored = { version: stored.version + 1, draft }
+      return route.fulfill({ json: stored })
+    })
+    await page.goto('/ai/chat?characterId=' + characterId)
+    await page.getByRole('button', { name: '上下文模板', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '私有上下文与 Instruct 模板', exact: true })
+    await dialog.getByRole('button', { name: '读取内置预设目录', exact: true }).click()
+    await expect(dialog).toContainText('目录共 72 份')
+    const select = dialog.getByRole('combobox', { name: '当前分类的内置预设', exact: true })
+    await select.click()
+    await expect(page.getByRole('option')).toHaveCount(34)
+    await page.getByRole('option', { name: 'ChatML', exact: true }).click()
+    const add = dialog.getByRole('button', { name: '加入私有预设库', exact: true })
+    await dialog.getByLabel('Story String 模板', { exact: true }).fill('unsaved')
+    await expect(add).toBeDisabled()
+    await dialog.getByRole('button', { name: '重新加载模板', exact: true }).click()
+    await select.click()
+    await page.getByRole('option', { name: 'ChatML', exact: true }).click()
+    await add.click()
+    await expect(add).toBeDisabled()
+    await expect(dialog.getByLabel('Story String 模板', { exact: true })).toHaveValue(
+      '{{description}}',
+    )
+    expect(stored.draft.contextPresetId).toBeNull()
+    expect(stored.draft.contextPresets).toHaveLength(1)
+    const replace = dialog.getByRole('button', { name: '用内置版本替换已有私有副本', exact: true })
+    failure = 409
+    await replace.click()
+    await expect(dialog.getByRole('alert')).toContainText('当前草稿已保留')
+    expect(writes).toBe(1)
+    failure = 0
+    await replace.click()
+    await expect(replace).toBeEnabled()
+    expect(writes).toBe(2)
+    expect(stored.draft.contextPresets).toHaveLength(1)
+    await select.scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: testInfo.outputPath('builtin-context.png') })
+    await dialog.getByRole('tab', { name: 'Instruct', exact: true }).click()
+    await select.click()
+    await expect(page.getByRole('option')).toHaveCount(38)
+    await page.getByRole('option', { name: 'ChatML', exact: true }).click()
+    failure = 413
+    await add.click()
+    await expect(dialog.getByRole('alert')).toContainText('超出预算')
+    expect(stored.version).toBe(2)
+    failure = 0
+    await add.click()
+    await expect(add).toBeDisabled()
+    expect(stored.draft.instructPresetId).toBeNull()
+    expect(stored.draft.instruct.outputSequence).toBe('')
+    await select.scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: testInfo.outputPath('builtin-instruct.png') })
+    failure = 403
+    await dialog.getByRole('button', { name: '读取内置预设目录', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    expect(writes).toBe(3)
+  })
   test(`private templates save presets and preserve conflicts at ${width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
     await fixture(page, true)
-    let stored = {
-      version: 0,
-      draft: {
-        context: {
-          storyString: '{{description}}',
-          chatStart: '***',
-          exampleSeparator: '***',
-          useStopStrings: true,
-          namesAsStopStrings: true,
-          storyStringPosition: 0,
-          storyStringRole: 'system',
-          storyStringDepth: 1,
-        },
-        instruct: {
-          inputSequence: '',
-          inputSuffix: '',
-          outputSequence: '',
-          outputSuffix: '',
-          systemSequence: '',
-          systemSuffix: '',
-          firstInputSequence: '',
-          lastInputSequence: '',
-          firstOutputSequence: '',
-          lastOutputSequence: '',
-          lastSystemSequence: '',
-          storyStringPrefix: '',
-          storyStringSuffix: '',
-          stopSequence: '',
-          userAlignmentMessage: '',
-          enabled: true,
-          wrap: true,
-          macro: true,
-          systemSameAsUser: false,
-          skipExamples: false,
-          sequencesAsStopStrings: true,
-          namesBehavior: 'force',
-        },
-        contextPresets: [],
-        instructPresets: [],
-        contextPresetId: null,
-        instructPresetId: null,
-      },
-    } as TavernTemplateSettings
+    let stored = emptyTemplateSettings()
     let failure = 0
     await page.route('**/api/v1/tavern/templates', async (route) => {
       if (failure) return route.fulfill({ status: failure, json: { title: 'Rejected' } })

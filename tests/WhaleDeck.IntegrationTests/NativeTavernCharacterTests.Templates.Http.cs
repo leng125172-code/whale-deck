@@ -87,5 +87,42 @@ public sealed partial class NativeTavernCharacterTests
         using (var response = await owner.GetAsync(transfer + "/export?expectedVersion=2")) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using (var response = await second.PostAsync(transfer + "/import?expectedVersion=3", File())) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using (var response = await second.PostAsync(transfer + "/import?expectedVersion=3&replace=true", File())) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await VerifyBuiltinTemplateCatalog(owner, second, other, anonymous, denied, directory);
+    }
+
+    private static async Task VerifyBuiltinTemplateCatalog(HttpClient owner, HttpClient second, HttpClient other,
+        HttpClient anonymous, HttpClient denied, Directory directory)
+    {
+        const string path = "/api/v1/tavern/templates/catalog";
+        using (var response = await anonymous.GetAsync(path)) Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using (var response = await denied.GetAsync(path)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var read = await owner.GetAsync(path); Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Contains("no-store", read.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+        var catalog = (await read.Content.ReadFromJsonAsync<TavernTemplateCatalog>())!;
+        Assert.Equal(72, catalog.Entries.Length);
+        var entry = catalog.Entries.Single(item => item.Kind == "instruct" && item.Name == "ChatML");
+        var import = path + $"/{entry.Id:D}/import?expectedVersion=4";
+        using (var request = new HttpRequestMessage(HttpMethod.Post, import))
+        {
+            request.Headers.Add("Origin", "http://other.example");
+            using var response = await owner.SendAsync(request); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        var csrf = owner.DefaultRequestHeaders.GetValues(CsrfHeader).Single(); owner.DefaultRequestHeaders.Remove(CsrfHeader);
+        try { using var response = await owner.PostAsync(import, null); Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode); }
+        finally { owner.DefaultRequestHeaders.Add(CsrfHeader, csrf); }
+        using (var response = await owner.PostAsync(import, null)) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = (await second.GetFromJsonAsync<TavernTemplateSettings>("/api/v1/tavern/templates"))!;
+        Assert.Equal(5, saved.Version); Assert.Null(saved.Draft.InstructPresetId); Assert.False(saved.Draft.Instruct.Enabled);
+        Assert.Equal(entry.Id, Assert.Single(saved.Draft.InstructPresets).Id);
+        Assert.Empty((await other.GetFromJsonAsync<TavernTemplateSettings>("/api/v1/tavern/templates"))!.Draft.InstructPresets);
+        using (var response = await second.PostAsync(import, null)) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        directory.RevokedSubject = "tavern-http-owner";
+        try
+        {
+            using (var response = await owner.GetAsync(path)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            using (var response = await owner.PostAsync(import, null)) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        finally { directory.RevokedSubject = null; }
+        Assert.Equal(5, (await second.GetFromJsonAsync<TavernTemplateSettings>("/api/v1/tavern/templates"))!.Version);
     }
 }

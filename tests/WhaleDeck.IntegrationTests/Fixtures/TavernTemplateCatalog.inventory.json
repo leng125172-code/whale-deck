@@ -1,0 +1,437 @@
+{
+  "revision": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "files": [
+    {
+      "path": "default/content/presets/context/Adventure.json",
+      "gitBlob": "feb9c7d0e8ba67ddef37b2988f1cf06a7570241a",
+      "bytes": 704,
+      "sha256": "8f6fee53a0db25251bd0adba8c8d887461a42764fdc577d2b7b4424696c06025"
+    },
+    {
+      "path": "default/content/presets/context/Alpaca-Single-Turn.json",
+      "gitBlob": "5f66c1b4f7fd7b19a1e26ba67f306053caa713e3",
+      "bytes": 714,
+      "sha256": "88e0bdec60617ad9d33a451727ef8e0e6daf58e338f5d63e6b950679a21835df"
+    },
+    {
+      "path": "default/content/presets/context/Alpaca.json",
+      "gitBlob": "7a919a8d2e0c26e138e930cbbba80701be0923f7",
+      "bytes": 701,
+      "sha256": "5b6dd66b41b8100fae585a389ffe9c0801e5d414ce41d3d64b8bbc59ec9cc3eb"
+    },
+    {
+      "path": "default/content/presets/context/ChatML-Names.json",
+      "gitBlob": "ad5ff57f11210aecb5ec98bbc84abba48e4eabd5",
+      "bytes": 707,
+      "sha256": "c87008547980ec6a228dce0c69af489b7a7ca4c8329a360337e81e1196f14a9f"
+    },
+    {
+      "path": "default/content/presets/context/ChatML.json",
+      "gitBlob": "ea53c2b9cb3d199c258e791486d649b26780a1a3",
+      "bytes": 701,
+      "sha256": "f818ec35136a8a517059638d8586e186679479f34130ecf6f0ee79452c23d02e"
+    },
+    {
+      "path": "default/content/presets/context/Command R.json",
+      "gitBlob": "97e79f55749cb59764bf818b12c3257deacc2bc8",
+      "bytes": 704,
+      "sha256": "14f0c238738c7e407070cefdf647307e3bb76595c6f886395dec752bf62f04cf"
+    },
+    {
+      "path": "default/content/presets/context/DeepSeek-V2.5.json",
+      "gitBlob": "a5ae529f7c6c64e3fed2208895b3473286855da7",
+      "bytes": 708,
+      "sha256": "976875b234db3e94d7e5b5c5bc8a48cbe665f05f1ea5486ea329cf29a124cce8"
+    },
+    {
+      "path": "default/content/presets/context/Default.json",
+      "gitBlob": "8803b067efa333a1f71a63011c5c2734862f9ab1",
+      "bytes": 708,
+      "sha256": "e3c31deba3ef2857c4a43e7d8f25149ca75f7ed68962a63f40f10b72d830ccc1"
+    },
+    {
+      "path": "default/content/presets/context/Dots1.json",
+      "gitBlob": "dc8ce28aecf6a54c4182188cce6fcb1ce42ca36f",
+      "bytes": 700,
+      "sha256": "3a99f6eeb42a59a6e1277f654a66c0352caff46bf4f54519d6797ae23606aad7"
+    },
+    {
+      "path": "default/content/presets/context/GLM-4.json",
+      "gitBlob": "28f9d73c5dbaedddc76d4d4b66a4b1964a68638e",
+      "bytes": 700,
+      "sha256": "a651ab25f9726bc12fdb4f2551c18670611b87e4f21d418bb53c7ae5c02c01a2"
+    },
+    {
+      "path": "default/content/presets/context/Gemma 2.json",
+      "gitBlob": "9cebe9c691e07b8da20b65767e2f37a885f11d79",
+      "bytes": 702,
+      "sha256": "8526d23b85efcb42045e6e13d037c66a453044cd38ff411673da8ce62a91794b"
+    },
+    {
+      "path": "default/content/presets/context/Gemma 4.json",
+      "gitBlob": "8bc758ff0f7b00510218b97eca83dc358eebde38",
+      "bytes": 702,
+      "sha256": "c73fb0b0145d19d6d3004c3150838f1ad67cc9f50a532a6baa92eba2b8320c2d"
+    },
+    {
+      "path": "default/content/presets/context/Libra-32B.json",
+      "gitBlob": "efd874c56fc97322560fb863a75b64b05b251cd5",
+      "bytes": 735,
+      "sha256": "a9b8814a5040e77126279ffbf62342391fb646e0995597dac226a5d41db28022"
+    },
+    {
+      "path": "default/content/presets/context/Lightning 1.1.json",
+      "gitBlob": "7b979c571638b73026926d21ab275b3ccc21419f",
+      "bytes": 774,
+      "sha256": "d8e914990a7727e9f369c19884ba13f429d5a7607aa000820b7facb7fcd27e19"
+    },
+    {
+      "path": "default/content/presets/context/Llama 2 Chat.json",
+      "gitBlob": "6b3c354dccfa705fb4d617f8bd7e1e441390dc82",
+      "bytes": 707,
+      "sha256": "5ff8983605efe00af7f91d6d6d6e4ed4efe432ae3d65a45d556592abae1fded7"
+    },
+    {
+      "path": "default/content/presets/context/Llama 3 Instruct.json",
+      "gitBlob": "c220f92ee439dd131196e025d3d0281721716c0c",
+      "bytes": 711,
+      "sha256": "75e03c49d5845caf2079cc0b3e80037d0121f0410a10ed1e77624cae2e31b545"
+    },
+    {
+      "path": "default/content/presets/context/Llama 4 Instruct.json",
+      "gitBlob": "f60bb94b0ab8cdcb153eaaa0c337dce4af8e68e5",
+      "bytes": 711,
+      "sha256": "1b509c13037b2c9eaf94b3a78632a3e57770346448f86ad45630fdae16a4e6f2"
+    },
+    {
+      "path": "default/content/presets/context/Llama-3-Instruct-Names.json",
+      "gitBlob": "62e7cdce847a1ae0314d4795ea0d26c099c750b8",
+      "bytes": 717,
+      "sha256": "859071917419895b87a6c603e21b9c0f0ab764069f7666b970d4e8d3bd7d6dbb"
+    },
+    {
+      "path": "default/content/presets/context/Metharme.json",
+      "gitBlob": "305fd857d761ad07b512237c13ee53dc6792c5b7",
+      "bytes": 703,
+      "sha256": "9c62ebb06665a6c17d882e907b466f3a68d1bdea798c313701304a274d98e337"
+    },
+    {
+      "path": "default/content/presets/context/Minimalist.json",
+      "gitBlob": "b79b09063114aa71eda1ee8b423f145b299223af",
+      "bytes": 705,
+      "sha256": "d66109a5311c5c61fb6efae797278e00edff9b14d50370a484cafd83194b89d1"
+    },
+    {
+      "path": "default/content/presets/context/Mistral V1.json",
+      "gitBlob": "e832bcb274bd499ddc5a8b97ebf7581737156426",
+      "bytes": 705,
+      "sha256": "5ec9359c07bda4184840186901350e2a58779eb1e32baabdde48463ced4cbf03"
+    },
+    {
+      "path": "default/content/presets/context/Mistral V2 & V3.json",
+      "gitBlob": "d9bedf0ac090abb7236b8eaa8980968a77926fca",
+      "bytes": 710,
+      "sha256": "b2ba0ac1238c0434599b49e155a586bd609ca0aad7ffea92d4f7b14b8fc5f260"
+    },
+    {
+      "path": "default/content/presets/context/Mistral V3-Tekken.json",
+      "gitBlob": "8f9c91bd6017ffa2421899128aa99de90ecf8a96",
+      "bytes": 712,
+      "sha256": "196b6299a32b2aebfcbaf92cf0188f9679aebb4fb45c447cfc47b332fbd26757"
+    },
+    {
+      "path": "default/content/presets/context/Mistral V7-Tekken.json",
+      "gitBlob": "f144ae19193aa348623fd75090adb927541f968c",
+      "bytes": 712,
+      "sha256": "678e4de11ab2df643106cc96284f75f8ce5d9d4fa1091c36c466c1874c65a505"
+    },
+    {
+      "path": "default/content/presets/context/Mistral V7.json",
+      "gitBlob": "b13e1a74c0ec954b81dfa94c777ab8e6677ea6d5",
+      "bytes": 705,
+      "sha256": "fdf72d4893b589ea21f1e877abac8fdfdd30c7c4aab6cb13dafd33f4e4b9a6ff"
+    },
+    {
+      "path": "default/content/presets/context/Moonshot AI.json",
+      "gitBlob": "46b268ffc868e4b5b478d8720ff35e083807e668",
+      "bytes": 706,
+      "sha256": "3e8515424fdf4ddec0f05566cc956f398820cb0ce6e324c177f6d2fb9e1387d4"
+    },
+    {
+      "path": "default/content/presets/context/NovelAI.json",
+      "gitBlob": "8b278c7b690e7ae047ad89c7195c23acf314dd64",
+      "bytes": 708,
+      "sha256": "9b73d710a15bb51ba67a01530818963da2820ec44ad8c3b20b366f2071b54a08"
+    },
+    {
+      "path": "default/content/presets/context/OldDefault.json",
+      "gitBlob": "4b32e3947931d03645153204fa7f4cde4d8c330b",
+      "bytes": 860,
+      "sha256": "29aaf2df139558798174de42e9990e38a4665ce3d4e0184e0db43b03342af2eb"
+    },
+    {
+      "path": "default/content/presets/context/OpenAI Harmony.json",
+      "gitBlob": "de516b7db243905b0662c442a921228590613cff",
+      "bytes": 709,
+      "sha256": "0f461a5f9c00471aa13f6a2b2547e484c9b3d246d6de4ba8190059a5e3ff2837"
+    },
+    {
+      "path": "default/content/presets/context/Phi.json",
+      "gitBlob": "97c68609c18de6dacc4b0d750f005647bfe6e686",
+      "bytes": 698,
+      "sha256": "7e53ac47730997ae35823387cfd025ccf6418d719fff14a1bf40fdc6e5ccdbd9"
+    },
+    {
+      "path": "default/content/presets/context/Story.json",
+      "gitBlob": "3e673b677ff01ff6966232097e0dc170ecac337e",
+      "bytes": 700,
+      "sha256": "1a27af7873e184352a56a57de305e973128d11bbbfe2e35c88ff891881ce4bde"
+    },
+    {
+      "path": "default/content/presets/context/Synthia.json",
+      "gitBlob": "29f5a9e5445609ce8077b2a2d90273f678e41242",
+      "bytes": 702,
+      "sha256": "d7f470e285b98af3e5f2e0e5b670ca55890bdd118bbfd3128b9634c07f9b4846"
+    },
+    {
+      "path": "default/content/presets/context/Tulu.json",
+      "gitBlob": "5ba942009272b57f9de409cc1f10fabb1c7ead9f",
+      "bytes": 699,
+      "sha256": "4138354ae74f1340e03013c6b57736594cb5ef5a1b27443105ad22b12ae90478"
+    },
+    {
+      "path": "default/content/presets/context/simple-proxy-for-tavern.json",
+      "gitBlob": "986378e1de16fe43e1e61f70dc8fc5dcc7378236",
+      "bytes": 778,
+      "sha256": "67e891c6e2874f9bf692b638a7aee733718a2ba8ac2e45233d1ff1922a54bfdb"
+    },
+    {
+      "path": "default/content/presets/instruct/Adventure.json",
+      "gitBlob": "37a864586dcb074cdd4cb0b47d628908326eb4cc",
+      "bytes": 659,
+      "sha256": "cfd2193894604766899132553ce53b7119688c034d1164e23259abdd892974ee"
+    },
+    {
+      "path": "default/content/presets/instruct/Alpaca-Single-Turn.json",
+      "gitBlob": "592ac3a63a498a3e6bb8392136bef18a2f7f9137",
+      "bytes": 826,
+      "sha256": "afb8a25bb44a031630d4f63040012c7a2e54a176c8324b7a81b96bb0612b5dd1"
+    },
+    {
+      "path": "default/content/presets/instruct/Alpaca.json",
+      "gitBlob": "5fa19bbc28959b590295da4df8e5d4a2ac692147",
+      "bytes": 712,
+      "sha256": "24979aeb1fbb029b0f11f4674bda3df89c6fcd221a7aa64c900fab3bbde46696"
+    },
+    {
+      "path": "default/content/presets/instruct/ChatML-Names.json",
+      "gitBlob": "774d947234ef9d772863a975f989fc3bc8428100",
+      "bytes": 796,
+      "sha256": "fff186d34de418ef71da00da96c30336effdcdfd4201823df1ca79944214cea7"
+    },
+    {
+      "path": "default/content/presets/instruct/ChatML.json",
+      "gitBlob": "2bfc4ec3f8d479070d452ec113a3ff96aa517dec",
+      "bytes": 788,
+      "sha256": "78d9b539e134364fab3c2fc99f95e09cb9d09302c36731c32d9b820f913ac97f"
+    },
+    {
+      "path": "default/content/presets/instruct/Command R.json",
+      "gitBlob": "c9c2a6979573ea8ca6117b5241526f66d0a55d9d",
+      "bytes": 921,
+      "sha256": "d3ec2ecf32cf0148cbca7c1495da1e0aff051a2f55224651a98f4bb7ce2079a7"
+    },
+    {
+      "path": "default/content/presets/instruct/DeepSeek-V2.5.json",
+      "gitBlob": "b32929918471330199a9d008964fdba6410fbc09",
+      "bytes": 720,
+      "sha256": "7d41b202fb5de660bdfa64f5d79fb680ed5b46b47921345c3f01aa7dd96e942f"
+    },
+    {
+      "path": "default/content/presets/instruct/Dots1.json",
+      "gitBlob": "6b6e4aea872057f235ee78c8f6b1568d7f66751a",
+      "bytes": 793,
+      "sha256": "6591347926bffd6479bc75432a0a580eecd7e9d802748fe937196e0713b89796"
+    },
+    {
+      "path": "default/content/presets/instruct/GLM-4.json",
+      "gitBlob": "d652ef944dfb0abf98cc88e89e54aa6e5f920820",
+      "bytes": 695,
+      "sha256": "bcd87ffa0b26dee3ae48cdd1ab55705c090ab18dde638ffc269887c6c0d2e1c5"
+    },
+    {
+      "path": "default/content/presets/instruct/Gemma 2.json",
+      "gitBlob": "18ed3b2acaee36177beb763cb272ec83d525b620",
+      "bytes": 809,
+      "sha256": "c8ba76019e2d1125ffabade7bf9c41e905479cd36363e3d8cf1046d6fd8b64ab"
+    },
+    {
+      "path": "default/content/presets/instruct/Gemma 4.json",
+      "gitBlob": "b4a9dde993fa207b73974507238e5a4d567919dc",
+      "bytes": 759,
+      "sha256": "650877dd98059156834e2b6d85f08e0923929b2948bba29e2fe0d4f368d25a21"
+    },
+    {
+      "path": "default/content/presets/instruct/Koala.json",
+      "gitBlob": "749992db9c7b68eed2a4556b56ef462bad070c0b",
+      "bytes": 701,
+      "sha256": "0fe43207c2db021e4699c75f08d29977d13282d205de21ae5e8169dae7473c16"
+    },
+    {
+      "path": "default/content/presets/instruct/KoboldAI.json",
+      "gitBlob": "bf78dbb982803cad6b44aa88a13fd68662e3c2f6",
+      "bytes": 770,
+      "sha256": "a32192f8cf86c5cf2d4f38939f2df4d24d8a346c189f46f4b0404e527bb3cf5c"
+    },
+    {
+      "path": "default/content/presets/instruct/Libra-32B.json",
+      "gitBlob": "cb6a6f5faa50342d615f3858adcffad039c27319",
+      "bytes": 692,
+      "sha256": "ed597cb300d0cb0b8677d7baad3a8d8803bbbe9988a207e82a070ef0f6108d9b"
+    },
+    {
+      "path": "default/content/presets/instruct/Lightning 1.1.json",
+      "gitBlob": "4df2337365ae188c86d62c4736323f54f9c3e232",
+      "bytes": 863,
+      "sha256": "f97043484e5a516e051f1a62246fd85153d8ec24ca18d8a7d050dddd3ee62da4"
+    },
+    {
+      "path": "default/content/presets/instruct/Llama 2 Chat.json",
+      "gitBlob": "6621940fac9e8944dabba51caba63c75793a168d",
+      "bytes": 819,
+      "sha256": "8361104ec1ad1a84c97a6f266c4ec637602a225e98709726ad47afee03dbd7f6"
+    },
+    {
+      "path": "default/content/presets/instruct/Llama 3 Instruct.json",
+      "gitBlob": "e30e59e9ba5d7737b3399eb205f7ea42ce02c315",
+      "bytes": 903,
+      "sha256": "e2f76dcd82997276872826f5283c2ae2e2c67b13332ca06d46d15ed7bd2c6b92"
+    },
+    {
+      "path": "default/content/presets/instruct/Llama 4 Instruct.json",
+      "gitBlob": "592629645aed29646a969a7d27f0a56ce73186cf",
+      "bytes": 881,
+      "sha256": "7de20392634677210db7abc36e16cd70287b80afda3840ba6e9300cdc42a73ee"
+    },
+    {
+      "path": "default/content/presets/instruct/Llama-3-Instruct-Names.json",
+      "gitBlob": "8efab145346ba861a8eae71439e76e1ced3a47db",
+      "bytes": 910,
+      "sha256": "3e2d0bb0ce95d1819dff14dbbdf3085159f3797e9106dfc53baabaa83e6d0e87"
+    },
+    {
+      "path": "default/content/presets/instruct/Metharme.json",
+      "gitBlob": "b1d41c013f6d322e65a7873bd4bfe8a35e262a11",
+      "bytes": 690,
+      "sha256": "9dbedc51cd40642da6b4ab7abe91685cb4bd3e8ba5eee413a16415956899ab17"
+    },
+    {
+      "path": "default/content/presets/instruct/Mistral V1.json",
+      "gitBlob": "81df90279cfa2d3898b59951f7ee9c842d36b914",
+      "bytes": 813,
+      "sha256": "417a87fe41a545fd7ae4f6a80936fbdb5d94242439ccdcef293b93e991a5ccf6"
+    },
+    {
+      "path": "default/content/presets/instruct/Mistral V2 & V3.json",
+      "gitBlob": "fdc23b6761606b51fb145816001c3fd6bc80f188",
+      "bytes": 813,
+      "sha256": "59711599ce72ee8f887163bf8410727282a44fcc21a0f960ebaf5f322fbb0cdf"
+    },
+    {
+      "path": "default/content/presets/instruct/Mistral V3-Tekken.json",
+      "gitBlob": "6e5b68b14f2771295d4cf872918199a471fb529f",
+      "bytes": 804,
+      "sha256": "d1bbc949434ce1844b29b63f702500b2b1c813db23f3c8db0ba3b4146dd828ed"
+    },
+    {
+      "path": "default/content/presets/instruct/Mistral V7-Tekken.json",
+      "gitBlob": "12d891cbb927955f0ba3a37e839ae8b82540d128",
+      "bytes": 752,
+      "sha256": "4851297554bbee8e08d491e23ab4037b5c1083e879e0c176b7c78955f7e1c68b"
+    },
+    {
+      "path": "default/content/presets/instruct/Mistral V7.json",
+      "gitBlob": "2a007bd44be46a141fd4e5aa930f57d0bb09050b",
+      "bytes": 749,
+      "sha256": "90d7df1528aad72ea847e2e9d550a1aa312e6e95fe366daa505eaaa19a972cce"
+    },
+    {
+      "path": "default/content/presets/instruct/Moonshot AI.json",
+      "gitBlob": "4ffc95a499ec672459393732e85d0711f6e2c4f6",
+      "bytes": 843,
+      "sha256": "b8cba42a89dd628cae49b0deb941bda6a498798aea89a51af9363d525bf43292"
+    },
+    {
+      "path": "default/content/presets/instruct/OpenAI Harmony (Thinking).json",
+      "gitBlob": "2875ba6c55ffbe46a140765b8c3f4d9059b74902",
+      "bytes": 838,
+      "sha256": "a2783c6631cdf4c65c1b1ac094235732de72a11ac84f473caf11818677167577"
+    },
+    {
+      "path": "default/content/presets/instruct/OpenAI Harmony.json",
+      "gitBlob": "346187d0e829eccd963355b3104966e3ea150bfc",
+      "bytes": 818,
+      "sha256": "d2fac20f27e9401c9069676ecff376c4458df3c428105132225261174d8b8786"
+    },
+    {
+      "path": "default/content/presets/instruct/OpenOrca-OpenChat.json",
+      "gitBlob": "24db83d691cd34d29a2804fd816da4fe914a114c",
+      "bytes": 720,
+      "sha256": "8ff3a498026f19b3005ed079211db66d02622a282db31117ee4e490851ff9328"
+    },
+    {
+      "path": "default/content/presets/instruct/Phi.json",
+      "gitBlob": "63f3327a20c3e3980c73955a5d970c205e5f7c44",
+      "bytes": 747,
+      "sha256": "6545a91584fa6e2cc59d7e0915563bde91285d9042862c8f7eec674fbf777d84"
+    },
+    {
+      "path": "default/content/presets/instruct/Story.json",
+      "gitBlob": "90930211b3368a04de163cef3901caaeaf6dc159",
+      "bytes": 655,
+      "sha256": "6f6f37ab66fd11ee3b9477ace44aa925a9c48e762171986073ad0cd14cde2e20"
+    },
+    {
+      "path": "default/content/presets/instruct/Synthia.json",
+      "gitBlob": "91e0f26ec5d55f5c6c5e191ed3d3c47f38c0dbc7",
+      "bytes": 791,
+      "sha256": "a476546d022ab574ed402b89d3cd4e7e991c86fe16baef17889b3c7f2ab24aa6"
+    },
+    {
+      "path": "default/content/presets/instruct/Tulu.json",
+      "gitBlob": "ef606c0a2e0842092d55f0474d46f691bb9b8b07",
+      "bytes": 743,
+      "sha256": "8cad767d4b3228c045be0c46b2427a4007821e42c1b5045cdcdf1efabcf59b7f"
+    },
+    {
+      "path": "default/content/presets/instruct/Vicuna 1.0.json",
+      "gitBlob": "b45fdba4a9231fa4b5aed24456fda3ddeafde3d8",
+      "bytes": 684,
+      "sha256": "ca5b47ecc4e98510e95605c3a6f6de9c0104b011612258de154f772c0790a267"
+    },
+    {
+      "path": "default/content/presets/instruct/Vicuna 1.1.json",
+      "gitBlob": "d67b8b4fb2d18fba46571f8db478435e20fcd60f",
+      "bytes": 713,
+      "sha256": "1b894152ff261fa146e6b9986a0faae04e844ed4bc33790da53cfd941b45219e"
+    },
+    {
+      "path": "default/content/presets/instruct/WizardLM-13B.json",
+      "gitBlob": "b898897c5f278856841c06d882519fe005f9c05f",
+      "bytes": 679,
+      "sha256": "e6f0ff8198bc68209d3f9e761ca0ad3bae496b3812387773c4f72c2edbe49e06"
+    },
+    {
+      "path": "default/content/presets/instruct/WizardLM.json",
+      "gitBlob": "a3e635b5bd21d3d13063da4c85cac67002ed0453",
+      "bytes": 676,
+      "sha256": "464930d7fd0294ac06dc9e28b0ddf3b4695ff36b8a91b66349c65d3bf9a929d3"
+    },
+    {
+      "path": "default/content/presets/instruct/simple-proxy-for-tavern.json",
+      "gitBlob": "72c941ee65ec252a2b3522039ee0fde520c52a1d",
+      "bytes": 1023,
+      "sha256": "1e33538e745a1e9261fdb07bf638ed2aeda20c93a5dbe877c829552e91977e58"
+    }
+  ]
+}

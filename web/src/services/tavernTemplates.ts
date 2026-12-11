@@ -59,7 +59,29 @@ export interface TavernTemplateSettings {
   version: number
   draft: TavernTemplateDraft
 }
+export interface TavernTemplateCatalog {
+  revision: string
+  entries: {
+    id: string
+    kind: 'context' | 'instruct'
+    name: string
+    path: string
+    sha256: string
+  }[]
+}
 export const tavernTemplates = {
+  catalog(signal: AbortSignal) {
+    return apiRequest<TavernTemplateCatalog>('tavern/templates/catalog', {
+      signal,
+      timeoutMs: 30_000,
+    })
+  },
+  importBuiltin(id: string, version: number, replace: boolean, signal: AbortSignal) {
+    return apiRequest<TavernTemplateSettings>(
+      `tavern/templates/catalog/${id}/import?expectedVersion=${version}&replace=${replace}`,
+      { method: 'POST', signal, timeoutMs: 30_000 },
+    )
+  },
   importPreset(
     kind: 'context' | 'instruct',
     id: string,
