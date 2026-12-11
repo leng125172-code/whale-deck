@@ -122,6 +122,13 @@ class PortableFileBackupTests(unittest.TestCase):
         with self.assertRaises((OSError, F.Rejected)): self.install()
         self.assertFalse(self.policy.exists()); self.assertEqual([], list(outside.iterdir()))
 
+    def test_managed_root_overlap_refuses_before_any_history_directory_or_policy(self):
+        for managed in [str(self.backup), str(self.target), str(self.target / 'managed-files')]:
+            with self.subTest(managed=managed), patch.object(F, 'BASE', managed):
+                with self.assertRaisesRegex(F.Rejected, 'CONFIGURATION_INVALID'): self.install()
+                self.assertFalse(self.policy.exists())
+                self.assertFalse((self.backup / 'whaledeck').exists())
+
     def test_policy_cannot_change_registered_root_mode_uuid_or_directory_identity(self):
         self.install(); original = self.policy.read_bytes(); value = json.loads(original)
         cases = [dict(value, databaseNamespaceRoot=str(self.disk / 'foreign')), dict(value, mode='separate-filesystems'),

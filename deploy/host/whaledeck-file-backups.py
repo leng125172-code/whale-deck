@@ -56,6 +56,7 @@ class FileBackups:
         return os.path.join(configuration['mountPoint'], configuration['targetRelative'])
 
     def portable_policy(self, value):
+        self.approved_location(self.location(value))
         profile = self.storage().profile()
         if (value['mode'] != profile['mode'] or value['databaseNamespaceRoot'] != profile['backupRoot']
                 or value['databaseNamespaceInode'] != profile['namespaceInodes']['backup']
@@ -68,6 +69,11 @@ class FileBackups:
         if (not isinstance(inodes, dict) or set(inodes) != {'target', 'container-files-v1'}
                 or any(type(inode) is not int or not 0 < inode < 2**64 for inode in inodes.values())
                 or type(value['databaseNamespaceInode']) is not int or not 0 < value['databaseNamespaceInode'] < 2**64):
+            self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
+
+    def approved_location(self, target):
+        managed = self.f.BASE.rstrip('/')
+        if target == managed or target.startswith(managed + '/') or managed.startswith(target.rstrip('/') + '/'):
             self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
 
     def verify_legacy_registration(self, configuration):
@@ -110,8 +116,7 @@ class FileBackups:
             self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
         self.f.relative(value['targetRelative'])
         target = self.location(value)
-        if target == self.f.BASE or target.startswith(self.f.BASE + '/'):
-            self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
+        self.approved_location(target)
         for key, minimum, maximum in (('reserveBytes', 512 * 1024**2, 1024**4), ('reservePercent', 5, 90), ('maxVersions', 1, 10000)):
             if type(value[key]) is not int or not minimum <= value[key] <= maximum: self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
         if version == 2: self.portable_policy(value)

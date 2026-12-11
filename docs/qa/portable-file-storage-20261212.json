@@ -99,5 +99,135 @@
     "portable-file-local-retention.bpvs5n75",
     "portable-file-separate-filesystems.bv76vbps"
   ],
-  "ci": "New product commit and portable-storage workflow still require their own run; f9 CI is not reused"
+  "ci": "New product commit and portable-storage workflow still require their own run; f9 CI is not reused",
+  "baselineRootCi": {
+    "result": "pass",
+    "run": 48869297057,
+    "attempt": 1,
+    "revision": "fd16cac77d01e0806f5ad033df53e881b0648a14",
+    "job": 150281138685,
+    "suiteCounts": [
+      17,
+      18,
+      22,
+      14,
+      19,
+      11,
+      12,
+      12
+    ],
+    "total": 125,
+    "zeroSkipped": true,
+    "rawLog": "portable-storage-root-job-150281138685.log",
+    "rawSha256": "9bc2a08566477e9df73b2fd41846fe7c87a3fc1977be6c2fa85e554b93be41cf",
+    "scope": "strict umask Root fixtures, not real mount/reboot"
+  },
+  "baselineMainCi": {
+    "run": 48869296731,
+    "revision": "fd16cac77d01e0806f5ad033df53e881b0648a14",
+    "state": "in progress; do not reuse for follow-up"
+  },
+  "overlapFollowUp": {
+    "whaleBaseline": "fd16cac77d01e0806f5ad033df53e881b0648a14",
+    "databaseRevision": "41b9c0ec23df378c9940b334ea721b182152b972",
+    "behavior": "refuse managed-root/backup-target overlap in either direction before any history mkdir or policy publication",
+    "codeSha256": {
+      "deploy/host/configure-file-backups.py": "ec74689a762840530ac5c8deb57210c8e266e805966cefe28e07ad74c2938daf",
+      "deploy/host/install.sh": "f7a83a6de6d5af27d4271a0c22463b72652cb0d8093160bd6b142dc032211fb2",
+      "deploy/host/managed-layout.json": "28f06ffeb2264012749c2a85710caee45326403bbc667c4449353ddfcf7c3c20",
+      "deploy/host/validate.sh": "d4cedf342ce384da38b4eca698c289cbad7519e7f21522fb66602f7c0491acae",
+      "deploy/host/whaledeck-file-backups.py": "8977609edf0d830334bcf0958eee4618850bfd73bbc47f1fd10b71ed2c548966",
+      "deploy/host/whaledeck-layout-compatibility.py": "fe3cbd76c4b3781918e95f37c1cc8ae396500f702f5faecfc934c7ed4063e709",
+      "deploy/host/whaledeck-privileged": "0d6f4d5e227ac28ede023773772f6ff4e42946c039e084add460818d6e8f75e8",
+      "deploy/validation/container_file_profile_assertions.py": "d591814eadb4479627abeed1ea89e4a2ee8dc8a810ffbccd7a3573b7788d3661",
+      "deploy/validation/test_container_file_backups.py": "8e2f0abc52503ab8e864f980606a562165fc05176a26336c5def687f1b19e60c",
+      "deploy/validation/test_container_recycle_archive_retirement_install.py": "41c21a35f0bdc398546188d99d5310371df0d9658d48282b68cf4018971655ee",
+      "deploy/validation/test_file_backups.py": "a035d9baed94c233fa8f5813a929f22e1c298358ee8ae4f17d93ca7e21ed22a7",
+      "tests/test_install_release.py": "f4c18e98389cdbf180af995c27500abe1a1eb8e3d869867fcbf6a092cf1e1f4e",
+      "tests/test_platform_layout_compatibility.py": "b9f0d21f73d8ac63001c165ba2af4b861009de2988923c98f9e3418934dba178",
+      "tests/test_platform_maintenance.py": "7c98e59d55ecbbcbe5acd2e9cded4d683bad44b89c34eff3ad97ee78bf61e19b",
+      "deploy/host/whaledeck-storage-paths.py": "0cbf81003827741396addf026adf725d1f837f05252770483e6a9720b96c6865",
+      "tests/test_platform_storage_paths.py": "38ba35d388e4a04f3552efb5b05b2d308ecfe03e358afecd817a66663cc58557",
+      "deploy/validation/test_portable_file_backups.py": "9902b7808c3a81f24c9cccf1c821f8c39f39cbb9b1527f64e11bbb2b2ed23bc5"
+    },
+    "runs": [
+      {
+        "result": "pass",
+        "lab": "portable-file-local-retention.jpshlivx",
+        "mode": "local-retention",
+        "noVnic": true,
+        "cpus": 2,
+        "memoryMiB": 4096,
+        "firstBootId": "d01288f5-38ed-4723-973e-8a0affed57f5",
+        "secondBootId": "295afcdc-c968-44d8-8bbb-b6ed31bfd02f",
+        "firstSerialSha256": "962b1e100314bb076a9b7689d06fa384b62fd9f919cf3dd526b0eafa87605f9f",
+        "secondSerialSha256": "79cee1d354015adee2afe9b641684c8eb7e00913269af4aabc7c0ce7ee37b11d",
+        "mediaIsoSha256": "0a6dfa88d24f0d33b9baecbd67e56f886c373de43c58ec50bdd6ecf9b06cf1f6",
+        "mediaFilesVerified": 4551,
+        "suiteCounts": [
+          17,
+          18,
+          22,
+          14,
+          19,
+          12,
+          12,
+          12,
+          197,
+          38
+        ],
+        "zeroSkipped": true,
+        "sourceOverlayFilesUnchanged": 5,
+        "unrelated14Preserved": true,
+        "privateHashesPreserved": 8,
+        "normalPoweroff": true,
+        "processEnded": true,
+        "scope": "Storage registration, file backup and hardened systemd component on clean Ubuntu26.04 amd64/ext4 KVM; no whole WhaleDeck/physical/application UI claim"
+      },
+      {
+        "result": "pass",
+        "lab": "portable-file-separate-filesystems.p97mqf0_",
+        "mode": "separate-filesystems",
+        "noVnic": true,
+        "cpus": 2,
+        "memoryMiB": 4096,
+        "firstBootId": "925f06e7-cc7e-4d50-b1dd-9921512ebc8f",
+        "secondBootId": "07c88eaf-8e64-4697-9543-d0b400b58a8d",
+        "firstSerialSha256": "374d849b65f1a30a1023acfcd46dcf115d2f43469f073467b19f5b6a24ef55e8",
+        "secondSerialSha256": "4eba0b831a77209a317d5bc5c7eea4b70ace2a4f9eb305abfa921cce640a5f4e",
+        "mediaIsoSha256": "c2e69e8550ea94ac66cf12a7bad30a2ca4a8b2f9d0c1f81edd80f921c9243d2a",
+        "mediaFilesVerified": 4551,
+        "suiteCounts": [
+          17,
+          18,
+          22,
+          14,
+          19,
+          12,
+          12,
+          12,
+          197,
+          38
+        ],
+        "zeroSkipped": true,
+        "sourceOverlayFilesUnchanged": 5,
+        "unrelated14Preserved": true,
+        "privateHashesPreserved": 8,
+        "normalPoweroff": true,
+        "processEnded": true,
+        "scope": "Storage registration, file backup and hardened systemd component on clean Ubuntu26.04 amd64/ext4 KVM; no whole WhaleDeck/physical/application UI claim"
+      }
+    ],
+    "rootTests": 126,
+    "platformTests": 197,
+    "installerTests": 38,
+    "sourceFiles": 4529,
+    "mediaFiles": 4551,
+    "abortedBeforeTests": [
+      "portable-file-local-retention.binxq2ma",
+      "portable-file-separate-filesystems.b6rkinx8"
+    ],
+    "abortReason": "source review caught displaced inode validation while extracting helper; corrected before new freeze; original logs retained, not accepted",
+    "ci": "follow-up exact CI pending"
+  }
 }

@@ -37,6 +37,8 @@ def portable(engine, files, policy, storage_id):
             return
         reader = engine.storage()
         with reader.namespace('backup') as (profile, namespace):
+            root = profile['backupRoot'] + '/whaledeck/file-backups'
+            engine.approved_location(root)
             if os.fstat(namespace).st_mode & 0o002: raise RuntimeError('FILES_BACKUP_DIRECTORY_UNSAFE')
             reader.attest('backup', namespace, inode=profile['namespaceInodes']['backup'])
             opened = []
@@ -60,7 +62,6 @@ def portable(engine, files, policy, storage_id):
                 # private directories. Missing registration never adopts history.
                 if set(os.listdir(target)) != {'container-files-v1'} or os.listdir(container):
                     raise RuntimeError('FILES_BACKUP_INITIALIZATION_REQUIRED')
-                root = profile['backupRoot'] + '/whaledeck/file-backups'
                 configuration = {'schemaVersion': 2, 'storageId': storage_id,
                     'mountPoint': profile['backup']['mountPoint'], 'filesystemUuid': profile['backup']['filesystemUuid'],
                     'targetRelative': os.path.relpath(root, profile['backup']['mountPoint']),
