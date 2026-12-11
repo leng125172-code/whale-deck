@@ -56,6 +56,22 @@ class ShardCoverageTests(unittest.TestCase):
         for values in (parts[:5], [*parts[:5],set()], [*parts[:5],parts[0]], [*parts[:5],{5}], [*parts[:5],parts[5]|{99}]):
             with self.subTest(parts=values), self.assertRaises(ValueError): VERIFY.prove(full,values)
 
+    def test_new_browser_file_cannot_silently_escape_the_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); (root/'e2e').mkdir()
+            (root/'e2e/first.spec.ts').write_text('')
+            manifest = root/'suites.json'
+            value = {'schemaVersion':1, 'shards':6, 'suites':['e2e/first.spec.ts']}
+            manifest.write_text(json.dumps(value))
+            with patch.object(RUNNER, 'WEB', root):
+                self.assertEqual(value['suites'], RUNNER.suites(manifest))
+                (root/'e2e/second.spec.ts').write_text('')
+                with self.assertRaisesRegex(ValueError, 'every browser test file'):
+                    RUNNER.suites(manifest)
+                value['suites'].append('e2e/second.spec.ts')
+                manifest.write_text(json.dumps(value))
+                self.assertEqual(value['suites'], RUNNER.suites(manifest))
+
     def test_report_collection_includes_nested_parameterized_projects_and_rejects_empty_or_duplicates(self):
         spec = {'id':'case','tests':[{'projectId':'a'},{'projectId':'b'}]}
         report = {'suites':[{'suites':[{'specs':[spec]}]}]}

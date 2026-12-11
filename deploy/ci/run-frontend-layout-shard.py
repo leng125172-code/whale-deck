@@ -28,6 +28,9 @@ def suites(path=MANIFEST):
     values = value['suites']
     if type(values) is not list or not values or any(type(v) is not str or not re.fullmatch(r'e2e/[a-z0-9][a-z0-9.-]*\.spec\.ts', v) or not (WEB/v).is_file() for v in values) or len(values) != len(set(values)):
         raise ValueError('Invalid, duplicated or missing frontend test file')
+    actual = {str(item.relative_to(WEB)) for item in (WEB/'e2e').rglob('*.spec.ts') if item.is_file()}
+    if set(values) != actual:
+        raise ValueError('Frontend manifest must cover every browser test file')
     return values
 
 
