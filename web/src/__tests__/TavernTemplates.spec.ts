@@ -35,7 +35,9 @@ it('imports complete template drafts without changing multiline fields or stable
 it('rejects unrelated files and structurally incomplete or incorrectly typed presets before replacing the draft', () => {
   expect(() => readTemplateFile('{}')).toThrow('TEMPLATE_FILE_INVALID')
   const input = fixture()
-  expect(() => readTemplateFile(JSON.stringify({ ...input, format: 'other' }))).toThrow('TEMPLATE_FILE_INVALID')
+  expect(() => readTemplateFile(JSON.stringify({ ...input, format: 'other' }))).toThrow(
+    'TEMPLATE_FILE_INVALID',
+  )
   expect(() =>
     readTemplateFile(JSON.stringify({ ...input, draft: { ...input.draft, instruct: {} } })),
   ).toThrow('TEMPLATE_FILE_INVALID')

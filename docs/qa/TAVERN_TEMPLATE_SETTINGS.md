@@ -27,3 +27,5 @@ Vue 已增加上下文模板入口、Context/Instruct 编辑、分类预设载�
 准确 CI 48702039307 首次终态为失败：backend、native-postgres、installer、native-valkey、maintenance-socket-native 成功；frontend_checks 失败，frontend 聚合作业失败，浏览器矩阵跳过。原始日志定位为新增 TavernTemplates.spec.ts 四个无消息的 toThrow() 违反 Oxlint require-to-throw-message；上轮本地只跑相关 ESLint，遗漏了完整 pnpm lint，不能将其称为全部 lint 已通过。保留原始失败日志及终态作业，未 rerun 远端作业。修订为精确断言 TEMPLATE_FILE_INVALID，不关闭规则或删负例；修订的完整 lint 与专项结果另证。只读 observer 在确认全部作业终态后停止，没有重启 CI。
 
 修订后完整 pnpm lint（Oxlint + ESLint）通过，前端两项导入检查通过；没有关闭规则或改掉拒绝路径，四条错误消息断言均为 TEMPLATE_FILE_INVALID。该 CI 修复单独提交，工作区中的预设互操作代码不随此修复提交。
+
+7d75f28c 的准确 CI 48703489360 首次仍失败：Oxlint 与 ESLint 已通过，随后 Prettier format:check 指出同一测试文件的一条长断言需要换行，浏览器矩阵再次跳过。原始日志与终态作业保留，未 rerun。补齐排版后，本地顺序执行完整 pnpm lint、format:check、type-check、1504 单测及生产构建全部通过；仅格式修复再次独立提交，不携带工作区互操作代码。
