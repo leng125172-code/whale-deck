@@ -1510,6 +1510,13 @@ def postgres_dependency(driver, isolation, rootfs, unpacker, namespace, bundle, 
                 refuse(str(error))
 
 
+@contextlib.contextmanager
+def image_cache(driver):
+    paths = load('whaledeck-runtime-cache-paths.py')
+    with paths.RuntimeCachePaths(driver.files, driver).directory(legacy=IMAGE_ROOT, read_only=True) as (descriptor, _):
+        yield descriptor
+
+
 def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, control=None, ide=None):
     image, binding = request_binding(driver, isolation, rootfs, request, ide=ide)
     ide_digest = rootfs.reference_digest(image) if ide is not None else None
@@ -1564,7 +1571,7 @@ def start(driver, isolation, rootfs, unpacker, request, *, cgroup_parent=None, c
             rootfs.write_metadata(directory, REQUEST, binding)
         verify_work(driver, payload, proof)
         digest = rootfs.reference_digest(image)[7:]
-        cache = stack.enter_context(driver.absolute(IMAGE_ROOT))
+        cache = stack.enter_context(image_cache(driver))
         rootfs.private_directory(cache)
         source = stack.enter_context(driver.opened(cache, digest, DIRECTORY))
         bundle = workspace_directory(driver, rootfs, directory, 'bundle', proof)

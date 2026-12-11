@@ -167,79 +167,82 @@ def cache(reference, archive_path=None):
     require(os.geteuid() == 0 and __debug__, 'ROOT_REQUIRED')
     os.umask(0o077)
     files, rootfs, storage = load('files'), load('development-rootfs'), load('development-storage')
-    key = rootfs.reference_digest(reference)[7:]
-    BASE.mkdir(mode=0o700, exist_ok=True)
     driver = storage.WorkspaceStorage(files)
-    with driver.absolute(BASE.parent) as containing:
-        driver.directory(containing)
-        os.fsync(containing)
-    with driver.absolute(BASE) as parent:
-        driver.directory(parent, private=True)
-        info = os.fstat(parent)
-        try:
-            driver.require_nvme(f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}')
-        except files.Rejected as error:
-            raise ImageError('WORKSPACE_STORAGE_NVME_REQUIRED') from error
-        lock = os.open('.' + key + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
-                       0o600, dir_fd=parent)
-        try:
-            lock_info = os.fstat(lock)
-            require(stat.S_ISREG(lock_info.st_mode) and lock_info.st_uid == 0 and lock_info.st_nlink == 1
-                    and stat.S_IMODE(lock_info.st_mode) == 0o600, 'CACHE_LOCK_UNSAFE')
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            name = '.prepare-' + key + '-' + uuid.uuid4().hex
-            workspace = BASE / name
-            space = os.fstatvfs(parent)
-            require(space.f_bavail * space.f_frsize >= LIMIT + 32 * 1024**3, 'CACHE_RESERVE_INSUFFICIENT')
-            workspace.mkdir(mode=0o700)
-            try:
-                target = BASE / key
-                if target.exists() or target.is_symlink():
-                    with driver.opened(parent, key, os.O_RDONLY | os.O_DIRECTORY) as current:
-                        rootfs.private_directory(current)
-                    provenance = verify(files, rootfs, target, reference, workspace / 'verified')
-                    return dict(ready=True, replayed=True, **provenance)
-                space = os.fstatvfs(parent)
-                require(space.f_bavail * space.f_frsize >= 3 * LIMIT + 32 * 1024**3, 'CACHE_RESERVE_INSUFFICIENT')
-                source = workspace / 'source'
-                source.mkdir(mode=0o700)
-                if archive_path is not None:
-                    with archive_stream(files, archive_path) as stream:
-                        exported = extract(stream, source)
-                else:
-                    # Local daemon export only; no pull, credentials or caller
-                    # command is passed to API/Worker or a Runner.
-                    process = subprocess.Popen(['docker', 'image', 'save', reference],
-                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                    try:
-                        exported = extract(process.stdout, source)
-                        process.stdout.close()
-                        require(process.wait(timeout=120) == 0, 'OCI_EXPORT_FAILED')
-                    finally:
-                        stop_exporter(process)
-                provenance = verify(files, rootfs, source, reference, workspace / 'verified')
-                source_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                try:
-                    rootfs.write_metadata(source_fd, 'cache-receipt.json', dict(**provenance, **exported))
-                finally:
-                    os.close(source_fd)
-                for directory in (source / 'blobs/sha256', source / 'blobs', source):
-                    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                    try:
-                        os.fsync(fd)
-                    finally:
-                        os.close(fd)
-                with driver.absolute(workspace) as origin:
-                    files.exchange(origin, 'source', parent, key, 1)
-                    os.fsync(parent)
-                    os.fsync(origin)
-                return dict(ready=True, replayed=False, **provenance, **exported)
-            finally:
-                # Only this invocation's new private staging child is removed.
-                shutil.rmtree(workspace)
-        finally:
-            os.close(lock)
+    paths = load('runtime-cache-paths').RuntimeCachePaths(files, driver)
+    try:
+        with paths.directory(legacy=BASE, create=True) as (parent, _):
+            return cache_at(files, rootfs, driver, parent, reference, archive_path)
+    except files.Rejected as error:
+        raise ImageError(str(error) if str(error) == 'WORKSPACE_STORAGE_NVME_REQUIRED' else 'WORKSPACE_RUNTIME_CACHE_REJECTED') from None
+    except ValueError:
+        raise ImageError('WORKSPACE_RUNTIME_CACHE_REJECTED') from None
 
+
+def cache_at(files, rootfs, driver, parent, reference, archive_path=None):
+    key = rootfs.reference_digest(reference)[7:]
+    # Internal descriptor path only. Every payload path stays attached to this
+    # opened namespace even if the host's mount or directory disappears.
+    base = Path('/proc/self/fd') / str(parent)
+    driver.directory(parent, private=True)
+    lock = os.open('.' + key + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                   0o600, dir_fd=parent)
+    try:
+        lock_info = os.fstat(lock)
+        require(stat.S_ISREG(lock_info.st_mode) and lock_info.st_uid == 0 and lock_info.st_nlink == 1
+                and stat.S_IMODE(lock_info.st_mode) == 0o600, 'CACHE_LOCK_UNSAFE')
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        name = '.prepare-' + key + '-' + uuid.uuid4().hex
+        workspace = base / name
+        space = os.fstatvfs(parent)
+        require(space.f_bavail * space.f_frsize >= LIMIT + 32 * 1024**3, 'CACHE_RESERVE_INSUFFICIENT')
+        workspace.mkdir(mode=0o700)
+        try:
+            target = base / key
+            if target.exists() or target.is_symlink():
+                with driver.opened(parent, key, os.O_RDONLY | os.O_DIRECTORY) as current:
+                    rootfs.private_directory(current)
+                provenance = verify(files, rootfs, target, reference, workspace / 'verified')
+                return dict(ready=True, replayed=True, **provenance)
+            space = os.fstatvfs(parent)
+            require(space.f_bavail * space.f_frsize >= 3 * LIMIT + 32 * 1024**3, 'CACHE_RESERVE_INSUFFICIENT')
+            source = workspace / 'source'
+            source.mkdir(mode=0o700)
+            if archive_path is not None:
+                with archive_stream(files, archive_path) as stream:
+                    exported = extract(stream, source)
+            else:
+                # Local daemon export only; no pull, credentials or caller
+                # command is passed to API/Worker or a Runner.
+                process = subprocess.Popen(['docker', 'image', 'save', reference],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                try:
+                    exported = extract(process.stdout, source)
+                    process.stdout.close()
+                    require(process.wait(timeout=120) == 0, 'OCI_EXPORT_FAILED')
+                finally:
+                    stop_exporter(process)
+            provenance = verify(files, rootfs, source, reference, workspace / 'verified')
+            source_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                rootfs.write_metadata(source_fd, 'cache-receipt.json', dict(**provenance, **exported))
+            finally:
+                os.close(source_fd)
+            for directory in (source / 'blobs/sha256', source / 'blobs', source):
+                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            with driver.opened(parent, name, os.O_RDONLY | os.O_DIRECTORY) as origin:
+                files.exchange(origin, 'source', parent, key, 1)
+                os.fsync(parent)
+                os.fsync(origin)
+            return dict(ready=True, replayed=False, **provenance, **exported)
+        finally:
+            # Only this invocation's new private staging child is removed.
+            shutil.rmtree(workspace)
+    finally:
+        os.close(lock)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

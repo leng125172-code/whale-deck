@@ -130,5 +130,165 @@
   ],
   "preparedMediaNeverLaunched": "application-storage-media.2wzuk2jf; emitted QA Python failed syntax preflight, preserved unchanged",
   "privateEvidenceRoot": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH",
-  "ci": "new application storage commit pending; old file-storage CI is separate"
+  "ci": {
+    "revision": "eda37698265d905d82b47996da3d752aa9ad8182",
+    "main": {
+      "run": 48879388244,
+      "headSha": "eda37698265d905d82b47996da3d752aa9ad8182",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "bce0735a893b18398a3960d39d4ebc1f1f317489d94c837c073bed8fc81be5ff"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "0e85b859a0f161163d1bde769f51b20b0dfc0914021970c2ccd789ed8b64785f"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "3ca7d53ebf721dbcce4f9354e614e58d98746fb34b46488190cc19a1c6c2859a"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "97f200ca37637ec9ba8b135a09daa68e1857223bc47457d4da8a50e28da15e53"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "8bd6a0616ed2e03177f6e48284717fd01bdd02e62546663122bfd6f980902155"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "5e30bc3777f9c5a749f73994c81eb369c20abc1779001f97e3e11dcd31991f5f"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150316604844,
+          "name": "native-postgres",
+          "bytes": 514052,
+          "sha256": "63ba0f8dd3287e09237f5fa3da09104b0514a487928b4da086f5c334e68a8fd9"
+        },
+        {
+          "job": 150316605182,
+          "name": "backend",
+          "bytes": 49212,
+          "sha256": "38a0f20c24d83a35426dfa2bfb1993b145c7219adea8da22554cf8cd18507bbe"
+        },
+        {
+          "job": 150316605270,
+          "name": "maintenance-socket-native",
+          "bytes": 18416,
+          "sha256": "7aec2f2993f88b1b12f75e4d3bc2bbbc123d17572f29352670c75dba6481842c"
+        },
+        {
+          "job": 150316605306,
+          "name": "installer",
+          "bytes": 100014,
+          "sha256": "78f02b440aa43feb242ae3c3325b85de2afd78c30d1b629f80664430a5b625e0"
+        },
+        {
+          "job": 150316605326,
+          "name": "frontend_checks",
+          "bytes": 202914,
+          "sha256": "4f4185727318ea847bea93aeddc469cc6f952bf592d8bb0210ce8df221f5c8b5"
+        },
+        {
+          "job": 150316605379,
+          "name": "native-valkey",
+          "bytes": 26405,
+          "sha256": "744f6ba27552e71cba4cfc5eb56098f3d9ac07b1877447b9627dba383a818c66"
+        },
+        {
+          "job": 150317821333,
+          "name": "frontend-browser (1/6)",
+          "bytes": 110235,
+          "sha256": "bce0735a893b18398a3960d39d4ebc1f1f317489d94c837c073bed8fc81be5ff"
+        },
+        {
+          "job": 150317821367,
+          "name": "frontend-browser (5/6)",
+          "bytes": 108384,
+          "sha256": "0e85b859a0f161163d1bde769f51b20b0dfc0914021970c2ccd789ed8b64785f"
+        },
+        {
+          "job": 150317821407,
+          "name": "frontend-browser (2/6)",
+          "bytes": 108058,
+          "sha256": "3ca7d53ebf721dbcce4f9354e614e58d98746fb34b46488190cc19a1c6c2859a"
+        },
+        {
+          "job": 150317821411,
+          "name": "frontend-browser (3/6)",
+          "bytes": 109457,
+          "sha256": "97f200ca37637ec9ba8b135a09daa68e1857223bc47457d4da8a50e28da15e53"
+        },
+        {
+          "job": 150317821463,
+          "name": "frontend-browser (6/6)",
+          "bytes": 107125,
+          "sha256": "8bd6a0616ed2e03177f6e48284717fd01bdd02e62546663122bfd6f980902155"
+        },
+        {
+          "job": 150317821492,
+          "name": "frontend-browser (4/6)",
+          "bytes": 111961,
+          "sha256": "5e30bc3777f9c5a749f73994c81eb369c20abc1779001f97e3e11dcd31991f5f"
+        },
+        {
+          "job": 150331373522,
+          "name": "frontend",
+          "bytes": 10999,
+          "sha256": "ef4883ab8a726e55280937fe5688b3bc55b842417cb9cb0951b005e692a2a514"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 39 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 40 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "38a0f20c24d83a35426dfa2bfb1993b145c7219adea8da22554cf8cd18507bbe",
+      "installer": {
+        "job": 150316605306,
+        "logSha256": "78f02b440aa43feb242ae3c3325b85de2afd78c30d1b629f80664430a5b625e0",
+        "confirmedSuiteCounts": [
+          203,
+          38,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "root": {
+      "result": "pass",
+      "run": 48879388204,
+      "attempt": 1,
+      "revision": "eda37698265d905d82b47996da3d752aa9ad8182",
+      "job": 150316605082,
+      "suiteCounts": [
+        17,
+        21,
+        22,
+        14,
+        19,
+        12,
+        15,
+        12,
+        12
+      ],
+      "total": 144,
+      "zeroSkipped": true,
+      "rawLog": "application-storage-root-job-150316605082.log",
+      "rawSha256": "c48327ad9b52ef4f89dde01e9a3593554424637f3b4456601d7b21c9cc738a4f",
+      "scope": "Root synthetic fixtures under strict umask, not Docker/mount/reboot proof"
+    }
+  }
 }

@@ -118,6 +118,7 @@ class LayoutCompatibilityTests(unittest.TestCase):
                 text = text.replace("Path('/etc/whaledeck/file-backups.json')", 'Path(' + repr(str(self.folder / 'file-backups.json')) + ')')
                 text = text.replace("Path('/etc/whaledeck/application-backups.json')", 'Path(' + repr(str(self.folder / 'application-backups.json')) + ')')
                 text = text.replace("Path('/usr/local/libexec/whaledeck-application-storage.py')", 'Path(' + repr(str(self.folder / 'application-storage-helper.py')) + ')')
+                text = text.replace("Path('/etc/whaledeck/runtime-image-cache.json')", 'Path(' + repr(str(self.folder / 'runtime-image-cache.json')) + ')')
                 text = text.replace('CONFIGURATION_OWNER = 0', 'CONFIGURATION_OWNER = ' + str(os.geteuid()))
             if name == 'whaledeck-managed-paths.py':
                 for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
@@ -256,6 +257,43 @@ log() { :; }
         with self.assertRaises(M.Rejected):
             M.contract(json.dumps({'schemaVersion': 1, 'storageLayoutVersions': [1], 'applicationBackupLayoutVersions': [1]}).encode(), database=True)
 
+    def test_runtime_cache_policy_requires_immutable_source_and_release_support(self):
+        installer = self.fixture_installer()
+        policy = self.folder / 'runtime-image-cache.json'; policy.write_text('{"schemaVersion":1}'); policy.chmod(0o600)
+        command = ['python3', '-I', str(installer / 'deploy/host/whaledeck-layout-compatibility.py'), 'source',
+                   '--repository', str(self.repo), '--data-root', '/data/WhaleDeck', '--revision']
+        before = (self.repo / '.git/index').read_bytes()
+        self.assertEqual(2, subprocess.run([*command, self.current], capture_output=True, timeout=10).returncode)
+        self.assertEqual(before, (self.repo / '.git/index').read_bytes())
+        current = self.commit({**self.versions, 'runtimeImageCacheLayoutVersions': [1]})
+        self.path.write_text('uncommitted declaration is not authoritative')
+        passed = subprocess.run([*command, current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, passed.returncode, passed.stderr)
+        self.assertEqual(1, json.loads(passed.stdout)['runtimeImageCacheLayoutVersion'])
+        release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
+        path = release / M.RELEASE_CONTRACT
+        for versions in [[], [1]]:
+            value = {**self.versions, 'sourceRevision': current}
+            if versions: value['runtimeImageCacheLayoutVersions'] = versions
+            path.write_text(json.dumps(value)); path.chmod(0o600)
+            declaration = M.release_contract(release, current)
+            if versions: M.require_compatible(self.profile, declaration, runtime_cache_version=1)
+            else:
+                with self.assertRaises(M.Rejected): M.require_compatible(self.profile, declaration, runtime_cache_version=1)
+        policy.write_text('{"schemaVersion":2}')
+        self.assertEqual(2, subprocess.run([*command, current], capture_output=True, timeout=10).returncode)
+
+    def test_runtime_cache_registration_cannot_select_old_reader_when_policy_is_missing(self):
+        with patch.object(M, 'RUNTIME_CACHE_CONFIGURATION', self.folder / 'missing-cache-policy'), \
+                patch.object(M, 'database_layout_version', return_value=None):
+            self.assertEqual(0, M.runtime_cache_layout_version())
+            with patch.object(M, 'database_layout_version', return_value=1): self.assertEqual(1, M.runtime_cache_layout_version())
+        for versions in [[True], [], [0], [1, 1], [33], '1']:
+            with self.assertRaises(M.Rejected):
+                M.contract(json.dumps({**self.versions, 'runtimeImageCacheLayoutVersions': versions}).encode())
+        with self.assertRaises(M.Rejected):
+            M.contract(json.dumps({'schemaVersion': 1, 'storageLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1]}).encode(), database=True)
+
 
 class DatabaseLayoutCompatibilityTests(unittest.TestCase):
     git = LayoutCompatibilityTests.git
@@ -363,7 +401,7 @@ log() { :; }
     def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
         installer = self.fixture_installer(); self.registered()
         release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
-        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'sourceRevision': self.current}))
+        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
         text = (ROOT / 'install.sh').read_text()
         begin = text.index('  validate_release_storage /data /dataNvme\n')

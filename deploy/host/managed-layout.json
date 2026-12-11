@@ -2,5 +2,6 @@
   "schemaVersion": 1,
   "managedDataLayoutVersions": [1],
   "fileBackupLayoutVersions": [1, 2],
-  "applicationBackupLayoutVersions": [1]
+  "applicationBackupLayoutVersions": [1],
+  "runtimeImageCacheLayoutVersions": [1]
 }

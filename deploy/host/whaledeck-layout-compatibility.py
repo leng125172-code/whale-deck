@@ -24,6 +24,7 @@ DATABASE_BOOT_HELPER = Path('/usr/local/libexec/database-platform-storage-layout
 FILE_BACKUP_CONFIGURATION = Path('/etc/whaledeck/file-backups.json')
 APPLICATION_BACKUP_CONFIGURATION = Path('/etc/whaledeck/application-backups.json')
 APPLICATION_STORAGE_HELPER = Path('/usr/local/libexec/whaledeck-application-storage.py')
+RUNTIME_CACHE_CONFIGURATION = Path('/etc/whaledeck/runtime-image-cache.json')
 CONFIGURATION_OWNER = 0
 MAXIMUM = 4096
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
@@ -47,7 +48,7 @@ def contract(raw, *, revision=None, database=False):
     versions_key = 'storageLayoutVersions' if database else 'managedDataLayoutVersions'
     revision_key = 'databaseRevision' if database else 'sourceRevision'
     fields = {'schemaVersion', versions_key} | ({revision_key} if revision is not None else set())
-    optional = {'fileBackupLayoutVersions', 'applicationBackupLayoutVersions'}
+    optional = {'fileBackupLayoutVersions', 'applicationBackupLayoutVersions', 'runtimeImageCacheLayoutVersions'}
     allowed = set() if database else optional
     if isinstance(value, dict): extra = set(value) - fields
     else: extra = {'invalid'}
@@ -121,7 +122,7 @@ def release_contract(root, revision, *, database=False):
     finally: os.close(parent)
 
 
-def require_compatible(profile, declaration, *, backup_version=1, application_version=0):
+def require_compatible(profile, declaration, *, backup_version=1, application_version=0, runtime_cache_version=0):
     if not (declaration is None and profile['dataRoot'] == '/data/WhaleDeck') and (
             declaration is None or profile['schemaVersion'] not in declaration['managedDataLayoutVersions']):
         raise Rejected('LAYOUT_UNSUPPORTED')
@@ -131,6 +132,9 @@ def require_compatible(profile, declaration, *, backup_version=1, application_ve
     if (type(application_version) is not int or not 0 <= application_version <= 32 or application_version
             and application_version not in ((declaration or {}).get('applicationBackupLayoutVersions', []))):
         raise Rejected('APPLICATION_BACKUP_LAYOUT_UNSUPPORTED')
+    if (type(runtime_cache_version) is not int or not 0 <= runtime_cache_version <= 32 or runtime_cache_version
+            and runtime_cache_version not in ((declaration or {}).get('runtimeImageCacheLayoutVersions', []))):
+        raise Rejected('RUNTIME_IMAGE_CACHE_LAYOUT_UNSUPPORTED')
 
 
 def database_layout_version():
@@ -186,6 +190,12 @@ def application_backup_layout_version():
     return selected or (1 if database_layout_version() is not None else 0)
 
 
+def runtime_cache_layout_version():
+    selected = layout_version(RUNTIME_CACHE_CONFIGURATION)
+    # Registration requires the new reader before the first cache policy too.
+    return selected or (1 if database_layout_version() is not None else 0)
+
+
 def require_database_compatible(version, declaration, *, required=False):
     if version is None and not required: return
     expected = 1 if version is None else version
@@ -227,10 +237,13 @@ def main():
     profile = paths.resolve(args.data_root)
     backup_version = file_backup_layout_version()
     application_version = application_backup_layout_version()
-    require_compatible(profile, declaration, backup_version=backup_version, application_version=application_version)
+    runtime_cache_version = runtime_cache_layout_version()
+    require_compatible(profile, declaration, backup_version=backup_version, application_version=application_version,
+                       runtime_cache_version=runtime_cache_version)
     print(json.dumps({'compatible': True, 'managedDataLayoutVersion': profile['schemaVersion'],
                       'fileBackupLayoutVersion': backup_version,
                       'applicationBackupLayoutVersion': application_version,
+                      'runtimeImageCacheLayoutVersion': runtime_cache_version,
                       'legacyLocation': profile['dataRoot'] == paths.LEGACY, 'declared': declaration is not None}))
 
 

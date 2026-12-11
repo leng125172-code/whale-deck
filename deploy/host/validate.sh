@@ -210,7 +210,7 @@ for module in /usr/local/libexec/whaledeck-container-move-scope.py /usr/local/li
 done
 [[ ! -L /var/lib/whaledeck-container-uploads ]]
 assert_metadata /usr/local/libexec/whaledeck-files.py '750:root:root'
-for development_module in whaledeck-development-storage.py whaledeck-development-lifecycle.py whaledeck-development-archives.py whaledeck-development-archive-operations.py whaledeck-development-archive-control.py whaledeck-development-archive-guard.py whaledeck-development-archive-transport.py whaledeck-development-retirement.py whaledeck-development-retirement-execution.py whaledeck-development-retirement-operations.py whaledeck-development-retirement-transport.py whaledeck-development-storage-transport.py whaledeck-development-project-quota.py whaledeck-development-quota-guard.py whaledeck-development-runner.py whaledeck-development-runner-control.py whaledeck-development-runner-postgres.py whaledeck-development-runner-ide.py whaledeck-development-runner-isolation.py whaledeck-development-rootfs.py whaledeck-development-unpack.py whaledeck-development-source.py whaledeck-development-provision.py whaledeck-development-images.py; do
+for development_module in whaledeck-runtime-cache-paths.py whaledeck-development-storage.py whaledeck-development-lifecycle.py whaledeck-development-archives.py whaledeck-development-archive-operations.py whaledeck-development-archive-control.py whaledeck-development-archive-guard.py whaledeck-development-archive-transport.py whaledeck-development-retirement.py whaledeck-development-retirement-execution.py whaledeck-development-retirement-operations.py whaledeck-development-retirement-transport.py whaledeck-development-storage-transport.py whaledeck-development-project-quota.py whaledeck-development-quota-guard.py whaledeck-development-runner.py whaledeck-development-runner-control.py whaledeck-development-runner-postgres.py whaledeck-development-runner-ide.py whaledeck-development-runner-isolation.py whaledeck-development-rootfs.py whaledeck-development-unpack.py whaledeck-development-source.py whaledeck-development-provision.py whaledeck-development-images.py; do
   development_path="/usr/local/libexec/$development_module"
   assert_metadata "$development_path" '750:root:root'
   [[ -f $development_path && ! -L $development_path && $(stat -c %h "$development_path") == 1 ]]
@@ -267,6 +267,7 @@ cmp -s -- /usr/local/libexec/whaledeck-application-storage.py "$(dirname "$0")/w
 assert_metadata /etc/whaledeck/application-backups.json '600:root:root'
 [[ ! -L /etc/whaledeck/application-backups.json && $(stat -c %h /etc/whaledeck/application-backups.json) == 1 ]]
 python3 -B -I "$(dirname "$0")/configure-application-backups.py" --check
+python3 -B -I "$(dirname "$0")/configure-runtime-cache.py" --check
 application_backup_environment=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-application-backup.py --environment)
 [[ $application_backup_environment == $'WHALEDECK_APPLICATION_BACKUP_ROOT\t/'* && $application_backup_environment != *$'\n'* ]]
 application_backup_root=${application_backup_environment#*$'\t'}

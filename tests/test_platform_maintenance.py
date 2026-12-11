@@ -110,6 +110,7 @@ fi
                                ('DATABASE_BOOT_HELPER', '/usr/local/libexec/database-platform-storage-layout.py'),
                                ('APPLICATION_BACKUP_CONFIGURATION', '/etc/whaledeck/application-backups.json'),
                                ('APPLICATION_STORAGE_HELPER', '/usr/local/libexec/whaledeck-application-storage.py'),
+                               ('RUNTIME_CACHE_CONFIGURATION', '/etc/whaledeck/runtime-image-cache.json'),
                                ('FILE_BACKUP_CONFIGURATION', '/etc/whaledeck/file-backups.json')]:
             original = constant + ' = Path(' + repr(path) + ')'
             self.assertIn(original, layout_text)
