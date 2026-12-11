@@ -51,6 +51,15 @@ public static class TavernTemplatePresetJson
         try { return row.Deserialize<T>(Portable) ?? throw Invalid(); }
         catch (JsonException) { throw Invalid(); }
     }
+    public static TavernSystemPromptPreset ReadSystemPrompt(Guid id, byte[] bytes, CancellationToken token = default)
+        => Guard(() =>
+        {
+            var (source, row, name) = Read(bytes, token);
+            if (!row.ContainsKey("content")) throw Invalid();
+            var result = new TavernSystemPromptPreset(id, name, Deserialize<TavernSystemPromptTemplate>(row), source);
+            TavernTemplateSettingsService.Validate(new() { SystemPromptPresets = [result] }, token);
+            return result;
+        });
     private static (string Source, JsonObject Row, string Name) Read(byte[] bytes, CancellationToken token)
     {
         if (bytes.Length > MaximumBytes) throw Limit();
@@ -85,6 +94,11 @@ public static class TavernTemplatePresetJson
     {
         TavernTemplateSettingsService.Validate(new() { InstructPresets = [preset] }, token);
         return Write(preset.Name, preset.Source, JsonSerializer.SerializeToNode(preset.Definition, Portable)!.AsObject(), true, token);
+    }
+    public static byte[] Write(TavernSystemPromptPreset preset, CancellationToken token = default)
+    {
+        TavernTemplateSettingsService.Validate(new() { SystemPromptPresets = [preset] }, token);
+        return Write(preset.Name, preset.Source, JsonSerializer.SerializeToNode(preset.Definition, Portable)!.AsObject(), false, token);
     }
     private static byte[] Write(string name, string? source, JsonObject typed, bool instruct, CancellationToken token)
     {

@@ -9,7 +9,8 @@ Upstream files: public/scripts/extensions/regex/engine.js; public/scripts/utils.
   public/scripts/instruct-mode.js; public/scripts/openai.js;
   public/scripts/power-user.js;
   default/content/presets/context/*.json (34 files);
-  default/content/presets/instruct/*.json (38 files)
+  default/content/presets/instruct/*.json (38 files);
+  default/content/presets/sysprompt/*.json (13 files); public/scripts/sysprompt.js
 License: GNU Affero General Public License version 3; see LICENSE.txt in this directory.
 
 Modified/adapted for Whale Deck on 2026-12-10:
@@ -96,3 +97,9 @@ Oracle: deploy/validation/verify_regex_upstream.mjs
 
 This notice records this component's provenance. It does not assert completion
 of the license and dependency audits for other Tavern features or extensions.
+
+- TavernSystemPromptRules.cs, TavernStoryTemplate.RenderText and system-prompt
+  settings/presets: C# Text Completion main/post-history preparation and private
+  native Vue configuration. The two pinned script.js preparation blocks are
+  executed only by an offline QA oracle with deterministic expansion callbacks.
+  Chat Completion prompt-manager settings remain separate.

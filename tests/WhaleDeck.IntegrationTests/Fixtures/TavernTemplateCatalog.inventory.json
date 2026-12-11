@@ -432,6 +432,84 @@
       "gitBlob": "72c941ee65ec252a2b3522039ee0fde520c52a1d",
       "bytes": 1023,
       "sha256": "1e33538e745a1e9261fdb07bf638ed2aeda20c93a5dbe877c829552e91977e58"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Actor.json",
+      "bytes": 370,
+      "gitBlob": "965f4fe9133b5cc52f6de9b68ba7aafc40f347b7",
+      "sha256": "cd83fe29092d734775dc174d9588bf3d351576dcfeab16b7aae4861594a9f5e1"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Assistant - Expert.json",
+      "bytes": 779,
+      "gitBlob": "f958143992a3ce3f5a89f5d4b52acfd7af5a4b51",
+      "sha256": "e396003b00eb129d75e9f851678c0796ae114981218c9cfff81597fd07414845"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Assistant - Simple.json",
+      "bytes": 236,
+      "gitBlob": "e00ef757278f822d750c1166aae928b88dcf3cb6",
+      "sha256": "efc53ed18e15713be7cb85417c798ff2d497b89c2db5a5e2b8c326940eff00ed"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Blank.json",
+      "bytes": 67,
+      "gitBlob": "6d112729d81cb5164a616cfcb1e532f52630ec56",
+      "sha256": "933a2e96459c938d39f2b8d860ab975e64629303f46c582d79db95df807a9083"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Chain of Thought.json",
+      "bytes": 247,
+      "gitBlob": "36067b68435845250adc84f5cda5aa5c560b5da2",
+      "sha256": "a8c23b52b5f4ed9b8cd9c91ce8497171141b88804681cd0a3f4e3cc9f6116888"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Lightning 1.1.json",
+      "bytes": 278,
+      "gitBlob": "16ee980dae591deebca3e2676cc0737689997b0c",
+      "sha256": "7bbf89c5c2e54d038541bcd6b494f3fa715f946be386073227aadf79e5736297"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Neutral - Chat.json",
+      "bytes": 154,
+      "gitBlob": "6ac181a989864cc19adb73ac31822487cc77c0d2",
+      "sha256": "4cf82c659c2b3e9e486cab5201e5464c7380deb5fa52e0c44e8bd14c7b565f5a"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Roleplay - Detailed.json",
+      "bytes": 290,
+      "gitBlob": "3aaac47c359b04ddfd0ff29b8e09ce167fabbe0a",
+      "sha256": "abffc16a408355fd04893982a93d9acbfb232c5a4a7b91ea1356946500872b97"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Roleplay - Immersive.json",
+      "bytes": 396,
+      "gitBlob": "6c94e680690d7f34809a65667c799ff442b9388a",
+      "sha256": "1b94cbcfc0afe9124570875c02a94470fa609dfba835919254a2bcb847114fb1"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Roleplay - Simple.json",
+      "bytes": 160,
+      "gitBlob": "d3a17ecc1a6ddd6a229cdf7b9c6232c523a7c8a3",
+      "sha256": "76daa83d63143c37fc01a36a27a66d35e459e4bdbf0642ba2f332ce6f42605d6"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Text Adventure.json",
+      "bytes": 344,
+      "gitBlob": "f860730f45afe6d4a7d441bd507c7cff605d13e6",
+      "sha256": "bba7d4595d50cde27cf685c2b3b8134463cf2ce7203bac9a79d71f0057491b79"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Writer - Creative.json",
+      "bytes": 198,
+      "gitBlob": "83da22c96db76095c9bea84a0b92822a16a07b90",
+      "sha256": "e4171cec4fc86ff0dbd8707b00af1a09c672ae1960295878f9a21c7973f2e57c"
+    },
+    {
+      "path": "default/content/presets/sysprompt/Writer - Realistic.json",
+      "bytes": 145,
+      "gitBlob": "16aa33ba4cee8ef18febbc04e588601d52821ca1",
+      "sha256": "a8443bc2b9ca641421765f00581a26e1f4d95a0ae761fd536e6b9001ca65b7ef"
     }
   ]
 }

@@ -23,16 +23,21 @@ public sealed class TavernBuiltinTemplateCatalog : ITavernTemplateCatalog
             var kind = row.GetProperty("kind").GetString()!;
             var path = row.GetProperty("path").GetString()!;
             var name = row.GetProperty("name").GetString()!;
-            if (kind is not ("context" or "instruct") || path != "default/content/presets/" + kind + "/" + name + ".json") throw Invalid();
+            if (kind is not ("context" or "instruct" or "sysprompt") || path != "default/content/presets/" + kind + "/" + name + ".json") throw Invalid();
             var bytes = Encoding.UTF8.GetBytes(row.GetProperty("source").GetString()!);
             var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
             var id = Guid.ParseExact(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("SillyTavern/" + path)))[..32], "N");
             if (sha != row.GetProperty("sha256").GetString() || id != row.GetProperty("id").GetGuid()) throw Invalid();
-            var parsedName = kind == "context" ? TavernTemplatePresetJson.ReadContext(id, bytes).Name
-                : TavernTemplatePresetJson.ReadInstruct(id, bytes).Name;
+            var parsedName = kind switch
+            {
+                "context" => TavernTemplatePresetJson.ReadContext(id, bytes).Name,
+                "instruct" => TavernTemplatePresetJson.ReadInstruct(id, bytes).Name,
+                _ => TavernTemplatePresetJson.ReadSystemPrompt(id, bytes).Name
+            };
             if (parsedName != name || !entries.TryAdd(id, (new(id, kind, name, path, sha), bytes))) throw Invalid();
         }
-        if (entries.Count != 72 || entries.Values.Count(item => item.Entry.Kind == "context") != 34) throw Invalid();
+        if (entries.Count != 85 || entries.Values.Count(item => item.Entry.Kind == "context") != 34 ||
+            entries.Values.Count(item => item.Entry.Kind == "instruct") != 38 || entries.Values.Count(item => item.Entry.Kind == "sysprompt") != 13) throw Invalid();
     }
 
     public TavernTemplateCatalog Read(CancellationToken token)

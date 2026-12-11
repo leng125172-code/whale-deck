@@ -99,7 +99,7 @@ public sealed partial class NativeTavernCharacterTests
         using var read = await owner.GetAsync(path); Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         Assert.Contains("no-store", read.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
         var catalog = (await read.Content.ReadFromJsonAsync<TavernTemplateCatalog>())!;
-        Assert.Equal(72, catalog.Entries.Length);
+        Assert.Equal(85, catalog.Entries.Length);
         var entry = catalog.Entries.Single(item => item.Kind == "instruct" && item.Name == "ChatML");
         var import = path + $"/{entry.Id:D}/import?expectedVersion=4";
         using (var request = new HttpRequestMessage(HttpMethod.Post, import))
@@ -124,5 +124,21 @@ public sealed partial class NativeTavernCharacterTests
         }
         finally { directory.RevokedSubject = null; }
         Assert.Equal(5, (await second.GetFromJsonAsync<TavernTemplateSettings>("/api/v1/tavern/templates"))!.Version);
+        var system = catalog.Entries.Single(item => item.Kind == "sysprompt" && item.Name == "Actor");
+        var systemImport = path + $"/{system.Id:D}/import?expectedVersion=5";
+        using (var response = await owner.PostAsync(systemImport, null)) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var systemSaved = (await second.GetFromJsonAsync<TavernTemplateSettings>("/api/v1/tavern/templates"))!;
+        Assert.Equal(6, systemSaved.Version); Assert.False(systemSaved.Draft.SystemPromptEnabled);
+        Assert.Null(systemSaved.Draft.SystemPromptPresetId); Assert.Equal("", systemSaved.Draft.SystemPrompt.Content);
+        Assert.Equal(system.Id, Assert.Single(systemSaved.Draft.SystemPromptPresets).Id);
+        using (var response = await owner.GetAsync($"/api/v1/tavern/templates/presets/sysprompt/{system.Id:D}/export?expectedVersion=6"))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+            Assert.Equal("Actor", document.RootElement.GetProperty("name").GetString());
+            Assert.NotEmpty(document.RootElement.GetProperty("content").GetString()!);
+        }
+        using (var response = await other.GetAsync($"/api/v1/tavern/templates/presets/sysprompt/{system.Id:D}/export?expectedVersion=0"))
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 }

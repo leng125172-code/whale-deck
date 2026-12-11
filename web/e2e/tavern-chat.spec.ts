@@ -54,6 +54,10 @@ function emptyTemplateSettings(): TavernTemplateSettings {
         sequencesAsStopStrings: true,
         namesBehavior: 'force',
       },
+      systemPrompt: { content: '', postHistory: '' },
+      systemPromptEnabled: false,
+      systemPromptPresets: [],
+      systemPromptPresetId: null,
       contextPresets: [],
       instructPresets: [],
       contextPresetId: null,
@@ -77,7 +81,7 @@ for (const width of [390, 1440]) {
       revision: string
       entries: {
         id: string
-        kind: 'context' | 'instruct'
+        kind: 'context' | 'instruct' | 'sysprompt'
         name: string
         path: string
         sha256: string
@@ -90,11 +94,18 @@ for (const width of [390, 1440]) {
       path,
       sha256,
     }))
-    expect(entries).toHaveLength(72)
+    expect(entries).toHaveLength(85)
     let stored = emptyTemplateSettings(),
       failure = 0
     let writes = 0
-    await page.route('**/api/v1/tavern/templates', (route) => route.fulfill({ json: stored }))
+    await page.route('**/api/v1/tavern/templates', (route) => {
+      if (route.request().method() === 'PUT') {
+        const input = route.request().postDataJSON()
+        expect(input.expectedVersion).toBe(stored.version)
+        stored = { version: stored.version + 1, draft: input.draft }
+      }
+      return route.fulfill({ json: stored })
+    })
     await page.route('**/api/v1/tavern/templates/catalog', (route) =>
       failure === 403
         ? route.fulfill({ status: 403, json: {} })
@@ -107,7 +118,11 @@ for (const width of [390, 1440]) {
       expect(Number(url.searchParams.get('expectedVersion'))).toBe(stored.version)
       const entry = entries.find((item) => item.id === id)!
       const list =
-        entry.kind === 'context' ? stored.draft.contextPresets : stored.draft.instructPresets
+        entry.kind === 'context'
+          ? stored.draft.contextPresets
+          : entry.kind === 'instruct'
+            ? stored.draft.instructPresets
+            : stored.draft.systemPromptPresets
       expect(url.searchParams.get('replace')).toBe(
         list.some((item) => item.id === id) ? 'true' : 'false',
       )
@@ -122,9 +137,18 @@ for (const width of [390, 1440]) {
             definition: { ...draft.context, storyString: 'BUILTIN {{description}}' },
           },
         ]
-      else
+      else if (entry.kind === 'instruct')
         draft.instructPresets = [
           { id, name: entry.name, definition: { ...draft.instruct, outputSequence: 'BUILTIN' } },
+        ]
+      else
+        draft.systemPromptPresets = [
+          {
+            id,
+            name: entry.name,
+            definition: { content: 'SYS {{char}}', postHistory: 'END' },
+            source: '{"vendor":{"n":900719925474099312345}}',
+          },
         ]
       stored = { version: stored.version + 1, draft }
       return route.fulfill({ json: stored })
@@ -133,7 +157,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: '上下文模板', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '私有上下文与 Instruct 模板', exact: true })
     await dialog.getByRole('button', { name: '读取内置预设目录', exact: true }).click()
-    await expect(dialog).toContainText('目录共 72 份')
+    await expect(dialog).toContainText('目录共 85 份')
     const select = dialog.getByRole('combobox', { name: '当前分类的内置预设', exact: true })
     await select.click()
     await expect(page.getByRole('option')).toHaveCount(34)
@@ -178,10 +202,40 @@ for (const width of [390, 1440]) {
     expect(stored.draft.instruct.outputSequence).toBe('')
     await select.scrollIntoViewIfNeeded()
     await dialog.screenshot({ path: testInfo.outputPath('builtin-instruct.png') })
+    await dialog.getByRole('tab', { name: '系统提示词 / Text', exact: true }).click()
+    const enabled = dialog.getByRole('checkbox', { name: '启用 Text 系统提示词', exact: true })
+    await expect(enabled).not.toBeChecked()
+    await select.click()
+    await expect(page.getByRole('option')).toHaveCount(13)
+    await page.getByRole('option', { name: 'Actor', exact: true }).click()
+    await add.click()
+    await expect(add).toBeDisabled()
+    await expect(enabled).not.toBeChecked()
+    await expect(dialog.getByLabel('Text 系统提示词正文', { exact: true })).toHaveValue('')
+    expect(stored.draft.systemPromptPresetId).toBeNull()
+    await dialog.getByRole('button', { name: '载入所选预设', exact: true }).click()
+    await expect(enabled).toBeChecked()
+    await expect(dialog.getByLabel('Text 系统提示词正文', { exact: true })).toHaveValue(
+      'SYS {{char}}',
+    )
+    await dialog.getByLabel('Text 历史后指令', { exact: true }).fill('PRIVATE END')
+    await dialog.getByLabel('预设名称', { exact: true }).fill('私有系统')
+    await dialog.getByRole('button', { name: '更新所选预设与名称', exact: true }).click()
+    await dialog.getByLabel('Text 系统提示词正文', { exact: true }).scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: testInfo.outputPath('system-template.png') })
+    await dialog.getByRole('button', { name: '保存设置', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    expect(stored.draft.systemPromptEnabled).toBe(true)
+    expect(stored.draft.systemPrompt.postHistory).toBe('PRIVATE END')
+    expect(stored.draft.systemPromptPresets[0]!.source).toContain('900719925474099312345')
+    expect(stored.draft.systemPromptPresets[0]!.name).toBe('私有系统')
+    expect(stored.draft.context.storyString).toBe('{{description}}')
+    await page.getByRole('button', { name: '上下文模板', exact: true }).click()
+    await expect(dialog.getByLabel('Text 历史后指令', { exact: true })).toHaveValue('PRIVATE END')
     failure = 403
     await dialog.getByRole('button', { name: '读取内置预设目录', exact: true }).click()
     await expect(dialog).toBeHidden()
-    expect(writes).toBe(3)
+    expect(writes).toBe(4)
   })
   test(`private templates save presets and preserve conflicts at ${width}px`, async ({
     page,

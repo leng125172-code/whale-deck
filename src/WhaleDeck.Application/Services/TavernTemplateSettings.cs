@@ -18,14 +18,24 @@ public sealed record TavernContextTemplate
 }
 public sealed record TavernContextPreset(Guid Id, string Name, TavernContextTemplate Definition, string? Source = null);
 public sealed record TavernInstructPreset(Guid Id, string Name, TavernInstructSettings Definition, string? Source = null);
+public sealed record TavernSystemPromptTemplate
+{
+    public string Content { get; init; } = "";
+    public string PostHistory { get; init; } = "";
+}
+public sealed record TavernSystemPromptPreset(Guid Id, string Name, TavernSystemPromptTemplate Definition, string? Source = null);
 public sealed record TavernTemplateDraft
 {
     public TavernContextTemplate Context { get; init; } = new();
     public TavernInstructSettings Instruct { get; init; } = new() { InputSequence = "### Instruction:", OutputSequence = "### Response:" };
     public TavernContextPreset[] ContextPresets { get; init; } = [];
     public TavernInstructPreset[] InstructPresets { get; init; } = [];
+    public TavernSystemPromptTemplate SystemPrompt { get; init; } = new();
+    public bool SystemPromptEnabled { get; init; }
+    public TavernSystemPromptPreset[] SystemPromptPresets { get; init; } = [];
     public Guid? ContextPresetId { get; init; }
     public Guid? InstructPresetId { get; init; }
+    public Guid? SystemPromptPresetId { get; init; }
 }
 public sealed record TavernTemplateSettings(long Version, TavernTemplateDraft Draft);
 public sealed record SaveTavernTemplateSettings(long ExpectedVersion, TavernTemplateDraft? Draft);
@@ -57,10 +67,11 @@ public sealed partial class TavernTemplateSettingsService(TavernCharacters acces
         await access.RequireAccessAsync(actor, token);
         if (command.ExpectedVersion is < 0 or long.MaxValue || command.Draft is null ||
             command.Draft.ContextPresets is not { Length: <= MaximumPresets } ||
-            command.Draft.InstructPresets is not { Length: <= MaximumPresets }) throw Invalid();
+            command.Draft.InstructPresets is not { Length: <= MaximumPresets } ||
+            command.Draft.SystemPromptPresets is not { Length: <= MaximumPresets }) throw Invalid();
         // Freeze caller-owned arrays before validation and the asynchronous transaction.
         var frozen = command.Draft with { ContextPresets = command.Draft.ContextPresets?.ToArray()!,
-            InstructPresets = command.Draft.InstructPresets?.ToArray()! };
+            InstructPresets = command.Draft.InstructPresets?.ToArray()!, SystemPromptPresets = command.Draft.SystemPromptPresets?.ToArray()! };
         Validate(frozen, token);
         var started = Stopwatch.GetTimestamp();
         var templates = new HashSet<string>(StringComparer.Ordinal) { frozen.Context.StoryString };
@@ -81,11 +92,12 @@ public sealed partial class TavernTemplateSettingsService(TavernCharacters acces
     public static void Validate(TavernTemplateDraft draft, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (draft is null || draft.Context is null || draft.Instruct is null ||
+        if (draft is null || draft.Context is null || draft.Instruct is null || draft.SystemPrompt is null ||
             draft.ContextPresets is not { Length: <= MaximumPresets } contexts ||
-            draft.InstructPresets is not { Length: <= MaximumPresets } instructs || contexts.Length + instructs.Length > MaximumPresets)
+            draft.InstructPresets is not { Length: <= MaximumPresets } instructs ||
+            draft.SystemPromptPresets is not { Length: <= MaximumPresets } systems || contexts.Length + instructs.Length + systems.Length > MaximumPresets)
             throw Invalid();
-        Context(draft.Context); Instruct(draft.Instruct, draft.Context);
+        Context(draft.Context); Instruct(draft.Instruct, draft.Context); SystemPrompt(draft.SystemPrompt);
         var ids = new HashSet<Guid>(); var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var preset in contexts)
         {
@@ -102,8 +114,17 @@ public sealed partial class TavernTemplateSettingsService(TavernCharacters acces
             Preset(preset.Id, preset.Name); Instruct(preset.Definition, new());
             TavernTemplatePresetJson.ValidateSource(preset.Source, token);
         }
+        names.Clear();
+        foreach (var preset in systems)
+        {
+            token.ThrowIfCancellationRequested();
+            if (preset is null || preset.Definition is null) throw Invalid();
+            Preset(preset.Id, preset.Name); SystemPrompt(preset.Definition);
+            TavernTemplatePresetJson.ValidateSource(preset.Source, token);
+        }
         if (draft.ContextPresetId is { } contextId && !contexts.Any(item => item.Id == contextId) ||
-            draft.InstructPresetId is { } instructId && !instructs.Any(item => item.Id == instructId)) throw Invalid();
+            draft.InstructPresetId is { } instructId && !instructs.Any(item => item.Id == instructId) ||
+            draft.SystemPromptPresetId is { } systemId && !systems.Any(item => item.Id == systemId)) throw Invalid();
         if (JsonSerializer.SerializeToUtf8Bytes(draft).Length > MaximumBytes) throw Limit();
 
         void Preset(Guid id, string name)
@@ -126,6 +147,11 @@ public sealed partial class TavernTemplateSettingsService(TavernCharacters acces
                 context.StoryStringPosition), new("", ""), text => text);
             foreach (var field in JsonSerializer.SerializeToElement(value).EnumerateObject())
                 if (field.Value.ValueKind == JsonValueKind.String) Text(field.Value.GetString()!, TavernInstructFormatter.MaximumFieldBytes);
+        }
+        static void SystemPrompt(TavernSystemPromptTemplate value)
+        {
+            Text(value.Content, TavernInstructFormatter.MaximumFieldBytes);
+            Text(value.PostHistory, TavernInstructFormatter.MaximumFieldBytes);
         }
     }
     private static void Text(string text, int maximum)

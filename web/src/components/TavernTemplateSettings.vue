@@ -8,6 +8,7 @@ import {
   readTemplateFile,
   tavernTemplates,
   type TavernTemplateCatalog,
+  type TavernTemplateKind,
   type TavernTemplateSettings,
 } from '@/services/tavernTemplates'
 
@@ -17,7 +18,7 @@ const open = ref(false),
   busy = ref(false),
   error = ref('')
 const current = ref<TavernTemplateSettings | null>(null)
-const tab = ref<'context' | 'instruct'>('context')
+const tab = ref<TavernTemplateKind>('context')
 const choice = ref(''),
   presetName = ref(''),
   file = ref<HTMLInputElement | null>(null)
@@ -61,16 +62,19 @@ function importBuiltin(replace: boolean) {
     emit('saved')
   })
 }
-let transfer: { kind: 'context' | 'instruct'; id: string; replace: boolean } | null = null
+let transfer: { kind: TavernTemplateKind; id: string; replace: boolean } | null = null
 function accept(value: TavernTemplateSettings) {
   current.value = value
   loadedDraft.value = JSON.stringify(value.draft)
 }
-const catalog = computed(() =>
-  tab.value === 'context'
-    ? current.value?.draft.contextPresets
-    : current.value?.draft.instructPresets,
-)
+function presetsFor(value: TavernTemplateSettings, kind: TavernTemplateKind) {
+  return kind === 'context'
+    ? value.draft.contextPresets
+    : kind === 'instruct'
+      ? value.draft.instructPresets
+      : value.draft.systemPromptPresets
+}
+const catalog = computed(() => (current.value ? presetsFor(current.value, tab.value) : []))
 onBeforeUnmount(() => {
   scope.abort()
   current.value = null
@@ -152,18 +156,29 @@ function loadPreset() {
       draft.context = clone(preset.definition)
       draft.contextPresetId = preset.id
     }
-  } else {
+  } else if (tab.value === 'instruct') {
     const preset = draft.instructPresets.find((item) => item.id === choice.value)
     if (preset) {
       draft.instruct = clone(preset.definition)
       draft.instructPresetId = preset.id
+    }
+  } else {
+    const preset = draft.systemPromptPresets.find((item) => item.id === choice.value)
+    if (preset) {
+      draft.systemPrompt = clone(preset.definition)
+      draft.systemPromptPresetId = preset.id
+      draft.systemPromptEnabled = true
     }
   }
 }
 function putPreset(replace: boolean) {
   if (!current.value || !presetName.value.trim()) return
   const draft = current.value.draft
-  if (!replace && draft.contextPresets.length + draft.instructPresets.length >= 64) {
+  if (
+    !replace &&
+    draft.contextPresets.length + draft.instructPresets.length + draft.systemPromptPresets.length >=
+      64
+  ) {
     error.value = '最多保留 64 个预设，请先删除不再使用的预设。'
     return
   }
@@ -183,7 +198,7 @@ function putPreset(replace: boolean) {
     if (existing >= 0) draft.contextPresets.splice(existing, 1, preset)
     else draft.contextPresets.push(preset)
     draft.contextPresetId = id
-  } else {
+  } else if (tab.value === 'instruct') {
     const existing = draft.instructPresets.findIndex((item) => item.id === id)
     const preset = {
       ...(existing >= 0 ? draft.instructPresets[existing] : {}),
@@ -197,6 +212,21 @@ function putPreset(replace: boolean) {
     if (existing >= 0) draft.instructPresets.splice(existing, 1, preset)
     else draft.instructPresets.push(preset)
     draft.instructPresetId = id
+  } else {
+    const existing = draft.systemPromptPresets.findIndex((item) => item.id === id)
+    const preset = {
+      ...(existing >= 0 ? draft.systemPromptPresets[existing] : {}),
+      source:
+        draft.systemPromptPresets.find(
+          (item) => item.id === (replace ? id : draft.systemPromptPresetId),
+        )?.source ?? null,
+      id,
+      name: presetName.value,
+      definition: clone(draft.systemPrompt),
+    }
+    if (existing >= 0) draft.systemPromptPresets.splice(existing, 1, preset)
+    else draft.systemPromptPresets.push(preset)
+    draft.systemPromptPresetId = id
   }
   choice.value = id
 }
@@ -206,9 +236,12 @@ function removePreset() {
   if (tab.value === 'context') {
     draft.contextPresets = draft.contextPresets.filter((item) => item.id !== choice.value)
     if (draft.contextPresetId === choice.value) draft.contextPresetId = null
-  } else {
+  } else if (tab.value === 'instruct') {
     draft.instructPresets = draft.instructPresets.filter((item) => item.id !== choice.value)
     if (draft.instructPresetId === choice.value) draft.instructPresetId = null
+  } else {
+    draft.systemPromptPresets = draft.systemPromptPresets.filter((item) => item.id !== choice.value)
+    if (draft.systemPromptPresetId === choice.value) draft.systemPromptPresetId = null
   }
   resetChoice()
 }
@@ -268,9 +301,7 @@ function importUpstream(event: Event) {
     tab.value = request.kind
     choice.value = request.id
     presetName.value =
-      (request.kind === 'context' ? value.draft.contextPresets : value.draft.instructPresets).find(
-        (item) => item.id === request.id,
-      )?.name ?? ''
+      presetsFor(value, request.kind).find((item) => item.id === request.id)?.name ?? ''
     emit('saved')
   })
 }
@@ -367,6 +398,24 @@ function exportUpstream() {
             /></el-form-item>
           </div>
         </el-tab-pane>
+        <el-tab-pane label="系统提示词 / Text" name="sysprompt">
+          <p>
+            Text Completion 的系统提示词，与 Chat Completion
+            的主提示词配置分别保存。完整生成尚未接通。
+          </p>
+          <el-checkbox v-model="current.draft.systemPromptEnabled"
+            >启用 Text 系统提示词</el-checkbox
+          >
+          <el-form-item label="Text 系统提示词正文"
+            ><el-input v-model="current.draft.systemPrompt.content" type="textarea" :rows="8"
+          /></el-form-item>
+          <el-form-item label="Text 历史后指令"
+            ><el-input v-model="current.draft.systemPrompt.postHistory" type="textarea" :rows="5"
+          /></el-form-item>
+          <p>
+            加入预设库不会启用。点击“载入所选预设”会启用并替换本页草稿，保存设置后持久生效；角色覆盖偏好沿用提示词设置。
+          </p>
+        </el-tab-pane>
       </el-tabs>
       <el-divider>当前分类的私有预设</el-divider>
       <el-form-item label="选择预设（载入会替换上方当前模板草稿）"
@@ -403,7 +452,10 @@ function exportUpstream() {
       <el-button :disabled="busy" @click="file?.click()">导入 WhaleDeck 模板草稿</el-button>
       <el-button :disabled="busy" @click="exportFile">导出模板草稿</el-button>
       <el-divider>SillyTavern 预设</el-divider>
-      <p>内置完整 Context / Instruct 目录。加入后仅保存为当前账号的私有预设，不自动载入或激活。</p>
+      <p>
+        内置完整 Context / Instruct /
+        系统提示词目录。加入后仅保存为当前账号的私有预设，不自动载入或激活。
+      </p>
       <el-button :disabled="busy" @click="loadBuiltins">读取内置预设目录</el-button>
       <template v-if="builtinCatalog">
         <p>

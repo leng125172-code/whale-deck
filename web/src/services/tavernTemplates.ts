@@ -47,9 +47,18 @@ export interface TemplatePreset<T> {
   definition: T
   source?: string | null
 }
+export type TavernTemplateKind = 'context' | 'instruct' | 'sysprompt'
+export interface TavernSystemPromptTemplate {
+  content: string
+  postHistory: string
+}
 export interface TavernTemplateDraft {
   context: TavernContextTemplate
   instruct: TavernInstructSettings
+  systemPrompt: TavernSystemPromptTemplate
+  systemPromptEnabled: boolean
+  systemPromptPresets: TemplatePreset<TavernSystemPromptTemplate>[]
+  systemPromptPresetId: string | null
   contextPresets: TemplatePreset<TavernContextTemplate>[]
   instructPresets: TemplatePreset<TavernInstructSettings>[]
   contextPresetId: string | null
@@ -63,7 +72,7 @@ export interface TavernTemplateCatalog {
   revision: string
   entries: {
     id: string
-    kind: 'context' | 'instruct'
+    kind: TavernTemplateKind
     name: string
     path: string
     sha256: string
@@ -83,7 +92,7 @@ export const tavernTemplates = {
     )
   },
   importPreset(
-    kind: 'context' | 'instruct',
+    kind: TavernTemplateKind,
     id: string,
     version: number,
     replace: boolean,
@@ -100,7 +109,7 @@ export const tavernTemplates = {
       },
     )
   },
-  exportPreset(kind: 'context' | 'instruct', id: string, version: number, signal: AbortSignal) {
+  exportPreset(kind: TavernTemplateKind, id: string, version: number, signal: AbortSignal) {
     return apiRequest<Blob>(
       `tavern/templates/presets/${kind}/${id}/export?expectedVersion=${version}`,
       { signal, timeoutMs: 30_000 },
@@ -148,14 +157,26 @@ export function readTemplateFile(text: string): TavernTemplateDraft {
         valid(item.definition),
     )
   const draft = parsed?.draft
+  // Older WhaleDeck draft files have no Text Completion system-prompt fields.
+  if (object(draft)) {
+    if (!('systemPrompt' in draft)) draft.systemPrompt = { content: '', postHistory: '' }
+    if (!('systemPromptEnabled' in draft)) draft.systemPromptEnabled = false
+    if (!('systemPromptPresets' in draft)) draft.systemPromptPresets = []
+    if (!('systemPromptPresetId' in draft)) draft.systemPromptPresetId = null
+  }
+  const systemPrompt = (value: unknown) =>
+    object(value) && typeof value.content === 'string' && typeof value.postHistory === 'string'
   if (
     parsed?.format !== 'whaledeck.templates.v1' ||
     !object(draft) ||
     !context(draft.context) ||
     !instruct(draft.instruct) ||
+    !systemPrompt(draft.systemPrompt) ||
+    typeof draft.systemPromptEnabled !== 'boolean' ||
+    !presets(draft.systemPromptPresets, systemPrompt) ||
     !presets(draft.contextPresets, context) ||
     !presets(draft.instructPresets, instruct) ||
-    ![draft.contextPresetId, draft.instructPresetId].every(
+    ![draft.contextPresetId, draft.instructPresetId, draft.systemPromptPresetId].every(
       (id) => id === null || typeof id === 'string',
     )
   )

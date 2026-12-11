@@ -23,6 +23,7 @@
     <EmbeddedResource Include="Fixtures/TavernStoryTemplate.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernTemplatePresets.upstream.json" />
     <EmbeddedResource Include="Fixtures/TavernTemplateCatalog.inventory.json" />
+    <EmbeddedResource Include="Fixtures/TavernSystemPrompts.upstream.json" />
     <EmbeddedResource Include="../../deploy/validation/installed_tavern_time_macros.mjs"
                       LogicalName="WhaleDeck.IntegrationTests.Fixtures.TavernInstalledTimeMacros.mjs" />
   </ItemGroup>

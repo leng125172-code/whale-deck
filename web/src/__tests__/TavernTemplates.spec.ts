@@ -20,6 +20,10 @@ function fixture() {
         ...Object.fromEntries(instructFlags.map(([key]) => [key, true])),
         namesBehavior: 'force',
       },
+      systemPrompt: { content: '', postHistory: '' },
+      systemPromptEnabled: false,
+      systemPromptPresets: [],
+      systemPromptPresetId: null,
       contextPresets: [],
       instructPresets: [],
       contextPresetId: null,
@@ -50,4 +54,29 @@ it('rejects unrelated files and structurally incomplete or incorrectly typed pre
     ),
   ).toThrow('TEMPLATE_FILE_INVALID')
   expect(readTemplateFile(JSON.stringify(input))).toEqual(input.draft)
+})
+
+it('upgrades older draft files to empty disabled Text system prompts without changing Chat prompts', () => {
+  const input = fixture()
+  const {
+    systemPrompt,
+    systemPromptEnabled,
+    systemPromptPresets,
+    systemPromptPresetId,
+    ...legacy
+  } = input.draft
+  expect(readTemplateFile(JSON.stringify({ ...input, draft: legacy }))).toEqual(input.draft)
+  expect(systemPrompt).toEqual({ content: '', postHistory: '' })
+  expect(systemPromptEnabled).toBe(false)
+  expect(systemPromptPresets).toEqual([])
+  expect(systemPromptPresetId).toBeNull()
+})
+it('preserves system-prompt metadata and rejects malformed Text settings before replacing a draft', () => {
+  const input = fixture()
+  input.draft.systemPrompt.content = 'Text\n{{original}}'
+  expect(readTemplateFile(JSON.stringify(input)).systemPrompt.content).toBe('Text\n{{original}}')
+  for (const systemPrompt of [null, {}, { content: true, postHistory: '' }])
+    expect(() =>
+      readTemplateFile(JSON.stringify({ ...input, draft: { ...input.draft, systemPrompt } })),
+    ).toThrow('TEMPLATE_FILE_INVALID')
 })

@@ -13,6 +13,7 @@ public sealed record TavernStoryFields(string Description = "", string Personali
     string System = "", string Character = "", string User = "", string WorldBefore = "", string WorldAfter = "",
     string AnchorBefore = "", string AnchorAfter = "", string Examples = "", string RawExamples = "");
 public sealed record TavernStoryRenderResult(string Content, string[] MissingFields);
+public sealed record TavernTextStoryResult(string Content, string PostHistory, string[] MissingFields);
 
 // The canonical dependency parses syntax only. All data lookup, helper behavior,
 // macro calls, partial scopes and rendering execute here in C# against plain values.
@@ -25,6 +26,25 @@ public sealed class TavernStoryTemplate(ITavernStorySyntaxParser parser)
     public const int MaximumSteps = 250000;
     public const int MaximumDepth = 64;
     public const string DefaultTemplate = "{{#if system}}{{system}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}";
+
+    public TavernTextStoryResult RenderText(TavernTemplateDraft templates, TavernPromptDraft prompts,
+        TavernContextCharacter character, TavernStoryFields fields, Func<string, string> baseReplace,
+        Func<string, string, string> substitute, Func<string, string> expand, CancellationToken token = default)
+    {
+        var budget = new TavernStoryBudget(token);
+        TavernTemplateSettingsService.Validate(templates, token);
+        if (prompts is null || character is null || fields is null) throw Invalid();
+        var system = TavernSystemPromptRules.PrepareText(templates.SystemPrompt, templates.SystemPromptEnabled,
+            templates.Instruct.Enabled, prompts.PreferCharacterMain, prompts.PreferCharacterPostHistory,
+            character.SystemPrompt ?? "", character.PostHistoryInstructions ?? "", baseReplace, substitute, token);
+        budget.Check();
+        var story = Render(templates.Context.StoryString, fields with { System = system.Main }, templates.Instruct,
+            templates.Context.StoryStringPosition, expand, token);
+        budget.Check();
+        if ((long)Encoding.UTF8.GetByteCount(story.Content) + Encoding.UTF8.GetByteCount(system.PostHistory) > MaximumOutputBytes)
+            throw Limit();
+        return new(story.Content, system.PostHistory, story.MissingFields);
+    }
 
     public TavernStoryRenderResult Render(string template, TavernStoryFields fields, TavernInstructSettings instruct,
         int storyPosition, Func<string, string> expand, CancellationToken token = default)

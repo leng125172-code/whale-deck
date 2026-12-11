@@ -1,0 +1,29 @@
+# Text 系统提示词与三类完整预设
+
+本批承接5b3162a4的Context/Instruct目录，新增Text Completion独立系统正文、历史后指令、启停、稳定ID私有预设与原生Vue第三分类。ST-CTX-04仍为实现中，完整模型匹配和Text/Chat生成未签收。
+
+固定SillyTavern `7e8663cd9c184a550b37238218bdd32c6efc68e9` 的 `default/content/presets/sysprompt/` 全部13份、3664原字节与 `public/scripts/sysprompt.js` 均按完整非截断树枚举并核对大小、Git blob及SHA256。目录现为34 Context、38 Instruct、13系统提示词，共85份、57550原字节；前72份ID和原文保持。内嵌清单SHA256 `35ca9883a4c2d29888ac5ec3533483e2db27034ed5850fe1cb7e0b53787e14cd`。完整AGPL与NOTICE随四组件输出，额外逐份核对四处共16份SillyTavern/Handlebars许可文件。
+
+`TavernTemplateDraft`增加独立SystemPrompt正文/历史后指令、SystemPromptEnabled、SystemPromptPresets和选中ID。旧数据库JSON和旧WhaleDeck草稿缺字段时恢复为空、禁用，现有Chat主提示词及角色覆盖偏好分别保留。沿用既有JSON表、正式迁移与同一owner版本，不改变数据库结构。私有预设总上限64扩为三类合计，跨类ID仍唯一，名称在各分类内唯一；保持1MiB配置、2MiB存储、128KiB单文件、64KiB字段和取消限制。
+
+`sysprompt`导入导出及内置目录导入复用当前授权、版本、显式替换、提交前核权、事务及内容脱敏审计。导入只保存私有副本、不启用；原JSON文本Source保存未知元数据及大整数。Vue的“载入所选预设”按固定上游选择行为启用Text系统提示词并替换草稿，点击保存后持久化；正文编辑、改名、复制、删除、撤权清空和草稿冲突沿用现有流程。草稿和HTTP编解码均支持第三分类。
+
+## C#准备与固定源对照
+
+`TavernSystemPromptRules.PrepareText`按script.js的两个Text专属准备块处理启停、角色系统/历史后覆盖与`original`；Instruct系统正文有第二次substitute调用，历史后指令只一次。展开由调用方提供受限权威宏，不在此执行上传脚本。`TavernStoryTemplate.RenderText`使用同一配置和角色偏好，向Story字段注入Text系统正文并单独返回待插入的历史后指令；保持单次组合总2秒/128MiB工作与16MiB输出。它仍是请求编排组件，尚未完成完整历史裁剪、最终Text/Chat请求、供应商派发及生成持久化。Chat的主提示词配置不由该Text组件替换。
+
+完整固定script.js SHA256 `955c603d0bad84bac5a716f0818d85c2543e44d4c43878e0d63ef1e55ca91855`，Git blob `777a2d5983a6283ef9b26726e75192da1e3f3cea`已对照固定树。`verify_system_prompt_upstream.mjs`核对完整摘要后提取并执行两个实际准备块；使用确定性展开回调并记录每次调用的输入和顺序，576组启停/Instruct/角色偏好/空串/空白/递归original/Unicode组合。该对照证明准备块控制流与回调顺序，不把测试回调称为完整上游宏执行器；实际身份宏与私有快照另由真实PG组合验证。最终fixture SHA256 `f6f5d413b05e4032f9b08d1fec151cf192e4124e552a295ad10add5ecfced21d`。
+
+首轮专项3通过/1失败，TRX SHA256 `6e3cfcd4d383f280cb66801b681bb1b244b659de5f3d74105d4a2aed2480e274`：对照脚本误比较禁用时仍保留、但未注入的内部角色jailbreak变量。修正回执保留rawPostHistory诊断并比较启停门控后的实际注入内容；产品不改为在禁用状态注入角色指令。旧fixture按原生成逻辑重建、摘要与原失败记录的`47da160fc230fc7a4bbf4c418d90c714c03a936a4c7bc4065b834f392a73cada`一致，与原失败日志分别保留。独立lint首先因路径含`..`未执行，再因未声明Node全局process失败；改为显式导入`node:process`，语法及no-undef/no-unreachable/no-unused-vars通过，重新执行仍为同一576组和相同最终fixture。仅QA导入变化，产品源码与程序集保持。
+
+## 本地验收与前一提交CI
+
+第二候选完整构建0警告/0错误；第一轮完整412/412真实PostgreSQL/Kestrel原生、零跳过通过，TRX SHA256 `5099fab146418303c34b2c946372ded029a6871f69ed5611cc358d6a76838568`。1875源码资源与五程序集保持，临时容器/socket清理。完整整集成1271项中1231通过/40外部依赖跳过/零失败，TRX SHA256 `0f1b723156cdd1d41068fe069c32078202f8caa1a3e0d72221621f8126fba47c`；同1875源码资源/五程序集保持。跳过不计实际依赖通过，酒馆真实依赖由上述412另证。
+
+前端类型、完整Oxlint/ESLint、格式、生产构建与77文件/1506单测通过；两尺寸浏览器专项2/2、14.5秒通过，含三类目录34/38/13、85总数、Text启停/正文/历史后/私有副本/显式载入/改名/保存/原文元数据与撤权清空。六张截图逐张查看，手机第三tab可滚动定位，Text页与桌面操作区正常；长表单截图只覆盖滚动视口。准确完整聊天浏览器55/55、6.7分钟通过；734份源码与生产产物前后保持，完整日志SHA256 `1b6ddfcad55d9936586ba39a92a338c77d97c27fdc31f83c7956497387c6eff4`。
+
+前一提交5b3162a407551e6b6327f22e44dcb8efa8ddbb48的CI48711128556首次运行已终态失败：13作业中12成功、backend失败；六份原始浏览器共951通过。后端1226集成通过/1失败/39依赖跳过，6321单测通过。失败为新增目录测试Story语法解析的`TAVERN_STORY_LIMIT`，原日志未区分内存/步数/递归/时间或正则预算的具体类型；原日志SHA256 `2b79722620e6f71955ba4679dfb6af4e2f39f191c7a72500414debc41e627a29`。未重跑远端CI，观察进程自然结束。
+
+目录测试此前未加入既有资源预算独占集合，当前仅为该测试类补相同collection标记；产品解析器和正则预算、输入、全部34份语法与85份编解码断言保持。第三候选完整构建0警告/0错误，新的准确完整412/412真实PG/Kestrel原生、零跳过通过，TRX SHA256 `3c594d3c811f7e726d846569efcf58f6b33e41ed227bd9f8850ca536e65f4e20`；1875源码资源/五程序集保持、许可匹配和临时依赖清理。新的准确整集成1231通过/40外部依赖跳过/零失败，TRX SHA256 `b1872cc4d870d5ec5ce581ae3f4787e1a9fd6bccaa8adc44f8e23967fcc83e21`；相同1875源码资源及五程序集保持。不将本地通过回填为新准确CI通过。
+
+统一授权供应商/模型目录尚未实现，不能以任意字符串模型ID完成自动匹配；旧Instruct内system_prompt的显式迁移、自动绑定、完整请求、准确包、安装态及实体工作站仍待。完整59主项、272ST、6PET、16门槛、采购单、同版在线/实际无VNIC离线首装重跑重启和最终可部署master范围保持。

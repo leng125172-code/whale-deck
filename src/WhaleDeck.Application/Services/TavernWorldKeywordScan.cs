@@ -241,7 +241,7 @@ public sealed partial class TavernWorldKeywordScan(TavernCharacters access, ITav
         TavernTimeRequest time)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var text in new[] { "WhaleDeck.WorldScan.v11", source.ChoiceSeed ?? "", generationMode, JsonSerializer.Serialize(source.WorldFilters),
+        foreach (var text in new[] { "WhaleDeck.WorldScan.v12", source.ChoiceSeed ?? "", generationMode, JsonSerializer.Serialize(source.WorldFilters),
             JsonSerializer.Serialize(source.AuthorNote),
             JsonSerializer.Serialize(source.Templates),
             JsonSerializer.Serialize(source.IdleTime), JsonSerializer.Serialize(time),
