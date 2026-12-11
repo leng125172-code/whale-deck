@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def assert_managed_write_paths(case, block, state):
+def assert_managed_write_paths(case, block, state, *, backup=True):
     case.assertIn('    load_managed_paths\n', block)
     for root in ['/data/WhaleDeck', '/srv/wd-native/data']:
         script = ("set -Eeuo pipefail\n"
@@ -26,6 +26,8 @@ def assert_managed_write_paths(case, block, state):
         values = [arg.removeprefix('--property=ReadWritePaths=') for arg in argv
                   if arg.startswith('--property=ReadWritePaths=')]
         case.assertEqual(1, len(values))
-        case.assertEqual([state, root + '/apps', '/data/DockerData/whaledeck/file-backups'], values[0].split())
+        expected = [state, root + '/apps']
+        if backup: expected.append('/data/DockerData/whaledeck/file-backups')
+        case.assertEqual(expected, values[0].split())
         case.assertIn('--property=ProtectSystem=strict', argv)
         case.assertNotIn('/data/WhaleDeck/apps', values[0].split() if root != '/data/WhaleDeck' else [])

@@ -26,11 +26,21 @@ class RetirementHelperContractTests(unittest.TestCase):
 import json,os,sys
 value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').write(json.dumps(value)+'\\n');print(json.dumps(dict(stdinBytes=len(sys.stdin.buffer.read()),args=sys.argv[1:])))
 ''');run.chmod(0o700)
+        # Relocate the real fixed registry reader into this private fixture.
+        # No installed helper or host /etc policy is assumed or modified.
+        self.managed=self.root/'managed-paths.json'
+        self.resources=self.root/'resources.json'
+        reader=self.root/'whaledeck-managed-paths.py'
+        module=(HOST/'whaledeck-managed-paths.py').read_text()
+        for constant,filename in (('CONFIGURATION','managed-paths.json'),('RESOURCES','resources.json'),('FILE_ROOTS','file-roots.json'),('REPOSITORIES','repositories.json')):
+            module=module.replace(f"{constant} = Path('/etc/whaledeck/{filename}')",constant+' = Path('+repr(str(self.root/filename))+')')
+        reader.write_text(module)
         source=(HOST/'whaledeck-privileged').read_text().replace('/usr/bin/systemd-run',shlex.quote(str(run)))
+        source=source.replace('/usr/local/libexec/whaledeck-managed-paths.py',shlex.quote(str(reader)))
         self.helper=self.root/'helper';self.helper.write_text(source)
 
     def execute(self,args):
-        env=dict(PATH=os.defpath,QA_CALLS=str(self.calls))
+        env=dict(PATH=os.defpath,QA_CALLS=str(self.calls),WHALEDECK_MANAGED_DATA_ROOT="/unapproved")
         result=subprocess.run(['/bin/bash',str(self.helper),*args],input=b'private-owned-packet\n',capture_output=True,env=env,timeout=5)
         calls=[json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
         return result,calls
@@ -53,6 +63,21 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
         caps=next(a for a in args if a.startswith('--property=CapabilityBoundingSet='));self.assertEqual(caps,'--property=CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE')
         ro=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadOnlyPaths='))
         self.assertEqual(ro,['/var/lib/whaledeck-container-recycling','/var/lib/whaledeck-container-recycle-restores/claims','/var/lib/whaledeck-container-recycle-purges','/var/lib/whaledeck-container-recycle-archives','/data/WhaleDeck/apps'])
+
+    def test_custom_registry_changes_only_apps_read_scope_and_missing_registry_refuses(self):
+        root='/srv/wd-fixture/data'
+        self.managed.write_text(json.dumps(dict(schemaVersion=1,dataRoot=root)));self.managed.chmod(0o600)
+        result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,0,result.stderr)
+        args=calls[0]['args']
+        ro=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadOnlyPaths='))
+        self.assertEqual(ro[-1],root+'/apps');self.assertNotIn('/data/WhaleDeck/apps',ro)
+        rw=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadWritePaths='))
+        self.assertEqual(rw,[STATE,HDD])
+        self.calls.unlink()
+        self.resources.write_text(json.dumps([dict(id='whaledeck.apps',type='ManagedDirectory',path=root+'/apps')]))
+        self.resources.chmod(0o600);self.managed.unlink()
+        result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,2);self.assertEqual(calls,[])
+        self.assertIn(b'MANAGED_PATHS_REJECTED',result.stderr)
 
     def test_bad_actions_ids_or_argument_counts_start_no_units(self):
         for args in ([ACTION,'shell','a'*32],[ACTION,'apply','A'*32],[ACTION,'apply','../x'],[ACTION,'apply','0'*32],[ACTION+'-stop','0'*32,'b'*32],[ACTION,'apply','a'*32,'extra'],[ACTION+'-stop','a'*32,'B'*32]):
