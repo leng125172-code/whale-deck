@@ -28,6 +28,19 @@ load_file_backup_paths() {
   readonly approved_file_backup_root
 }
 
+load_application_backup_paths() {
+  local entries key value count=0
+  unset approved_application_backup_root
+  entries=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-application-backup.py --environment) || exit 2
+  while IFS=$'\t' read -r key value; do
+    [[ $key == WHALEDECK_APPLICATION_BACKUP_ROOT && -z ${approved_application_backup_root:-} ]] || exit 2
+    approved_application_backup_root=$value
+    ((count+=1))
+  done <<< "$entries"
+  [[ $count == 1 && -n ${approved_application_backup_root:-} ]] || exit 2
+  readonly approved_application_backup_root
+}
+
 load_repository_paths() {
   repository_environment=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py environment)
   while IFS=$'\t' read -r key value; do
@@ -1340,13 +1353,14 @@ case "$action" in
       [[ "$4" =~ ^[0-9]+$ && "$4" -ge 1 && "$4" -le 3650 && "$5" =~ ^[0-9]+$ && "$5" -ge 1 && "$5" -le 365 ]] || exit 2
       [[ "$6" =~ ^[a-f0-9]{64}$ ]] || exit 2
     fi
+    load_application_backup_paths
     exec /usr/bin/systemd-run --quiet --no-block --collect --service-type=exec \
       --unit="whaledeck-application-backup-$3" \
       --property=RuntimeMaxSec=7200 --property=TimeoutStopSec=120 --property=UMask=0077 \
       --property=KillMode=control-group --property=Restart=no \
       --property=NoNewPrivileges=yes --property=ProtectSystem=strict --property=ProtectHome=yes \
       --property=PrivateTmp=yes --property=PrivateDevices=yes --property=RestrictAddressFamilies=AF_UNIX \
-      --property="ReadWritePaths=/data/DockerData/whaledeck/application-backups /var/lib/whaledeck-application-backup" \
+      --property="ReadWritePaths=${approved_application_backup_root} /var/lib/whaledeck-application-backup" \
       --property="CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE" \
       --property=CPUQuota=50% --property=MemoryMax=256M --property=IOWeight=50 \
       --property="ExecStopPost=/usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py recover-job $3" \

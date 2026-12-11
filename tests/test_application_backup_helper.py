@@ -122,6 +122,36 @@ class BackupHelperTests(unittest.TestCase):
         self.assertTrue(self.member['State']['Paused'])
         self.assertFalse(any(call[0] == 'unpause' for call in self.calls))
 
+    def test_missing_backup_storage_resumes_original_app_and_retains_cleanup_for_retry(self):
+        job = 'd' * 32
+        self.member['State']['Paused'] = True
+        backup.target('demo')
+        backup.private_json(backup.journal_path(job), {'slug': 'demo', 'job': job, 'paused': [self.identity]})
+        @contextlib.contextmanager
+        def unavailable(**options):
+            raise OSError('synthetic unavailable storage')
+            yield
+        with patch.object(backup, 'archive_storage', unavailable), self.assertRaises(OSError): backup.recover_job(job)
+        self.assertFalse(self.member['State']['Paused'])
+        retained = backup.read_json(backup.journal_path(job))
+        self.assertEqual([], retained['paused']); self.assertTrue(retained['storageCleanupPending'])
+        backup.recover_job(job)
+        self.assertFalse(backup.journal_path(job).exists())
+        self.assertEqual(1, self.calls.count(('unpause', self.identity)))
+
+    def test_partial_cleanup_io_failure_still_resumes_only_original_members(self):
+        planned = backup.plan('demo', 'quiesced')
+        original = Path.unlink
+        def failed_partial(path, *args, **kwargs):
+            if path.name.endswith('.partial') and path.exists(): raise OSError('synthetic cleanup I/O failure')
+            return original(path, *args, **kwargs)
+        with patch.object(backup, 'verify_archive', side_effect=backup.BackupError('synthetic archive failure')), \
+                patch.object(Path, 'unlink', failed_partial), self.assertRaises(OSError):
+            backup.run('demo', 'c' * 32, 'quiesced', planned['fingerprint'])
+        self.assertFalse(self.member['State']['Paused'])
+        self.assertEqual(1, self.calls.count(('unpause', self.identity)))
+        self.assertEqual([], backup.read_json(backup.journal_path('c' * 32))['paused'])
+
     def test_metadata_object_shape_and_registry_entries_fail_closed(self):
         path = self.state / 'invalid.json'
         for value in (None, [], True, 7, 'text'):
@@ -231,10 +261,17 @@ class BackupHelperTests(unittest.TestCase):
         key = root / 'key'
         key.write_bytes(b'k' * 32)
         for name, value in {'APPS': self.apps, 'TARGET': self.target, 'STATE': self.state,
-            'REGISTRY': registry, 'KEY': key, 'docker': self.docker, 'lock': self.lock}.items():
+            'REGISTRY': registry, 'KEY': key, 'docker': self.docker, 'lock': self.lock,
+            'archive_storage': self.archive_storage}.items():
             monkey = patch.object(backup, name, value)
             monkey.start()
             self.addCleanup(monkey.stop)
+
+    @contextlib.contextmanager
+    def archive_storage(self, **options):
+        # Engine/archive unit fixtures remain independent of host Root policy.
+        # Real policy/FD/mount gates execute separately as Root in disposable QA.
+        yield
 
     @contextlib.contextmanager
     def lock(self, *arguments, **keywords):

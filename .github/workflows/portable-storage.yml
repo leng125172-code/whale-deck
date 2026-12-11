@@ -30,7 +30,7 @@ jobs:
           for suite in test_platform_storage_paths.py test_platform_layout_compatibility.py; do
             python3 -B -W error::ResourceWarning -m unittest discover -s tests -p "$suite" -v
           done
-          for suite in test_file_backups.py test_tree_backups.py test_container_file_backups.py test_portable_file_backups.py test_container_recycle_archive_retirement_install.py 'test_container*profile.py'; do
+          for suite in test_file_backups.py test_tree_backups.py test_container_file_backups.py test_portable_file_backups.py test_application_storage.py test_container_recycle_archive_retirement_install.py 'test_container*profile.py'; do
             python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p "$suite" -v
           done
           ROOT_TESTS

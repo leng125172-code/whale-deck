@@ -232,6 +232,8 @@ class ReleaseVerification(unittest.TestCase):
         for value, valid in [({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': 'a' * 40}, True),
                              ({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'sourceRevision': 'a' * 40}, True),
                              ({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [True], 'sourceRevision': 'a' * 40}, False),
+                             ({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'sourceRevision': 'a' * 40}, True),
+                             ({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'applicationBackupLayoutVersions': [True], 'sourceRevision': 'a' * 40}, False),
                              ({'schemaVersion': 1, 'managedDataLayoutVersions': [True], 'sourceRevision': 'a' * 40}, False),
                              ({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': 'c' * 40}, False)]:
             payload = dict(FILES); payload[name] = json.dumps(value).encode()

@@ -108,6 +108,8 @@ fi
         layout_text = (ROOT / 'deploy/host/whaledeck-layout-compatibility.py').read_text()
         for constant, path in [('DATABASE_CONFIGURATION', '/etc/database-platform/storage-layout.json'),
                                ('DATABASE_BOOT_HELPER', '/usr/local/libexec/database-platform-storage-layout.py'),
+                               ('APPLICATION_BACKUP_CONFIGURATION', '/etc/whaledeck/application-backups.json'),
+                               ('APPLICATION_STORAGE_HELPER', '/usr/local/libexec/whaledeck-application-storage.py'),
                                ('FILE_BACKUP_CONFIGURATION', '/etc/whaledeck/file-backups.json')]:
             original = constant + ' = Path(' + repr(path) + ')'
             self.assertIn(original, layout_text)

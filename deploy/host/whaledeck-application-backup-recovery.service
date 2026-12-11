@@ -12,10 +12,14 @@ Group=root
 UMask=0077
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/whaledeck-application-backup /data/DockerData/whaledeck/application-backups
+# The Root installer supplies the attested target as an optional bind in a
+# drop-in. Missing backup storage must not prevent resuming paused apps.
+ReadWritePaths=/var/lib/whaledeck-application-backup
 PrivateTmp=true
+PrivateDevices=true
 NoNewPrivileges=true
 RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE
 
 [Install]
 WantedBy=multi-user.target

@@ -116,6 +116,8 @@ class LayoutCompatibilityTests(unittest.TestCase):
                 text = text.replace("Path('/etc/database-platform/storage-layout.json')", 'Path(' + repr(str(self.folder / 'database-policy/storage-layout.json')) + ')')
                 text = text.replace("Path('/usr/local/libexec/database-platform-storage-layout.py')", 'Path(' + repr(str(self.folder / 'database-boot-helper.py')) + ')')
                 text = text.replace("Path('/etc/whaledeck/file-backups.json')", 'Path(' + repr(str(self.folder / 'file-backups.json')) + ')')
+                text = text.replace("Path('/etc/whaledeck/application-backups.json')", 'Path(' + repr(str(self.folder / 'application-backups.json')) + ')')
+                text = text.replace("Path('/usr/local/libexec/whaledeck-application-storage.py')", 'Path(' + repr(str(self.folder / 'application-storage-helper.py')) + ')')
                 text = text.replace('CONFIGURATION_OWNER = 0', 'CONFIGURATION_OWNER = ' + str(os.geteuid()))
             if name == 'whaledeck-managed-paths.py':
                 for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
@@ -218,6 +220,41 @@ log() { :; }
             self.assertEqual(2, M.file_backup_layout_version())
             policy.write_text('{"schemaVersion":3}')
             self.assertEqual(3, M.file_backup_layout_version())
+
+    def test_application_policy_requires_explicit_immutable_source_capability(self):
+        installer = self.fixture_installer()
+        policy = self.folder / 'application-backups.json'; policy.write_text('{"schemaVersion":1}'); policy.chmod(0o600)
+        command = ['python3', '-I', str(installer / 'deploy/host/whaledeck-layout-compatibility.py'), 'source',
+                   '--repository', str(self.repo), '--data-root', '/data/WhaleDeck', '--revision']
+        index = self.repo / '.git/index'; before = index.read_bytes(), index.stat().st_ino, index.stat().st_mtime_ns
+        self.assertEqual(2, subprocess.run([*command, self.current], capture_output=True, timeout=10).returncode)
+        self.assertEqual(before, (index.read_bytes(), index.stat().st_ino, index.stat().st_mtime_ns))
+        current = self.commit({**self.versions, 'applicationBackupLayoutVersions': [1]})
+        self.path.write_text('uncommitted capability cannot override pinned source')
+        passed = subprocess.run([*command, current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, passed.returncode, passed.stderr)
+        self.assertEqual(1, json.loads(passed.stdout)['applicationBackupLayoutVersion'])
+        policy.write_text('{"schemaVersion":2}')
+        self.assertEqual(2, subprocess.run([*command, current], capture_output=True, timeout=10).returncode)
+
+    def test_application_policy_loss_and_fresh_registered_database_cannot_choose_old_reader(self):
+        policy = self.folder / 'application-backups.json'; helper = self.folder / 'application-storage-helper.py'
+        with patch.object(M, 'APPLICATION_BACKUP_CONFIGURATION', policy), patch.object(M, 'APPLICATION_STORAGE_HELPER', helper), \
+                patch.object(M, 'CONFIGURATION_OWNER', os.geteuid()), patch.object(M, 'database_layout_version', return_value=None):
+            self.assertEqual(0, M.application_backup_layout_version())
+            with patch.object(M, 'database_layout_version', return_value=1): self.assertEqual(1, M.application_backup_layout_version())
+            helper.write_text('fixture-presence-only')
+            with self.assertRaises(M.Rejected): M.application_backup_layout_version()
+            policy.write_text('{"schemaVersion":1}'); policy.chmod(0o600)
+            self.assertEqual(1, M.application_backup_layout_version())
+
+    def test_application_capability_type_and_version_bounds_do_not_expand_database_contract(self):
+        for versions in [[True], [], [0], [1, 1], [33], '1']:
+            with self.assertRaises(M.Rejected): M.contract(json.dumps({**self.versions, 'applicationBackupLayoutVersions': versions}).encode())
+        with self.assertRaises(M.Rejected): M.require_compatible(self.profile, self.versions, application_version=1)
+        M.require_compatible(self.profile, {**self.versions, 'applicationBackupLayoutVersions': [1]}, application_version=1)
+        with self.assertRaises(M.Rejected):
+            M.contract(json.dumps({'schemaVersion': 1, 'storageLayoutVersions': [1], 'applicationBackupLayoutVersions': [1]}).encode(), database=True)
 
 
 class DatabaseLayoutCompatibilityTests(unittest.TestCase):
@@ -326,7 +363,7 @@ log() { :; }
     def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
         installer = self.fixture_installer(); self.registered()
         release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
-        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'sourceRevision': self.current}))
+        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
         text = (ROOT / 'install.sh').read_text()
         begin = text.index('  validate_release_storage /data /dataNvme\n')

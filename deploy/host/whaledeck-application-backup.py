@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from collections import namedtuple
 import hashlib
 import hmac
 import importlib.util
@@ -33,6 +34,9 @@ def managed_apps_root():
 
 APPS = managed_apps_root()
 TARGET = Path('/data/DockerData/whaledeck/application-backups')
+STORAGE_MODULE = Path('/usr/local/libexec/whaledeck-application-storage.py')
+STORAGE_SESSION = None
+DiskUsage = namedtuple('DiskUsage', 'total used free')
 STATE = Path('/var/lib/whaledeck-application-backup')
 REGISTRY = Path('/etc/whaledeck/resources.json')
 KEY = Path('/etc/whaledeck/agent-capability.key')
@@ -54,8 +58,92 @@ def require(condition):
         raise BackupError('Application backup precondition failed.')
 
 
+def storage_engine():
+    path = STORAGE_MODULE
+    require(path.resolve(strict=True) == path)
+    parent = path.parent.stat(follow_symlinks=False)
+    require(stat.S_ISDIR(parent.st_mode) and parent.st_uid == 0 and not parent.st_mode & 0o022)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == 0 and before.st_nlink == 1
+                and not before.st_mode & 0o022 and 0 < before.st_size <= 131072)
+        raw = os.read(fd, 131073); after = os.fstat(fd)
+        require(len(raw) == before.st_size and (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                == (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns))
+    finally: os.close(fd)
+    spec = importlib.util.spec_from_loader('application_storage_runtime', loader=None)
+    module = importlib.util.module_from_spec(spec); module.__file__ = str(path)
+    sys.modules[spec.name] = module
+    exec(compile(raw, str(path), 'exec'), module.__dict__)
+    return module.installed()
+
+
+def storage_check():
+    session = STORAGE_SESSION
+    require(session is not None)
+    engine, value, descriptor, read_only = session
+    try:
+        require(engine.configuration() == value)
+        engine.attest(value, descriptor, read_only=read_only)
+    except engine.f.Rejected:
+        raise BackupError('Application backup storage is unavailable.') from None
+
+
+@contextlib.contextmanager
+def archive_storage(*, read_only=False):
+    global TARGET, STORAGE_SESSION
+    if STORAGE_SESSION is not None:
+        require(read_only or not STORAGE_SESSION[3]); storage_check()
+        yield
+        return
+    engine = storage_engine()
+    with engine.target(read_only=read_only) as (value, descriptor):
+        original = TARGET
+        TARGET = Path('/proc/self/fd') / str(descriptor)
+        STORAGE_SESSION = engine, value, descriptor, read_only
+        try: yield
+        finally: TARGET, STORAGE_SESSION = original, None
+
+
+def target_usage(path):
+    if STORAGE_SESSION is None: return shutil.disk_usage(path)
+    require(path == TARGET or TARGET in path.parents)
+    storage_check()
+    facts = os.fstatvfs(STORAGE_SESSION[2])
+    return DiskUsage(facts.f_blocks * facts.f_frsize,
+                     (facts.f_blocks - facts.f_bfree) * facts.f_frsize,
+                     facts.f_bavail * facts.f_frsize)
+
+
 def safe_path(path: Path, *, directory=False):
     require(path.is_absolute())
+    require('..' not in path.parts)
+    if STORAGE_SESSION is not None and (path == TARGET or TARGET in path.parents):
+        storage_check()
+        engine, _, root, _ = STORAGE_SESSION
+        relative = path.relative_to(TARGET)
+        for ancestor in relative.parents:
+            try: parent = engine.f.open_at(root, str(ancestor), os.O_RDONLY | os.O_DIRECTORY)
+            except FileNotFoundError: continue
+            try:
+                info = os.fstat(parent)
+                require(info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o700)
+            finally: os.close(parent)
+        try:
+            fd = engine.f.open_at(root, str(relative), os.O_PATH | os.O_NOFOLLOW)
+        except engine.f.Rejected:
+            raise BackupError('Application backup path is unavailable.') from None
+        except FileNotFoundError:
+            pass  # Every existing ancestor was checked above; never create it here.
+        else:
+            try:
+                info = os.fstat(fd)
+                require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+                require(info.st_uid == 0 and stat.S_IMODE(info.st_mode) == (0o700 if directory else 0o600))
+                if not directory: require(info.st_nlink == 1)
+            finally: os.close(fd)
+        return path
     for ancestor in (path, *path.parents):
         require(not ancestor.is_symlink())
     if path.exists():
@@ -75,6 +163,7 @@ def read_json(path: Path, *, limit=65536, kind=dict):
 
 
 def private_json(path: Path, value):
+    if STORAGE_SESSION is not None and (path == TARGET or TARGET in path.parents): require(not STORAGE_SESSION[3])
     safe_path(path)
     temporary = path.with_name('.' + path.name + '.' + uuid.uuid4().hex)
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -100,9 +189,11 @@ def capacity():
     # Same approved HDD tree as application archives and database-platform backups.
     registry()
     destination = safe_path(TARGET, directory=True)
-    base = safe_path(TARGET.parents[1], directory=True)
-    require(destination.is_dir() and base.is_dir() and destination.stat().st_dev == base.stat().st_dev)
-    usage = shutil.disk_usage(destination)
+    require(destination.is_dir())
+    if STORAGE_SESSION is None:
+        base = safe_path(TARGET.parents[1], directory=True)
+        require(base.is_dir() and destination.stat().st_dev == base.stat().st_dev)
+    usage = target_usage(destination)
     require(usage.total > 0 and 0 <= usage.used <= usage.total and 0 <= usage.free <= usage.total)
     return {'targetDirectoryId': 'database-platform.backup.hdd', 'totalBytes': usage.total,
         'usedBytes': usage.used, 'freeBytes': usage.free, 'observedAtUnixMs': time.time_ns() // 1_000_000}
@@ -216,7 +307,7 @@ def plan(slug, consistency, critical=90):
     require(51 <= critical <= 99)
     directory, members, volumes, fingerprint = scope(slug)
     require(not any(item['State'].get('Paused') for item in members))
-    capacity = shutil.disk_usage(TARGET if TARGET.exists() else TARGET.parent.parent)
+    capacity = target_usage(TARGET if TARGET.exists() else TARGET.parent.parent)
     require(capacity.used * 100 < capacity.total * critical and capacity.free >= 256 * 1024**2)
     data_exists = (directory / 'data').exists()
     return {'fingerprint': fingerprint, 'configurationFiles': list(CONFIGURATION), 'includeDataDirectory': data_exists,
@@ -282,24 +373,30 @@ def recover_job(job):
     journal = read_json(path, limit=1024 * 1024)
     require(isinstance(journal.get('slug'), str) and SLUG.fullmatch(journal['slug']) is not None and
         isinstance(journal.get('job'), str) and journal['job'] == job and
-        type(journal.get('cleanup', False)) is bool and
+        type(journal.get('cleanup', False)) is bool and type(journal.get('storageCleanupPending', False)) is bool and
         (journal.get('pendingCleanup') is None or isinstance(journal['pendingCleanup'], dict)))
     try:
         with lock(journal['slug'], blocking=False):
             require(resume(journal))
-            if journal.get('cleanup'):
-                if journal.get('pendingCleanup'):
-                    finish_cleanup_entry(journal)
-                    private_json(path, journal)
-                receipt_path = STATE / (job + '.done.json')
-                receipt = read_json(receipt_path) if receipt_path.exists() else {
-                    'state': 'Failed', 'phase': 'Interrupted', 'slug': journal['slug'], 'job': job,
-                    'errorCode': 'APPLICATION_BACKUP_CLEANUP_INTERRUPTED'}
-                receipt['result'] = cleanup_result(journal)
-                private_json(receipt_path, receipt)
-            partial = safe_path(TARGET / journal['slug'] / (job + '.partial'))
-            partial.unlink(missing_ok=True)
-            path.unlink(missing_ok=True)
+            # Resuming a paused application must not depend on the backup disk.
+            # Persist that result before opening storage; unavailable storage
+            # retains cleanup intent for a later recovery without fallback.
+            journal['storageCleanupPending'] = True
+            private_json(path, journal)
+            with archive_storage():
+                if journal.get('cleanup'):
+                    if journal.get('pendingCleanup'):
+                        finish_cleanup_entry(journal)
+                        private_json(path, journal)
+                    receipt_path = STATE / (job + '.done.json')
+                    receipt = read_json(receipt_path) if receipt_path.exists() else {
+                        'state': 'Failed', 'phase': 'Interrupted', 'slug': journal['slug'], 'job': job,
+                        'errorCode': 'APPLICATION_BACKUP_CLEANUP_INTERRUPTED'}
+                    receipt['result'] = cleanup_result(journal)
+                    private_json(receipt_path, receipt)
+                partial = safe_path(TARGET / journal['slug'] / (job + '.partial'))
+                partial.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
     except BlockingIOError:
         return  # A live helper owns the project; do not interfere.
 
@@ -360,7 +457,7 @@ class CapacityWriter:
         self.bytes_since_check += len(value)
         now = time.monotonic()
         if self.bytes_since_check >= 16 * 1024**2 or now >= self.next_check:
-            capacity = shutil.disk_usage(self.directory)
+            capacity = target_usage(self.directory)
             require(capacity.used * 100 < capacity.total * self.critical and capacity.free >= 256 * 1024**2)
             self.next_check = now + 1.0
             self.bytes_since_check = 0
@@ -372,10 +469,12 @@ class CapacityWriter:
 
 def target(slug):
     require(SLUG.fullmatch(slug) is not None)
+    if STORAGE_SESSION is not None: require(not STORAGE_SESSION[3])
     directory = safe_path(TARGET / slug, directory=True)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(TARGET, 0o700)
-    os.chmod(directory, 0o700)
+    require(safe_path(TARGET, directory=True).is_dir())
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.stat()
+    require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700)
     return directory
 
 
@@ -443,6 +542,7 @@ def cleanup_result(journal):
 
 
 def finish_cleanup_entry(journal):
+    if STORAGE_SESSION is not None: require(not STORAGE_SESSION[3])
     cleanup_result(journal)  # Validate receipt fields before either file can be unlinked.
     entry = journal['pendingCleanup']
     require(isinstance(entry, dict) and isinstance(entry.get('backupId'), str) and
@@ -467,6 +567,7 @@ def finish_cleanup_entry(journal):
 
 
 def cleanup(slug, job, retention_days, retention_count, fingerprint):
+    if STORAGE_SESSION is not None: require(not STORAGE_SESSION[3])
     require(JOB.fullmatch(job) is not None and IDENTIFIER.fullmatch(fingerprint) is not None)
     with lock(slug):
         planned = cleanup_plan(slug, retention_days, retention_count)
@@ -525,8 +626,9 @@ def status(slug, job):
     journal = safe_path(journal_path(job))
     if journal.exists():
         snapshot = read_json(journal, limit=1024 * 1024)
-        if snapshot.get('paused') or snapshot.get('cleanup'):
-            return {'state': 'Running', 'phase': 'WaitingForBackupCleanup' if snapshot.get('cleanup') else 'WaitingForApplicationResume'}
+        if snapshot.get('paused') or snapshot.get('cleanup') or snapshot.get('storageCleanupPending'):
+            return {'state': 'Running', 'phase': 'WaitingForApplicationResume' if snapshot.get('paused') else
+                    'WaitingForBackupStorage' if snapshot.get('storageCleanupPending') else 'WaitingForBackupCleanup'}
     if receipt.exists():
         result = read_json(receipt)
         require(result.get('slug') == slug and result.get('job') == job)
@@ -541,7 +643,7 @@ def run(slug, job, consistency, fingerprint, critical=90):
         directory, members, volumes, current = scope(slug)
         require(hmac.compare_digest(current, fingerprint) and not any(item['State'].get('Paused') for item in members))
         destination = target(slug)
-        capacity = shutil.disk_usage(destination)
+        capacity = target_usage(destination)
         require(capacity.used * 100 < capacity.total * critical and capacity.free >= 256 * 1024**2)
         artifact = destination / (job + '.tar.gz')
         metadata_path = destination / (job + '.json')
@@ -587,15 +689,15 @@ def run(slug, job, consistency, fingerprint, critical=90):
                 'configurationIncluded': list(CONFIGURATION), 'excluded': ['container writable layers', 'tmpfs', 'external services']}
             private_json(metadata_path, result)
         finally:
-            if descriptor is not None:
-                os.close(descriptor)
-            temporary.unlink(missing_ok=True)
-            # systemd's ExecStopPost repeats recovery after forced termination; boot recovery covers power loss.
-            with contextlib.suppress(ValueError):
-                signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            resumed = resume(journal)
-            private_json(journal_path(job), journal)
-            require(resumed)
+            try:
+                if descriptor is not None: os.close(descriptor)
+                temporary.unlink(missing_ok=True)
+            finally:
+                # Cleanup I/O failure must still resume the original members.
+                with contextlib.suppress(ValueError): signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                resumed = resume(journal)
+                private_json(journal_path(job), journal)
+                require(resumed)
         return result
 
 
@@ -606,7 +708,7 @@ def approved_service(job, cgroup):
         for line in cgroup.splitlines() if len(line.split(':', 2)) == 3)
 
 
-def main():
+def dispatch():
     require(os.geteuid() == 0)
     verb, *arguments = sys.argv[1:]
     if verb == 'plan' and len(arguments) == 3:
@@ -656,6 +758,22 @@ def main():
     else:
         raise BackupError('Application backup action is invalid.')
     print(json.dumps(result, separators=(',', ':')))
+
+
+def main():
+    require(os.geteuid() == 0 and len(sys.argv) >= 2)
+    verb = sys.argv[1]
+    if verb == '--environment':
+        require(len(sys.argv) == 2)
+        engine = storage_engine()
+        with engine.target(read_only=True) as (value, _):
+            require(re.fullmatch(r'/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+', value['targetRoot']) is not None)
+            print('WHALEDECK_APPLICATION_BACKUP_ROOT\t' + value['targetRoot'])
+    elif verb in ('recover-job', 'recover-all', 'status'):
+        dispatch()
+    else:
+        with archive_storage(read_only=verb in ('capacity', 'plan', 'cleanup-plan', 'verify-plan', 'verify')):
+            dispatch()
 
 
 if __name__ == '__main__':

@@ -261,6 +261,19 @@ backup_environment=$(python3 -B -I /usr/local/libexec/whaledeck-file-backups.py 
 backup_root=${backup_environment#*$'\t'}
 assert_metadata "$backup_root" '700:root:root'
 python3 "$(dirname "$0")/configure-file-backups.py" --check
+assert_metadata /usr/local/libexec/whaledeck-application-storage.py '750:root:root'
+[[ ! -L /usr/local/libexec/whaledeck-application-storage.py && $(stat -c %h /usr/local/libexec/whaledeck-application-storage.py) == 1 ]]
+cmp -s -- /usr/local/libexec/whaledeck-application-storage.py "$(dirname "$0")/whaledeck-application-storage.py"
+assert_metadata /etc/whaledeck/application-backups.json '600:root:root'
+[[ ! -L /etc/whaledeck/application-backups.json && $(stat -c %h /etc/whaledeck/application-backups.json) == 1 ]]
+python3 -B -I "$(dirname "$0")/configure-application-backups.py" --check
+application_backup_environment=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-application-backup.py --environment)
+[[ $application_backup_environment == $'WHALEDECK_APPLICATION_BACKUP_ROOT\t/'* && $application_backup_environment != *$'\n'* ]]
+application_backup_root=${application_backup_environment#*$'\t'}
+application_backup_sandbox=/etc/systemd/system/whaledeck-application-backup-recovery.service.d/storage.conf
+assert_metadata "$application_backup_sandbox" '644:root:root'
+[[ ! -L $application_backup_sandbox && $(stat -c %h "$application_backup_sandbox") == 1 ]]
+printf '[Service]\nReadWritePaths=\nReadWritePaths=/var/lib/whaledeck-application-backup -%s\n' "$application_backup_root" | cmp -s - "$application_backup_sandbox"
 assert_metadata /var/lib/whaledeck-files '700:root:root'
 [[ ! -L /etc/whaledeck/file-roots.json && $(stat -c %u /etc/whaledeck/file-roots.json) == 0 ]]
 [[ $(stat -c %a /etc/whaledeck/file-roots.json) =~ ^(600|640|644)$ ]]

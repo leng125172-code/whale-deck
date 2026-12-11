@@ -99,7 +99,7 @@
     "portable-file-local-retention.bpvs5n75",
     "portable-file-separate-filesystems.bv76vbps"
   ],
-  "ci": "New product commit and portable-storage workflow still require their own run; f9 CI is not reused",
+  "ci": "fd16cac7 and 9bfef609 exact first main CI both independently closed with all13 raw logs; new application storage work is separate",
   "baselineRootCi": {
     "result": "pass",
     "run": 48869297057,
@@ -229,5 +229,277 @@
     ],
     "abortReason": "source review caught displaced inode validation while extracting helper; corrected before new freeze; original logs retained, not accepted",
     "ci": "follow-up exact CI pending"
+  },
+  "closedMainCi": {
+    "fd16cac7": {
+      "run": 48869296731,
+      "headSha": "fd16cac77d01e0806f5ad033df53e881b0648a14",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "7a59849b6b78516751639fafce4d73825fe6fb9f0fa29abbce63a2c77d50915d"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "52cd26efc169bf788fd588d1c575704fcc38b83e2d1d5dd49ad8273aa51537ce"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "70dcadef424b8379cb9b423e2361f952c9f78d4a9a4f00be1525d62a33f920af"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "1b2fb51ec4759ca116cc5ba5c22b5cf2e5fcf523876cd1d555c9507044b45f79"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "b9d3b7038dfc157f698dc49af491435a7d77a07dc6f5d8b2172ad40e448b1a72"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "bb724459c1c824b3e34b4005c7bc889875b353cead6cc22fd17b81c976a520ac"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150281137345,
+          "name": "maintenance-socket-native",
+          "bytes": 18408,
+          "sha256": "9cdc30f0eb83d5e32c5c296574934ad42820621ff4449782cea74cd5f90a67a8"
+        },
+        {
+          "job": 150281137741,
+          "name": "frontend_checks",
+          "bytes": 202461,
+          "sha256": "a17ec1645868d39b6891d8e7794de1873ebdbc6c8dae6b3c063b53526af63932"
+        },
+        {
+          "job": 150281137814,
+          "name": "native-valkey",
+          "bytes": 26401,
+          "sha256": "e51dcfc40d12fc6fd7cb73d3fc9e355bf66216b12dcbc2c59b322dea665f33b7"
+        },
+        {
+          "job": 150281137849,
+          "name": "backend",
+          "bytes": 49204,
+          "sha256": "58a8b45cf975e5af03c58f4545166c41b19690d2103b0d911a5676517cb8ff9e"
+        },
+        {
+          "job": 150281137928,
+          "name": "native-postgres",
+          "bytes": 513934,
+          "sha256": "27560bea738c5d3442460265ac091fab7192301224f4489c7c1c0910ed9894a6"
+        },
+        {
+          "job": 150281138297,
+          "name": "installer",
+          "bytes": 100007,
+          "sha256": "bfff6bf8886893745ba986703cbcc8e19d16244fc8d476df58029ec05a9883a7"
+        },
+        {
+          "job": 150282427436,
+          "name": "frontend-browser (5/6)",
+          "bytes": 108373,
+          "sha256": "7a59849b6b78516751639fafce4d73825fe6fb9f0fa29abbce63a2c77d50915d"
+        },
+        {
+          "job": 150282427466,
+          "name": "frontend-browser (4/6)",
+          "bytes": 111943,
+          "sha256": "52cd26efc169bf788fd588d1c575704fcc38b83e2d1d5dd49ad8273aa51537ce"
+        },
+        {
+          "job": 150282427478,
+          "name": "frontend-browser (1/6)",
+          "bytes": 110219,
+          "sha256": "70dcadef424b8379cb9b423e2361f952c9f78d4a9a4f00be1525d62a33f920af"
+        },
+        {
+          "job": 150282427502,
+          "name": "frontend-browser (2/6)",
+          "bytes": 107636,
+          "sha256": "1b2fb51ec4759ca116cc5ba5c22b5cf2e5fcf523876cd1d555c9507044b45f79"
+        },
+        {
+          "job": 150282427520,
+          "name": "frontend-browser (3/6)",
+          "bytes": 109608,
+          "sha256": "b9d3b7038dfc157f698dc49af491435a7d77a07dc6f5d8b2172ad40e448b1a72"
+        },
+        {
+          "job": 150282427665,
+          "name": "frontend-browser (6/6)",
+          "bytes": 107112,
+          "sha256": "bb724459c1c824b3e34b4005c7bc889875b353cead6cc22fd17b81c976a520ac"
+        },
+        {
+          "job": 150296406393,
+          "name": "frontend",
+          "bytes": 10988,
+          "sha256": "5e9df49690c13e03e2827273a4acf6748a879cce623a974ce84523289d47880f"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 38 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 38 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "58a8b45cf975e5af03c58f4545166c41b19690d2103b0d911a5676517cb8ff9e",
+      "installer": {
+        "job": 150281138297,
+        "logSha256": "bfff6bf8886893745ba986703cbcc8e19d16244fc8d476df58029ec05a9883a7",
+        "confirmedSuiteCounts": [
+          197,
+          38,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "9bfef609": {
+      "run": 48871596280,
+      "headSha": "9bfef609b590f5b53f3df0da4abff66b9671a365",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "e4d09e9927592c89d6ed4fe34fd60613386e12d0781b795c6f6a97a2bb00ccf7"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "e72ac6c88ab916c13e525868adace8124c6c6cf8948fcb3abd42c88ac0d25eee"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "53152f02e6842ec259668177f2ad4bb6345399b328a4ed403d735323ca43c8a2"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "dd6ff0810f14f5c58478b2f56a1e76eb9b637e98f79bbfa2c12af25abea85ffc"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "a8c7f6cc39f7ca9d3bd6e4da8f2bb1012d8466d3482d8e34e90bf1e1ba3c384d"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "c41419a63deaa71bcef9a606ccb913e4e743b73bb50bd5fd778edb9d54e00196"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150289259528,
+          "name": "frontend_checks",
+          "bytes": 201761,
+          "sha256": "8cdc1dd3894ec877204271158fb3941e14903a556b2b37aa2eb3877a3c7a9c81"
+        },
+        {
+          "job": 150289259818,
+          "name": "backend",
+          "bytes": 49201,
+          "sha256": "f29e9e567a1a98997531a6ec555bc967ae4eb8b3b78278e28e7f1a9c8d2349df"
+        },
+        {
+          "job": 150289259984,
+          "name": "maintenance-socket-native",
+          "bytes": 18409,
+          "sha256": "96745920549b4391271a25bf26e68b4a529e36bad65e2739721564ef0dccfb8b"
+        },
+        {
+          "job": 150289260002,
+          "name": "native-postgres",
+          "bytes": 513937,
+          "sha256": "b2ac29123494583b82ff1df3e08e0e731e8c246ddd4f3427756a710380181221"
+        },
+        {
+          "job": 150289260049,
+          "name": "installer",
+          "bytes": 100006,
+          "sha256": "6d8971bfa1b1df8a874ba88dd9ad857ac2a708b848f6709c471b712586c07aba"
+        },
+        {
+          "job": 150289260118,
+          "name": "native-valkey",
+          "bytes": 26410,
+          "sha256": "3e2844009cbf636c3ab7f4cd210eaafa5638338655de0fcba290f46720712f7c"
+        },
+        {
+          "job": 150290265837,
+          "name": "frontend-browser (3/6)",
+          "bytes": 110016,
+          "sha256": "e4d09e9927592c89d6ed4fe34fd60613386e12d0781b795c6f6a97a2bb00ccf7"
+        },
+        {
+          "job": 150290265852,
+          "name": "frontend-browser (6/6)",
+          "bytes": 107197,
+          "sha256": "e72ac6c88ab916c13e525868adace8124c6c6cf8948fcb3abd42c88ac0d25eee"
+        },
+        {
+          "job": 150290265869,
+          "name": "frontend-browser (5/6)",
+          "bytes": 108486,
+          "sha256": "53152f02e6842ec259668177f2ad4bb6345399b328a4ed403d735323ca43c8a2"
+        },
+        {
+          "job": 150290265901,
+          "name": "frontend-browser (2/6)",
+          "bytes": 107722,
+          "sha256": "dd6ff0810f14f5c58478b2f56a1e76eb9b637e98f79bbfa2c12af25abea85ffc"
+        },
+        {
+          "job": 150290265903,
+          "name": "frontend-browser (1/6)",
+          "bytes": 110400,
+          "sha256": "a8c7f6cc39f7ca9d3bd6e4da8f2bb1012d8466d3482d8e34e90bf1e1ba3c384d"
+        },
+        {
+          "job": 150290265936,
+          "name": "frontend-browser (4/6)",
+          "bytes": 111959,
+          "sha256": "c41419a63deaa71bcef9a606ccb913e4e743b73bb50bd5fd778edb9d54e00196"
+        },
+        {
+          "job": 150304462844,
+          "name": "frontend",
+          "bytes": 10998,
+          "sha256": "045ee944c150ad4d01bfc0d9a6ce6afdf50d89e0c357d6b78f6d795166163431"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 37 s - WhaleDeck.UnitTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 46 s - WhaleDeck.IntegrationTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "f29e9e567a1a98997531a6ec555bc967ae4eb8b3b78278e28e7f1a9c8d2349df",
+      "installer": {
+        "job": 150289260049,
+        "logSha256": "6d8971bfa1b1df8a874ba88dd9ad857ac2a708b848f6709c471b712586c07aba",
+        "confirmedSuiteCounts": [
+          197,
+          38,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    }
   }
 }

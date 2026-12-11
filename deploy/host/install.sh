@@ -110,6 +110,7 @@ python3 -I "$address_tool" install-maintenance --runtime-env "$runtime_environme
 # Attest the HDD before creating data roots or replacing any installed binary.
 # A missing/wrong mount must not leave files on the OS-disk fallback path.
 python3 "$(dirname "$0")/configure-file-backups.py"
+python3 -B -I "$(dirname "$0")/configure-application-backups.py"
 [[ ! -L /etc/whaledeck/notifications ]] || { echo 'Notification private directory must not be a symlink.' >&2; exit 1; }
 install -d -o root -g whaledeck -m 0750 /etc/whaledeck/notifications
 [[ ! -L /var/lib/whaledeck-release-audits ]] || { echo 'Release audit directory must not be a symlink.' >&2; exit 1; }
@@ -162,7 +163,9 @@ printf 'Agent__AllowedPeerGid=%s\nAgent__RequireResourceRegistry=true\n' "$(gete
 chown root:whaledeck /etc/whaledeck/agent.env
 chmod 0640 /etc/whaledeck/agent.env
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-privileged" /usr/local/libexec/whaledeck-privileged
-install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-application-backup.py" /usr/local/libexec/whaledeck-application-backup.py
+for archive_module in whaledeck-storage-paths.py whaledeck-files.py whaledeck-file-backups.py whaledeck-application-storage.py whaledeck-application-backup.py; do
+  install -o root -g root -m 0750 "$(dirname "$0")/$archive_module" "/usr/local/libexec/$archive_module"
+done
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-notification-config.py" /usr/local/libexec/whaledeck-notification-config.py
 install -o root -g root -m 0755 "$(dirname "$0")/whaledeck-host-terminal.py" /usr/local/libexec/whaledeck-host-terminal.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-container-terminal.py" /usr/local/libexec/whaledeck-container-terminal.py
@@ -266,7 +269,6 @@ install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-container-history.py"
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-container-restore.py" /usr/local/libexec/whaledeck-container-restore.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-container-history-transport.py" /usr/local/libexec/whaledeck-container-history-transport.py
 install -d -o root -g root -m 0700 /var/lib/whaledeck-container-uploads
-install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-files.py" /usr/local/libexec/whaledeck-files.py
 development_base=/var/lib/whaledeck-development
 [[ ! -L "$development_base" ]] || exit 1
 if [[ ! -e "$development_base" ]]; then install -d -o root -g root -m 0700 "$development_base"; fi
@@ -305,8 +307,6 @@ if [[ $install_runner == yes ]]; then
   python3 -I "$development_unpacker" install-artifact "$runner_artifact"
 fi
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-operations.py" /usr/local/libexec/whaledeck-file-operations.py
-install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-backups.py" /usr/local/libexec/whaledeck-file-backups.py
-install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-storage-paths.py" /usr/local/libexec/whaledeck-storage-paths.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-archives.py" /usr/local/libexec/whaledeck-file-archives.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-tree.py" /usr/local/libexec/whaledeck-file-tree.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-tree-copies.py" /usr/local/libexec/whaledeck-tree-copies.py
@@ -319,10 +319,19 @@ install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-tree-recycling.py" /u
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-tree-restoring.py" /usr/local/libexec/whaledeck-tree-restoring.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-tree-overwrite-restoring.py" /usr/local/libexec/whaledeck-tree-overwrite-restoring.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-tree-purging.py" /usr/local/libexec/whaledeck-tree-purging.py
-install -d -o root -g root -m 0700 /var/lib/whaledeck-application-backup /data/DockerData/whaledeck/application-backups
+install -d -o root -g root -m 0700 /var/lib/whaledeck-application-backup
 for unit in whaledeck-application-backup-recovery.service whaledeck-application-backup-recovery.timer; do
   install -o root -g root -m 0644 "$(dirname "$0")/$unit" "/etc/systemd/system/$unit"
 done
+application_backup_environment=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-application-backup.py --environment)
+[[ $application_backup_environment == $'WHALEDECK_APPLICATION_BACKUP_ROOT\t/'* && $application_backup_environment != *$'\n'* ]]
+application_backup_root=${application_backup_environment#*$'\t'}
+install -d -o root -g root -m 0755 /etc/systemd/system/whaledeck-application-backup-recovery.service.d
+application_backup_sandbox=$(mktemp /etc/systemd/system/whaledeck-application-backup-recovery.service.d/.storage.XXXXXXXX)
+printf '[Service]\nReadWritePaths=\nReadWritePaths=/var/lib/whaledeck-application-backup -%s\n' "$application_backup_root" > "$application_backup_sandbox"
+chown root:root "$application_backup_sandbox"
+chmod 0644 "$application_backup_sandbox"
+mv -T "$application_backup_sandbox" /etc/systemd/system/whaledeck-application-backup-recovery.service.d/storage.conf
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-platform-revisions.py" /usr/local/libexec/whaledeck-platform-revisions.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-platform-maintenance" /usr/local/libexec/whaledeck-platform-maintenance
 printf '%s\n' 'whaledeck-agent ALL=(root) NOPASSWD: /usr/local/libexec/whaledeck-privileged *' > /etc/sudoers.d/whaledeck-agent

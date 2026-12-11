@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
   "managedDataLayoutVersions": [1],
-  "fileBackupLayoutVersions": [1, 2]
+  "fileBackupLayoutVersions": [1, 2],
+  "applicationBackupLayoutVersions": [1]
 }

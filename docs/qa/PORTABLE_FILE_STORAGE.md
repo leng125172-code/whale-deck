@@ -54,6 +54,12 @@ Root 专用 `--environment` 只返回已核验的固定备份根；无调用者�
 
 先行 `fd16cac7` 的 [portable-storage 首次 CI 48869297057](https://github.com/leng125172-code/whale-deck/actions/runs/48869297057) 已成功，125 项严格 umask Root 夹具零跳过，原始日志 SHA256 `9bc2a08566477e9df73b2fd41846fe7c87a3fc1977be6c2fa85e554b93be41cf`。其完整主 CI 48869296731 在本次记录时仍运行；本补丁准确 CI 另行核对，不以先行 125 项代替新增的 126 项或新版本验收。
 
+## 两批准确主 CI 闭环
+
+`fd16cac77d01e0806f5ad033df53e881b0648a14` 的 [48869296731](https://github.com/leng125172-code/whale-deck/actions/runs/48869296731) 和 `9bfef609b590f5b53f3df0da4abff66b9671a365` 的 [48871596280](https://github.com/leng125172-code/whale-deck/actions/runs/48871596280) 均独立确认准确首次尝试、13/13 成功及每批全部 13 份原始日志。每批六浏览器分别 212/203/205/232/197/186，合计 1235；installer 包含 197/38/585/871；backend 6340 单元零跳过、1266 集成通过及 58 个专用环境跳过。跳过不计通过。
+
+fd16 installer 原始 SHA256 `bfff6bf8886893745ba986703cbcc8e19d16244fc8d476df58029ec05a9883a7`，backend `58a8b45cf975e5af03c58f4545166c41b19690d2103b0d911a5676517cb8ff9e`；9bf installer `6d8971bfa1b1df8a874ba88dd9ad857ac2a708b848f6709c471b712586c07aba`，backend `f29e9e567a1a98997531a6ec555bc967ae4eb8b3b78278e28e7f1a9c8d2349df`。其余原始日志及摘要在机器证据 `closedMainCi`。这关闭上述两批文件存储的准确主 CI，不覆盖之后的[应用存储新代码](PORTABLE_APPLICATION_STORAGE.md)。
+
 ## 继续实施
 
 继续统一总安装器运行/备份参数、应用备份、开发空间和缓存目录，按实际应用数据源与物理拓扑展示保护能力，处理镜像默认来源与既有私有固定镜像的兼容。随后重新生成同一准确发布，完成在线及实际无 VNIC 离线整包首次/重复/重启、采购生成下载与持久化恢复、原实体工作站，以及全部 59/272ST/6PET/16 门槛；master 保持原状态。
