@@ -17,7 +17,9 @@ import type {
 } from '../src/services/tavernConversations'
 
 for (const width of [390, 1440]) {
-  test(`private templates save presets and preserve conflicts at ${width}px`, async ({ page }) => {
+  test(`private templates save presets and preserve conflicts at ${width}px`, async ({
+    page,
+  }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
     await fixture(page, true)
     let stored = {
@@ -72,9 +74,36 @@ for (const width of [390, 1440]) {
       stored = { version: stored.version + 1, draft: input.draft }
       return route.fulfill({ json: stored })
     })
+    const portable =
+      '{"name":"上游 Context","story_string":"{{description}}","story_string_position":0,"vendor":{"n":900719925474099312345}}'
+    await page.route('**/api/v1/tavern/templates/presets/**', async (route) => {
+      const url = new URL(route.request().url()),
+        id = url.pathname.split('/').at(-2)!
+      expect(Number(url.searchParams.get('expectedVersion'))).toBe(stored.version)
+      if (url.pathname.endsWith('/export'))
+        return route.fulfill({ contentType: 'application/json', body: portable })
+      expect(route.request().postData()).toBe(portable)
+      stored = {
+        version: stored.version + 1,
+        draft: {
+          ...stored.draft,
+          contextPresets: [
+            ...stored.draft.contextPresets,
+            {
+              id,
+              name: '上游 Context',
+              definition: { ...stored.draft.context, storyString: '{{description}}' },
+              source: portable,
+            },
+          ],
+        },
+      }
+      return route.fulfill({ json: stored })
+    })
     await page.goto('/ai/chat?characterId=' + characterId)
     await page.getByRole('button', { name: '上下文模板', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '私有上下文与 Instruct 模板', exact: true })
+    await expect(dialog.locator('.el-divider')).toHaveCount(2)
     await dialog.getByLabel('Story String 模板', { exact: true }).fill('私有模板 {{description}}')
     await dialog.getByLabel('预设名称', { exact: true }).fill('我的 Context')
     await dialog.getByRole('button', { name: '保存为新预设', exact: true }).click()
@@ -87,6 +116,23 @@ for (const width of [390, 1440]) {
     await expect(dialog.getByLabel('Story String 模板', { exact: true })).toHaveValue(
       '私有模板 {{description}}',
     )
+    const chooser = page.waitForEvent('filechooser')
+    await dialog.screenshot({ path: testInfo.outputPath('context-templates.png') })
+    await dialog.getByRole('button', { name: '导入为新预设', exact: true }).click()
+    await (
+      await chooser
+    ).setFiles({
+      name: 'context.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(portable),
+    })
+    await expect(
+      dialog.getByRole('button', { name: '导出已保存的所选预设', exact: true }),
+    ).toBeEnabled()
+    const portableDownload = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: '导出已保存的所选预设', exact: true }).click()
+    expect(await readFile((await (await portableDownload).path())!, 'utf8')).toBe(portable)
+    expect(stored.draft.contextPresetId).not.toBe(stored.draft.contextPresets[1]!.id)
     const presetChoice = dialog.getByRole('combobox', {
       name: '选择预设（载入会替换上方当前模板草稿）',
       exact: true,
@@ -95,6 +141,7 @@ for (const width of [390, 1440]) {
     await presetChoice.press('ArrowDown')
     await page.getByRole('option', { name: '我的 Context', exact: true }).click()
     await dialog.getByLabel('Story String 模板', { exact: true }).fill('临时修改')
+    await expect(dialog.getByRole('button', { name: '导入为新预设', exact: true })).toBeDisabled()
     await dialog.getByRole('button', { name: '载入所选预设', exact: true }).click()
     await expect(dialog.getByLabel('Story String 模板', { exact: true })).toHaveValue(
       '私有模板 {{description}}',
@@ -106,22 +153,22 @@ for (const width of [390, 1440]) {
     await dialog.getByRole('button', { name: '保存为新预设', exact: true }).click()
     await dialog.getByLabel('预设名称', { exact: true }).fill('改名 Instruct')
     await dialog.getByRole('button', { name: '更新所选预设与名称', exact: true }).click()
+    await dialog.screenshot({ path: testInfo.outputPath('instruct-templates.png') })
     const downloading = page.waitForEvent('download')
     await dialog.getByRole('button', { name: '导出模板草稿', exact: true }).click()
     const downloaded = await downloading
     const exported = JSON.parse(await readFile((await downloaded.path())!, 'utf8'))
-    expect(exported.draft.contextPresets).toHaveLength(0)
+    expect(exported.draft.contextPresets).toHaveLength(1)
+    expect(exported.draft.contextPresets[0].source).toBe(portable)
     expect(exported.draft.instructPresets).toHaveLength(1)
     expect(exported.draft.instructPresets[0].name).toBe('改名 Instruct')
     expect(exported.draft.instructPresetId).toBe(exported.draft.instructPresets[0].id)
     exported.draft.context.storyString = '从文件导入 {{description}}'
-    await dialog
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'templates.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(exported)),
-      })
+    await dialog.getByLabel('WhaleDeck 模板草稿文件', { exact: true }).setInputFiles({
+      name: 'templates.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(exported)),
+    })
     await dialog.getByRole('tab', { name: 'Context / Story', exact: true }).click()
     await expect(dialog.getByLabel('Story String 模板', { exact: true })).toHaveValue(
       '从文件导入 {{description}}',
@@ -144,7 +191,7 @@ for (const width of [390, 1440]) {
     failure = 403
     await dialog.getByRole('button', { name: '重新加载模板', exact: true }).click()
     await expect(dialog).toBeHidden()
-    expect(stored.version).toBe(2)
+    expect(stored.version).toBe(3)
   })
 }
 

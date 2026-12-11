@@ -1,0 +1,4177 @@
+{
+  "commit": "7e8663cd9c184a550b37238218bdd32c6efc68e9",
+  "cases": [
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "literal",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{description}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{description}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{description}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "HEAD {{description}}TAIL",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{trim}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{anchorBefore}}x{{anchorAfter}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 0
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 1
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 0,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 1,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "context",
+      "input": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      },
+      "expected": {
+        "name": "Context",
+        "story_string": "{{#if system}}{{system}}{{/if}}",
+        "story_string_role": 2,
+        "vendor": {
+          "preserved": [
+            true,
+            42,
+            "私有"
+          ]
+        },
+        "story_string_position": 2
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        }
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": false
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": false,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": false,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": false,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": true
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": true,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": true,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names_force_groups": true,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": false
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": false,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": false,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": false,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": true
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": true,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": true,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": false,
+        "names_force_groups": true,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": false
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": false,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": false,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": false,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": true
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": true,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": true,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": true,
+        "names_force_groups": true,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "always",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": false
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": false,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": false,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": false,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "none",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": true
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": true,
+        "separator_sequence": null
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": true,
+        "separator_sequence": ""
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    },
+    {
+      "kind": "instruct",
+      "input": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "old",
+        "names_behavior": "always",
+        "system_sequence_prefix": "removed",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "names": null,
+        "names_force_groups": true,
+        "separator_sequence": "S\n"
+      },
+      "expected": {
+        "name": "Instruct",
+        "input_sequence": "I",
+        "output_sequence": "O",
+        "output_suffix": "S\n",
+        "names_behavior": "force",
+        "vendor": {
+          "preserved": [
+            1,
+            2
+          ]
+        },
+        "input_suffix": "",
+        "system_sequence": "",
+        "system_suffix": "",
+        "user_alignment_message": "",
+        "last_system_sequence": "",
+        "first_input_sequence": "",
+        "last_input_sequence": "",
+        "skip_examples": false,
+        "system_same_as_user": false,
+        "sequences_as_stop_strings": true,
+        "story_string_prefix": "",
+        "story_string_suffix": ""
+      }
+    }
+  ]
+}

@@ -16,8 +16,8 @@ public sealed record TavernContextTemplate
     public string StoryStringRole { get; init; } = "system";
     public int StoryStringDepth { get; init; } = 1;
 }
-public sealed record TavernContextPreset(Guid Id, string Name, TavernContextTemplate Definition);
-public sealed record TavernInstructPreset(Guid Id, string Name, TavernInstructSettings Definition);
+public sealed record TavernContextPreset(Guid Id, string Name, TavernContextTemplate Definition, string? Source = null);
+public sealed record TavernInstructPreset(Guid Id, string Name, TavernInstructSettings Definition, string? Source = null);
 public sealed record TavernTemplateDraft
 {
     public TavernContextTemplate Context { get; init; } = new();
@@ -37,7 +37,7 @@ public interface ITavernTemplateRepository
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
 }
 
-public sealed class TavernTemplateSettingsService(TavernCharacters access, ITavernTemplateRepository repository,
+public sealed partial class TavernTemplateSettingsService(TavernCharacters access, ITavernTemplateRepository repository,
     ITavernStorySyntaxParser parser, TimeProvider time)
 {
     public const int MaximumBytes = 1024 * 1024;
@@ -92,6 +92,7 @@ public sealed class TavernTemplateSettingsService(TavernCharacters access, ITave
             token.ThrowIfCancellationRequested();
             if (preset is null || preset.Definition is null) throw Invalid();
             Preset(preset.Id, preset.Name); Context(preset.Definition);
+            TavernTemplatePresetJson.ValidateSource(preset.Source, token);
         }
         names.Clear();
         foreach (var preset in instructs)
@@ -99,6 +100,7 @@ public sealed class TavernTemplateSettingsService(TavernCharacters access, ITave
             token.ThrowIfCancellationRequested();
             if (preset is null || preset.Definition is null) throw Invalid();
             Preset(preset.Id, preset.Name); Instruct(preset.Definition, new());
+            TavernTemplatePresetJson.ValidateSource(preset.Source, token);
         }
         if (draft.ContextPresetId is { } contextId && !contexts.Any(item => item.Id == contextId) ||
             draft.InstructPresetId is { } instructId && !instructs.Any(item => item.Id == instructId)) throw Invalid();

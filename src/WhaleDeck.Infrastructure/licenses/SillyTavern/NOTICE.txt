@@ -73,6 +73,13 @@ Additional adaptation on 2026-12-11:
   verify_story_template_upstream.mjs executes the original functions and helper
   registrations against the matching fixed runtime for comparison only.
 
+- TavernTemplatePresetJson.cs: bounded C# portable Context/Instruct preset
+  migration adapted from power-user.js autoFixStoryString and instruct-mode.js
+  migrateInstructModeSettings. Unknown source metadata is retained as private
+  JSON text; canonical export replaces edited fields and removes migrated
+  obsolete fields. The independent offline verify_template_preset_migrations_upstream.mjs
+  executes the two fixed original migration functions only for QA comparison.
+
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream
 callback-argument/capture-index defects are explicitly rejected; see the QA

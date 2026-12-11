@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { ElDivider } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
   instructFlags,
@@ -20,6 +21,16 @@ const choice = ref(''),
   presetName = ref(''),
   file = ref<HTMLInputElement | null>(null)
 const scope = new AbortController()
+const loadedDraft = ref('')
+const dirty = computed(
+  () => !!current.value && JSON.stringify(current.value.draft) !== loadedDraft.value,
+)
+const upstreamFile = ref<HTMLInputElement | null>(null)
+let transfer: { kind: 'context' | 'instruct'; id: string; replace: boolean } | null = null
+function accept(value: TavernTemplateSettings) {
+  current.value = value
+  loadedDraft.value = JSON.stringify(value.draft)
+}
 const catalog = computed(() =>
   tab.value === 'context'
     ? current.value?.draft.contextPresets
@@ -28,6 +39,8 @@ const catalog = computed(() =>
 onBeforeUnmount(() => {
   scope.abort()
   current.value = null
+  loadedDraft.value = ''
+  transfer = null
 })
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
@@ -42,6 +55,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
       scope.abort()
       current.value = null
+      loadedDraft.value = ''
+      transfer = null
       open.value = false
       emit('error', reason)
       return
@@ -68,7 +83,7 @@ function reload() {
   return run(async (signal) => {
     const value = await tavernTemplates.read(signal)
     if (!signal.aborted) {
-      current.value = value
+      accept(value)
       resetChoice()
     }
   })
@@ -79,7 +94,7 @@ function save() {
   return run(async (signal) => {
     const value = await tavernTemplates.save(pending, signal)
     if (!signal.aborted) {
-      current.value = value
+      accept(value)
       emit('saved')
       open.value = false
     }
@@ -116,13 +131,29 @@ function putPreset(replace: boolean) {
   if (!id) return
   if (tab.value === 'context') {
     const existing = draft.contextPresets.findIndex((item) => item.id === id)
-    const preset = { id, name: presetName.value, definition: clone(draft.context) }
+    const preset = {
+      ...(existing >= 0 ? draft.contextPresets[existing] : {}),
+      source:
+        draft.contextPresets.find((item) => item.id === (replace ? id : draft.contextPresetId))
+          ?.source ?? null,
+      id,
+      name: presetName.value,
+      definition: clone(draft.context),
+    }
     if (existing >= 0) draft.contextPresets.splice(existing, 1, preset)
     else draft.contextPresets.push(preset)
     draft.contextPresetId = id
   } else {
     const existing = draft.instructPresets.findIndex((item) => item.id === id)
-    const preset = { id, name: presetName.value, definition: clone(draft.instruct) }
+    const preset = {
+      ...(existing >= 0 ? draft.instructPresets[existing] : {}),
+      source:
+        draft.instructPresets.find((item) => item.id === (replace ? id : draft.instructPresetId))
+          ?.source ?? null,
+      id,
+      name: presetName.value,
+      definition: clone(draft.instruct),
+    }
     if (existing >= 0) draft.instructPresets.splice(existing, 1, preset)
     else draft.instructPresets.push(preset)
     draft.instructPresetId = id
@@ -167,6 +198,56 @@ function importFile(event: Event) {
       current.value.draft = draft
       resetChoice()
     }
+  })
+}
+function chooseUpstream(replace: boolean) {
+  if (dirty.value || busy.value || !current.value || (replace && !choice.value)) return
+  transfer = { kind: tab.value, id: replace ? choice.value : createIdempotencyKey(), replace }
+  upstreamFile.value?.click()
+}
+function importUpstream(event: Event) {
+  const input = event.target as HTMLInputElement,
+    selected = input.files?.[0],
+    request = transfer
+  input.value = ''
+  transfer = null
+  if (!selected || !request || !current.value || dirty.value) return
+  const version = current.value.version
+  return run(async (signal) => {
+    if (selected.size > 128 * 1024) throw new Error('TEMPLATE_FILE_LIMIT')
+    const value = await tavernTemplates.importPreset(
+      request.kind,
+      request.id,
+      version,
+      request.replace,
+      selected,
+      signal,
+    )
+    if (signal.aborted) return
+    accept(value)
+    tab.value = request.kind
+    choice.value = request.id
+    presetName.value =
+      (request.kind === 'context' ? value.draft.contextPresets : value.draft.instructPresets).find(
+        (item) => item.id === request.id,
+      )?.name ?? ''
+    emit('saved')
+  })
+}
+function exportUpstream() {
+  if (!current.value || dirty.value || !choice.value) return
+  const kind = tab.value,
+    id = choice.value,
+    version = current.value.version
+  return run(async (signal) => {
+    const blob = await tavernTemplates.exportPreset(kind, id, version, signal)
+    if (signal.aborted) return
+    const url = URL.createObjectURL(blob),
+      link = document.createElement('a')
+    link.href = url
+    link.download = `tavern-${kind}.json`
+    link.click()
+    URL.revokeObjectURL(url)
   })
 }
 </script>
@@ -272,6 +353,7 @@ function importFile(event: Event) {
       <p>预设操作和导入只修改当前草稿，点击“保存设置”后生效。重新加载会丢弃当前草稿。</p>
       <input
         ref="file"
+        aria-label="WhaleDeck 模板草稿文件"
         type="file"
         accept="application/json,.json"
         hidden
@@ -280,6 +362,29 @@ function importFile(event: Event) {
       />
       <el-button :disabled="busy" @click="file?.click()">导入 WhaleDeck 模板草稿</el-button>
       <el-button :disabled="busy" @click="exportFile">导出模板草稿</el-button>
+      <el-divider>SillyTavern 预设</el-divider>
+      <p>
+        导入会立即保存到当前分类的预设库，不会激活模板。替换仅影响所选预设；请先保存或重新加载上方草稿，再进行操作。文件上限
+        128KiB。
+      </p>
+      <input
+        ref="upstreamFile"
+        type="file"
+        accept="application/json,.json"
+        hidden
+        :disabled="busy || dirty"
+        aria-label="SillyTavern 预设文件"
+        @change="importUpstream"
+      />
+      <div class="template-actions">
+        <el-button :disabled="busy || dirty" @click="chooseUpstream(false)">导入为新预设</el-button>
+        <el-button :disabled="busy || dirty || !choice" @click="chooseUpstream(true)"
+          >替换已保存的所选预设</el-button
+        >
+        <el-button :disabled="busy || dirty || !choice" @click="exportUpstream"
+          >导出已保存的所选预设</el-button
+        >
+      </div>
     </el-form>
     <template #footer
       ><div class="template-actions">

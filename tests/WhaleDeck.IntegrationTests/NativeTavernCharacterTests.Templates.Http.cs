@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.IntegrationTests;
@@ -51,5 +53,39 @@ public sealed partial class NativeTavernCharacterTests
         }
         finally { directory.RevokedSubject = null; }
         Assert.Equal(2, (await second.GetFromJsonAsync<TavernTemplateSettings>(path))!.Version);
+        var presetId = Guid.NewGuid(); var transfer = path + $"/presets/context/{presetId:D}";
+        const string portable = """{"name":"HTTP portable","story_string":"{{description}}","story_string_position":0,"vendor":{"retained":true}}""";
+        StringContent File() => new(portable, Encoding.UTF8, "application/json");
+        using (var response = await anonymous.PostAsync(transfer + "/import?expectedVersion=2", File())) Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        foreach (var (client, status) in new[] { (anonymous, HttpStatusCode.Unauthorized), (denied, HttpStatusCode.Forbidden) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, transfer + "/import?expectedVersion=2") { Content = File() };
+            request.Headers.Add("Origin", owner.BaseAddress!.GetLeftPart(UriPartial.Authority));
+            if (ReferenceEquals(client, denied))
+            {
+                var deniedCsrf = (await denied.GetFromJsonAsync<CsrfToken>("/test/csrf"))!;
+                request.Headers.Add(CsrfHeader, deniedCsrf.Token);
+            }
+            using var response = await client.SendAsync(request); Assert.Equal(status, response.StatusCode);
+        }
+        using (var request = new HttpRequestMessage(HttpMethod.Post, transfer + "/import?expectedVersion=2") { Content = File() })
+        {
+            request.Headers.Add("Origin", "http://other.example");
+            using var response = await owner.SendAsync(request); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        owner.DefaultRequestHeaders.Remove(CsrfHeader);
+        try { using var response = await owner.PostAsync(transfer + "/import?expectedVersion=2", File()); Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode); }
+        finally { owner.DefaultRequestHeaders.Add(CsrfHeader, csrf); }
+        using (var response = await owner.PostAsync(transfer + "/import?expectedVersion=2", File())) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using (var response = await second.GetAsync(transfer + "/export?expectedVersion=3"))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode); Assert.Contains("no-store", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+            Assert.True(document.RootElement.GetProperty("vendor").GetProperty("retained").GetBoolean());
+        }
+        using (var response = await other.GetAsync(transfer + "/export?expectedVersion=0")) Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        using (var response = await owner.GetAsync(transfer + "/export?expectedVersion=2")) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using (var response = await second.PostAsync(transfer + "/import?expectedVersion=3", File())) Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using (var response = await second.PostAsync(transfer + "/import?expectedVersion=3&replace=true", File())) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }

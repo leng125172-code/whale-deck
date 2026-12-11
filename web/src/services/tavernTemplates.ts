@@ -45,6 +45,7 @@ export interface TemplatePreset<T> {
   id: string
   name: string
   definition: T
+  source?: string | null
 }
 export interface TavernTemplateDraft {
   context: TavernContextTemplate
@@ -59,6 +60,31 @@ export interface TavernTemplateSettings {
   draft: TavernTemplateDraft
 }
 export const tavernTemplates = {
+  importPreset(
+    kind: 'context' | 'instruct',
+    id: string,
+    version: number,
+    replace: boolean,
+    file: File,
+    signal: AbortSignal,
+  ) {
+    return apiRequest<TavernTemplateSettings>(
+      `tavern/templates/presets/${kind}/${id}/import?expectedVersion=${version}&replace=${replace}`,
+      {
+        method: 'POST',
+        body: file,
+        signal,
+        timeoutMs: 30_000,
+      },
+    )
+  },
+  exportPreset(kind: 'context' | 'instruct', id: string, version: number, signal: AbortSignal) {
+    return apiRequest<Blob>(
+      `tavern/templates/presets/${kind}/${id}/export?expectedVersion=${version}`,
+      { signal, timeoutMs: 30_000 },
+      (response) => response.blob(),
+    )
+  },
   read(signal: AbortSignal) {
     return apiRequest<TavernTemplateSettings>('tavern/templates', { signal, timeoutMs: 30_000 })
   },
