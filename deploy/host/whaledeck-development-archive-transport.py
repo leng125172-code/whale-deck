@@ -132,7 +132,7 @@ def main():
             target = archives.HddArchiveStorage(storage.WorkspaceStorage(files))
             with target.locked(exclusive=False) as (_, proof):
                 root = proof['mountPoint']
-                if not re.fullmatch(r'/[A-Za-z0-9/_-]+', root): raise ValueError()
+                if not re.fullmatch(r'/[A-Za-z0-9/_.-]+', root) or os.path.normpath(root) != root: raise ValueError()
                 print('WHALEDECK_DEVELOPMENT_ARCHIVE_ROOT\t' + root)
             return 0
         if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run'):

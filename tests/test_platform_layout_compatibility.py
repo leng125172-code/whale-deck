@@ -121,6 +121,7 @@ class LayoutCompatibilityTests(unittest.TestCase):
                 text = text.replace("Path('/etc/whaledeck/runtime-image-cache.json')", 'Path(' + repr(str(self.folder / 'runtime-image-cache.json')) + ')')
                 text = text.replace("Path('/etc/whaledeck/development-storage.json')", 'Path(' + repr(str(self.folder / 'development-storage.json')) + ')')
                 text = text.replace("Path('/var/lib/whaledeck-development-disks/layout.json')", 'Path(' + repr(str(self.folder / 'development-layout.json')) + ')')
+                text = text.replace("Path('/etc/systemd/system')", 'Path(' + repr(str(self.folder / 'systemd')) + ')')
                 text = text.replace('CONFIGURATION_OWNER = 0', 'CONFIGURATION_OWNER = ' + str(os.geteuid()))
             if name == 'whaledeck-managed-paths.py':
                 for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
@@ -321,9 +322,26 @@ log() { :; }
         with patch.object(M, 'DEVELOPMENT_CONFIGURATION', policy), patch.object(M, 'DEVELOPMENT_LAYOUT', journal), \
                 patch.object(M, 'database_layout_version', return_value=None), patch.object(M, 'CONFIGURATION_OWNER', os.geteuid()):
             self.assertEqual(0, M.development_storage_layout_version())
-            with patch.object(M, 'database_layout_version', return_value=1): self.assertEqual(3, M.development_storage_layout_version())
+            with patch.object(M, 'database_layout_version', return_value=1): self.assertEqual(4, M.development_storage_layout_version())
             journal.write_text('{"schemaVersion":2}'); journal.chmod(0o600)
-            self.assertEqual(3, M.development_storage_layout_version())
+            self.assertEqual(4, M.development_storage_layout_version())
+
+    def test_ready_units_require_capability4_when_older_data_schema3_remains(self):
+        installer = self.fixture_installer(); ready = self.folder/'systemd'; ready.mkdir()
+        (ready/'whaledeck-development-runtime-ready.service').write_text('presence-only Root gate fixture')
+        policy = self.folder/'development-storage.json'; policy.write_text('{"schemaVersion":3}'); policy.chmod(0o600)
+        command = ['python3','-I',str(installer/'deploy/host/whaledeck-layout-compatibility.py'),'source',
+                   '--repository',str(self.repo),'--data-root','/data/WhaleDeck','--revision']
+        old = self.commit({**self.versions,'developmentStorageLayoutVersions':[1,2,3]})
+        before = (self.repo/'.git/index').read_bytes()
+        self.assertEqual(2,subprocess.run([*command,old],capture_output=True,timeout=10).returncode)
+        self.assertEqual(before,(self.repo/'.git/index').read_bytes())
+        current = self.commit({**self.versions,'developmentStorageLayoutVersions':[1,2,3,4]})
+        result = subprocess.run([*command,current],capture_output=True,text=True,timeout=10)
+        self.assertEqual(0,result.returncode,result.stderr)
+        self.assertEqual(4,json.loads(result.stdout)['developmentStorageLayoutVersion'])
+        policy.unlink()
+        self.assertEqual(2,subprocess.run([*command,old],capture_output=True,timeout=10).returncode)
 
 
 class DatabaseLayoutCompatibilityTests(unittest.TestCase):
@@ -432,7 +450,7 @@ log() { :; }
     def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
         installer = self.fixture_installer(); self.registered()
         release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
-        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3], 'sourceRevision': self.current}))
+        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3, 4], 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
         text = (ROOT / 'install.sh').read_text()
         begin = text.index('  validate_release_storage /data /dataNvme\n')

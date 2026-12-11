@@ -2,10 +2,12 @@
 """Readonly Root gate before mounting a registered development image."""
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 import uuid
 
@@ -22,7 +24,7 @@ def load(name):
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
 
 
-def check(driver, key):
+def check(driver, key, *, mounted_required=False):
     require = driver.registered().require
     require(key in ('runtime', 'archive'))
     with driver.absolute(LAYOUT.parent) as parent:
@@ -65,6 +67,7 @@ def check(driver, key):
     # of an already mounted unit, prove its exact loop image instead.
     with driver.absolute(target) as descriptor:
         driver.directory(descriptor, private=True)
+        if mounted_required: require(target.is_mount())
         if target.is_mount():
             _, _, dev, source, mount = driver.mount_entry(descriptor)
             require(source == '/' and mount == str(target))
@@ -76,10 +79,18 @@ def check(driver, key):
 
 if __name__ == '__main__':
     try:
-        if os.geteuid() != 0 or len(sys.argv) != 2: raise ValueError()
+        if os.geteuid() != 0 or tuple(sys.argv[1:]) not in (
+                ('runtime',), ('archive',), ('runtime', '--mounted'), ('archive', '--mounted')):
+            raise ValueError()
+        mounted = len(sys.argv) == 3
+        if mounted:
+            # Bounded read-only readiness barrier for this just-created loop
+            # mount. The real identity checks below still run after settling.
+            subprocess.run(['/usr/bin/udevadm', 'settle', '--timeout=10'], check=True,
+                           timeout=12, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         files, storage = load('files'), load('development-storage')
-        check(storage.WorkspaceStorage(files), sys.argv[1])
-        print('Registered development backing verified.')
+        check(storage.WorkspaceStorage(files), sys.argv[1], mounted_required=mounted)
+        print(json.dumps(dict(storage='verified', mounted=mounted)))
     except Exception:
-        print('WORKSPACE_STORAGE_REGISTERED_BACKING_MISMATCH', file=sys.stderr)
+        print(json.dumps(dict(storage='failed', code='WORKSPACE_STORAGE_REGISTERED_BACKING_MISMATCH')), file=sys.stderr)
         raise SystemExit(2) from None

@@ -118,7 +118,8 @@ def identity(fd):
 
 
 def target_plan(path, size, kind, *, registered=False):
-    require(re.fullmatch(r'/[A-Za-z0-9/_-]+', str(path)) and str(path) == os.path.normpath(path)
+    pattern = r'/[A-Za-z0-9/_.-]+' if registered else r'/[A-Za-z0-9/_-]+'
+    require(re.fullmatch(pattern, str(path)) and str(path) == os.path.normpath(path)
             and path not in (Path('/'), BASE) and not path.is_mount(), 'TARGET_INVALID')
     with driver.absolute(path) as fd:
         require(not os.listdir(fd), 'TARGET_NOT_EMPTY')
@@ -324,6 +325,41 @@ def install_backing_guard(key, record):
     return name
 
 
+def install_readiness(key, record):
+    # A file-backed mount can return before udev has published its new loop
+    # UUID. Keep consumers behind the real UUID device job, including remounts;
+    # never replace identity checks with a delay or a permissive fallback.
+    name = 'whaledeck-development-' + key + '-ready.service'
+    mounted = unit_name(Path(record['plan'][key]['target']))
+    device = command('systemd-escape', '--path', '--suffix=device',
+                     '/dev/disk/by-uuid/' + record['images'][key]['uuid'])
+    text = ('[Unit]\nDescription=Registered development filesystem ready\nDefaultDependencies=no\n'
+            'BindsTo=' + mounted + ' ' + device + '\nAfter=' + mounted + ' ' + device + '\nPartOf=' + mounted + '\n'
+            'Before=local-fs.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nUser=root\nGroup=root\nUMask=0077\n'
+            'NoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateDevices=yes\nPrivateNetwork=yes\n'
+            'RestrictSUIDSGID=no\nRestrictNamespaces=yes\nCapabilityBoundingSet=\nRestrictAddressFamilies=AF_UNIX\n'
+            'SystemCallArchitectures=native\nSystemCallFilter=@system-service\nTimeoutStartSec=15\nTimeoutStopSec=5\n'
+            'MemoryMax=96M\nTasksMax=4\nExecStart=/usr/bin/python3 -B -I '
+            '/usr/local/libexec/whaledeck-development-backing-check.py ' + key + ' --mounted\n'
+            '\n[Install]\nWantedBy=local-fs.target\n')
+    install_unit(name, text)
+    if key == 'runtime':
+        # A new fixed drop-in also upgrades the previously published schema3
+        # mount without replacing its owned, exact-content base unit.
+        folder = UNIT_ROOT / (unit_name(BASE) + '.d')
+        made = False
+        try: folder.mkdir(mode=0o755); made = True
+        except FileExistsError: pass
+        with driver.absolute(folder) as descriptor:
+            info = driver.directory(descriptor)
+            require(info.st_gid == 0, 'MOUNT_UNIT_CONFLICT')
+            if made: os.fchmod(descriptor, 0o755); os.fsync(descriptor)
+        install_unit(folder.name + '/registered-readiness.conf', '[Unit]\nRequires=' + name + '\nAfter=' + name + '\n')
+    command('systemctl', 'daemon-reload')
+    command('systemctl', 'enable', name)
+    command('systemctl', 'start', name)
+
+
 def install_mount(target, source, *, bind=False, guard=None):
     name = unit_name(target)
     requirements = 'Requires=' + unit_name(source) + '\nAfter=' + unit_name(source) + '\n' if bind else ''
@@ -361,7 +397,9 @@ def publish(record):
         require(actual == pending['uuid'], 'MOUNT_UUID_MISMATCH')
         with driver.absolute(target) as fd:
             os.fchmod(fd, 0o700)
+            os.fsync(fd)
             quota.require_enforcing(fd)
+        if record['schemaVersion'] == 2: install_readiness(key, record)
         pending['phase'] = 'mounted'
         save(record)
     own_directory(BASE)

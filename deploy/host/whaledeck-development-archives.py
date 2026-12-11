@@ -65,7 +65,7 @@ class HddArchiveStorage:
                 or not isinstance(spec['filesystemUuid'], str) or not re.fullmatch(UUID, spec['filesystemUuid'])
                 or type(spec['sizeBytes']) is not int or not 2 * 10**9 <= spec['sizeBytes'] <= 300 * 10**9
                 or spec['sizeBytes'] % 512 or not isinstance(spec['target'], str)
-                or not re.fullmatch(r'/[A-Za-z0-9/_-]+', spec['target'])
+                or not re.fullmatch(r'/[A-Za-z0-9/_.-]+' if registered else r'/[A-Za-z0-9/_-]+', spec['target'])
                 or os.path.normpath(spec['target']) != spec['target'] or spec['target'] == '/'
                 or not isinstance(spec['original'], dict)
                 or set(spec['original']) != {'device', 'inode', 'uid', 'gid', 'mode', 'mountId'}

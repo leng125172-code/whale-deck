@@ -47,6 +47,9 @@ class DevelopmentBackingCheckTests(unittest.TestCase):
         with self.assertRaises((OSError,fixture.F.Rejected)):M.check(self.d,'runtime')
         self.assertFalse(target.exists())
 
+    def test_mount_readiness_cannot_accept_an_unmounted_placeholder(self):
+        with self.assertRaises(fixture.F.Rejected):M.check(self.d,'runtime',mounted_required=True)
+
     def test_wrong_image_uuid_or_unreserved_image_is_refused(self):
         image=Path(self.record['plan']['runtime']['image']);fd=os.open(image,os.O_WRONLY)
         try:os.pwrite(fd,uuid.uuid4().bytes,1024+104)

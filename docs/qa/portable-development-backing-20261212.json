@@ -198,7 +198,158 @@
       "reason": "actual systemd259 ordering cycle through tmpfiles/local-fs; original failed disk and raw logs preserved"
     }
   ],
-  "ci": "own development backing commit and exact CI pending; prior fc60cee0 main13/Root155 are recorded separately, not credited to this code",
+  "ci": {
+    "revision": "56778d263efac364320de1dcd811490b30e49695",
+    "main": {
+      "run": 48894295777,
+      "headSha": "56778d263efac364320de1dcd811490b30e49695",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "aeaf2e01bf4e356332bdf7a06c71aa19ca81631359f30ecf90aeef1c2ac9b63d"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "b2a4f77ce28665ffe0f84f9d5b8d474b8653ae45fbd4796c1a5e4040c1392508"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "4a46511362c2ffcf857bb6084a8c3795380b2bee4f23419c8df6a3251f17beab"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "61db4826d24d3595a58189c891705c572a3e63deb24be34bc6e98570064ddc2f"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "1301e4922413f480b9f33c15db65535daa0c084a77df786758d4bd5419e9b9e3"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "5585fab53a812a0a0b6b8b2f0176939d343a67312159d732ed296848015e3dbf"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150368658005,
+          "name": "backend",
+          "bytes": 49214,
+          "sha256": "14ea679c27262637af08474890bc3de3a82aadf2021af6df778a51e2e5babec8"
+        },
+        {
+          "job": 150368658508,
+          "name": "frontend_checks",
+          "bytes": 202162,
+          "sha256": "84a934b7ce916e0520a414a9d82bbc9c2bce990a0d3a79950b2474e0351862ad"
+        },
+        {
+          "job": 150368658510,
+          "name": "maintenance-socket-native",
+          "bytes": 18409,
+          "sha256": "dfebbf7ae9a16363108c4f79c3e23790ba2c3618def5a8dbded645b9329fc401"
+        },
+        {
+          "job": 150368658536,
+          "name": "installer",
+          "bytes": 100020,
+          "sha256": "a356b630384b7ccf4a84b99408bc2b5b10568d17843e9afc3a4097fc058836df"
+        },
+        {
+          "job": 150368658559,
+          "name": "native-valkey",
+          "bytes": 26402,
+          "sha256": "3af8c5017a074b17af82afccd4d037f2b13bd7adf8a255eb85928302117045fb"
+        },
+        {
+          "job": 150368658617,
+          "name": "native-postgres",
+          "bytes": 513934,
+          "sha256": "a82ba5c6d7e623bb24a3d464180374c5df060c6819076427a9bd6f4989ffa2fa"
+        },
+        {
+          "job": 150369613435,
+          "name": "frontend-browser (4/6)",
+          "bytes": 111964,
+          "sha256": "aeaf2e01bf4e356332bdf7a06c71aa19ca81631359f30ecf90aeef1c2ac9b63d"
+        },
+        {
+          "job": 150369613465,
+          "name": "frontend-browser (6/6)",
+          "bytes": 107543,
+          "sha256": "b2a4f77ce28665ffe0f84f9d5b8d474b8653ae45fbd4796c1a5e4040c1392508"
+        },
+        {
+          "job": 150369613478,
+          "name": "frontend-browser (1/6)",
+          "bytes": 110315,
+          "sha256": "4a46511362c2ffcf857bb6084a8c3795380b2bee4f23419c8df6a3251f17beab"
+        },
+        {
+          "job": 150369613499,
+          "name": "frontend-browser (5/6)",
+          "bytes": 108802,
+          "sha256": "61db4826d24d3595a58189c891705c572a3e63deb24be34bc6e98570064ddc2f"
+        },
+        {
+          "job": 150369613609,
+          "name": "frontend-browser (2/6)",
+          "bytes": 107751,
+          "sha256": "1301e4922413f480b9f33c15db65535daa0c084a77df786758d4bd5419e9b9e3"
+        },
+        {
+          "job": 150369613642,
+          "name": "frontend-browser (3/6)",
+          "bytes": 109544,
+          "sha256": "5585fab53a812a0a0b6b8b2f0176939d343a67312159d732ed296848015e3dbf"
+        },
+        {
+          "job": 150381408604,
+          "name": "frontend",
+          "bytes": 11009,
+          "sha256": "3eced648249364b31a97066381448cdb289fc228b019fd03e8f79399403930f2"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 22 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 35 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "14ea679c27262637af08474890bc3de3a82aadf2021af6df778a51e2e5babec8",
+      "installer": {
+        "job": 150368658536,
+        "logSha256": "a356b630384b7ccf4a84b99408bc2b5b10568d17843e9afc3a4097fc058836df",
+        "confirmedSuiteCounts": [
+          210,
+          38,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "rootFirstFailure": {
+      "revision": "56778d263efac364320de1dcd811490b30e49695",
+      "run": 48894295772,
+      "attempt": 1,
+      "job": 150368657489,
+      "conclusion": "failure",
+      "logSha256": "1862af8e85cf32ce7aee1c5023d5f2e7a6a5eacf6634b5bbdbe2248431b0559d",
+      "failedSuite": "test_development_paths.py",
+      "failures": 1,
+      "errors": 3,
+      "reason": "new registered path still used legacy no-dot regex; real DB registration supports dotted segments, CI TMPDIR includes a dot",
+      "correction": "new registered provision/declaration/environment allow canonical approved dot paths; exact root derivation and old legacy rules retained; fresh real dotted-namespace native proof required"
+    },
+    "scope": "Main13 passed; separate Root workflow failed first, so this commit is not all-gates accepted. Registered dotted-path/readiness corrections remain separate until their own proof/CI."
+  },
   "diagnostic": {
     "scope": "readonly extraction from normally powered-off disposable failed QA guest; no production data or host privilege change",
     "failedLab": "development-backing-local-retention.6nwyejrt",
@@ -216,5 +367,230 @@
     "confirmedPrivateTmpImplicitEdge": true,
     "localGuardEarlyMismatch": "bounded refusal logged; exact inner check not captured. UUID device ordering added for explicit readiness, not asserted as a separately proven root cause.",
     "originalFailedDisksNotModifiedByDiagnostic": "qemu-img read-only input conversion; debugfs read-only on newly generated raw filesystem copy only"
+  },
+  "readinessFollowup": {
+    "whaleBaseline": "56778d263efac364320de1dcd811490b30e49695",
+    "sourceFilesVerified": 4547,
+    "sourceSha256": {
+      "deploy/host/managed-layout.json": "ae045ca1a909a23837100391bea13b4d4b5d9797430839033fc0dad4259fad4c",
+      "deploy/host/whaledeck-development-archive-transport.py": "93ef4b03fd52325358102cb82a4cb208ca2d0a171d22906618db5b126b946145",
+      "deploy/host/whaledeck-development-archives.py": "4b4929a436b6c4f4042bc87c902d37113c46860d4fbf0255938abd1678e7cb23",
+      "deploy/host/whaledeck-development-backing-check.py": "3d3606a72ca07781636ec785296cc172c94ce3c7d2a71b8e9b6af9aebab90a15",
+      "deploy/host/whaledeck-development-provision.py": "2ef869b7b55830eae8aeaf082cf5e8aeed79ab3892a21220c8b65177b038a0e2",
+      "deploy/host/whaledeck-layout-compatibility.py": "37900032764bea249884307a7c93554d3130de6b38e49ef87513a612424433e8",
+      "deploy/validation/test_development_backing_check.py": "45cfb1fb47a9acabfbc62906562ace09c3c05b2123e39b42747558f40e0b85d0",
+      "deploy/validation/test_development_paths.py": "ed03bb5e0472951060dc5d2c339e6eb24baa661dbf9b0efa9e8b7918a388271a",
+      "tests/test_platform_layout_compatibility.py": "f42360821ac7c0613e7e5bbac15fe296eb6b4569e818473d9ee71e8014204261",
+      "tests/test_platform_maintenance.py": "60d2eeb501b374709663e0b7a58607ee26ffc39f952782a936465cb1c9e9e3ba",
+      "deploy/host/whaledeck-development-paths.py": "b9273e17cdd983e4632b0bbd99f528d0f29a9588b16efe5d469941fff79f3db4",
+      "tests/test_platform_development_archive_paths.py": "0e2e5f9baf4489eb9ccaa5da6948e1b70538cdfcafe04eeb60896147b8893e3e"
+    },
+    "sourceScope": "56778d26 archive with12 exact code/test overlays; original14 excluded; docs kept at archive version rather than post-run evidence",
+    "dataSchema": 3,
+    "requiredLayoutCapability": 4,
+    "runs": [
+      {
+        "result": "pass",
+        "lab": "development-backing-local-retention.ijvxinnc",
+        "mode": "local-retention",
+        "noVnic": true,
+        "cpus": 2,
+        "memoryMiB": 4096,
+        "firstBootId": "c8bb1ec2-257c-437e-a84d-7194022cee5a",
+        "secondBootId": "1f5e9411-892b-4309-ac67-4c51037ad429",
+        "firstSerialSha256": "63aab19094380cd710eb4e4f4334256602f6283e7aef3ff728d4f62dc0587ceb",
+        "secondSerialSha256": "71dd2992666721168892faf6b5908fca46546e95a0bf6e43461859e54bcc8dc6",
+        "mediaIsoSha256": "701672e749fd8d63bc4b94e7928f4fe83e33e4ed2b280f6252d050cf4e4b2889",
+        "mediaFilesVerified": 4575,
+        "suiteCounts": [
+          17,
+          26,
+          22,
+          14,
+          19,
+          12,
+          15,
+          9,
+          10,
+          5,
+          12,
+          12,
+          24,
+          18,
+          211,
+          40,
+          38
+        ],
+        "zeroSkipped": true,
+        "sourceOverlayFilesUnchanged": 12,
+        "unrelated14Preserved": true,
+        "privateHashesPreserved": 8,
+        "applicationPrivateHashesPreserved": 11,
+        "realDockerApp": true,
+        "bootRecoveryTimer": true,
+        "normalPoweroff": true,
+        "processEnded": true,
+        "runtimeCacheRealImportReplay": true,
+        "runtimeCacheRunnerFdRead": true,
+        "runtimeCacheBootReplay": true,
+        "registeredDevelopmentDottedNamespaces": true,
+        "registeredDevelopmentMountBootGuard": true,
+        "registeredDevelopmentReservedImages": true,
+        "realProjectQuotaEdquot": true,
+        "actualHardenedAllocator": true,
+        "actualArchiveCaptureVerifyReplay": true,
+        "developmentRebootHashes": 5,
+        "scope": "Registered reserved development image, quota, allocation and archive components; registered runtime cache + application + file storage components and real isolated Docker bind/volume backup, quiesce/replay/retention/missing-target recovery/reboot timer on Ubuntu26.04 amd64/ext4 noVNIC KVM; no whole release, BFF/Agent/UI or physical claim"
+      },
+      {
+        "result": "pass",
+        "lab": "development-backing-separate-filesystems.7bcexvbe",
+        "mode": "separate-filesystems",
+        "noVnic": true,
+        "cpus": 2,
+        "memoryMiB": 4096,
+        "firstBootId": "6a63d548-6def-4d02-9427-f613592b43ff",
+        "secondBootId": "965fe96f-606f-40b6-a2e0-b5cbd5e69bbe",
+        "firstSerialSha256": "408921a374beb7077db8dab5eec7982f66ec43f00ebab6c824a115b3adca2d8f",
+        "secondSerialSha256": "2b95c0f8f7fc2abd2396e31fcb31c9625763894006436737618bec13feaab9a4",
+        "mediaIsoSha256": "21125fcdafdc687fb1506e634f872bd77aefdc9e9099fc3f566edfad4b0271e3",
+        "mediaFilesVerified": 4575,
+        "suiteCounts": [
+          17,
+          26,
+          22,
+          14,
+          19,
+          12,
+          15,
+          9,
+          10,
+          5,
+          12,
+          12,
+          24,
+          18,
+          211,
+          40,
+          38
+        ],
+        "zeroSkipped": true,
+        "sourceOverlayFilesUnchanged": 12,
+        "unrelated14Preserved": true,
+        "privateHashesPreserved": 8,
+        "applicationPrivateHashesPreserved": 11,
+        "realDockerApp": true,
+        "bootRecoveryTimer": true,
+        "normalPoweroff": true,
+        "processEnded": true,
+        "runtimeCacheRealImportReplay": true,
+        "runtimeCacheRunnerFdRead": true,
+        "runtimeCacheBootReplay": true,
+        "registeredDevelopmentDottedNamespaces": true,
+        "registeredDevelopmentMountBootGuard": true,
+        "registeredDevelopmentReservedImages": true,
+        "realProjectQuotaEdquot": true,
+        "actualHardenedAllocator": true,
+        "actualArchiveCaptureVerifyReplay": true,
+        "developmentRebootHashes": 5,
+        "scope": "Registered reserved development image, quota, allocation and archive components; registered runtime cache + application + file storage components and real isolated Docker bind/volume backup, quiesce/replay/retention/missing-target recovery/reboot timer on Ubuntu26.04 amd64/ext4 noVNIC KVM; no whole release, BFF/Agent/UI or physical claim"
+      }
+    ],
+    "nativeSuites": {
+      "rootComponent": 173,
+      "rootLegacy": 42,
+      "ordinaryPlatform": 211,
+      "engine": 40,
+      "cli": 38,
+      "zeroSkipped": true,
+      "notUniqueTests": true
+    },
+    "localSuites": {
+      "platform": 211,
+      "compatibilitySubset": 26,
+      "developmentTotal": 259,
+      "developmentPassed": 78,
+      "developmentSkipped": 181
+    },
+    "failures": [
+      {
+        "lab": "development-backing-local-retention.6u2qlvnu",
+        "proof": {
+          "result": "failed",
+          "lab": "development-backing-local-retention.6u2qlvnu",
+          "error": "AssertionError",
+          "reason": "first guest failed; retain original raw logs",
+          "serialSha256": "89b53c3d266f9ec852ca465a285c48b1e8b996938c4eb2ba6dc17f8fd62dbfd7"
+        },
+        "normalPoweroff": true
+      },
+      {
+        "lab": "development-backing-local-retention.c8vy3ppj",
+        "proof": {
+          "result": "failed",
+          "lab": "development-backing-local-retention.c8vy3ppj",
+          "error": "AssertionError",
+          "reason": "first guest failed; retain original raw logs",
+          "serialSha256": "b143f963ed06b490c0ea984f2afb6dfae18cf0a56f84bfbf5339a0658cee56ea"
+        },
+        "normalPoweroff": true
+      },
+      {
+        "lab": "development-backing-separate-filesystems.lw8zkm8h",
+        "proof": {
+          "result": "failed",
+          "lab": "development-backing-separate-filesystems.lw8zkm8h",
+          "error": "AssertionError",
+          "reason": "first guest failed; retain original raw logs",
+          "serialSha256": "2f936410f5eac2d5da61cf631dcda48e276b5ea29771903932e70c0308d1be73"
+        },
+        "normalPoweroff": true
+      }
+    ],
+    "diagnostic": {
+      "scope": "Differential Root/capability sandbox diagnostic on a private raw copy of the failed disposable VM; not a product acceptance",
+      "variants": [
+        {
+          "variant": "exact",
+          "returncode": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "variant": "netlink",
+          "returncode": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "variant": "hostnet",
+          "returncode": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "variant": "no-filter",
+          "returncode": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "mountedCheck": {
+        "returncode": 1,
+        "stdout": "",
+        "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import importlib.util;from pathlib import Path;s=importlib.util.spec_from_file_location('checker','/usr/local/libexec/whaledeck-development-backing-check.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);f,d=m.load('files'),m.load('development-storage');m.check(d.WorkspaceStorage(f),'runtime',mounted_required=True);print('MOUNTED_CHECK_ALONE_PASS=1')\n                                                                                                                                                                                                                                                                                  ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/libexec/whaledeck-development-backing-check.py\", line 69, in check\n    driver.directory(descriptor, private=True)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/libexec/whaledeck-development-storage.py\", line 80, in directory\n    self.reject('DIRECTORY_UNSAFE')\n    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/libexec/whaledeck-development-storage.py\", line 51, in reject\n    raise self.files.Rejected('WORKSPACE_STORAGE_' + reason)\ndevelopment_boot_files.Rejected: WORKSPACE_STORAGE_DIRECTORY_UNSAFE\n"
+      },
+      "confirmedFailure": "Readiness check ran before provisioner set newly formatted filesystem root mode0700; strict check correctly rejected directory mode0755. Move the readiness barrier after private-root initialization and fsync, retain all checks.",
+      "udevAndSyscallRestrictionsWereNotRelaxed": true,
+      "originalFailedDiskUntouched": true,
+      "normalPoweroff": true,
+      "processEnded": true,
+      "serialSha256": "9a9089b0ff3ce09ab9f331e2987e0021f208634a677de12ad288e3b6be4adbe0"
+    },
+    "correction": "initialize and fsync new private filesystem root and verify quota before starting readonly mounted checker; no identity or sandbox relaxation; exact inner/outer UUID device dependencies and per-role readiness gates",
+    "ci": {
+      "state": "pending exact followup commit; do not reuse56778d26 main or Root results"
+    },
+    "wholeReleaseAndPhysicalAcceptance": false
   }
 }

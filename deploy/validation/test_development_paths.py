@@ -120,5 +120,29 @@ class DevelopmentPathsTests(unittest.TestCase):
         with self.large_space(71), self.assertRaises(F.Rejected): self.paths.reserve(record['plan'], pending=['runtime', 'archive'])
         with self.large_space(72): self.paths.reserve(record['plan'], pending=['runtime', 'archive'])
 
+    def test_registered_dotted_namespace_is_accepted_without_changing_legacy_target_rules(self):
+        dotted = self.runtime.with_name('runtime.v1'); self.runtime.rename(dotted)
+        self.fixture.profile['runtimeRoot'] = str(dotted)
+        self.paths.prepare()
+        with self.large_space(80): record = P.plan(self.arguments())
+        self.assertIn('/runtime.v1/', record['plan']['runtime']['target'])
+        with self.assertRaisesRegex(RuntimeError, 'TARGET_INVALID'):
+            P.target_plan(self.arguments().runtime, 2*10**9, 'runtime')
+        self.assertFalse(P.LAYOUT.exists())
+
+    def test_registered_dotted_archive_declaration_preserves_exact_approved_target(self):
+        archive = load('whaledeck-development-archives.py')
+        dotted = self.fixture.backup.with_name('payload.v1'); self.fixture.backup.rename(dotted)
+        self.fixture.profile['backupRoot'] = str(dotted)
+        self.paths.prepare()
+        with self.large_space(80): record = P.plan(self.arguments())
+        directory, target = self.paths.locations('backup')
+        record['phase'] = 'ready'
+        record['images'] = dict(runtime={}, archive=dict(inode=123, uuid=self.fixture.fixture.uuid,
+            phase='mounted', directoryInode=directory.stat().st_ino))
+        P.LAYOUT.write_bytes(self.driver.canonical(record)); P.LAYOUT.chmod(0o600)
+        with patch.object(archive, 'LAYOUT', P.LAYOUT):
+            self.assertEqual(str(target), archive.HddArchiveStorage(self.driver).declaration()['mountPoint'])
+
 
 if __name__ == '__main__': unittest.main()

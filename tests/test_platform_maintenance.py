@@ -113,6 +113,7 @@ fi
                                ('RUNTIME_CACHE_CONFIGURATION', '/etc/whaledeck/runtime-image-cache.json'),
                                ('DEVELOPMENT_CONFIGURATION', '/etc/whaledeck/development-storage.json'),
                                ('DEVELOPMENT_LAYOUT', '/var/lib/whaledeck-development-disks/layout.json'),
+                               ('DEVELOPMENT_READINESS_ROOT', '/etc/systemd/system'),
                                ('FILE_BACKUP_CONFIGURATION', '/etc/whaledeck/file-backups.json')]:
             original = constant + ' = Path(' + repr(path) + ')'
             self.assertIn(original, layout_text)

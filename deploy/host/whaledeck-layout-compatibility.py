@@ -27,6 +27,7 @@ APPLICATION_STORAGE_HELPER = Path('/usr/local/libexec/whaledeck-application-stor
 RUNTIME_CACHE_CONFIGURATION = Path('/etc/whaledeck/runtime-image-cache.json')
 DEVELOPMENT_CONFIGURATION = Path('/etc/whaledeck/development-storage.json')
 DEVELOPMENT_LAYOUT = Path('/var/lib/whaledeck-development-disks/layout.json')
+DEVELOPMENT_READINESS_ROOT = Path('/etc/systemd/system')
 CONFIGURATION_OWNER = 0
 MAXIMUM = 4096
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
@@ -206,7 +207,12 @@ def runtime_cache_layout_version():
 def development_storage_layout_version():
     selected = layout_version(DEVELOPMENT_CONFIGURATION, maximum=16384)
     provision = layout_version(DEVELOPMENT_LAYOUT, maximum=65536)
-    return max(selected or 0, 3 if database_layout_version() is not None or provision == 2 else 0)
+    readiness = any(os.path.lexists(DEVELOPMENT_READINESS_ROOT / ('whaledeck-development-' + key + '-ready.service'))
+                    for key in ('runtime', 'archive'))
+    # Capability4 also covers the generated readiness units and --mounted
+    # helper protocol. The stored data schema stays3. An older schema3 reader
+    # must not replace this helper while leaving new units/drop-ins behind.
+    return max(selected or 0, 4 if database_layout_version() is not None or provision == 2 or readiness else 0)
 
 
 def require_database_compatible(version, declaration, *, required=False):
