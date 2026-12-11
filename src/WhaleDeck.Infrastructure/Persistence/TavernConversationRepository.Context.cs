@@ -56,8 +56,7 @@ public sealed partial class TavernConversationRepository
             Encoding.UTF8.GetByteCount(character.PostHistoryInstructions ?? "") + Encoding.UTF8.GetByteCount(character.CreatorNotes ?? "") +
             Encoding.UTF8.GetByteCount(character.DepthPrompt ?? "") + Encoding.UTF8.GetByteCount(character.CardVersion ?? "") +
             selected.LibraryTags.Sum(Encoding.UTF8.GetByteCount);
-        var prompts = (await db.TavernPromptSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
-            ?? TavernPrompts.Empty;
+        var prompts = await TavernPromptRepository.ReadAsync(db, owner, token);
         var personas = (await db.TavernPersonaSettings.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner, token))?.View()
             ?? TavernPersonas.Empty;
         var persona = TavernPersonaBindings.Resolve(personas, conversation.View(), selection);

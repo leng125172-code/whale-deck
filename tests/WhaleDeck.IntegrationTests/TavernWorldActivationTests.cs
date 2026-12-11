@@ -6,6 +6,7 @@ using WhaleDeck.Infrastructure.Persistence;
 
 namespace WhaleDeck.IntegrationTests;
 
+[Collection("Tavern regex settings resource budget")]
 public sealed class TavernWorldActivationTests
 {
     [Fact]

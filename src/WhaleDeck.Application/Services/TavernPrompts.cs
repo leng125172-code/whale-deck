@@ -15,12 +15,13 @@ public interface ITavernPromptRepository
 {
     Task<TavernPromptSettings> ReadAsync(string owner, CancellationToken token);
     Task<TavernPromptSettings> SaveAsync(TerminalActor actor, SaveTavernPrompts command,
-        DateTimeOffset now, CancellationToken token);
+        DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
 }
 
 public sealed class TavernPrompts(TavernCharacters access, ITavernPromptRepository repository, TimeProvider time)
 {
     public const int MaximumBytes = 128 * 1024;
+    public const int MaximumStoredBytes = 2 * MaximumBytes;
     public static TavernPromptSettings Empty => new(0, new("", "", "", []));
     public static bool IsMode(string? mode) => mode is "normal" or "continue" or "impersonate" or "swipe" or "regenerate" or "quiet";
 
@@ -35,15 +36,17 @@ public sealed class TavernPrompts(TavernCharacters access, ITavernPromptReposito
     public async Task<TavernPromptSettings> SaveAsync(TerminalActor actor, SaveTavernPrompts command, CancellationToken token)
     {
         await access.RequireAccessAsync(actor, token);
-        if (command.ExpectedVersion < 0 || command.Draft is not { } draft) throw Invalid();
-        Validate(draft);
-        var result = await repository.SaveAsync(actor, command, time.GetUtcNow(), token);
+        if (command.ExpectedVersion is < 0 or long.MaxValue) throw Invalid();
+        var frozen = command with { Draft = Freeze(command.Draft) };
+        var result = await repository.SaveAsync(actor, frozen, time.GetUtcNow(),
+            cancellation => access.RequireAccessAsync(actor, cancellation), token);
         await access.RequireAccessAsync(actor, token);
         return result;
     }
 
     public static void Validate(TavernPromptDraft draft)
     {
+        if (draft is null) throw Invalid();
         Text(draft.Main); Text(draft.Auxiliary); Text(draft.PostHistory);
         if (draft.Modules is not { Length: <= 64 } modules) throw Invalid();
         var ids = new HashSet<Guid>();
@@ -64,6 +67,15 @@ public sealed class TavernPrompts(TavernCharacters access, ITavernPromptReposito
             if (text is null || text.Length > 16000 || text.Any(value => char.IsControl(value) && value is not ('\r' or '\n' or '\t')) ||
                 !ValidUnicode(text)) throw Invalid();
         }
+    }
+
+    public static TavernPromptDraft Freeze(TavernPromptDraft? draft)
+    {
+        if (draft?.Modules is not { Length: <= 64 } modules ||
+            modules.Any(module => module is null || module.Triggers is not { Length: > 0 and <= 6 })) throw Invalid();
+        var frozen = draft with { Modules = modules.Select(module => module with { Triggers = module.Triggers!.ToArray() }).ToArray() };
+        Validate(frozen);
+        return frozen;
     }
 
     private static bool ValidUnicode(string text)

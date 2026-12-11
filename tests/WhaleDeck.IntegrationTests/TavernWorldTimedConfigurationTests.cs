@@ -5,6 +5,7 @@ using WhaleDeck.Infrastructure.Persistence;
 
 namespace WhaleDeck.IntegrationTests;
 
+[Collection("Tavern regex settings resource budget")]
 public sealed class TavernWorldTimedConfigurationTests
 {
     private static readonly Guid Book = Guid.Parse("9ebcafb8-3ae4-4d1a-9d57-932e662e01d0");

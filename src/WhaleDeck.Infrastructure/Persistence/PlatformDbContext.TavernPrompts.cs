@@ -1,6 +1,4 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
@@ -27,5 +25,4 @@ internal sealed class TavernPromptSettingsRecord
     public required string OwnerSubject { get; init; }
     public long Version { get; set; }
     public required string SettingsJson { get; set; }
-    internal TavernPromptSettings View() => new(Version, JsonSerializer.Deserialize<TavernPromptDraft>(SettingsJson)!);
 }

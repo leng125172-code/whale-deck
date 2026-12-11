@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using WhaleDeck.Application.Services;
+using WhaleDeck.Infrastructure.Persistence;
 
 namespace WhaleDeck.IntegrationTests;
 
@@ -118,5 +120,27 @@ public sealed partial class NativeTavernCharacterTests
             Assert.Equal(mode == "normal" ? 4 : mode == "continue" ? 1 : 0,
                 inspected.Items.Count(item => item.Kind == "prompt.module"));
         }
+        await using var db = new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(Connection()).Options);
+        const string subject = "tavern-http-owner";
+        var original = await db.Database.SqlQuery<string>($"SELECT settings_json::text AS \"Value\" FROM tavern_prompt_settings WHERE owner_subject={subject}").SingleAsync();
+        var oversized = JsonSerializer.Serialize(final.Draft with { Main = "PRIVATE_PROMPT_CANARY" + new string('x', TavernPrompts.MaximumStoredBytes) });
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE tavern_prompt_settings SET settings_json=CAST({oversized} AS jsonb) WHERE owner_subject={subject}");
+            foreach (var route in new[] { endpoint, uri })
+            {
+                using var response = await owner.GetAsync(route);
+                Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+                var body = await response.Content.ReadAsStringAsync();
+                Assert.Contains("TAVERN_PROMPT_LIMIT", body, StringComparison.Ordinal);
+                Assert.DoesNotContain("PRIVATE_PROMPT_CANARY", body, StringComparison.Ordinal);
+            }
+            Assert.Equal(0, (await other.GetFromJsonAsync<TavernPromptSettings>(endpoint))!.Version);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE tavern_prompt_settings SET settings_json=CAST({original} AS jsonb) WHERE owner_subject={subject}");
+        }
+        Assert.Equal(JsonSerializer.Serialize(final), JsonSerializer.Serialize((await second.GetFromJsonAsync<TavernPromptSettings>(endpoint))!));
     }
 }

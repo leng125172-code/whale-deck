@@ -173,6 +173,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status404NotFound, "TAVERN_PERSONA_NOT_FOUND", "This persona is unavailable."),
             ArgumentException { Message: "TAVERN_PROMPT_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_PROMPT_INVALID", "Use bounded prompt text and distinct modules with valid roles, depths and triggers."),
+            ArgumentException { Message: "TAVERN_PROMPT_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_PROMPT_LIMIT", "The saved prompt configuration exceeds its storage budget."),
             InvalidOperationException { Message: "TAVERN_PROMPT_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "TAVERN_PROMPT_CHANGED", "Reload the prompt settings and review the current version before saving."),
             ArgumentException { Message: "TAVERN_LIBRARY_BACKUP_INVALID" } =>
