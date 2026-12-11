@@ -32,6 +32,7 @@ RUNTIME_FILE = re.compile(r'runtimes/[a-z0-9]+(?:-[a-z0-9]+)*\.oci\.tar\Z')
 RELEASE_IMAGE_LOCK = 'images/dependencies.lock'
 RUNTIME_LOCK = 'runtimes/references.lock'
 LAYOUT_CONTRACT = 'capabilities/managed-layout.json'
+DATABASE_LAYOUT_CONTRACT = 'capabilities/database-storage-layout.json'
 RUNTIME_REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]{2,199}@sha256:[0-9a-f]{64}\Z')
 PURCHASE_ROOT = 'applications/purchase-list-generator/'
 PURCHASE_METADATA = PURCHASE_ROOT + 'metadata.json'
@@ -74,7 +75,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT) or
+            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT) or
              HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
@@ -270,10 +271,11 @@ def check_payload(stream, staging=None, platform=None):
                 if name == RUNTIME_LOCK:
                     runtime_lock = data.read()
                     initial = runtime_lock
-                if name == LAYOUT_CONTRACT:
+                if name in (LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT):
                     if entry.size > 4096: raise InvalidRelease('Layout contract exceeds the size limit')
                     initial = data.read()
-                    try: layout_tools().contract(initial, revision=manifest['source'])
+                    database_layout = name == DATABASE_LAYOUT_CONTRACT
+                    try: layout_tools().contract(initial, revision=manifest['database' if database_layout else 'source'], database=database_layout)
                     except (ValueError, TypeError, KeyError): raise InvalidRelease('Invalid release layout contract') from None
                 if name == PURCHASE_METADATA:
                     purchase_metadata = data.read()
@@ -353,7 +355,7 @@ def payload_file(root, name):
             yield data
 
 
-def create_release(staging, destination, platform, source, database, purchase=None, source_repository=None):
+def create_release(staging, destination, platform, source, database, purchase=None, source_repository=None, database_repository=None):
     names = set()
     for directory, subdirectories, filenames in os.walk(staging):
         for name in filenames:
@@ -376,6 +378,15 @@ def create_release(staging, destination, platform, source, database, purchase=No
         except (ValueError, OSError, TypeError, subprocess.SubprocessError): raise InvalidRelease('Cannot verify the source layout declaration') from None
         generated[LAYOUT_CONTRACT] = json.dumps({**declaration, 'sourceRevision': source}, sort_keys=True).encode()
         names.add(LAYOUT_CONTRACT)
+
+    if database_repository is not None:
+        if DATABASE_LAYOUT_CONTRACT in names: raise InvalidRelease('Supply exactly one database layout contract source')
+        try:
+            declaration = layout_tools().source_contract(database_repository, database, database=True)
+            if declaration is None: raise InvalidRelease('The database revision has no storage layout declaration')
+        except (ValueError, OSError, TypeError, subprocess.SubprocessError): raise InvalidRelease('Cannot verify the database layout declaration') from None
+        generated[DATABASE_LAYOUT_CONTRACT] = json.dumps({**declaration, 'databaseRevision': database}, sort_keys=True).encode()
+        names.add(DATABASE_LAYOUT_CONTRACT)
 
     if purchase is not None:
         additional = set()
@@ -403,9 +414,10 @@ def create_release(staging, destination, platform, source, database, purchase=No
                 continue
             with payload_file(selected_root(name), name) as data:
                 version = file_version(data)
-                if name == LAYOUT_CONTRACT:
+                if name in (LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT):
                     if version[2] > 4096: raise InvalidRelease('Layout contract exceeds the size limit')
-                    try: layout_tools().contract(data.read(4097), revision=source)
+                    database_layout = name == DATABASE_LAYOUT_CONTRACT
+                    try: layout_tools().contract(data.read(4097), revision=database if database_layout else source, database=database_layout)
                     except (ValueError, TypeError, KeyError): raise InvalidRelease('Invalid release layout contract') from None
                     data.seek(0)
                 files[name] = {'bytes': version[2], 'sha256': digest(data)}
@@ -476,13 +488,14 @@ def main():
     create.add_argument('--source', required=True)
     create.add_argument('--source-repository', type=Path, help='Generate the layout declaration from the immutable source revision')
     create.add_argument('--database', required=True)
+    create.add_argument('--database-repository', type=Path, help='Generate the storage declaration from the immutable database revision')
     create.add_argument('--purchase-payload', type=Path, help='Complete prepared purchase application payload')
     args = parser.parse_args()
     os.umask(0o077)
     try:
         if args.action == 'create':
             platform = {'distribution': args.distribution, 'version': args.version, 'architecture': args.architecture}
-            print(create_release(args.staging, args.archive, platform, args.source, args.database, args.purchase_payload, args.source_repository))
+            print(create_release(args.staging, args.archive, platform, args.source, args.database, args.purchase_payload, args.source_repository, args.database_repository))
             return 0
         if args.action == 'stage':
             platform = dict(zip(('distribution', 'version', 'architecture'), args.platform)) if args.platform else None

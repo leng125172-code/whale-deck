@@ -69,6 +69,23 @@ The candidate installer also accepts `--data-root` for the managed application/f
 
 Release builders for this layout must pass `--source-repository /absolute/path/to/whale-deck` to `verify-release.py create`, together with the exact `--source` revision. The packager reads `deploy/host/managed-layout.json` from that immutable Git commit and generates the checksummed `capabilities/managed-layout.json`; it does not use a dirty checkout declaration. The new installer checks this capability before starting an upgrade ledger or installing packages. Maintenance checks the selected Git revision before recording update/rollback intent, and source installation checks a fetched revision before moving an existing checkout. A target without a declaration remains eligible only at the legacy managed root `/data/WhaleDeck`; custom roots require an explicit compatible declaration. This is a compatibility gate, not evidence of a complete custom-storage release installation.
 
+When a database storage registration exists, the database target also needs an
+explicit compatible declaration, including when its paths use the legacy
+defaults. Release builders pass `--database-repository /absolute/path/to/database-platform`
+with the exact `--database` revision. The packager reads
+`bootstrap/storage-layout-support.json` from that immutable commit and emits
+`capabilities/database-storage-layout.json`, bound to `databaseRevision` and
+covered by the release checksum. Source updates check the fetched database
+commit before moving HEAD; prebuilt installation checks before upgrade intent
+or package/service changes. A missing registration alongside an installed
+database storage boot helper is refused. Historical targets without a declaration
+remain eligible only without a storage registration or installed storage guard.
+These checks read only the compatibility requirement; the database component
+retains responsibility for filesystem, directory, credential and mount validation.
+See the [database compatibility evidence](../../docs/qa/PORTABLE_DATABASE_LAYOUT_COMPATIBILITY.md)
+and the remaining complete-storage integration work before treating a custom
+database layout as a supported whole installation.
+
 An installation at `/data/GitRepos` can upgrade with the standalone installer and the new release checksum. The same upgrade option works with an HTTPS URL or a local archive.
 
 ```bash

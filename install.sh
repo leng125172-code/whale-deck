@@ -310,9 +310,10 @@ clone_or_update() {
     [[ $(canonical_repository "$actual_origin") == $(canonical_repository "$repository") ]] || fail "Repository origin does not match the configured source: $destination"
     [[ -z $(as_owner git -C "$destination" status --porcelain) ]] || fail "Repository has local changes: $destination"
     if as_owner timeout 30 git -C "$destination" fetch origin "$branch"; then
-      if [[ $layout_check == true ]]; then
+      if [[ $layout_check == true || $layout_check == database ]]; then
         candidate=$(as_owner git -C "$destination" rev-parse FETCH_HEAD)
-        check_source_layout "$destination" "$candidate"
+        if [[ $layout_check == database ]]; then check_database_source_layout "$destination" "$candidate"
+        else check_source_layout "$destination" "$candidate"; fi
       fi
       as_owner git -C "$destination" checkout "$branch"
       as_owner git -C "$destination" merge --ff-only FETCH_HEAD
@@ -510,11 +511,13 @@ if [[ $release_mode == true ]]; then
   fi
   load_release_images
 else
-  clone_or_update "$database_repository" "$database_branch" "$database_dir"
+  clone_or_update "$database_repository" "$database_branch" "$database_dir" database
   if [[ $dependencies_only == false ]]; then
     clone_or_update "$source_repository" "$source_branch" "$source_dir" true
   fi
 fi
+selected_database_revision=$(as_owner git -C "$database_dir" rev-parse HEAD)
+check_database_source_layout "$database_dir" "$selected_database_revision"
 if [[ $dependencies_only == false ]]; then
   selected_source_revision=$(as_owner git -C "$source_dir" rev-parse HEAD)
   check_source_layout "$source_dir" "$selected_source_revision"

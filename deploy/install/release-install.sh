@@ -122,6 +122,9 @@ check_release_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" release \
     --release-root "$release_directory" --revision "$release_source_revision" --data-root "$managed_data_root" >/dev/null ||
     fail 'The release does not declare support for this managed data layout.'
+  python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-release \
+    --release-root "$release_directory" --revision "$release_database_revision" >/dev/null ||
+    fail 'The release does not declare support for the registered database storage layout.'
 }
 
 check_source_layout() {
@@ -129,6 +132,13 @@ check_source_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" source \
     --repository "$selected" --revision "$selected_revision" --data-root "$managed_data_root" >/dev/null ||
     fail 'The selected source does not declare support for this managed data layout.'
+}
+
+check_database_source_layout() {
+  local selected=$1 selected_revision=$2
+  python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-source \
+    --repository "$selected" --revision "$selected_revision" >/dev/null ||
+    fail 'The selected database source does not declare support for the registered storage layout.'
 }
 
 install_release_packages() {
@@ -249,6 +259,7 @@ begin_release_upgrade() {
   prepare_release_upgrade_checkout "$database_repository" main "$database_dir" database-platform-history.bundle "$release_database_revision"
   prepare_release_upgrade_checkout "$source_repository" master "$source_dir" whaledeck-history.bundle "$release_source_revision"
   check_source_layout "$source_dir" "$release_source_revision"
+  check_database_source_layout "$database_dir" "$release_database_revision"
   read_release_database_images "$database_dir/.images.env"
   start_release_maintenance update updating "$release_source_revision"
 }

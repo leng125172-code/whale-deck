@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('layout_compatibility', ROOT / 'deploy/host/whaledeck-layout-compatibility.py')
@@ -99,6 +100,10 @@ class LayoutCompatibilityTests(unittest.TestCase):
         installer = self.folder / 'installer'; host = installer / 'deploy/host'; host.mkdir(parents=True)
         for name in ['whaledeck-layout-compatibility.py', 'whaledeck-managed-paths.py']:
             text = (ROOT / 'deploy/host' / name).read_text()
+            if name == 'whaledeck-layout-compatibility.py':
+                text = text.replace("Path('/etc/database-platform/storage-layout.json')", 'Path(' + repr(str(self.folder / 'database-policy/storage-layout.json')) + ')')
+                text = text.replace("Path('/usr/local/libexec/database-platform-storage-layout.py')", 'Path(' + repr(str(self.folder / 'database-boot-helper.py')) + ')')
+                text = text.replace('CONFIGURATION_OWNER = 0', 'CONFIGURATION_OWNER = ' + str(os.geteuid()))
             if name == 'whaledeck-managed-paths.py':
                 for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
                                            ('FILE_ROOTS', 'file-roots.json'), ('REPOSITORIES', 'repositories.json')]:
@@ -120,6 +125,7 @@ class LayoutCompatibilityTests(unittest.TestCase):
         script.write_text('''set -Eeuo pipefail
 source "$1"
 installer_root=$2; release_directory=$3; release_source_revision=$4
+release_database_revision=$4
 managed_data_root=/srv/managed/data; recover_release=false; upgrade_release=true
 validate_release_storage() { :; }
 stage_install_release() { :; }
@@ -171,5 +177,145 @@ log() { :; }
         result = subprocess.run(args, capture_output=True, text=True, timeout=15)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(self.current, subprocess.check_output(['git', '-C', str(destination), 'rev-parse', 'HEAD'], text=True).strip())
+
+
+class DatabaseLayoutCompatibilityTests(unittest.TestCase):
+    git = LayoutCompatibilityTests.git
+    commit = LayoutCompatibilityTests.commit
+    fixture_installer = LayoutCompatibilityTests.fixture_installer
+    def setUp(self):
+        LayoutCompatibilityTests.setUp(self)
+        self.path = self.repo / M.DATABASE_SOURCE_CONTRACT; self.path.parent.mkdir(parents=True)
+        self.versions = {'schemaVersion': 1, 'storageLayoutVersions': [1]}
+        self.current = self.database_commit(self.versions)
+        self.config = self.folder / 'database-policy/storage-layout.json'; self.config.parent.mkdir(mode=0o700)
+        self.boot = self.folder / 'database-boot-helper.py'
+        for constant, value in [('DATABASE_CONFIGURATION', self.config), ('DATABASE_BOOT_HELPER', self.boot), ('CONFIGURATION_OWNER', os.geteuid())]:
+            mocked = patch.object(M, constant, value); mocked.start(); self.addCleanup(mocked.stop)
+
+    def database_commit(self, value):
+        self.path.write_text(json.dumps(value) if not isinstance(value, str) else value)
+        self.git('add', M.DATABASE_SOURCE_CONTRACT)
+        self.git('-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'database contract')
+        return self.git('rev-parse', 'HEAD').strip()
+
+    def registered(self, version=1):
+        self.config.write_text(json.dumps({'schemaVersion': version, 'runtimeRoot': '/dataNvme/DockerData', 'backupRoot': '/data/DockerData'}))
+        self.config.chmod(0o644)
+
+    def test_database_legacy_only_without_registration_or_explicit_fresh_layout(self):
+        self.assertIsNone(M.database_layout_version())
+        M.require_database_compatible(None, None)
+        for version, required in [(None, True), (1, False), (2, False)]:
+            with self.assertRaisesRegex(M.Rejected, 'UNSUPPORTED'):
+                M.require_database_compatible(version, None, required=required)
+        M.require_database_compatible(None, self.versions, required=True)
+        self.registered(); self.assertEqual(1, M.database_layout_version())
+        M.require_database_compatible(M.database_layout_version(), self.versions)
+        with self.assertRaisesRegex(M.Rejected, 'UNSUPPORTED'):
+            M.require_database_compatible(2, self.versions)
+        self.config.unlink(); self.boot.write_text('not executed')
+        with self.assertRaisesRegex(M.Rejected, 'MISSING'): M.database_layout_version()
+
+    def test_database_registration_is_bounded_readonly_and_rejects_unsafe_metadata(self):
+        self.registered(); before = (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns)
+        self.assertEqual(1, M.database_layout_version())
+        self.assertEqual(before, (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns))
+        for raw in ['{"schemaVersion":true}', '{"schemaVersion":0}', '{"schemaVersion":1,"schemaVersion":2}', '[]', 'x' * 8193]:
+            self.config.write_text(raw)
+            with self.assertRaises((M.Rejected, ValueError)): M.database_layout_version()
+        self.registered(); self.config.chmod(0o666)
+        with self.assertRaises(M.Rejected): M.database_layout_version()
+        self.registered(); os.link(self.config, self.folder / 'linked-config')
+        with self.assertRaises(M.Rejected): M.database_layout_version()
+        self.config.unlink(); self.config.symlink_to(self.folder / 'missing')
+        with self.assertRaises(OSError): M.database_layout_version()
+
+    def test_database_source_reads_immutable_blob_and_rejects_other_contract_kind(self):
+        self.path.write_text('uncommitted invalid declaration')
+        self.assertEqual(self.versions, M.source_contract(self.repo, self.current, database=True))
+        self.assertIsNone(M.source_contract(self.repo, self.legacy, database=True))
+        for raw in ['{"schemaVersion":1,"storageLayoutVersions":[true]}', '{"schemaVersion":1,"storageLayoutVersions":[1,1]}', json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1]})]:
+            revision = self.database_commit(raw)
+            with self.assertRaises(M.Rejected): M.source_contract(self.repo, revision, database=True)
+        with self.assertRaises(M.Rejected): M.contract(json.dumps(self.versions).encode())
+
+    def test_database_release_revision_binding_and_emitter_do_not_read_host_registration(self):
+        release = self.folder / 'database-release'; (release / 'capabilities').mkdir(parents=True)
+        value = {**self.versions, 'databaseRevision': self.current}
+        descriptor = release / M.DATABASE_RELEASE_CONTRACT; descriptor.write_text(json.dumps(value)); descriptor.chmod(0o600)
+        self.assertEqual(value, M.release_contract(release, self.current, database=True))
+        with self.assertRaises(M.Rejected): M.release_contract(release, self.legacy, database=True)
+        self.assertIsNone(M.release_contract(release, self.current))
+        installer = self.fixture_installer(); self.boot.write_text('must not execute')
+        command = ['python3', '-I', str(installer / 'deploy/host/whaledeck-layout-compatibility.py')]
+        emitted = subprocess.run([*command, 'emit-database-release', '--repository', str(self.repo), '--revision', self.current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, emitted.returncode, emitted.stderr); self.assertEqual(value, json.loads(emitted.stdout))
+        refused = subprocess.run([*command, 'database-release', '--release-root', str(release), '--revision', self.current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(2, refused.returncode)  # Installed boot guard plus missing registration.
+
+    def test_database_source_fetch_refuses_before_head_index_or_private_state_changes(self):
+        installer = self.fixture_installer(); self.registered()
+        destination = self.folder / 'database-checkout'
+        subprocess.run(['git', 'clone', '-q', str(self.repo), str(destination)], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(destination), 'reset', '--hard', self.legacy], check=True, capture_output=True)
+        incompatible = self.database_commit({'schemaVersion': 1, 'storageLayoutVersions': [2]})
+        text = (ROOT / 'install.sh').read_text(); function = text[text.index('clone_or_update() {'):text.index('\ndeploy_dependencies() {')]
+        script = self.folder / 'database-source-check.sh'
+        script.write_text('''set -Eeuo pipefail
+source "$1"
+installer_root=$2
+export GIT_OPTIONAL_LOCKS=0
+as_owner() { "$@"; }
+canonical_repository() { printf '%s' "$1"; }
+fail() { echo "$1" >&2; exit 2; }
+log() { :; }
+''' + function + '\nclone_or_update "$3" master "$4" database\n')
+        argv = ['bash', str(script), str(ROOT / 'deploy/install/release-install.sh'), str(installer), str(self.repo), str(destination)]
+        index = destination / '.git/index'; before = (index.read_bytes(), index.stat().st_ino, index.stat().st_mtime_ns, self.config.read_bytes())
+        refused = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+        self.assertEqual(2, refused.returncode, refused.stderr)
+        self.assertEqual(self.legacy, subprocess.check_output(['git', '-C', str(destination), 'rev-parse', 'HEAD'], text=True).strip())
+        self.assertEqual(before, (index.read_bytes(), index.stat().st_ino, index.stat().st_mtime_ns, self.config.read_bytes()))
+        self.git('update-ref', 'refs/heads/master', self.current, incompatible)
+        passed = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, passed.returncode, passed.stderr)
+        self.assertEqual(self.current, subprocess.check_output(['git', '-C', str(destination), 'rev-parse', 'HEAD'], text=True).strip())
+
+    def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
+        installer = self.fixture_installer(); self.registered()
+        release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
+        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': self.current}))
+        (release / M.RELEASE_CONTRACT).chmod(0o600)
+        text = (ROOT / 'install.sh').read_text()
+        begin = text.index('  validate_release_storage /data /dataNvme\n')
+        end = text.index("\nelse\n  log 'Stage 2/7:", begin)
+        script = self.folder / 'database-release-check.sh'
+        script.write_text('''set -Eeuo pipefail
+source "$1"
+installer_root=$2; release_directory=$3; release_source_revision=$4; release_database_revision=$4
+managed_data_root=/srv/managed/data; recover_release=false; upgrade_release=true
+validate_release_storage() { :; }
+stage_install_release() { :; }
+resolve_instance_addresses() { :; }
+log() { :; }
+fail() { echo "$1" >&2; exit 2; }
+begin_release_upgrade() { touch "$release_directory/ledger-write"; }
+install_release_packages() { touch "$release_directory/service-write"; }
+''' + text[begin:end] + '\n')
+        argv = ['bash', str(script), str(ROOT / 'deploy/install/release-install.sh'), str(installer), str(release), self.current]
+        before = (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns)
+        descriptor = release / M.DATABASE_RELEASE_CONTRACT
+        for value in [None, {**self.versions, 'databaseRevision': self.legacy},
+                      {'schemaVersion': 1, 'storageLayoutVersions': [2], 'databaseRevision': self.current}]:
+            if value is not None: descriptor.write_text(json.dumps(value)); descriptor.chmod(0o600)
+            refused = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+            self.assertEqual(2, refused.returncode, refused.stderr)
+            self.assertFalse((release / 'ledger-write').exists()); self.assertFalse((release / 'service-write').exists())
+            self.assertEqual(before, (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns))
+        descriptor.write_text(json.dumps({**self.versions, 'databaseRevision': self.current})); descriptor.chmod(0o600)
+        passed = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, passed.returncode, passed.stderr)
+        self.assertTrue((release / 'ledger-write').exists()); self.assertTrue((release / 'service-write').exists())
 
 if __name__ == '__main__': unittest.main()

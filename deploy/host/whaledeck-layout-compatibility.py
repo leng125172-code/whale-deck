@@ -17,6 +17,11 @@ import sys
 sys.dont_write_bytecode = True
 SOURCE_CONTRACT = 'deploy/host/managed-layout.json'
 RELEASE_CONTRACT = 'capabilities/managed-layout.json'
+DATABASE_SOURCE_CONTRACT = 'bootstrap/storage-layout-support.json'
+DATABASE_RELEASE_CONTRACT = 'capabilities/database-storage-layout.json'
+DATABASE_CONFIGURATION = Path('/etc/database-platform/storage-layout.json')
+DATABASE_BOOT_HELPER = Path('/usr/local/libexec/database-platform-storage-layout.py')
+CONFIGURATION_OWNER = 0
 MAXIMUM = 4096
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
 
@@ -33,14 +38,16 @@ def unique(pairs):
     return result
 
 
-def contract(raw, *, revision=None):
+def contract(raw, *, revision=None, database=False):
     if not 0 < len(raw) <= MAXIMUM: raise Rejected('LAYOUT_CONTRACT_INVALID')
     value = json.loads(raw, object_pairs_hook=unique)
-    fields = {'schemaVersion', 'managedDataLayoutVersions'} | ({'sourceRevision'} if revision is not None else set())
+    versions_key = 'storageLayoutVersions' if database else 'managedDataLayoutVersions'
+    revision_key = 'databaseRevision' if database else 'sourceRevision'
+    fields = {'schemaVersion', versions_key} | ({revision_key} if revision is not None else set())
     if (not isinstance(value, dict) or set(value) != fields or type(value['schemaVersion']) is not int
-            or value['schemaVersion'] != 1 or revision is not None and value['sourceRevision'] != revision):
+            or value['schemaVersion'] != 1 or revision is not None and value[revision_key] != revision):
         raise Rejected('LAYOUT_CONTRACT_INVALID')
-    versions = value['managedDataLayoutVersions']
+    versions = value[versions_key]
     if (not isinstance(versions, list) or not 1 <= len(versions) <= 8
             or any(type(v) is not int or not 1 <= v <= 32 for v in versions) or len(set(versions)) != len(versions)):
         raise Rejected('LAYOUT_CONTRACT_INVALID')
@@ -58,18 +65,19 @@ def git(repository, *args):
     return result
 
 
-def source_contract(repository, revision):
+def source_contract(repository, revision, *, database=False):
+    source_path = DATABASE_SOURCE_CONTRACT if database else SOURCE_CONTRACT
     repository = Path(repository)
     if (not REVISION.fullmatch(revision) or not repository.is_absolute()
             or repository.resolve(strict=True) != repository):
         raise Rejected('LAYOUT_SOURCE_INVALID')
     probe = git(repository, 'cat-file', '-t', revision)
     if probe.returncode or probe.stdout != b'commit\n': raise Rejected('LAYOUT_SOURCE_INVALID')
-    row = git(repository, 'ls-tree', revision, '--', SOURCE_CONTRACT)
+    row = git(repository, 'ls-tree', revision, '--', source_path)
     if row.returncode: raise Rejected('LAYOUT_SOURCE_INVALID')
     if not row.stdout: return None
     if len(row.stdout) > 256: raise Rejected('LAYOUT_SOURCE_INVALID')
-    match = re.fullmatch(rb'100644 blob ([a-f0-9]{40})\t' + SOURCE_CONTRACT.encode() + rb'\n', row.stdout)
+    match = re.fullmatch(rb'100644 blob ([a-f0-9]{40})\t' + re.escape(source_path.encode()) + rb'\n', row.stdout)
     if match is None: raise Rejected('LAYOUT_SOURCE_INVALID')
     oid = match[1].decode()
     size = git(repository, 'cat-file', '-s', oid)
@@ -78,10 +86,10 @@ def source_contract(repository, revision):
     if not 0 < length <= MAXIMUM: raise Rejected('LAYOUT_CONTRACT_INVALID')
     blob = git(repository, 'cat-file', 'blob', oid)
     if blob.returncode or len(blob.stdout) != length: raise Rejected('LAYOUT_SOURCE_INVALID')
-    return contract(blob.stdout)
+    return contract(blob.stdout, database=database)
 
 
-def release_contract(root, revision):
+def release_contract(root, revision, *, database=False):
     if not REVISION.fullmatch(revision): raise Rejected('LAYOUT_SOURCE_INVALID')
     root = Path(root)
     if not root.is_absolute() or root.resolve(strict=True) != root: raise Rejected('LAYOUT_SOURCE_INVALID')
@@ -90,7 +98,8 @@ def release_contract(root, revision):
         try: child = os.open('capabilities', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
         except FileNotFoundError: return None
         try:
-            try: fd = os.open('managed-layout.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=child)
+            filename = Path(DATABASE_RELEASE_CONTRACT if database else RELEASE_CONTRACT).name
+            try: fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=child)
             except FileNotFoundError: return None
             try:
                 info = os.fstat(fd)
@@ -98,7 +107,7 @@ def release_contract(root, revision):
                         or not 0 < info.st_size <= MAXIMUM): raise Rejected('LAYOUT_CONTRACT_INVALID')
                 raw = os.read(fd, MAXIMUM + 1)
                 if len(raw) != info.st_size: raise Rejected('LAYOUT_CONTRACT_INVALID')
-                return contract(raw, revision=revision)
+                return contract(raw, revision=revision, database=database)
             finally: os.close(fd)
         finally: os.close(child)
     finally: os.close(parent)
@@ -110,23 +119,77 @@ def require_compatible(profile, declaration):
         raise Rejected('LAYOUT_UNSUPPORTED')
 
 
+def database_layout_version():
+    """Read only the compatibility requirement, without executing a checkout.
+
+    Device, namespace, credentials and directory validation belong to the
+    database storage helper. A registered layout always needs explicit target
+    support, including at the old default paths: an old target must not silently
+    ignore the registration's missing-volume/empty-directory protections.
+    """
+    path = DATABASE_CONFIGURATION
+    try: fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        if os.path.lexists(path) or path.parent.is_symlink() or os.path.lexists(DATABASE_BOOT_HELPER):
+            raise Rejected('DATABASE_LAYOUT_CONFIGURATION_MISSING')
+        return None
+    try:
+        info = os.fstat(fd)
+        parent = path.parent.stat(follow_symlinks=False)
+        if (path.parent.resolve(strict=True) != path.parent or not stat.S_ISDIR(parent.st_mode)
+                or parent.st_uid != CONFIGURATION_OWNER or parent.st_mode & 0o022
+                or not stat.S_ISREG(info.st_mode) or info.st_uid != CONFIGURATION_OWNER
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) not in (0o600, 0o644)
+                or not 0 < info.st_size <= 8192):
+            raise Rejected('DATABASE_LAYOUT_CONFIGURATION_INVALID')
+        raw = os.read(fd, 8193)
+        after = os.fstat(fd)
+        if len(raw) != info.st_size or (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) != (
+                after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise Rejected('DATABASE_LAYOUT_CONFIGURATION_CHANGED')
+        value = json.loads(raw, object_pairs_hook=unique)
+        version = value.get('schemaVersion') if isinstance(value, dict) else None
+        if type(version) is not int or not 1 <= version <= 32:
+            raise Rejected('DATABASE_LAYOUT_CONFIGURATION_INVALID')
+        return version
+    finally: os.close(fd)
+
+
+def require_database_compatible(version, declaration, *, required=False):
+    if version is None and not required: return
+    expected = 1 if version is None else version
+    if declaration is None or expected not in declaration['storageLayoutVersions']:
+        raise Rejected('DATABASE_LAYOUT_UNSUPPORTED')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('source', 'release', 'emit-release'))
+    parser.add_argument('operation', choices=('source', 'release', 'emit-release',
+                                             'database-source', 'database-release', 'emit-database-release'))
     parser.add_argument('--repository', type=Path)
     parser.add_argument('--release-root', type=Path)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--data-root')
+    parser.add_argument('--require-database-layout', action='store_true')
     args = parser.parse_args()
-    if args.operation in ('source', 'emit-release'):
+    database = args.operation in ('database-source', 'database-release', 'emit-database-release')
+    if args.require_database_layout and not database or database and args.data_root is not None:
+        raise Rejected('LAYOUT_SOURCE_INVALID')
+    if args.operation in ('source', 'emit-release', 'database-source', 'emit-database-release'):
         if args.repository is None: raise Rejected('LAYOUT_SOURCE_INVALID')
-        declaration = source_contract(args.repository, args.revision)
+        declaration = source_contract(args.repository, args.revision, database=database)
     else:
         if args.release_root is None: raise Rejected('LAYOUT_SOURCE_INVALID')
-        declaration = release_contract(args.release_root, args.revision)
-    if args.operation == 'emit-release':
+        declaration = release_contract(args.release_root, args.revision, database=database)
+    if args.operation in ('emit-release', 'emit-database-release'):
         if declaration is None: raise Rejected('LAYOUT_CONTRACT_MISSING')
-        print(json.dumps({**declaration, 'sourceRevision': args.revision}, sort_keys=True))
+        print(json.dumps({**declaration, ('databaseRevision' if database else 'sourceRevision'): args.revision}, sort_keys=True))
+        return
+    if database:
+        version = database_layout_version()
+        require_database_compatible(version, declaration, required=args.require_database_layout)
+        print(json.dumps({'compatible': True, 'databaseStorageLayoutVersion': version,
+                          'declared': declaration is not None}))
         return
     specification = importlib.util.spec_from_file_location('managed_paths', Path(__file__).with_name('whaledeck-managed-paths.py'))
     paths = importlib.util.module_from_spec(specification); specification.loader.exec_module(paths)
