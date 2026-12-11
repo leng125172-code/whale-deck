@@ -153,4 +153,6 @@ The default source branch is `master`; unreleased development checkout requires 
 
 Reference: [1Panel official installer](https://github.com/1Panel-dev/installer/blob/v2/install.sh). Whale Deck uses its own scripts and retains the project's HTTP/IP, Authentik and database-network boundaries.
 
+The December 11 scope addition requires independent installation and application deployment on any host meeting the declared platform and resource requirements. This remains work in progress; see the [portable host requirements and gaps](../../docs/PORTABLE_HOST_INSTALLATION.md). Authentik application presentation now takes its panel origin from that instance's unique strict authorization callback, preserving its actual host, scheme and port. The initializer and storage checks described above still require further changes; this portal fix alone does not establish portable installation acceptance.
+
 Current scope and acceptance are defined by the [59-task goal and explicit additions](../../docs/GOAL_P0_P5.md). The C# Tavern/provider/Live2D dependencies are planned; this installer does not yet claim to install or validate them. The Docker mirror configuration rollback above is a connection/configuration safety mechanism, not automatic rollback of a dev application release; dev releases continue to be fixed and overwritten.

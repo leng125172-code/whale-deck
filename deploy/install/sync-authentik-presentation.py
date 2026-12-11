@@ -10,6 +10,8 @@ import argparse
 import base64
 import hashlib
 import json
+import ipaddress
+import re
 import os
 import shlex
 import subprocess
@@ -64,6 +66,43 @@ class SyncProgress:
                 f"(stage={self.stage}, kind={kind}{status}, elapsedMs={self.elapsed_ms}); "
                 "check connectivity, API permissions and flow availability.")
 
+def panel_origin(provider: dict, slug: str) -> str:
+    """Use this instance's explicit authorization callback; never guess a host."""
+    redirects = provider.get("redirect_uris")
+    if not isinstance(redirects, list) or len(redirects) > 128:
+        raise ValueError("OIDC callback configuration requires review.")
+    origins = set()
+    for redirect in redirects:
+        if not isinstance(redirect, dict):
+            raise ValueError("Invalid OIDC callback configuration.")
+        if (redirect.get("matching_mode") != "strict"
+                or redirect.get("redirect_uri_type") != "authorization"):
+            continue
+        url = redirect.get("url")
+        if (not isinstance(url, str) or len(url) > 2048 or "\\" in url
+                or any(ord(char) < 33 or ord(char) > 126 for char in url)):
+            raise ValueError("Invalid OIDC callback address.")
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.query or parsed.fragment or parsed.port == 0 or parsed.netloc.endswith(":")):
+            raise ValueError("Invalid OIDC callback address.")
+        host = parsed.hostname
+        if "%" in host:
+            raise ValueError("Invalid OIDC callback host.")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            if (len(host) > 253 or any(not re.fullmatch(
+                    r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                    for label in host.split("."))):
+                raise ValueError("Invalid OIDC callback host.") from None
+        if parsed.path == f"/signin-oidc/{slug}":
+            origins.add(urlunsplit((parsed.scheme, parsed.netloc, "", "", "")))
+    if len(origins) != 1:
+        raise ValueError("One explicit panel callback origin is required.")
+    return origins.pop()
+
 
 def main(progress: SyncProgress) -> None:
     parser = argparse.ArgumentParser()
@@ -95,10 +134,20 @@ def main(progress: SyncProgress) -> None:
         raise RuntimeError("The full-session invalidation flow is missing.")
     assets = Path(__file__).resolve().parents[2] / "web/public/images"
     mark = base64.b64encode((assets / "whaledeck-mark.png").read_bytes()).decode("ascii")
-    for slug, address, title, description in [
-        ("internal", "192.168.22.19", "Whale Deck · 内网", "内网入口 · 192.168.22.19"),
-        ("external", "192.168.100.13", "Whale Deck · 外网侧局域网", "外网侧局域网入口 · 192.168.100.13（非公网开放）"),
+    for slug, title in [
+        ("internal", "Whale Deck · 内网"),
+        ("external", "Whale Deck · 备用入口"),
     ]:
+        app_url = api + f"core/applications/whaledeck-{slug}/"
+        application = progress.request(f"{slug}-application-read", session, "GET", app_url, timeout=20)
+        provider_id = application.json()["provider"]
+        if type(provider_id) is not int or not 0 < provider_id <= 2147483647:
+            raise ValueError("Whale Deck has no valid OIDC provider.")
+        configured = progress.request(f"{slug}-provider-read", session, "GET",
+                                      api + f"providers/oauth2/{provider_id}/", timeout=20)
+        origin = panel_origin(configured.json(), slug)
+        description = f"本机入口 · {origin}"
+        launch_url = origin + "/api/v1/auth/login?returnUrl=%2F"
         icon = (assets / f"whaledeck-{slug}.svg").read_text().replace(
             'href="whaledeck-mark.png"', f'href="data:image/png;base64,{mark}"',
         ).encode()
@@ -111,21 +160,15 @@ def main(progress: SyncProgress) -> None:
             progress.request(f"{slug}-icon-upload", session, "POST", api + "admin/file/",
                              data={"usage": "media", "name": filename},
                              files={"file": (filename, icon, "image/svg+xml")}, timeout=30)
-        app_url = api + f"core/applications/whaledeck-{slug}/"
-        application = progress.request(f"{slug}-application-read", session, "GET", app_url, timeout=20)
-        app = application.json()
-        provider_id = app["provider"]
-        if not provider_id:
-            raise RuntimeError("Whale Deck has no OIDC provider.")
         progress.request(f"{slug}-provider-update", session, "PATCH", api + f"providers/oauth2/{provider_id}/",
                          json={"invalidation_flow": flows[0]["pk"]}, timeout=20)
         changed = progress.request(f"{slug}-application-update", session, "PATCH", app_url, json={
             "name": title, "meta_description": description, "meta_icon": filename,
-            "meta_launch_url": f"http://{address}:8080/api/v1/auth/login?returnUrl=%2F",
+            "meta_launch_url": launch_url,
         }, timeout=20)
         updated = changed.json()
         icon_url = updated["meta_icon_url"]
-        if not icon_url or updated["meta_launch_url"] != f"http://{address}:8080/api/v1/auth/login?returnUrl=%2F":
+        if not icon_url or updated["meta_launch_url"] != launch_url:
             raise RuntimeError("Application presentation verification failed.")
         media = urlsplit(icon_url)
         if media.scheme not in ("", "http", "https") or not media.path.startswith("/") or media.path.startswith("//"):
@@ -137,7 +180,7 @@ def main(progress: SyncProgress) -> None:
                                         timeout=30, allow_redirects=False)
             if verified.status_code != 200 or hashlib.sha256(verified.content).digest() != hashlib.sha256(icon).digest():
                 raise RuntimeError("Uploaded application icon differs from source.")
-        print(f"Configured whaledeck-{slug}: {address}, uploaded icon verified, full logout enabled.")
+        print(f"Configured whaledeck-{slug}: {origin}, uploaded icon verified, full logout enabled.")
 
 
 if __name__ == "__main__":
