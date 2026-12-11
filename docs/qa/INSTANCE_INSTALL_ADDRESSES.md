@@ -59,3 +59,15 @@ python3 deploy/validation/validate_instance_authentik_addresses.py --evidence-di
 最终单测/专项/集成/原生TRX摘要依次为`5143cec1385d79b3f7bffd8d4d92cfc6eff05fb8df9d9cd96ed468a66ee43411`、`570e570a8ff46d27cf3be72beeb78dca9e72ab330d682d7d8c1b81907dc904fb`、`744aa9e0a83f240fe1b3346691c1bf0142e4740895a8ad56b91c83be22b2cc6e`、`646af5959e62ad1e0da4dcfaff45af07be27553dc2c5082577bd104d28f1ce0f`。14个原工作区无关文件保持，未代为提交。
 
 新准确CI、完整包、干净在线/实际无VNIC离线首次/重放/独立重启、完整签名登录与应用业务、物理工作站及master仍待。旧396版本KVM证明不覆盖本批；支持矩阵、可配置存储、资源与架构一致性继续实施。
+
+## 同一准确源码的新发布包与新地址清洁来宾实际启动
+
+准确产品746c36d6565f45b5db9ba227641efa3b2f4f8b08、数据库平台5b7ffaf3e9216e47ccab956dadef12f900891e07的新完整构建实际退出0。后者包含120ebcd的首次迁移准备修正及模板目录可达性修正；不是当前依赖仓库旧main已发布的声明。隔离准确检出构建，正常NuGet审计保持，宿主包缓存只读；工作区其他14文件未进入构建。
+
+独立复核739个归档文件的成员、大小与SHA256，708宿主文件，API/Worker/Migrator/Gateway/Agent/MaintenanceHost实际运行的六份build-info，及全部18项许可在三容器中的54份副本。采购单真实原生镜像和固定50308de3源码快照保持。归档2531205120字节，SHA256：`acf852d2b5828b0686ee346069fedff17313c7e21065a2adcd13136a85a001e4`。独立安装脚本与归档一同生成、正式校验器通过；Git bundle的master/main仅为该候选包固定引用，没有提升真实远端master/main。
+
+同一干净Ubuntu26.04 amd64基础镜像（原SHA256 28e6cfe7保持）、16vCPU/32GiB、无桌面直接QEMU/KVM。新主机名及双入口与开发工作站不同；两模式模板保留原服务、六组件、Runner、采购镜像、Agent可达性、数据/凭据保留与OIDC检查，增加公开issuer文件权限、API panel origin/Host及该文件重复/重启保留。离线首装明确host参数，虚拟机始终无虚拟网卡；在线、离线分别首次/重复/独立重启，超时和容量门槛保持。
+
+验收驱动及26个脚本/TLS摘要已独立核对，在线首次来宾实际进程/cwd/启动标识及无桌面参数已确认，整轮仍在运行。后续阶段包括离线进程真实性必须再据实时证据核对，不能因脚本写有-net none就声称已执行。网络入口通过回环传输及配置Host检查，不冒称外部DNS、物理网络或签名BFF业务已验证；当前仍是原双文件系统布局。无桌面QEMU不自动出现在virt-manager，状态、串口和查看说明已保存在本机私有验收目录。
+
+本段仅签收准确包构建与独立校验、来宾实际启动，不签收干净六阶段或通用存储；[存储贯通清单](PORTABLE_STORAGE_INTEGRATION.md)继续实施。真实应用业务、物理工作站、完整目标和最终master保持。
