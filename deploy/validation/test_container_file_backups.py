@@ -204,7 +204,7 @@ class LinuxContainerBackupTests(unittest.TestCase):
         self.target.symlink_to(outside, target_is_directory=True)
         with self.assertRaises((OSError, self.f.Rejected)): self.engine.capture(scope, self.session)
         self.assertEqual(list(outside.iterdir()), [])
-        self.target.unlink(); self.target.mkdir(mode=0o755)
+        self.target.unlink(); self.target.mkdir(mode=0o755); self.target.chmod(0o755)
         with self.assertRaisesRegex(self.f.Rejected, 'DIRECTORY_UNSAFE'): self.engine.capture(scope, self.session)
         self.assertEqual(self.target.stat().st_mode & 0o777, 0o755)
         self.assertEqual(list(self.target.iterdir()), [])

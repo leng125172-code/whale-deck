@@ -244,6 +244,9 @@ assert_metadata /etc/whaledeck/development-git-credentials '700:root:root'
 [[ ! -L /var/lib/whaledeck-development && -d /var/lib/whaledeck-development ]]
 assert_metadata /usr/local/libexec/whaledeck-file-operations.py '750:root:root'
 assert_metadata /usr/local/libexec/whaledeck-file-backups.py '750:root:root'
+assert_metadata /usr/local/libexec/whaledeck-storage-paths.py '750:root:root'
+[[ ! -L /usr/local/libexec/whaledeck-storage-paths.py && $(stat -c %h /usr/local/libexec/whaledeck-storage-paths.py) == 1 ]]
+cmp -s -- /usr/local/libexec/whaledeck-storage-paths.py "$(dirname "$0")/whaledeck-storage-paths.py"
 assert_metadata /usr/local/libexec/whaledeck-file-archives.py '750:root:root'
 for module in /usr/local/libexec/whaledeck-file-tree.py /usr/local/libexec/whaledeck-tree-copies.py /usr/local/libexec/whaledeck-tree-moves.py /usr/local/libexec/whaledeck-tree-archive.py /usr/local/libexec/whaledeck-tree-packing.py /usr/local/libexec/whaledeck-tree-unpacking.py /usr/local/libexec/whaledeck-tree-backups.py /usr/local/libexec/whaledeck-tree-recycling.py /usr/local/libexec/whaledeck-tree-restoring.py /usr/local/libexec/whaledeck-tree-overwrite-restoring.py; do
   assert_metadata "$module" '750:root:root'
@@ -253,7 +256,10 @@ done
 assert_metadata /usr/local/libexec/whaledeck-tree-purging.py '750:root:root'
 [[ ! -L /usr/local/libexec/whaledeck-tree-purging.py && $(stat -c %h /usr/local/libexec/whaledeck-tree-purging.py) == 1 ]]
 [[ $(stat -c %a /etc/whaledeck/file-backups.json) =~ ^(600|640|644)$ ]]
-assert_metadata /data/DockerData/whaledeck/file-backups '700:root:root'
+backup_environment=$(python3 -B -I /usr/local/libexec/whaledeck-file-backups.py --environment)
+[[ $backup_environment == $'WHALEDECK_FILE_BACKUP_ROOT\t/'* && $backup_environment != *$'\n'* ]]
+backup_root=${backup_environment#*$'\t'}
+assert_metadata "$backup_root" '700:root:root'
 python3 "$(dirname "$0")/configure-file-backups.py" --check
 assert_metadata /var/lib/whaledeck-files '700:root:root'
 [[ ! -L /etc/whaledeck/file-roots.json && $(stat -c %u /etc/whaledeck/file-roots.json) == 0 ]]

@@ -1,0 +1,36 @@
+name: portable-storage
+
+on:
+  push:
+    branches: [master, dev]
+  pull_request:
+    branches: [master, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  file-storage-root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check registered file history and legacy ownership with strict umask
+        run: |
+          # Private temporary fixtures only. Real mount namespaces and reboot
+          # remain separate disposable-VM gates, not claims of this job.
+          sudo bash <<'ROOT_TESTS'
+          set -Eeuo pipefail
+          umask 077
+          scratch=$(mktemp -d /var/tmp/whaledeck-storage-ci.XXXXXXXX)
+          trap 'rm -rf -- "$scratch"' EXIT
+          export TMPDIR="$scratch"
+          export GIT_OPTIONAL_LOCKS=0
+          test "$EUID" -eq 0
+          for suite in test_platform_storage_paths.py test_platform_layout_compatibility.py; do
+            python3 -B -W error::ResourceWarning -m unittest discover -s tests -p "$suite" -v
+          done
+          for suite in test_file_backups.py test_tree_backups.py test_container_file_backups.py test_portable_file_backups.py test_container_recycle_archive_retirement_install.py 'test_container*profile.py'; do
+            python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p "$suite" -v
+          done
+          ROOT_TESTS

@@ -21,6 +21,7 @@ DATABASE_SOURCE_CONTRACT = 'bootstrap/storage-layout-support.json'
 DATABASE_RELEASE_CONTRACT = 'capabilities/database-storage-layout.json'
 DATABASE_CONFIGURATION = Path('/etc/database-platform/storage-layout.json')
 DATABASE_BOOT_HELPER = Path('/usr/local/libexec/database-platform-storage-layout.py')
+FILE_BACKUP_CONFIGURATION = Path('/etc/whaledeck/file-backups.json')
 CONFIGURATION_OWNER = 0
 MAXIMUM = 4096
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
@@ -44,13 +45,15 @@ def contract(raw, *, revision=None, database=False):
     versions_key = 'storageLayoutVersions' if database else 'managedDataLayoutVersions'
     revision_key = 'databaseRevision' if database else 'sourceRevision'
     fields = {'schemaVersion', versions_key} | ({revision_key} if revision is not None else set())
-    if (not isinstance(value, dict) or set(value) != fields or type(value['schemaVersion']) is not int
+    allowed = (fields,) if database else (fields, fields | {'fileBackupLayoutVersions'})
+    if (not isinstance(value, dict) or set(value) not in allowed or type(value['schemaVersion']) is not int
             or value['schemaVersion'] != 1 or revision is not None and value[revision_key] != revision):
         raise Rejected('LAYOUT_CONTRACT_INVALID')
-    versions = value[versions_key]
-    if (not isinstance(versions, list) or not 1 <= len(versions) <= 8
-            or any(type(v) is not int or not 1 <= v <= 32 for v in versions) or len(set(versions)) != len(versions)):
-        raise Rejected('LAYOUT_CONTRACT_INVALID')
+    for key in (versions_key, *(['fileBackupLayoutVersions'] if 'fileBackupLayoutVersions' in value else [])):
+        versions = value[key]
+        if (not isinstance(versions, list) or not 1 <= len(versions) <= 8
+                or any(type(v) is not int or not 1 <= v <= 32 for v in versions) or len(set(versions)) != len(versions)):
+            raise Rejected('LAYOUT_CONTRACT_INVALID')
     return value
 
 
@@ -113,10 +116,13 @@ def release_contract(root, revision, *, database=False):
     finally: os.close(parent)
 
 
-def require_compatible(profile, declaration):
-    if declaration is None and profile['dataRoot'] == '/data/WhaleDeck': return
-    if declaration is None or profile['schemaVersion'] not in declaration['managedDataLayoutVersions']:
+def require_compatible(profile, declaration, *, backup_version=1):
+    if not (declaration is None and profile['dataRoot'] == '/data/WhaleDeck') and (
+            declaration is None or profile['schemaVersion'] not in declaration['managedDataLayoutVersions']):
         raise Rejected('LAYOUT_UNSUPPORTED')
+    if (type(backup_version) is not int or not 1 <= backup_version <= 32
+            or backup_version not in ((declaration or {}).get('fileBackupLayoutVersions', [1]))):
+        raise Rejected('FILE_BACKUP_LAYOUT_UNSUPPORTED')
 
 
 def database_layout_version():
@@ -127,10 +133,13 @@ def database_layout_version():
     support, including at the old default paths: an old target must not silently
     ignore the registration's missing-volume/empty-directory protections.
     """
-    path = DATABASE_CONFIGURATION
+    return layout_version(DATABASE_CONFIGURATION, missing_guard=DATABASE_BOOT_HELPER)
+
+
+def layout_version(path, *, missing_guard=None, maximum=8192, modes=(0o600, 0o644)):
     try: fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except FileNotFoundError:
-        if os.path.lexists(path) or path.parent.is_symlink() or os.path.lexists(DATABASE_BOOT_HELPER):
+        if os.path.lexists(path) or path.parent.is_symlink() or missing_guard is not None and os.path.lexists(missing_guard):
             raise Rejected('DATABASE_LAYOUT_CONFIGURATION_MISSING')
         return None
     try:
@@ -139,10 +148,10 @@ def database_layout_version():
         if (path.parent.resolve(strict=True) != path.parent or not stat.S_ISDIR(parent.st_mode)
                 or parent.st_uid != CONFIGURATION_OWNER or parent.st_mode & 0o022
                 or not stat.S_ISREG(info.st_mode) or info.st_uid != CONFIGURATION_OWNER
-                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) not in (0o600, 0o644)
-                or not 0 < info.st_size <= 8192):
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) not in modes
+                or not 0 < info.st_size <= maximum):
             raise Rejected('DATABASE_LAYOUT_CONFIGURATION_INVALID')
-        raw = os.read(fd, 8193)
+        raw = os.read(fd, maximum + 1)
         after = os.fstat(fd)
         if len(raw) != info.st_size or (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) != (
                 after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
@@ -153,6 +162,15 @@ def database_layout_version():
             raise Rejected('DATABASE_LAYOUT_CONFIGURATION_INVALID')
         return version
     finally: os.close(fd)
+
+
+def file_backup_layout_version():
+    # Registered database namespaces require the integrated reader even before
+    # the first file policy is published. A lost policy cannot select old code.
+    required = 2 if database_layout_version() is not None else 1
+    selected = layout_version(FILE_BACKUP_CONFIGURATION, maximum=16384,
+                              modes=(0o400, 0o440, 0o444, 0o600, 0o640, 0o644))
+    return max(required, selected or 1)
 
 
 def require_database_compatible(version, declaration, *, required=False):
@@ -194,8 +212,10 @@ def main():
     specification = importlib.util.spec_from_file_location('managed_paths', Path(__file__).with_name('whaledeck-managed-paths.py'))
     paths = importlib.util.module_from_spec(specification); specification.loader.exec_module(paths)
     profile = paths.resolve(args.data_root)
-    require_compatible(profile, declaration)
+    backup_version = file_backup_layout_version()
+    require_compatible(profile, declaration, backup_version=backup_version)
     print(json.dumps({'compatible': True, 'managedDataLayoutVersion': profile['schemaVersion'],
+                      'fileBackupLayoutVersion': backup_version,
                       'legacyLocation': profile['dataRoot'] == paths.LEGACY, 'declared': declaration is not None}))
 
 

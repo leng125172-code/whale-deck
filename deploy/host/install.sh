@@ -306,6 +306,7 @@ if [[ $install_runner == yes ]]; then
 fi
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-operations.py" /usr/local/libexec/whaledeck-file-operations.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-backups.py" /usr/local/libexec/whaledeck-file-backups.py
+install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-storage-paths.py" /usr/local/libexec/whaledeck-storage-paths.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-archives.py" /usr/local/libexec/whaledeck-file-archives.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-file-tree.py" /usr/local/libexec/whaledeck-file-tree.py
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-tree-copies.py" /usr/local/libexec/whaledeck-tree-copies.py

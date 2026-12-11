@@ -57,6 +57,18 @@ class LayoutCompatibilityTests(unittest.TestCase):
         for profile in [self.profile, dict(self.profile, dataRoot='/data/WhaleDeck')]:
             with self.assertRaisesRegex(M.Rejected, 'UNSUPPORTED'): M.require_compatible(profile, declaration)
 
+    def test_file_history_layout_requires_explicit_support_even_at_legacy_managed_root(self):
+        for root in ['/data/WhaleDeck', '/srv/managed/data']:
+            profile = dict(self.profile, dataRoot=root)
+            with self.assertRaisesRegex(M.Rejected, 'UNSUPPORTED'):
+                M.require_compatible(profile, self.versions, backup_version=2)
+            M.require_compatible(profile, {**self.versions, 'fileBackupLayoutVersions': [1, 2]}, backup_version=2)
+        with self.assertRaisesRegex(M.Rejected, 'UNSUPPORTED'):
+            M.require_compatible(dict(self.profile, dataRoot='/data/WhaleDeck'), None, backup_version=2)
+        for versions in [[True], [], [1, 1], [0]]:
+            with self.assertRaises(M.Rejected):
+                M.contract(json.dumps({**self.versions, 'fileBackupLayoutVersions': versions}).encode())
+
     def test_malformed_duplicate_boolean_unknown_fields_and_size_limits_reject(self):
         values = ['{"schemaVersion":1,"schemaVersion":1}', 'x' * 4097,
                   {'schemaVersion': True, 'managedDataLayoutVersions': [1]},
@@ -103,6 +115,7 @@ class LayoutCompatibilityTests(unittest.TestCase):
             if name == 'whaledeck-layout-compatibility.py':
                 text = text.replace("Path('/etc/database-platform/storage-layout.json')", 'Path(' + repr(str(self.folder / 'database-policy/storage-layout.json')) + ')')
                 text = text.replace("Path('/usr/local/libexec/database-platform-storage-layout.py')", 'Path(' + repr(str(self.folder / 'database-boot-helper.py')) + ')')
+                text = text.replace("Path('/etc/whaledeck/file-backups.json')", 'Path(' + repr(str(self.folder / 'file-backups.json')) + ')')
                 text = text.replace('CONFIGURATION_OWNER = 0', 'CONFIGURATION_OWNER = ' + str(os.geteuid()))
             if name == 'whaledeck-managed-paths.py':
                 for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'resources.json'),
@@ -177,6 +190,34 @@ log() { :; }
         result = subprocess.run(args, capture_output=True, text=True, timeout=15)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(self.current, subprocess.check_output(['git', '-C', str(destination), 'rev-parse', 'HEAD'], text=True).strip())
+
+    def test_cli_refuses_old_file_policy_reader_and_reads_new_capability_from_immutable_commit(self):
+        installer = self.fixture_installer()
+        policy = self.folder / 'file-backups.json'; policy.write_text('{"schemaVersion":2}'); policy.chmod(0o600)
+        command = ['python3', '-I', str(installer / 'deploy/host/whaledeck-layout-compatibility.py'), 'source',
+                   '--repository', str(self.repo), '--data-root', '/data/WhaleDeck', '--revision']
+        index = self.repo / '.git/index'; before = (index.read_bytes(), index.stat().st_ino, index.stat().st_mtime_ns)
+        old = subprocess.run([*command, self.current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(2, old.returncode); self.assertEqual(before, (index.read_bytes(), index.stat().st_ino, index.stat().st_mtime_ns))
+        current = self.commit({**self.versions, 'fileBackupLayoutVersions': [1, 2]})
+        self.path.write_text('uncommitted malformed capability')
+        passed = subprocess.run([*command, current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, passed.returncode, passed.stderr); self.assertEqual(2, json.loads(passed.stdout)['fileBackupLayoutVersion'])
+        policy.write_text('{"schemaVersion":3}')
+        self.assertEqual(2, subprocess.run([*command, current], capture_output=True, text=True, timeout=10).returncode)
+
+    def test_database_registration_requires_integrated_reader_before_first_file_policy(self):
+        policy = self.folder / 'file-backups.json'
+        database = self.folder / 'database-policy/storage-layout.json'; database.parent.mkdir(mode=0o700)
+        with patch.object(M, 'FILE_BACKUP_CONFIGURATION', policy), patch.object(M, 'DATABASE_CONFIGURATION', database), \
+                patch.object(M, 'DATABASE_BOOT_HELPER', self.folder / 'missing-helper'), patch.object(M, 'CONFIGURATION_OWNER', os.geteuid()):
+            self.assertEqual(1, M.file_backup_layout_version())
+            database.write_text('{"schemaVersion":1}'); database.chmod(0o644)
+            self.assertEqual(2, M.file_backup_layout_version())
+            policy.write_text('{"schemaVersion":1}'); policy.chmod(0o600)
+            self.assertEqual(2, M.file_backup_layout_version())
+            policy.write_text('{"schemaVersion":3}')
+            self.assertEqual(3, M.file_backup_layout_version())
 
 
 class DatabaseLayoutCompatibilityTests(unittest.TestCase):
@@ -285,7 +326,7 @@ log() { :; }
     def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
         installer = self.fixture_installer(); self.registered()
         release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
-        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'sourceRevision': self.current}))
+        (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
         text = (ROOT / 'install.sh').read_text()
         begin = text.index('  validate_release_storage /data /dataNvme\n')

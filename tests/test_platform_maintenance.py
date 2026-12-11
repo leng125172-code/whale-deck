@@ -105,7 +105,14 @@ fi
         managed_file.write_text(managed_text.replace('owner=0', f'owner={os.geteuid()}'))
         managed_file.chmod(0o750)
         layout_file = self.libexec / 'whaledeck-layout-compatibility.py'
-        layout_file.write_bytes((ROOT / 'deploy/host/whaledeck-layout-compatibility.py').read_bytes())
+        layout_text = (ROOT / 'deploy/host/whaledeck-layout-compatibility.py').read_text()
+        for constant, path in [('DATABASE_CONFIGURATION', '/etc/database-platform/storage-layout.json'),
+                               ('DATABASE_BOOT_HELPER', '/usr/local/libexec/database-platform-storage-layout.py'),
+                               ('FILE_BACKUP_CONFIGURATION', '/etc/whaledeck/file-backups.json')]:
+            original = constant + ' = Path(' + repr(path) + ')'
+            self.assertIn(original, layout_text)
+            layout_text = layout_text.replace(original, constant + ' = Path(' + repr(str(self.root / constant)) + ')')
+        layout_file.write_text(layout_text.replace('CONFIGURATION_OWNER = 0', f'CONFIGURATION_OWNER = {os.geteuid()}'))
         layout_file.chmod(0o750)
         self.helper = self.libexec / 'whaledeck-platform-maintenance'
         self.helper.write_text(shell)

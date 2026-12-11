@@ -45,7 +45,11 @@ class FileBackupTests(unittest.TestCase):
             'targetRelative': 'versions', 'reserveBytes': 512 * 1024**2, 'reservePercent': 5, 'maxVersions': 10000}
         self.write_policy()
         self.patches = [patch.object(backups, 'CONFIGURATION', str(self.configuration)), patch.object(backups, 'UDEV', str(self.udev)),
-            patch.object(backups, 'SYS_DEVICES', str(self.sys)), patch.object(backups, 'MOUNTINFO', str(self.mountinfo))]
+            patch.object(backups, 'SYS_DEVICES', str(self.sys)), patch.object(backups, 'MOUNTINFO', str(self.mountinfo)),
+            patch.object(backups, 'DATABASE_CONFIGURATION', str(self.disk / 'unused-database-registration')),
+            patch.object(backups, 'DATABASE_HELPER', str(self.disk / 'unused-database-helper')),
+            patch.object(installer, 'DATABASE_CONFIGURATION', self.disk / 'unused-database-registration'),
+            patch.object(installer, 'DATABASE_HELPER', self.disk / 'unused-database-helper')]
         for item in self.patches: item.start()
         self.engine = backups.FileBackups(driver)
 

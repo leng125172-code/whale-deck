@@ -40,3 +40,14 @@
 固定数据库提交和声明只是完整集成的一部分。总安装器仍有旧存储路径前置，文件/应用备份和开发空间仍需贯通；加固服务私有挂载须验证实际 bind 来源，保护能力须按应用实际数据源及目标物理拓扑判定。后续完整发布还要处理既有镜像站配置与官方同摘要默认值之间的兼容预检，不能擅自覆盖私有镜像配置。
 
 继续完整支持/资源/CPU 矩阵、同版在线与实际无 VNIC 离线首装/重放/重启、采购真实业务/持久化恢复、原实体工作站及全部 59/272ST/6PET/16 门槛。master 未因此提升，准确提交的 CI 与完整包也须分别核对。
+
+## f9c58f0b 准确首次 CI 闭环
+
+2026-12-12，准确提交 `f9c58f0b08294f0bae2800982b2fa5aa3b1c34f3` 的 [CI 48854252598](https://github.com/leng125172-code/whale-deck/actions/runs/48854252598) 已独立确认 attempt 1、13/13 作业成功。全部 13 份原始日志已保存并计算 SHA256；未以旧 f4a6388f 的成功替代本批。
+
+- 六份原始浏览器日志分别 212、203、205、232、197、186，通过合计 1235，每份均核对终态与摘要。
+- installer 原始 177 平台、38 发布、585 容器文件、870 回收检查通过，日志 SHA256 `49c5c43cf227363ea073baa9b759b4cec029bc02b6c54ebc42943bf6c42c4323`。
+- backend 原始 6340 单元零跳过、1266 集成通过加 58 个专用环境跳过；日志 SHA256 `610e69f5d1c93520f54e70a60e316d1f8fdb57e1dbf9c50647539df28817c1f5`。
+- PostgreSQL、Valkey 原生门禁、维护 socket 和前端聚合等其余作业均成功，完整源 SHA、首次尝试与 13 作业集合独立核对。
+
+原件与独立结果在私有 QA 根的 `database-layout-guard-job-*.log`、`database-layout-guard-ci-state.json`、`database-layout-guard-ci-jobs.json` 和 `database-layout-guard-ci-independent-verification.json`。这闭合上述版本兼容组件的准确 CI，不涵盖之后工作区中新增的存储适配、文件备份格式 2 或动态服务权限，也不签完整通用安装与最终 master。

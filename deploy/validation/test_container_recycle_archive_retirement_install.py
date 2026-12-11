@@ -10,6 +10,7 @@ import shlex
 import subprocess
 import tempfile
 import unittest
+import test_file_backups as backup_fixture
 
 HOST=Path(__file__).resolve().parents[1]/'host'
 ACTION='container-file-recycle-archive-retirements'
@@ -35,8 +36,25 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
         for constant,filename in (('CONFIGURATION','managed-paths.json'),('RESOURCES','resources.json'),('FILE_ROOTS','file-roots.json'),('REPOSITORIES','repositories.json')):
             module=module.replace(f"{constant} = Path('/etc/whaledeck/{filename}')",constant+' = Path('+repr(str(self.root/filename))+')')
         reader.write_text(module)
+        # Exercise the real fixed backup environment reader against a private
+        # legacy HDD-policy fixture; never query the host's installed policy.
+        self.backup_fixture=backup_fixture.FileBackupTests();self.backup_fixture.setUp();self.addCleanup(self.backup_fixture.tearDown)
+        self.backup_fixture.configuration.chmod(0o600);self.backup_fixture.udev_record.chmod(0o644)
+        self.backup_path=str(self.backup_fixture.target)+'/container-recycling-v1'
+        file_driver=self.root/'whaledeck-files.py';file_driver.write_bytes((HOST/'whaledeck-files.py').read_bytes())
+        backup_reader=self.root/'whaledeck-file-backups.py';backup_source=(HOST/'whaledeck-file-backups.py').read_text()
+        for constant,original,value in [('CONFIGURATION','/etc/whaledeck/file-backups.json',str(self.backup_fixture.configuration)),
+                                        ('UDEV','/run/udev/data',str(self.backup_fixture.udev)),
+                                        ('SYS_DEVICES','/sys/dev/block',str(self.backup_fixture.sys)),
+                                        ('MOUNTINFO','/proc/self/mountinfo',str(self.backup_fixture.mountinfo)),
+                                        ('DATABASE_CONFIGURATION','/etc/database-platform/storage-layout.json',str(self.root/'unused-database-registration')),
+                                        ('DATABASE_HELPER','/usr/local/libexec/database-platform-storage-layout.py',str(self.root/'unused-database-helper'))]:
+            backup_source=backup_source.replace(constant+' = '+repr(original),constant+' = '+repr(value))
+        backup_source=backup_source.replace("FILE_DRIVER = Path('/usr/local/libexec/whaledeck-files.py')",'FILE_DRIVER = Path('+repr(str(file_driver))+')')
+        backup_reader.write_text(backup_source)
         source=(HOST/'whaledeck-privileged').read_text().replace('/usr/bin/systemd-run',shlex.quote(str(run)))
         source=source.replace('/usr/local/libexec/whaledeck-managed-paths.py',shlex.quote(str(reader)))
+        source=source.replace('/usr/local/libexec/whaledeck-file-backups.py',shlex.quote(str(backup_reader)))
         self.helper=self.root/'helper';self.helper.write_text(source)
 
     def execute(self,args):
@@ -53,7 +71,7 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
                 self.assertEqual(len(calls),1);args=calls[0]['args'];self.assertEqual(args[-5:],['/usr/bin/python3','-B','-I','/usr/local/libexec/whaledeck-container-recycle-archive-retirement-transport.py',action])
                 self.assertIn('--unit=whaledeck-container-recycle-archive-retirements-'+'a'*32,args)
                 rw=next(a.split('=',2)[2] for a in args if a.startswith('--property=ReadWritePaths='))
-                self.assertEqual(rw.split(),[] if action=='plan' else [STATE,HDD] if action=='apply' else [STATE])
+                self.assertEqual(rw.split(),[] if action=='plan' else [STATE,self.backup_path] if action=='apply' else [STATE])
                 self.assertEqual(json.loads(result.stdout)['stdinBytes'],len(b'private-owned-packet\n'))
 
     def test_bounds_lifecycle_capabilities_and_original_readonly_paths_are_fixed(self):
@@ -72,12 +90,18 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
         ro=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadOnlyPaths='))
         self.assertEqual(ro[-1],root+'/apps');self.assertNotIn('/data/WhaleDeck/apps',ro)
         rw=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadWritePaths='))
-        self.assertEqual(rw,[STATE,HDD])
+        self.assertEqual(rw,[STATE,self.backup_path])
         self.calls.unlink()
         self.resources.write_text(json.dumps([dict(id='whaledeck.apps',type='ManagedDirectory',path=root+'/apps')]))
         self.resources.chmod(0o600);self.managed.unlink()
         result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,2);self.assertEqual(calls,[])
         self.assertIn(b'MANAGED_PATHS_REJECTED',result.stderr)
+
+    def test_missing_backup_policy_refuses_before_starting_any_service(self):
+        self.backup_fixture.configuration.unlink()
+        result,calls=self.execute([ACTION,'apply','a'*32])
+        self.assertEqual(2,result.returncode);self.assertEqual([],calls)
+        self.assertIn(b'FILES_BACKUP_CONFIGURATION_FAILED',result.stderr)
 
     def test_bad_actions_ids_or_argument_counts_start_no_units(self):
         for args in ([ACTION,'shell','a'*32],[ACTION,'apply','A'*32],[ACTION,'apply','../x'],[ACTION,'apply','0'*32],[ACTION+'-stop','0'*32,'b'*32],[ACTION,'apply','a'*32,'extra'],[ACTION+'-stop','a'*32,'B'*32]):
@@ -137,7 +161,7 @@ class RetirementInstallFilesystemTests(unittest.TestCase):
     def test_symlink_or_unknown_ownership_mode_refused_without_repairing(self):
         original=self.originals[0].parent;self.state.symlink_to(original,target_is_directory=True)
         self.assertNotEqual(self.run_fragment().returncode,0);self.assertTrue(self.state.is_symlink());self.preserved()
-        self.state.unlink();self.state.mkdir(mode=0o755)
+        self.state.unlink();self.state.mkdir(mode=0o755);self.state.chmod(0o755)
         self.assertNotEqual(self.run_fragment().returncode,0);self.assertEqual(self.state.stat().st_mode&0o777,0o755);self.preserved()
 
     def test_claim_symlink_and_installed_module_hardlink_are_rejected(self):

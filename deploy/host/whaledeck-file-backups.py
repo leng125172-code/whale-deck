@@ -6,11 +6,13 @@ The file driver supplies an already-authorized directory FD and sealed receipt.
 """
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import stat
+import sys
 import time
 
 CONFIGURATION = '/etc/whaledeck/file-backups.json'
@@ -18,6 +20,10 @@ UDEV = '/run/udev/data'
 SYS_DEVICES = '/sys/dev/block'
 MOUNTINFO = '/proc/self/mountinfo'
 STORAGE = 'database-platform.backup.hdd'
+STORAGE_MODULE = Path('/usr/local/libexec/whaledeck-storage-paths.py')
+FILE_DRIVER = Path('/usr/local/libexec/whaledeck-files.py')
+DATABASE_CONFIGURATION = '/etc/database-platform/storage-layout.json'
+DATABASE_HELPER = '/usr/local/libexec/database-platform-storage-layout.py'
 
 
 class FileBackups:
@@ -26,9 +32,48 @@ class FileBackups:
         if namespace not in (None, 'container-files-v1'):
             self.reject('FILES_BACKUP_METADATA_UNSAFE')
         self.namespace = namespace
+        self.storage_reader = None
 
     def reject(self, code='FILES_BACKUP_UNAVAILABLE'):
         raise self.f.Rejected(code)
+
+    def storage(self):
+        if self.storage_reader is None:
+            path = STORAGE_MODULE
+            info = path.lstat(); parent = path.parent.stat(follow_symlinks=False)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o022
+                    or not 0 < info.st_size <= 131072 or parent.st_uid != 0 or parent.st_mode & 0o022
+                    or path.resolve(strict=True) != path):
+                self.reject('FILES_BACKUP_METADATA_UNSAFE')
+            sys.dont_write_bytecode = True
+            spec = importlib.util.spec_from_file_location('file_backup_storage_paths', path)
+            module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+            self.storage_reader = module.StoragePaths(self.f)
+        return self.storage_reader
+
+    @staticmethod
+    def location(configuration):
+        return os.path.join(configuration['mountPoint'], configuration['targetRelative'])
+
+    def portable_policy(self, value):
+        profile = self.storage().profile()
+        if (value['mode'] != profile['mode'] or value['databaseNamespaceRoot'] != profile['backupRoot']
+                or value['databaseNamespaceInode'] != profile['namespaceInodes']['backup']
+                or value['mountPoint'] != profile['backup']['mountPoint']
+                or value['filesystemUuid'] != profile['backup']['filesystemUuid']
+                or self.location(value) != profile['backupRoot'] + '/whaledeck/file-backups'):
+            self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
+
+        inodes = value['directoryInodes']
+        if (not isinstance(inodes, dict) or set(inodes) != {'target', 'container-files-v1'}
+                or any(type(inode) is not int or not 0 < inode < 2**64 for inode in inodes.values())
+                or type(value['databaseNamespaceInode']) is not int or not 0 < value['databaseNamespaceInode'] < 2**64):
+            self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
+
+    def verify_legacy_registration(self, configuration):
+        with self.storage().namespace('backup') as (profile, _):
+            if self.location(configuration) != profile['backupRoot'] + '/whaledeck/file-backups':
+                self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
 
     def read_json(self, parent, name, maximum=16384, private=True):
         descriptor = self.f.open_at(parent, name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
@@ -54,19 +99,22 @@ class FileBackups:
             value = self.read_json(parent, Path(CONFIGURATION).name, private=False)
         finally: os.close(parent)
         required = {'schemaVersion', 'storageId', 'mountPoint', 'filesystemUuid', 'targetRelative', 'reserveBytes', 'reservePercent', 'maxVersions'}
-        if set(value) != required or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1 or value['storageId'] != STORAGE:
+        version = value.get('schemaVersion')
+        if version == 2: required |= {'mode', 'databaseNamespaceRoot', 'databaseNamespaceInode', 'directoryInodes'}
+        if set(value) != required or type(version) is not int or version not in (1, 2) or value['storageId'] != STORAGE:
             self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
         mount = value['mountPoint']
-        if not isinstance(mount, str) or not mount.startswith('/') or mount == '/' or os.path.normpath(mount) != mount or len(mount.encode()) > 4096 or any(ord(c) < 32 for c in mount):
+        if not isinstance(mount, str) or not mount.startswith('/') or version == 1 and mount == '/' or os.path.normpath(mount) != mount or len(mount.encode()) > 4096 or any(ord(c) < 32 for c in mount):
             self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
         if not isinstance(value['filesystemUuid'], str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', value['filesystemUuid']):
             self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
         self.f.relative(value['targetRelative'])
-        target = mount + '/' + value['targetRelative']
+        target = self.location(value)
         if target == self.f.BASE or target.startswith(self.f.BASE + '/'):
             self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
         for key, minimum, maximum in (('reserveBytes', 512 * 1024**2, 1024**4), ('reservePercent', 5, 90), ('maxVersions', 1, 10000)):
             if type(value[key]) is not int or not minimum <= value[key] <= maximum: self.reject('FILES_BACKUP_CONFIGURATION_INVALID')
+        if version == 2: self.portable_policy(value)
         return value
 
     def attest(self, configuration, descriptor, *, read_only=False):
@@ -75,6 +123,25 @@ class FileBackups:
         Never infer a mounted HDD from directory existence or a parent st_dev.
         Missing udev information fails closed, without probing device contents.
         """
+        if configuration['schemaVersion'] == 2:
+            self.portable_policy(configuration)
+            root = self.location(configuration)
+            with self.storage().absolute(root) as target:
+                info = os.fstat(target)
+                if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+                    self.reject('FILES_BACKUP_DIRECTORY_UNSAFE')
+                self.storage().attest('backup', target, root=root, inode=configuration['directoryInodes']['target'], read_only=True)
+                child = self.f.open_at(target, 'container-files-v1', os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    info = os.fstat(child)
+                    if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+                        self.reject('FILES_BACKUP_DIRECTORY_UNSAFE')
+                    self.storage().attest('backup', child, root=root, inode=configuration['directoryInodes']['container-files-v1'], read_only=True)
+                finally: os.close(child)
+            self.storage().attest('backup', descriptor, root=root, read_only=read_only)
+            return
+        if os.path.lexists(DATABASE_CONFIGURATION) or os.path.lexists(DATABASE_HELPER):
+            self.verify_legacy_registration(configuration)
         info = os.fstat(descriptor); device = f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}'
         mount = configuration['mountPoint']
         def unescape(value):
@@ -125,7 +192,7 @@ class FileBackups:
         configuration = self.configuration()
         slash = os.open('/', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
-            path = configuration['mountPoint'].lstrip('/') + '/' + configuration['targetRelative']
+            path = self.location(configuration).lstrip('/')
             descriptor = self.f.open_at(slash, path, os.O_RDONLY | os.O_DIRECTORY, cross_mount=True)
         finally: os.close(slash)
         try:
@@ -137,7 +204,7 @@ class FileBackups:
             else:
                 # A fixed resource namespace keeps host history readers and
                 # container captures independent. Never accept a user path.
-                if create_namespace:
+                if create_namespace and configuration['schemaVersion'] == 1:
                     try: os.mkdir(self.namespace, 0o700, dir_fd=descriptor); os.fsync(descriptor)
                     except FileExistsError: pass
                 child = self.f.open_at(descriptor, self.namespace, os.O_RDONLY | os.O_DIRECTORY)
@@ -247,3 +314,27 @@ class FileBackups:
 
     def public(self, record):
         return {key: record[key] for key in ('operationId', 'storageId', 'sourceVersion', 'sizeBytes', 'sha256', 'createdAtUnixMs', 'differentSourceDevice')}
+
+
+def environment():
+    # A single fixed Root command for service setup. No write, mkdir, arbitrary
+    # target or operation arguments; a missing policy is never synthesized.
+    if os.geteuid() != 0 or sys.argv[1:] != ['--environment']: raise ValueError()
+    path = FILE_DRIVER; info = path.lstat(); parent = path.parent.stat(follow_symlinks=False)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o022
+            or not 0 < info.st_size <= 131072 or parent.st_uid != 0 or parent.st_mode & 0o022
+            or path.resolve(strict=True) != path): raise ValueError()
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location('file_backup_environment_driver', path)
+    module = importlib.util.module_from_spec(spec); sys.modules[spec.name] = module; spec.loader.exec_module(module)
+    engine = FileBackups(module)
+    with engine.target(create_namespace=False, read_only=True) as (configuration, _):
+        selected = engine.location(configuration)
+        if not re.fullmatch(r'/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+', selected): raise ValueError()
+        print('WHALEDECK_FILE_BACKUP_ROOT\t' + selected)
+
+
+if __name__ == '__main__':
+    try: environment()
+    except BaseException:
+        print('FILES_BACKUP_CONFIGURATION_FAILED', file=sys.stderr); raise SystemExit(2) from None
