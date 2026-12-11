@@ -20,8 +20,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 
-def exercise(api, dotnet, directory, hosts):
-    origins = {name: f"http://{host}:9081" for name, host in zip(("internal", "external"), hosts)}
+def exercise(api, dotnet, directory, hosts, identity_hosts=None):
+    origins = {name: f"http://{host}:9081" for name, host in zip(("internal", "external"), identity_hosts or hosts)}
     seen = []
 
     class Identity(BaseHTTPRequestHandler):
@@ -65,6 +65,7 @@ def exercise(api, dotnet, directory, hosts):
         prefix = "Authentication__Oidc__" + name + "__"
         environment.update({
             prefix + "Authority": origins[name.lower()] + "/application/o/whaledeck-" + name.lower() + "/",
+            prefix + "PanelOrigin": "http://" + hosts[0 if name == "Internal" else 1] + ":8080",
             prefix + "ClientId": "synthetic-" + name, prefix + "ClientSecret": "SYNTHETIC_ONLY",
             prefix + "BackchannelHost": "127.0.0.1", prefix + "BackchannelPort": str(server.server_port),
             prefix + "CallbackPath": "/signin-oidc/" + name.lower(),
@@ -153,6 +154,8 @@ def main():
     cases = [("10.32.4.7", "10.32.4.8"), ("panel-a.example.test", "panel-b.example.test"),
              ("[2001:db8::42]", "[2001:db8::43]")]
     result = [exercise(api, args.dotnet, args.work_root / str(index), hosts) for index, hosts in enumerate(cases)]
+    result.append(exercise(api, args.dotnet, args.work_root / "separate-identity", cases[1],
+                           ("identity-a.example.test", "identity-b.example.test")))
     print(json.dumps({"profiles": result, "apiSha256": hashlib.sha256(api.read_bytes()).hexdigest(),
                       "realIdentityAuthentication": False, "network": "loopback-only"}))
 

@@ -23,6 +23,8 @@ recover_release=false
 install_owner="${SUDO_USER:-root}"
 log_file="/var/log/whaledeck-install.log"
 authentik_state_dir="/var/lib/whaledeck-install"
+instance_host="${WHALEDECK_INSTALL_HOST:-}"
+instance_external_host="${WHALEDECK_INSTALL_EXTERNAL_HOST:-}"
 
 usage() {
   cat <<'EOF'
@@ -40,6 +42,8 @@ Usage: sudo ./install.sh [options]
   --upgrade               Fast-forward an installed system from a prebuilt release.
   --recover-previous      Redeploy the recorded previous version from its prebuilt release.
   --install-root PATH      Repository parent directory (default /data/GitRepos).
+  --host HOST              Panel host or IP; automatically inspected when omitted.
+  --external-host HOST     Optional second host; defaults to the selected host.
   --database-branch NAME   database-platform branch (default main).
   --source-branch NAME     Whale Deck branch (default master).
   --configure-mirror y|n  Merge a registry mirror into daemon.json.
@@ -61,6 +65,8 @@ while (($#)); do
     --upgrade) upgrade_release=true ;;
     --recover-previous) recover_release=true ;;
     --install-root) install_root=${2:?missing value}; shift ;;
+    --host) instance_host=${2:?missing value}; shift ;;
+    --external-host) instance_external_host=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
     --source-branch) source_branch=${2:?missing value}; shift ;;
     --configure-mirror) configure_mirror=${2:?missing value}; shift ;;
@@ -337,6 +343,15 @@ write_secret_setting() {
   printf "%s='%s'\n" "$key" "$value"
 }
 
+resolve_instance_addresses() {
+  export WHALEDECK_INSTALL_HOST="$instance_host" WHALEDECK_INSTALL_EXTERNAL_HOST="$instance_external_host"
+  resolved_addresses=$(python3 -I "$installer_root/deploy/install/instance-addresses.py" environment --runtime-env "$source_dir/.env") ||
+    fail 'Instance address preflight failed. Set --host and, if needed, --external-host; existing runtime addresses are preserved.'
+  while IFS=$'\t' read -r key value; do export "$key=$value"; done <<< "$resolved_addresses"
+  unset resolved_addresses
+  export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_ORIGIN="$WHALEDECK_AUTHENTIK_URL"
+}
+
 write_runtime_environment() {
   local source_dir=$1 database_dir=$2
   local target="$source_dir/.env"
@@ -378,7 +393,12 @@ write_runtime_environment() {
     write_secret_setting WHALEDECK_OIDC_EXTERNAL_CLIENT_SECRET "$WHALEDECK_OIDC_EXTERNAL_CLIENT_SECRET"
     write_secret_setting WHALEDECK_AUTHENTIK_API_TOKEN "$WHALEDECK_AUTHENTIK_API_TOKEN"
     write_secret_setting WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID "$WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID"
-    printf 'WHALEDECK_TITLE=Whale Deck\nWHALEDECK_BACKEND_VERSION=0.1.0\nWHALEDECK_AUTHENTIK_URL=http://192.168.22.19:8081\n'
+    write_secret_setting WHALEDECK_PANEL_INTERNAL_ORIGIN "$WHALEDECK_PANEL_INTERNAL_ORIGIN"
+    write_secret_setting WHALEDECK_PANEL_EXTERNAL_ORIGIN "$WHALEDECK_PANEL_EXTERNAL_ORIGIN"
+    write_secret_setting WHALEDECK_ALLOWED_HOSTS "$WHALEDECK_ALLOWED_HOSTS"
+    write_secret_setting WHALEDECK_AUTHENTIK_URL "$WHALEDECK_AUTHENTIK_URL"
+    write_secret_setting WHALEDECK_GITLAB_URL "$WHALEDECK_GITLAB_URL"
+    printf 'WHALEDECK_TITLE=Whale Deck\nWHALEDECK_BACKEND_VERSION=0.1.0\n'
   } > "$temporary"
   chown "$install_owner:$(id -gn "$install_owner")" "$temporary"
   chmod 0600 "$temporary"
@@ -401,12 +421,14 @@ if [[ $release_mode == true ]]; then
     recover_previous_release
     exit 0
   fi
+  resolve_instance_addresses
   if [[ $upgrade_release == true ]]; then begin_release_upgrade; fi
   log 'Stages 2–4/7: bundled prerequisites and Docker.'
   install_release_packages
 else
   log 'Stage 2/7: package-source checks and latency probes.'
   install_base_tools
+  resolve_instance_addresses
   probe_url GitHub https://github.com/
   probe_url Docker https://download.docker.com/
   probe_url Microsoft https://packages.microsoft.com/

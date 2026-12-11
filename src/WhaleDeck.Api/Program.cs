@@ -130,7 +130,7 @@ try
             // Returning 401 in the OIDC redirect event is too late: the
             // handler has already minted nonce/correlation cookies. Anonymous
             // API calls must challenge Cookies, never enter the OIDC handler.
-            options.ForwardDefaultSelector = context => OidcChallengeBehavior.SelectChallengeScheme(context.Request, oidcSettings.Internal.Authority))
+            options.ForwardDefaultSelector = context => OidcChallengeBehavior.SelectChallengeScheme(context.Request, oidcSettings.Internal.Authority, oidcSettings.Internal.PanelOrigin))
         .AddOpenIdConnect("AuthentikInternal", options => ConfigureOidc(options, oidcSettings.Internal, "AuthentikInternal", builder.Configuration["AllowedHosts"]))
         .AddOpenIdConnect("AuthentikExternal", options => ConfigureOidc(options, oidcSettings.External, "AuthentikExternal", builder.Configuration["AllowedHosts"]));
     }
@@ -219,6 +219,7 @@ finally
 
 static bool ValidEndpoint(OidcEndpointSettings settings) =>
     OidcBrowserAddress.IsValidAuthority(settings.Authority) &&
+    (string.IsNullOrEmpty(settings.PanelOrigin) || OidcBrowserAddress.IsValidPanelOrigin(settings.PanelOrigin)) &&
     !string.IsNullOrWhiteSpace(settings.BackchannelHost) &&
     settings.BackchannelPort is > 0 and <= 65535 &&
     !string.IsNullOrWhiteSpace(settings.ClientId) &&

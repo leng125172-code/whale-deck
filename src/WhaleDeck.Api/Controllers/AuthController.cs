@@ -21,7 +21,7 @@ public sealed class AuthController(IIdentityDirectory identityDirectory, IAntifo
     {
         var safeReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
         if (User.Identity?.IsAuthenticated == true) return LocalRedirect(safeReturnUrl);
-        var network = OidcChallengeBehavior.SelectNetwork(Request, settings.Value.Internal.Authority);
+        var network = OidcChallengeBehavior.SelectNetwork(Request, settings.Value.Internal.Authority, settings.Value.Internal.PanelOrigin);
         // Callback-scoped cookies are not sent to /api/v1/auth/login. Visit a
         // path beneath the callback first so old interrupted-login cookies can
         // be removed before creating a fresh OIDC challenge.

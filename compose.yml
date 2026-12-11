@@ -79,9 +79,11 @@ services:
         required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      AllowedHosts: ${WHALEDECK_ALLOWED_HOSTS:-precision-7920-tower.local;Precision-7920-Tower;192.168.22.19;192.168.100.13;localhost;127.0.0.1}
       ConnectionStrings__WhaleDeck: Host=postgres;Port=5432;Database=${WHALEDECK_DB_NAME:-whaledeck};Username=${WHALEDECK_DB_USER:-whaledeck};Password=${WHALEDECK_DB_PASSWORD:?set WHALEDECK_DB_PASSWORD};Application Name=whaledeck
       Authentication__Oidc__Enabled: "true"
       Authentication__Oidc__Internal__Authority: ${WHALEDECK_OIDC_INTERNAL_AUTHORITY:?set WHALEDECK_OIDC_INTERNAL_AUTHORITY}
+      Authentication__Oidc__Internal__PanelOrigin: ${WHALEDECK_PANEL_INTERNAL_ORIGIN:-}
       Authentication__Oidc__Internal__BackchannelHost: authentik
       Authentication__Oidc__Internal__BackchannelPort: "9000"
       Authentication__Oidc__Internal__ClientId: ${WHALEDECK_OIDC_INTERNAL_CLIENT_ID:?set WHALEDECK_OIDC_INTERNAL_CLIENT_ID}
@@ -89,6 +91,7 @@ services:
       Authentication__Oidc__Internal__CallbackPath: /signin-oidc/internal
       Authentication__Oidc__Internal__SignedOutCallbackPath: /signout-callback-oidc/internal
       Authentication__Oidc__External__Authority: ${WHALEDECK_OIDC_EXTERNAL_AUTHORITY:?set WHALEDECK_OIDC_EXTERNAL_AUTHORITY}
+      Authentication__Oidc__External__PanelOrigin: ${WHALEDECK_PANEL_EXTERNAL_ORIGIN:-}
       Authentication__Oidc__External__BackchannelHost: authentik
       Authentication__Oidc__External__BackchannelPort: "9000"
       Authentication__Oidc__External__ClientId: ${WHALEDECK_OIDC_EXTERNAL_CLIENT_ID:?set WHALEDECK_OIDC_EXTERNAL_CLIENT_ID}

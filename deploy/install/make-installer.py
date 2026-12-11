@@ -7,7 +7,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPONENTS = ('install.sh', 'deploy/install/release-install.sh', 'deploy/install/verify-release.py')
+COMPONENTS = ('install.sh', 'deploy/install/release-install.sh', 'deploy/install/verify-release.py', 'deploy/install/instance-addresses.py')
 
 
 def main():
@@ -20,7 +20,7 @@ umask 077
 
 installer_files=$(mktemp -d /var/tmp/whaledeck-launcher.XXXXXXXX)
 cleanup() {
-  for file in install.sh deploy/install/release-install.sh deploy/install/verify-release.py; do
+  for file in install.sh deploy/install/release-install.sh deploy/install/verify-release.py deploy/install/instance-addresses.py; do
     if [[ -f $installer_files/$file ]]; then unlink "$installer_files/$file"; fi
   done
   for directory in deploy/install deploy; do

@@ -15,6 +15,13 @@ if [[ -f "$source_root/SHA256SUMS" ]]; then
 fi
 
 python3 "$(dirname "$0")/validate-runtime.py" "$source_root"
+address_tool="$(dirname "$0")/../install/instance-addresses.py"
+runtime_environment="$(dirname "$0")/../../.env"
+[[ -n ${WHALEDECK_INSTANCE_ADDRESS_PROFILE:-} || -f $runtime_environment ]] || {
+  echo 'Host installation requires resolved instance addresses or the existing private runtime environment.' >&2; exit 1;
+}
+WHALEDECK_INSTANCE_ADDRESS_PROFILE=$(python3 -I "$address_tool" profile --runtime-env "$runtime_environment")
+export WHALEDECK_INSTANCE_ADDRESS_PROFILE
 development_unpacker="$(dirname "$0")/whaledeck-development-unpack.py"
 runner_artifact="$source_root/runner/umoci"
 install_runner=no
@@ -55,6 +62,7 @@ install -d -o whaledeck-shell -g whaledeck-shell -m 0700 /var/lib/whaledeck-shel
 install -d -o root -g root -m 0700 /var/lib/whaledeck-terminal
 
 install -d -o root -g whaledeck -m 0750 /etc/whaledeck
+python3 -I "$address_tool" install-maintenance --runtime-env "$runtime_environment"
 # Attest the HDD before creating data roots or replacing any installed binary.
 # A missing/wrong mount must not leave files on the OS-disk fallback path.
 python3 "$(dirname "$0")/configure-file-backups.py"

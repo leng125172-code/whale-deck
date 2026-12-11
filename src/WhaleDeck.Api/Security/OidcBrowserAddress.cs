@@ -8,6 +8,8 @@ internal static class OidcBrowserAddress
     public static bool IsValidAuthority(string? value) => value is not null &&
         value.Length <= 512 && IsValidIdentityAddress(value) && new Uri(value).Query.Length == 0;
 
+    public static bool IsValidPanelOrigin(string value) => IsValidAuthority(value) && new Uri(value).AbsolutePath == "/";
+
     private static bool IsValidIdentityAddress(string value) => value.Length is > 0 and <= 2048 &&
         !value.Any(char.IsWhiteSpace) && !value.Contains('\\') &&
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" &&
@@ -23,6 +25,12 @@ internal static class OidcBrowserAddress
             if (!IsValidAuthority(endpoint.Authority))
                 throw new InvalidOperationException("OIDC requires valid configured identity addresses.");
             hosts.Add(new Uri(endpoint.Authority).Host);
+            if (!string.IsNullOrEmpty(endpoint.PanelOrigin))
+            {
+                if (!IsValidPanelOrigin(endpoint.PanelOrigin))
+                    throw new InvalidOperationException("OIDC requires valid configured panel origins.");
+                hosts.Add(new Uri(endpoint.PanelOrigin).Host);
+            }
         }
         return string.Join(';', hosts.Order(StringComparer.OrdinalIgnoreCase));
     }

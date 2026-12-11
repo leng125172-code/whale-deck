@@ -11,7 +11,7 @@ runtime_environment=${1:-}
 
 fragment=$(mktemp "${runtime_environment}.authentik-rotation.XXXXXX")
 trap 'rm -f -- "$fragment"' EXIT
-"$script_dir/provision-authentik.sh" --rotate-token "$fragment" >/dev/null
+"$script_dir/provision-authentik.sh" --rotate-token --defer-presentation --instance-env "$runtime_environment" "$fragment" >/dev/null
 
 python3 - "$runtime_environment" "$fragment" <<'PY'
 import os

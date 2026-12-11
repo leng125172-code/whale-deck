@@ -174,7 +174,7 @@ print(hasher.encode(input(), hasher.salt()))
   password_hash=$(< "$hash_file")
   [[ $password_hash =~ ^pbkdf2_sha256\$[0-9]+\$[a-zA-Z0-9]+\$[a-zA-Z0-9+/]{43}=$ ]] ||
     fail 'Invalid initial Authentik password hash.'
-  export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_ORIGIN=http://192.168.22.19:8081
+  export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_ORIGIN="${WHALEDECK_AUTHENTIK_URL:?resolved instance identity origin is required}"
   export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_HASH="$password_hash"
   log "Initial Authentik credential available to root at $password_file."
 }

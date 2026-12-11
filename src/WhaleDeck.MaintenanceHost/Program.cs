@@ -7,6 +7,7 @@ using WhaleDeck.MaintenanceHost;
 if (WhaleDeck.Contracts.BuildIdentity.TryPrint(args, typeof(Program).Assembly)) return;
 
 var builder = WebApplication.CreateBuilder(args);
+MaintenanceInstanceConfiguration.AddInstanceAddresses(builder.Configuration, args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestHeadersTotalSize = 64 * 1024);
 if (!MaintenanceSocketActivation.Configure(builder))
     builder.WebHost.UseUrls(builder.Configuration["Maintenance:Urls"]

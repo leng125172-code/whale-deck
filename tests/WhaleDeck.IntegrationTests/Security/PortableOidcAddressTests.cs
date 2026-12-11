@@ -7,6 +7,31 @@ namespace WhaleDeck.IntegrationTests.Security;
 public sealed class PortableOidcAddressTests
 {
     [Theory]
+    [InlineData("http", "panel.example.test", 8080, "http://panel.example.test:8080", "internal")]
+    [InlineData("https", "panel.example.test", 8443, "https://panel.example.test:8443", "internal")]
+    [InlineData("https", "panel.example.test", 9443, "https://panel.example.test:8443", "external")]
+    [InlineData("http", "panel.example.test", 8443, "https://panel.example.test:8443", "external")]
+    public void ExplicitPanelOriginSelectsItsProfileIndependentlyOfIdentityHost(string scheme, string host, int port, string panel, string expected)
+    {
+        var request = Request(host); request.Scheme = scheme; request.Host = new HostString(host, port);
+        Assert.Equal(expected, OidcChallengeBehavior.SelectNetwork(request, "http://identity.example.test:8081/application/o/whaledeck-internal/", panel));
+    }
+
+    [Fact]
+    public void ExplicitPanelHostsAreIncludedAndInvalidPanelPathsFailClosed()
+    {
+        var settings = new OidcSettings
+        {
+            Internal = new() { Authority = "http://identity-a.example.test:8081/application/o/whaledeck-internal/", PanelOrigin = "http://panel-a.example.test:8080" },
+            External = new() { Authority = "http://identity-b.example.test:8081/application/o/whaledeck-external/", PanelOrigin = "http://panel-b.example.test:8080" }
+        };
+        var hosts = OidcBrowserAddress.IncludeConfiguredHosts("localhost", settings).Split(';');
+        Assert.Equal(5, hosts.Length); Assert.Contains("panel-a.example.test", hosts); Assert.Contains("panel-b.example.test", hosts);
+        Assert.False(OidcBrowserAddress.IsValidPanelOrigin("http://panel.example.test:8080/private/path"));
+        Assert.False(OidcBrowserAddress.IsValidPanelOrigin("http://panel.example.test:8080?token=synthetic"));
+    }
+
+    [Theory]
     [InlineData("10.32.4.7", "10.32.4.7", "internal")]
     [InlineData("10.32.4.7", "10.32.4.8", "external")]
     [InlineData("panel.example.test", "PANEL.EXAMPLE.TEST", "internal")]

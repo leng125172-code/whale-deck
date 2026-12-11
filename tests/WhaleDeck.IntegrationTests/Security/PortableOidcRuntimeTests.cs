@@ -35,7 +35,7 @@ public sealed class PortableOidcRuntimeTests
             Assert.False(result.RootElement.GetProperty("realIdentityAuthentication").GetBoolean());
             Assert.Equal("loopback-only", result.RootElement.GetProperty("network").GetString());
             var profiles = result.RootElement.GetProperty("profiles").EnumerateArray().ToArray();
-            Assert.Equal(3, profiles.Length);
+            Assert.Equal(4, profiles.Length);
             Assert.All(profiles, profile =>
             {
                 Assert.True(profile.GetProperty("apiStopped").GetBoolean());
