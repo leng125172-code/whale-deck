@@ -63,6 +63,9 @@ public sealed partial class NativeTavernCharacterTests
         builder.Services.AddScoped<TavernContext>();
         builder.Services.AddScoped<ITavernPromptRepository, TavernPromptRepository>();
         builder.Services.AddScoped<TavernPrompts>();
+        builder.Services.AddScoped<ITavernTemplateRepository, TavernTemplateRepository>();
+        builder.Services.AddScoped<ITavernStorySyntaxParser, TavernStorySyntaxParser>();
+        builder.Services.AddScoped<TavernTemplateSettingsService>();
         builder.Services.AddScoped<ITavernAuthorNoteRepository, TavernAuthorNoteRepository>();
         builder.Services.AddScoped<TavernAuthorNotes>();
         builder.Services.AddScoped<ITavernPersonaRepository, TavernPersonaRepository>();
@@ -181,6 +184,7 @@ public sealed partial class NativeTavernCharacterTests
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
         await VerifyAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
+        await VerifyTemplates(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyCharacterAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyPromptOverrides(owner, secondOwnerSession, other);
         // Other native fixtures legitimately save Personas for independent subjects in this database.

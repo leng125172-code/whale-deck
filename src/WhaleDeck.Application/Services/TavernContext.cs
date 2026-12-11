@@ -21,7 +21,8 @@ public sealed record TavernContextSource(TavernConversation Conversation, Tavern
     TavernWorldBookContextSource? WorldBooks = null, TavernWorldFilterContext? WorldFilters = null,
     TavernWorldTimedSnapshot? TimedWorld = null, TavernRegexSnapshot? Regex = null,
     TavernHistoryMacroSnapshot? HistoryMacros = null, string? ChoiceSeed = null,
-    TavernIdleTimeSnapshot? IdleTime = null, TavernAuthorNoteSnapshot? AuthorNote = null);
+    TavernIdleTimeSnapshot? IdleTime = null, TavernAuthorNoteSnapshot? AuthorNote = null,
+    TavernTemplateSettings? Templates = null);
 public sealed record TavernContextItem(string Kind, string Role, string Content, int TextTokens, Guid? MessageId = null,
     string? Name = null);
 public sealed record TavernContextInspection(Guid ConversationId, long ConversationVersion, Guid CharacterId,
@@ -30,7 +31,7 @@ public sealed record TavernContextInspection(Guid ConversationId, long Conversat
     long PersonaSettingsVersion = 0, Guid? PersonaId = null, TavernContextWorldBook[]? WorldBooks = null,
     TavernWorldBookContextScope[]? WorldBookScopes = null, bool WorldBooksApplied = false,
     string? MacroProfile = null, int UnresolvedMacroItems = 0, TavernTimeEnvironment? MacroTime = null,
-    TavernAuthorNoteInspection? AuthorNote = null);
+    TavernAuthorNoteInspection? AuthorNote = null, long TemplateVersion = 0);
 
 public sealed class TavernContext(TavernCharacters access, ITavernConversationRepository repository, ITavernTextTokenizer tokenizer,
     TavernTimeOperations times)
@@ -101,7 +102,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var value in new[]
         {
-            "WhaleDeck.Context.v13", TavernIdentityMacros.Profile, source.ChoiceSeed ?? "", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
+            "WhaleDeck.Context.v14", TavernIdentityMacros.Profile, source.ChoiceSeed ?? "", id.ToString("D"), source.Conversation.Version.ToString(CultureInfo.InvariantCulture),
             source.Character.Id.ToString("D"), source.Character.Version.ToString(CultureInfo.InvariantCulture), name,
             prompts.Version.ToString(CultureInfo.InvariantCulture), generationMode,
             personas.Version.ToString(CultureInfo.InvariantCulture), persona?.Id.ToString("D") ?? ""
@@ -111,6 +112,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
         Hash(JsonSerializer.Serialize(source.HistoryMacros));
         Hash(JsonSerializer.Serialize(source.IdleTime));
         Hash(JsonSerializer.Serialize(source.AuthorNote));
+        Hash(JsonSerializer.Serialize(source.Templates));
         Hash(macros.UsedTimeMacro ? JsonSerializer.Serialize(time.Snapshot) : "");
         Hash(worldBooks.Scopes.Length.ToString(CultureInfo.InvariantCulture));
         foreach (var scope in worldBooks.Scopes)
@@ -136,7 +138,7 @@ public sealed class TavernContext(TavernCharacters access, ITavernConversationRe
             personas.Version, persona?.Id, TavernWorldBookContext.Describe(worldBooks), worldBooks.Scopes,
             MacroProfile: TavernIdentityMacros.Profile, UnresolvedMacroItems: unresolvedMacroItems,
             MacroTime: macros.UsedTimeMacro ? time.Snapshot : null,
-            AuthorNote: TavernAuthorNoteComposition.Describe(source, authorNote));
+            AuthorNote: TavernAuthorNoteComposition.Describe(source, authorNote), TemplateVersion: source.Templates?.Version ?? 0);
 
         void AddAuthorNote(int position)
         {

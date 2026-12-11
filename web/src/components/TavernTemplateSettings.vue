@@ -1,0 +1,315 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { ApiError, createIdempotencyKey } from '@/services/apiClient'
+import {
+  instructFlags,
+  instructTextFields,
+  readTemplateFile,
+  tavernTemplates,
+  type TavernTemplateSettings,
+} from '@/services/tavernTemplates'
+
+defineProps<{ disabled: boolean }>()
+const emit = defineEmits<{ saved: []; error: [reason: unknown] }>()
+const open = ref(false),
+  busy = ref(false),
+  error = ref('')
+const current = ref<TavernTemplateSettings | null>(null)
+const tab = ref<'context' | 'instruct'>('context')
+const choice = ref(''),
+  presetName = ref(''),
+  file = ref<HTMLInputElement | null>(null)
+const scope = new AbortController()
+const catalog = computed(() =>
+  tab.value === 'context'
+    ? current.value?.draft.contextPresets
+    : current.value?.draft.instructPresets,
+)
+onBeforeUnmount(() => {
+  scope.abort()
+  current.value = null
+})
+const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+async function run(action: (signal: AbortSignal) => Promise<void>) {
+  if (busy.value || scope.signal.aborted) return
+  busy.value = true
+  error.value = ''
+  try {
+    await action(scope.signal)
+  } catch (reason) {
+    if (scope.signal.aborted) return
+    if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
+      scope.abort()
+      current.value = null
+      open.value = false
+      emit('error', reason)
+      return
+    }
+    error.value =
+      reason instanceof ApiError && reason.status === 409
+        ? '模板已在另一个会话更新。当前草稿已保留，核对后可重新加载。'
+        : reason instanceof ApiError && reason.status === 413
+          ? '模板或预设超出预算，请减少内容或数量后重试。当前草稿已保留。'
+          : '操作未完成。请检查模板语法、预设名称、输入范围或文件格式，当前草稿已保留。'
+  } finally {
+    busy.value = false
+  }
+}
+function resetChoice() {
+  choice.value = ''
+  presetName.value = ''
+}
+function show() {
+  open.value = true
+  if (!current.value) return reload()
+}
+function reload() {
+  return run(async (signal) => {
+    const value = await tavernTemplates.read(signal)
+    if (!signal.aborted) {
+      current.value = value
+      resetChoice()
+    }
+  })
+}
+function save() {
+  if (!current.value) return
+  const pending = clone(current.value)
+  return run(async (signal) => {
+    const value = await tavernTemplates.save(pending, signal)
+    if (!signal.aborted) {
+      current.value = value
+      emit('saved')
+      open.value = false
+    }
+  })
+}
+function select() {
+  presetName.value = catalog.value?.find((item) => item.id === choice.value)?.name ?? ''
+}
+function loadPreset() {
+  if (!current.value) return
+  const draft = current.value.draft
+  if (tab.value === 'context') {
+    const preset = draft.contextPresets.find((item) => item.id === choice.value)
+    if (preset) {
+      draft.context = clone(preset.definition)
+      draft.contextPresetId = preset.id
+    }
+  } else {
+    const preset = draft.instructPresets.find((item) => item.id === choice.value)
+    if (preset) {
+      draft.instruct = clone(preset.definition)
+      draft.instructPresetId = preset.id
+    }
+  }
+}
+function putPreset(replace: boolean) {
+  if (!current.value || !presetName.value.trim()) return
+  const draft = current.value.draft
+  if (!replace && draft.contextPresets.length + draft.instructPresets.length >= 64) {
+    error.value = '最多保留 64 个预设，请先删除不再使用的预设。'
+    return
+  }
+  const id = replace ? choice.value : createIdempotencyKey()
+  if (!id) return
+  if (tab.value === 'context') {
+    const existing = draft.contextPresets.findIndex((item) => item.id === id)
+    const preset = { id, name: presetName.value, definition: clone(draft.context) }
+    if (existing >= 0) draft.contextPresets.splice(existing, 1, preset)
+    else draft.contextPresets.push(preset)
+    draft.contextPresetId = id
+  } else {
+    const existing = draft.instructPresets.findIndex((item) => item.id === id)
+    const preset = { id, name: presetName.value, definition: clone(draft.instruct) }
+    if (existing >= 0) draft.instructPresets.splice(existing, 1, preset)
+    else draft.instructPresets.push(preset)
+    draft.instructPresetId = id
+  }
+  choice.value = id
+}
+function removePreset() {
+  if (!current.value) return
+  const draft = current.value.draft
+  if (tab.value === 'context') {
+    draft.contextPresets = draft.contextPresets.filter((item) => item.id !== choice.value)
+    if (draft.contextPresetId === choice.value) draft.contextPresetId = null
+  } else {
+    draft.instructPresets = draft.instructPresets.filter((item) => item.id !== choice.value)
+    if (draft.instructPresetId === choice.value) draft.instructPresetId = null
+  }
+  resetChoice()
+}
+function exportFile() {
+  if (!current.value) return
+  const url = URL.createObjectURL(
+    new Blob(
+      [JSON.stringify({ format: 'whaledeck.templates.v1', draft: current.value.draft }, null, 2)],
+      { type: 'application/json' },
+    ),
+  )
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'whaledeck-templates.json'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+function importFile(event: Event) {
+  const input = event.target as HTMLInputElement,
+    selected = input.files?.[0]
+  input.value = ''
+  if (!selected) return
+  return run(async (signal) => {
+    if (selected.size > 2 * 1024 * 1024) throw new Error('TEMPLATE_FILE_LIMIT')
+    const draft = readTemplateFile(await selected.text())
+    if (!signal.aborted && current.value) {
+      current.value.draft = draft
+      resetChoice()
+    }
+  })
+}
+</script>
+
+<template>
+  <el-button :disabled="disabled" @click="show">上下文模板</el-button>
+  <el-dialog
+    v-model="open"
+    title="私有上下文与 Instruct 模板"
+    width="min(920px, 96vw)"
+    :close-on-click-modal="false"
+  >
+    <p>设置和预设仅属于当前账号。当前支持保存与恢复配置；完整聊天生成尚未接通。</p>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
+    <el-form v-if="current" :disabled="busy" label-position="top">
+      <el-tabs v-model="tab" @tab-change="resetChoice">
+        <el-tab-pane label="Context / Story" name="context">
+          <el-form-item label="Story String 模板"
+            ><el-input v-model="current.draft.context.storyString" type="textarea" :rows="10"
+          /></el-form-item>
+          <div class="template-grid">
+            <el-form-item label="新聊天起始串"
+              ><el-input v-model="current.draft.context.chatStart" type="textarea"
+            /></el-form-item>
+            <el-form-item label="示例对话分隔串"
+              ><el-input v-model="current.draft.context.exampleSeparator" type="textarea"
+            /></el-form-item>
+            <el-form-item label="Story 插入位置"
+              ><el-select v-model="current.draft.context.storyStringPosition"
+                ><el-option :value="-1" label="不注入" /><el-option
+                  :value="0"
+                  label="主提示词" /><el-option :value="1" label="聊天历史" /><el-option
+                  :value="2"
+                  label="提示词之前" /></el-select
+            ></el-form-item>
+            <el-form-item label="历史插入角色"
+              ><el-select v-model="current.draft.context.storyStringRole"
+                ><el-option value="system" label="系统" /><el-option
+                  value="user"
+                  label="用户" /><el-option value="assistant" label="助手" /></el-select
+            ></el-form-item>
+            <el-form-item label="历史插入深度"
+              ><el-input-number
+                v-model="current.draft.context.storyStringDepth"
+                :min="0"
+                :max="10000"
+                :precision="0"
+            /></el-form-item>
+          </div>
+          <el-checkbox v-model="current.draft.context.useStopStrings"
+            >使用 Context 分隔串作为停止字符串</el-checkbox
+          >
+          <el-checkbox v-model="current.draft.context.namesAsStopStrings"
+            >使用名字作为停止字符串</el-checkbox
+          >
+        </el-tab-pane>
+        <el-tab-pane label="Instruct" name="instruct">
+          <div>
+            <el-checkbox
+              v-for="[key, label] in instructFlags"
+              :key="key"
+              v-model="current.draft.instruct[key]"
+              >{{ label }}</el-checkbox
+            >
+          </div>
+          <el-form-item label="名字策略"
+            ><el-select v-model="current.draft.instruct.namesBehavior"
+              ><el-option value="none" label="不添加名字" /><el-option
+                value="force"
+                label="按群聊和头像条件添加" /><el-option
+                value="always"
+                label="始终添加" /></el-select
+          ></el-form-item>
+          <div class="template-grid">
+            <el-form-item v-for="[key, label] in instructTextFields" :key="key" :label="label"
+              ><el-input v-model="current.draft.instruct[key]" type="textarea"
+            /></el-form-item>
+          </div>
+        </el-tab-pane>
+      </el-tabs>
+      <el-divider>当前分类的私有预设</el-divider>
+      <el-form-item label="选择预设（载入会替换上方当前模板草稿）"
+        ><el-select v-model="choice" clearable @change="select"
+          ><el-option
+            v-for="preset in catalog"
+            :key="preset.id"
+            :value="preset.id"
+            :label="preset.name" /></el-select
+      ></el-form-item>
+      <el-form-item label="预设名称"
+        ><el-input v-model="presetName" :maxlength="120"
+      /></el-form-item>
+      <div class="template-actions">
+        <el-button :disabled="!choice || busy" @click="loadPreset">载入所选预设</el-button>
+        <el-button :disabled="!presetName.trim() || busy" @click="putPreset(false)"
+          >保存为新预设</el-button
+        >
+        <el-button :disabled="!choice || !presetName.trim() || busy" @click="putPreset(true)"
+          >更新所选预设与名称</el-button
+        >
+        <el-button :disabled="!choice || busy" @click="removePreset">删除所选预设</el-button>
+      </div>
+      <p>预设操作和导入只修改当前草稿，点击“保存设置”后生效。重新加载会丢弃当前草稿。</p>
+      <input
+        ref="file"
+        type="file"
+        accept="application/json,.json"
+        hidden
+        :disabled="busy"
+        @change="importFile"
+      />
+      <el-button :disabled="busy" @click="file?.click()">导入 WhaleDeck 模板草稿</el-button>
+      <el-button :disabled="busy" @click="exportFile">导出模板草稿</el-button>
+    </el-form>
+    <template #footer
+      ><div class="template-actions">
+        <el-button :disabled="busy" @click="reload">重新加载模板</el-button
+        ><el-button :disabled="busy" @click="open = false">关闭</el-button
+        ><el-button type="primary" :loading="busy" :disabled="!current" @click="save"
+          >保存设置</el-button
+        >
+      </div></template
+    >
+  </el-dialog>
+</template>
+
+<style scoped>
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.template-actions .el-button {
+  margin-left: 0;
+}
+@media (max-width: 640px) {
+  .template-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -134,6 +134,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureTavernCharacters(modelBuilder);
         ConfigureTavernConversations(modelBuilder);
         ConfigureTavernPrompts(modelBuilder);
+        ConfigureTavernTemplates(modelBuilder);
         ConfigureTavernAuthorNotes(modelBuilder);
         ConfigureTavernPersonas(modelBuilder);
         ConfigureTavernWorldBooks(modelBuilder);

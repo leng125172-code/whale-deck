@@ -15,6 +15,12 @@ public static class TraceAndErrors
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var (status, code, title) = exception switch
         {
+            ArgumentException { Message: "TAVERN_TEMPLATE_INVALID" or "TAVERN_INSTRUCT_INVALID" or "TAVERN_STORY_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "TAVERN_TEMPLATE_INVALID", "Use valid private templates, names and preset references."),
+            ArgumentException { Message: "TAVERN_TEMPLATE_LIMIT" or "TAVERN_INSTRUCT_LIMIT" or "TAVERN_STORY_LIMIT" } =>
+                (StatusCodes.Status413PayloadTooLarge, "TAVERN_TEMPLATE_LIMIT", "The template configuration exceeds its byte or processing budget."),
+            InvalidOperationException { Message: "TAVERN_TEMPLATE_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_TEMPLATE_CHANGED", "Reload the current saved templates before saving."),
             ArgumentException { Message: "TAVERN_AUTHOR_NOTE_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_AUTHOR_NOTE_INVALID", "Use bounded author note text, roles, positions and frequencies."),
             ArgumentException { Message: "TAVERN_AUTHOR_NOTE_LIMIT" } =>

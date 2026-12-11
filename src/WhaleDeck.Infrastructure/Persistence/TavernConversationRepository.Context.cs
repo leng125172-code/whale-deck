@@ -62,6 +62,7 @@ public sealed partial class TavernConversationRepository
             ?? TavernPersonas.Empty;
         var persona = TavernPersonaBindings.Resolve(personas, conversation.View(), selection);
         var noteSettings = await TavernAuthorNoteRepository.DefaultsAsync(db, owner, token);
+        var templates = await TavernTemplateRepository.ReadAsync(db, owner, token);
         var noteDraft = TavernAuthorNoteMetadata.Read(conversation.HeaderJson, token: token);
         var userMessages = await Messages(owner, id).AsNoTracking().CountAsync(row => !row.Deleted && row.Speaker == "user", token);
         if (userMessages > TavernContext.MaximumMessages) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
@@ -75,7 +76,7 @@ public sealed partial class TavernConversationRepository
             regexRows.SingleOrDefault(row => row.TargetId == character.Id)?.View() ?? TavernRegexSettingsService.FromCard(character.Id, selected.SourceCardJson));
         bytes = checked(bytes + Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(prompts.Draft)) +
             Encoding.UTF8.GetByteCount(persona?.Description ?? "") + JsonSerializer.SerializeToUtf8Bytes(regex).Length +
-            JsonSerializer.SerializeToUtf8Bytes(authorNote).Length);
+            JsonSerializer.SerializeToUtf8Bytes(authorNote).Length + JsonSerializer.SerializeToUtf8Bytes(templates).Length);
         if (bytes > TavernContext.MaximumBytes) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
         var worldBooks = await TavernWorldBookContextReader.ReadAsync(db, owner, character.Id, id, persona?.Id,
             TavernContext.MaximumBytes - bytes, token);
@@ -112,7 +113,7 @@ public sealed partial class TavernConversationRepository
         var timed = (await db.TavernWorldTimedStates.AsNoTracking().SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.ConversationId == id, token))?.View(token)
             ?? TavernWorldTimedSnapshot.Empty;
         return new(conversation.View(), character, messages.ToArray(), excluded, prompts, personas, worldBooks.Source, filters, timed, regex,
-            TavernHistoryMacros.Read(history, token), choiceSeed, idleTime, authorNote);
+            TavernHistoryMacros.Read(history, token), choiceSeed, idleTime, authorNote, templates);
     }
 
     private static string? DepthPrompt(string? source)

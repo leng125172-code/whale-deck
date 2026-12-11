@@ -358,6 +358,9 @@ public static class DependencyInjection
         services.AddScoped<TavernContext>();
         services.AddScoped<ITavernPromptRepository, TavernPromptRepository>();
         services.AddScoped<TavernPrompts>();
+        services.AddScoped<ITavernTemplateRepository, TavernTemplateRepository>();
+        services.AddScoped<ITavernStorySyntaxParser, TavernStorySyntaxParser>();
+        services.AddScoped<TavernTemplateSettingsService>();
         services.AddScoped<ITavernAuthorNoteRepository, TavernAuthorNoteRepository>();
         services.AddScoped<TavernAuthorNotes>();
         services.AddScoped<ITavernPersonaRepository, TavernPersonaRepository>();
