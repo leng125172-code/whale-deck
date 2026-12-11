@@ -284,19 +284,22 @@ for (const width of [390, 1440]) {
     await select.click()
     await page.getByRole('option', { name: 'ChatML', exact: true }).click()
     await add.click()
+    await expect.poll(() => stored.draft.contextPresets.length).toBe(1)
+    const replace = dialog.getByRole('button', { name: '用内置版本替换已有私有副本', exact: true })
+    await expect(replace).toBeEnabled()
     await expect(add).toBeDisabled()
     await expect(dialog.getByLabel('Story String 模板', { exact: true })).toHaveValue(
       '{{description}}',
     )
     expect(stored.draft.contextPresetId).toBeNull()
     expect(stored.draft.contextPresets).toHaveLength(1)
-    const replace = dialog.getByRole('button', { name: '用内置版本替换已有私有副本', exact: true })
     failure = 409
     await replace.click()
     await expect(dialog.getByRole('alert')).toContainText('当前草稿已保留')
     expect(writes).toBe(1)
     failure = 0
     await replace.click()
+    await expect.poll(() => writes).toBe(2)
     await expect(replace).toBeEnabled()
     expect(writes).toBe(2)
     expect(stored.draft.contextPresets).toHaveLength(1)
@@ -312,6 +315,8 @@ for (const width of [390, 1440]) {
     expect(stored.version).toBe(2)
     failure = 0
     await add.click()
+    await expect.poll(() => stored.draft.instructPresets.length).toBe(1)
+    await expect(replace).toBeEnabled()
     await expect(add).toBeDisabled()
     expect(stored.draft.instructPresetId).toBeNull()
     expect(stored.draft.instruct.outputSequence).toBe('')
@@ -324,6 +329,8 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('option')).toHaveCount(13)
     await page.getByRole('option', { name: 'Actor', exact: true }).click()
     await add.click()
+    await expect.poll(() => stored.draft.systemPromptPresets.length).toBe(1)
+    await expect(replace).toBeEnabled()
     await expect(add).toBeDisabled()
     await expect(enabled).not.toBeChecked()
     await expect(dialog.getByLabel('Text 系统提示词正文', { exact: true })).toHaveValue('')
