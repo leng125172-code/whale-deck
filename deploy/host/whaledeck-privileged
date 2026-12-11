@@ -3,6 +3,18 @@ set -Eeuo pipefail
 
 [[ $EUID -eq 0 ]] || { echo 'This helper must run as root.' >&2; exit 1; }
 action=${1:-}
+load_managed_paths() {
+  local entries key value
+  unset approved_data_root
+  entries=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-managed-paths.py environment) || exit 2
+  while IFS=$'\t' read -r key value; do
+    [[ $key == WHALEDECK_MANAGED_DATA_ROOT ]] || exit 2
+    approved_data_root=$value
+  done <<< "$entries"
+  [[ -n ${approved_data_root:-} ]] || exit 2
+  readonly approved_data_root
+}
+
 load_repository_paths() {
   repository_environment=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py environment)
   while IFS=$'\t' read -r key value; do
@@ -396,6 +408,7 @@ case "$action" in
     # resolution. Only this fixed, non-executing Python driver opts out: it
     # creates 0600 files and strips both special bits on every permission copy.
     # Other Agent/terminal/service sandboxes retain their original setting.
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-files-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -408,7 +421,7 @@ case "$action" in
       --property=LimitCORE=0 --property="LimitNOFILE=$file_descriptor_limit" --property="LimitFSIZE=$file_size_limit" \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN" \
-      --property="ReadWritePaths=/var/lib/whaledeck-files /data/WhaleDeck /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-files ${approved_data_root} /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-files.py "$2"
     ;;
   file-transport-stop)
@@ -537,6 +550,7 @@ case "$action" in
     ;;
   container-file-copies)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-copies-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -549,7 +563,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=17179869184 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-copies /data/WhaleDeck/apps" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-copies ${approved_data_root}/apps" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-copy-transport.py "$2"
     ;;
   container-file-copies-stop)
@@ -564,6 +578,7 @@ case "$action" in
     ;;
   container-file-moves)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-moves-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -576,7 +591,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=17179869184 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-moves /data/WhaleDeck/apps" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-moves ${approved_data_root}/apps" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-move-transport.py "$2"
     ;;
   container-file-moves-stop)
@@ -591,6 +606,7 @@ case "$action" in
     ;;
   container-file-recycling)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard || "$2" == restore ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recycling-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -603,7 +619,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=1073872896 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recycling /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recycling ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recycle-transport.py "$2"
     ;;
   container-file-recycling-stop)
@@ -618,6 +634,7 @@ case "$action" in
     ;;
   container-file-recycle-restores)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recycle-restores-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -630,7 +647,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=1073872896 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recycle-restores /var/lib/whaledeck-container-recycling /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recycle-restores /var/lib/whaledeck-container-recycling ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recycle-restore-transport.py "$2"
     ;;
   container-file-recycle-restores-stop)
@@ -645,6 +662,7 @@ case "$action" in
     ;;
   container-file-recycle-purges)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == reserve || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recycle-purges-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -657,7 +675,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=1073872896 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recycle-purges /var/lib/whaledeck-container-recycling /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recycle-purges /var/lib/whaledeck-container-recycling ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recycle-purge-transport.py "$2"
     ;;
   container-file-recycle-purges-stop)
@@ -677,6 +695,7 @@ case "$action" in
     retirement_write_paths=
     if [[ "$2" != plan ]]; then retirement_write_paths=/var/lib/whaledeck-container-recycle-archive-retirements; fi
     if [[ "$2" == apply ]]; then retirement_write_paths+=' /data/DockerData/whaledeck/file-backups/container-recycling-v1'; fi
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recycle-archive-retirements-$3" \
       --property=Slice=system.slice --property=User=root --property=Group=root --property=UMask=0077 \
@@ -689,7 +708,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=131072 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE" \
-      --property="ReadOnlyPaths=/var/lib/whaledeck-container-recycling /var/lib/whaledeck-container-recycle-restores/claims /var/lib/whaledeck-container-recycle-purges /var/lib/whaledeck-container-recycle-archives /data/WhaleDeck/apps" \
+      --property="ReadOnlyPaths=/var/lib/whaledeck-container-recycling /var/lib/whaledeck-container-recycle-restores/claims /var/lib/whaledeck-container-recycle-purges /var/lib/whaledeck-container-recycle-archives ${approved_data_root}/apps" \
       --property="ReadWritePaths=$retirement_write_paths" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-container-recycle-archive-retirement-transport.py "$2"
     ;;
@@ -711,6 +730,7 @@ case "$action" in
     ;;
   container-file-recycle-archives)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == reserve || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recycle-archives-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -723,7 +743,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=1073872896 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recycle-archives /var/lib/whaledeck-container-recycle-restores/claims /data/WhaleDeck/apps" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recycle-archives /var/lib/whaledeck-container-recycle-restores/claims ${approved_data_root}/apps" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recycle-archive-transport.py "$2"
     ;;
   container-file-recycle-archives-stop)
@@ -738,6 +758,7 @@ case "$action" in
     ;;
   container-file-permissions)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-permissions-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -750,7 +771,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=65536 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-permissions /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-permissions ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-permission-transport.py "$2"
     ;;
   container-file-permissions-stop)
@@ -765,6 +786,7 @@ case "$action" in
     ;;
   container-file-recursive-permissions)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recursive-permissions-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -777,7 +799,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=16777216 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-permissions /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-permissions ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recursive-permission-transport.py "$2"
     ;;
   container-file-recursive-permissions-stop)
@@ -792,6 +814,7 @@ case "$action" in
     ;;
   container-file-recursive-ownership)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recursive-ownership-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -804,7 +827,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=16777216 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-ownership /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-ownership ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recursive-ownership-transport.py "$2"
     ;;
   container-file-recursive-ownership-stop)
@@ -819,6 +842,7 @@ case "$action" in
     ;;
   container-file-recursive-acl-restore)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recursive-acl-restore-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -831,7 +855,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=16777216 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-acl-restore /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-acl-restore ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recursive-acl-restore-transport.py "$2"
     ;;
   container-file-recursive-acl-restore-stop)
@@ -846,6 +870,7 @@ case "$action" in
     ;;
   container-file-recursive-acl)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-recursive-acl-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -858,7 +883,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=16777216 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-acl /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-recursive-acl ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-recursive-acl-transport.py "$2"
     ;;
   container-file-recursive-acl-stop)
@@ -873,6 +898,7 @@ case "$action" in
     ;;
   container-file-acl)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-acl-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -885,7 +911,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=65536 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-acl /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-acl ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-acl-transport.py "$2"
     ;;
   container-file-acl-stop)
@@ -900,6 +926,7 @@ case "$action" in
     ;;
   container-file-ownership)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-ownership-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -912,7 +939,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=128 --property=LimitFSIZE=65536 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-ownership /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-ownership ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-ownership-transport.py "$2"
     ;;
   container-file-ownership-stop)
@@ -927,6 +954,7 @@ case "$action" in
     ;;
   container-file-directories)
     [[ $# -eq 3 && ( "$2" == plan || "$2" == apply || "$2" == inspect || "$2" == discard ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-directories-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -939,7 +967,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=64 --property=LimitFSIZE=65536 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-directories /data/WhaleDeck/apps" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-directories ${approved_data_root}/apps" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-directory-transport.py "$2"
     ;;
   container-file-directories-stop)
@@ -956,6 +984,7 @@ case "$action" in
     [[ $# -eq 3 && ( "$2" == target || "$2" == stage || "$2" == publish || "$2" == inspect || "$2" == discard || "$2" == recovery-observe || "$2" == recovery-seal ) && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
     # Fixed writer code and fixed host storage only. Target access uses the
     # guarded foreign container root FD, never a caller-supplied host path.
+    load_managed_paths
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-container-file-write-$3" \
       --property=User=root --property=Group=root --property=UMask=0077 \
@@ -968,7 +997,7 @@ case "$action" in
       --property=LimitCORE=0 --property=LimitNOFILE=64 --property=LimitFSIZE=1073741824 \
       --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
       --property="CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE" \
-      --property="ReadWritePaths=/var/lib/whaledeck-container-uploads /data/WhaleDeck/apps /data/DockerData/whaledeck/file-backups" \
+      --property="ReadWritePaths=/var/lib/whaledeck-container-uploads ${approved_data_root}/apps /data/DockerData/whaledeck/file-backups" \
       /usr/bin/python3 -I /usr/local/libexec/whaledeck-container-file-write.py "$2"
     ;;
   container-file-write-stop)

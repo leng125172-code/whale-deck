@@ -34,6 +34,24 @@ class ManagedApplicationParentTests(unittest.TestCase):
         finally:
             os.close(fd)
 
+    def test_new_ancestor_is_traversable_under_private_umask_without_rewriting_existing_directory(self):
+        mask = os.umask(0o077)
+        try:
+            with self.open_data() as parent:
+                child = MODULE['open_or_create_ancestor'](parent, 'created')
+                try: self.assertEqual(0o755, stat.S_IMODE(os.fstat(child).st_mode))
+                finally: os.close(child)
+                (self.data / 'created').chmod(0o700)
+                child = MODULE['open_or_create_ancestor'](parent, 'created')
+                try: self.assertEqual(0o700, stat.S_IMODE(os.fstat(child).st_mode))
+                finally: os.close(child)
+        finally: os.umask(mask)
+
+    def test_ancestor_symlink_is_never_followed(self):
+        (self.data / 'alias').symlink_to(self.data, target_is_directory=True)
+        with self.open_data() as parent, self.assertRaises(OSError):
+            MODULE['open_or_create_ancestor'](parent, 'alias')
+
     def test_new_parent_gets_only_group_search_under_private_umask(self):
         mask = os.umask(0o077)
         try:

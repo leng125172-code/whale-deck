@@ -17,6 +17,15 @@ fi
 python3 "$(dirname "$0")/validate-runtime.py" "$source_root"
 address_tool="$(dirname "$0")/../install/instance-addresses.py"
 repository_tool="$(dirname "$0")/whaledeck-repository-paths.py"
+managed_tool="$(dirname "$0")/whaledeck-managed-paths.py"
+managed_options=()
+[[ -z ${WHALEDECK_MANAGED_DATA_ROOT:-} ]] || managed_options=(--data-root "$WHALEDECK_MANAGED_DATA_ROOT")
+managed_environment=$(python3 -I "$managed_tool" resolve "${managed_options[@]}")
+while IFS=$'\t' read -r key value; do
+  [[ $key == WHALEDECK_MANAGED_DATA_ROOT ]] || exit 2
+  managed_data_root=$value
+done <<< "$managed_environment"
+[[ -n ${managed_data_root:-} ]] || exit 2
 repository_options=()
 project_checkout=$(cd "$(dirname "$0")/../.." && pwd -P)
 # A source copy used for manual recovery has no private runtime environment.
@@ -33,6 +42,11 @@ else
   while IFS=$'\t' read -r key value; do export "$key=$value"; done <<< "$repository_environment"
 fi
 runtime_environment="$WHALEDECK_SOURCE_REPOSITORY_PATH/.env"
+for checkout in "$WHALEDECK_SOURCE_REPOSITORY_PATH" "$WHALEDECK_DATABASE_REPOSITORY_PATH"; do
+  [[ $managed_data_root != "$checkout" && $managed_data_root != "$checkout/"* && $checkout != "$managed_data_root/"* ]] || {
+    echo 'Managed data and source checkouts must use separate namespaces.' >&2; exit 2;
+  }
+done
 [[ -n ${WHALEDECK_INSTANCE_ADDRESS_PROFILE:-} || -f $runtime_environment ]] || {
   echo 'Host installation requires resolved instance addresses or the existing private runtime environment.' >&2; exit 1;
 }
@@ -80,6 +94,8 @@ install -d -o root -g root -m 0700 /var/lib/whaledeck-terminal
 install -d -o root -g whaledeck -m 0750 /etc/whaledeck
 python3 -I "$repository_tool" install "${repository_options[@]}"
 install -o root -g root -m 0750 "$repository_tool" /usr/local/libexec/whaledeck-repository-paths.py
+python3 -I "$managed_tool" install --data-root "$managed_data_root"
+install -o root -g root -m 0750 "$managed_tool" /usr/local/libexec/whaledeck-managed-paths.py
 install -d -o root -g root -m 0755 /etc/systemd/system/whaledeck-release-scan@.service.d
 scan_sandbox=$(mktemp /etc/systemd/system/whaledeck-release-scan@.service.d/.instance.XXXXXXXX)
 if ! python3 -I "$repository_tool" scan-sandbox > "$scan_sandbox"; then
@@ -99,7 +115,7 @@ install -d -o root -g whaledeck -m 0750 /etc/whaledeck/notifications
 install -d -o root -g whaledeck -m 0750 /var/lib/whaledeck-release-audits
 bash "$(dirname "$0")/install-release-scan.sh"
 python3 "$(dirname "$0")/prepare-managed-applications.py"
-for files_root in /data/WhaleDeck/files /data/WhaleDeck/sites /data/WhaleDeck/workspaces /var/lib/whaledeck-files; do
+for files_root in "$managed_data_root/files" "$managed_data_root/sites" "$managed_data_root/workspaces" /var/lib/whaledeck-files; do
   [[ ! -L $files_root ]] || { echo 'File transport roots must not be symlinks.' >&2; exit 1; }
   if [[ ! -e $files_root ]]; then install -d -o root -g root -m 0755 "$files_root"; fi
 done
@@ -131,8 +147,17 @@ if ! python3 -I "$repository_tool" registry --template "$(dirname "$0")/resource
 fi
 chown root:whaledeck "$registry_temporary"
 chmod 0640 "$registry_temporary"
+managed_registry_temporary=$(mktemp /etc/whaledeck/.managed-resources.XXXXXXXX)
+if ! python3 -I "$managed_tool" registry --template "$registry_temporary" > "$managed_registry_temporary"; then
+  unlink "$managed_registry_temporary"
+  unlink "$registry_temporary"
+  exit 1
+fi
+chown root:whaledeck "$managed_registry_temporary"
+chmod 0640 "$managed_registry_temporary"
+mv -T "$managed_registry_temporary" "$registry_temporary"
 mv -T "$registry_temporary" /etc/whaledeck/resources.json
-printf 'Agent__AllowedPeerGid=%s\n' "$(getent group whaledeck | cut -d: -f3)" > /etc/whaledeck/agent.env
+printf 'Agent__AllowedPeerGid=%s\nAgent__RequireResourceRegistry=true\n' "$(getent group whaledeck | cut -d: -f3)" > /etc/whaledeck/agent.env
 chown root:whaledeck /etc/whaledeck/agent.env
 chmod 0640 /etc/whaledeck/agent.env
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-privileged" /usr/local/libexec/whaledeck-privileged
@@ -303,6 +328,15 @@ chmod 0440 /etc/sudoers.d/whaledeck-agent
 visudo -cf /etc/sudoers.d/whaledeck-agent
 
 install -o root -g root -m 0644 "$(dirname "$0")/whaledeck-agent.service" /etc/systemd/system/whaledeck-agent.service
+install -d -o root -g root -m 0755 /etc/systemd/system/whaledeck-agent.service.d
+managed_sandbox=$(mktemp /etc/systemd/system/whaledeck-agent.service.d/.managed-paths.XXXXXXXX)
+if ! python3 -I "$managed_tool" agent-sandbox > "$managed_sandbox"; then
+  unlink "$managed_sandbox"
+  exit 1
+fi
+chown root:root "$managed_sandbox"
+chmod 0644 "$managed_sandbox"
+mv -T "$managed_sandbox" /etc/systemd/system/whaledeck-agent.service.d/managed-paths.conf
 install -o root -g root -m 0644 "$(dirname "$0")/whaledeck-maintenance.service" /etc/systemd/system/whaledeck-maintenance.service
 install -o root -g root -m 0644 "$(dirname "$0")/whaledeck-maintenance.socket" /etc/systemd/system/whaledeck-maintenance.socket
 systemctl daemon-reload

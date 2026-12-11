@@ -96,6 +96,9 @@ fi
         paths_file = self.libexec / 'whaledeck-repository-paths.py'
         paths_file.write_text(paths)
         paths_file.chmod(0o750)
+        managed_file = self.libexec / 'whaledeck-managed-paths.py'
+        managed_file.write_bytes((ROOT / 'deploy/host/whaledeck-managed-paths.py').read_bytes())
+        managed_file.chmod(0o750)
         self.helper = self.libexec / 'whaledeck-platform-maintenance'
         self.helper.write_text(shell)
         self.helper.chmod(0o750)

@@ -17,6 +17,9 @@ assert_metadata() {
 assert_metadata /etc/whaledeck/repositories.json 640:root:whaledeck
 assert_metadata /usr/local/libexec/whaledeck-repository-paths.py 750:root:root
 python3 -I /usr/local/libexec/whaledeck-repository-paths.py validate
+assert_metadata /etc/whaledeck/managed-paths.json 640:root:whaledeck
+assert_metadata /usr/local/libexec/whaledeck-managed-paths.py 750:root:root
+python3 -I /usr/local/libexec/whaledeck-managed-paths.py validate
 
 for unit in whaledeck-agent.service whaledeck-maintenance.service; do
   systemctl is-enabled --quiet "$unit"

@@ -15,7 +15,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = ROOT / 'deploy/host'
-CONTROLS = ('whaledeck-platform-maintenance', 'whaledeck-platform-revisions.py', 'whaledeck-privileged', 'whaledeck-repository-paths.py')
+CONTROLS = ('whaledeck-platform-maintenance', 'whaledeck-platform-revisions.py', 'whaledeck-privileged', 'whaledeck-repository-paths.py', 'whaledeck-managed-paths.py')
 TARGETS = ('/usr/local/libexec', '/var/lib/whaledeck-agent/platform-maintenance', '/run/whaledeck/maintenance', '/run/lock')
 
 

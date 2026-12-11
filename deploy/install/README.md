@@ -65,6 +65,8 @@ The same `dbd4acc8` application and `120ebcdd` database release passed clean ins
 
 ### Upgrade an installed release
 
+The candidate installer also accepts `--data-root` for the managed application/file namespace. It follows `/etc/whaledeck/managed-paths.json` on an existing instance and rejects conflicting locations; this option does not migrate data. The runtime/backup storage layout and whole-release acceptance are still in progress. See the [managed-root component evidence](../../docs/qa/PORTABLE_MANAGED_PATHS.md) before treating a custom layout as a supported full installation.
+
 An installation at `/data/GitRepos` can upgrade with the standalone installer and the new release checksum. The same upgrade option works with an HTTPS URL or a local archive.
 
 ```bash

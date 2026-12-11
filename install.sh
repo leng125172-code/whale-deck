@@ -27,6 +27,7 @@ log_file="/var/log/whaledeck-install.log"
 authentik_state_dir="/var/lib/whaledeck-install"
 instance_host="${WHALEDECK_INSTALL_HOST:-}"
 instance_external_host="${WHALEDECK_INSTALL_EXTERNAL_HOST:-}"
+managed_data_root="${WHALEDECK_MANAGED_DATA_ROOT:-}"
 
 usage() {
   cat <<'EOF'
@@ -44,6 +45,7 @@ Usage: sudo ./install.sh [options]
   --upgrade               Fast-forward an installed system from a prebuilt release.
   --recover-previous      Redeploy the recorded previous version from its prebuilt release.
   --install-root PATH      Repository parent (registered instance, else /data/GitRepos).
+  --data-root PATH         Managed application/file root (registered instance, else /data/WhaleDeck).
   --host HOST              Panel host or IP; automatically inspected when omitted.
   --external-host HOST     Optional second host; defaults to the selected host.
   --database-branch NAME   database-platform branch (default main).
@@ -67,6 +69,7 @@ while (($#)); do
     --upgrade) upgrade_release=true ;;
     --recover-previous) recover_release=true ;;
     --install-root) install_root=${2:?missing value}; install_root_explicit=true; shift ;;
+    --data-root) managed_data_root=${2:?missing value}; shift ;;
     --host) instance_host=${2:?missing value}; shift ;;
     --external-host) instance_external_host=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
@@ -366,6 +369,20 @@ resolve_repository_paths() {
   source_dir="$install_root/whale-deck"
   python3 -I "$installer_root/deploy/host/whaledeck-repository-paths.py" validate --source "$source_dir" --database "$database_dir" ||
     fail 'The repository installation path conflicts with the installed instance.'
+  local managed_options=() entries key value
+  [[ -z $managed_data_root ]] || managed_options=(--data-root "$managed_data_root")
+  entries=$(python3 -I "$installer_root/deploy/host/whaledeck-managed-paths.py" resolve "${managed_options[@]}") ||
+    fail 'The managed data location requires a valid dedicated path or an explicit migration of the installed instance.'
+  while IFS=$'\t' read -r key value; do
+    [[ $key == WHALEDECK_MANAGED_DATA_ROOT ]] || fail 'Invalid managed data registration response.'
+    managed_data_root=$value
+  done <<< "$entries"
+  [[ -n $managed_data_root ]] || fail 'Missing managed data registration response.'
+  for checkout in "$source_dir" "$database_dir"; do
+    [[ $managed_data_root != "$checkout" && $managed_data_root != "$checkout/"* && $checkout != "$managed_data_root/"* ]] ||
+      fail 'Managed data and source checkouts must use separate namespaces.'
+  done
+  export WHALEDECK_MANAGED_DATA_ROOT=$managed_data_root
 }
 
 resolve_instance_addresses() {

@@ -89,6 +89,31 @@ public sealed class ManagedActionExecutorTests
     }
 
     [Theory]
+    [InlineData("/data/WhaleDeck/apps")]
+    [InlineData("/srv/wd-managed/data/apps")]
+    public void ApplicationsUseTheRegisteredRoot(string path)
+    {
+        var resource = new RegisteredResource("whaledeck.apps", "ManagedDirectory", "whaledeck-apps", "Managed", path);
+        var method = typeof(ManagedActionExecutor).GetMethod("RegisteredApplicationsPath", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException("RegisteredApplicationsPath was not found.");
+        Assert.Equal(path, method.Invoke(null, [resource]));
+    }
+
+    [Fact]
+    public async Task ApplicationsRejectWrongResourcesAndUnsafeRootsBeforeAnyProcess()
+    {
+        var executor = new ManagedActionExecutor(null!, null!);
+        var valid = new RegisteredResource("whaledeck.apps", "ManagedDirectory", "whaledeck-apps", "Managed", "/srv/wd-managed/data/apps");
+        RegisteredResource[] rejected = [valid with { Id = "another-resource" }, valid with { Type = "GitRepository" },
+            valid with { ProtectionLevel = "ControlPlane" }, valid with { Path = null }, valid with { Path = "relative/apps" },
+            valid with { Path = "/srv/../apps" }, valid with { Path = "/srv//apps" }, valid with { Path = "/srv/apps/" },
+            valid with { Path = "/apps" }, valid with { Path = "/srv/other" }, valid with { Path = "/srv/$HOME/apps" }];
+        foreach (var resource in rejected)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync("Compose", resource, "install",
+                new Dictionary<string, string> { ["slug"] = "test-app" }, CancellationToken.None));
+    }
+
+    [Theory]
     [InlineData("/data/GitRepos/database-platform")]
     [InlineData("/srv/whaledeck/repos/database-platform")]
     public void ConfigurationRepositoryUsesTheRegisteredNormalizedPath(string path)

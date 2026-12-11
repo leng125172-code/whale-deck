@@ -3,6 +3,7 @@
 import json
 import contextlib
 import grp
+import importlib.util
 import os
 from pathlib import Path
 import stat
@@ -34,7 +35,7 @@ def identity(info):
     return (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode, info.st_ctime_ns)
 
 
-def initialize(path, folder, service_gid):
+def initialize(path, folder, service_gid, *, data_root=None):
     """Only a fresh registry adopts current directory ownership; never migrate data.
 
     file-roots.json remains the historical policy baseline for known upgrades.
@@ -50,8 +51,14 @@ def initialize(path, folder, service_gid):
     if type(service_gid) is not int or not 0 < service_gid < 2 ** 31:
         raise ValueError('FILES_REGISTRY_GROUP_INVALID')
     desired = json.loads((folder / 'file-roots.json').read_text(), object_pairs_hook=unique)
+    approved_roots = DEFAULT_ROOTS
+    if data_root is not None:
+        approved_roots = {key: data_root + '/' + Path(value).name for key, value in DEFAULT_ROOTS.items()}
+        if {item['id']: item['path'] for item in desired} != DEFAULT_ROOTS:
+            raise ValueError('FILES_ROOT_DEFAULTS_INVALID')
+        for item in desired: item['path'] = approved_roots[item['id']]
     if (not isinstance(desired, list) or len(desired) != len(DEFAULT_ROOTS)
-            or {item['id']: item['path'] for item in desired} != DEFAULT_ROOTS):
+            or {item['id']: item['path'] for item in desired} != approved_roots):
         raise ValueError('FILES_ROOT_DEFAULTS_INVALID')
     descriptors = []
     captured = []
@@ -181,7 +188,9 @@ if __name__ == '__main__':
         if os.geteuid() != 0: raise ValueError('FILES_ROOT_REQUIRED')
         folder = Path(__file__).resolve().parent
         path = Path('/etc/whaledeck/file-roots.json')
-        result = initialize(path, folder, grp.getgrnam('whaledeck').gr_gid)
+        specification = importlib.util.spec_from_file_location('managed_paths', folder / 'whaledeck-managed-paths.py')
+        paths = importlib.util.module_from_spec(specification); specification.loader.exec_module(paths)
+        result = initialize(path, folder, grp.getgrnam('whaledeck').gr_gid, data_root=paths.resolve()['dataRoot'])
         print(json.dumps({'fileRootsUpgrade': result}))
     except Exception:
         print(json.dumps({'fileRootsUpgrade': 'rejected'}))

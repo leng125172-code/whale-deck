@@ -11,7 +11,6 @@ public sealed partial class ManagedActionExecutor(
     DockerEngine docker)
 {
     private const string PrivilegedHelper = "/usr/local/libexec/whaledeck-privileged";
-    private const string AppsRoot = "/data/WhaleDeck/apps";
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan LongTimeout = TimeSpan.FromHours(2);
     private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
@@ -37,7 +36,7 @@ public sealed partial class ManagedActionExecutor(
         }
         if (category == "Compose")
         {
-            return await ExecuteApplicationAsync(action, parameters, cancellationToken);
+            return await ExecuteApplicationAsync(resource, action, parameters, cancellationToken);
         }
         var task = category switch
         {
@@ -247,10 +246,11 @@ public sealed partial class ManagedActionExecutor(
         return JsonSerializer.Serialize(new { output });
     }
 
-    private async Task<string?> ExecuteApplicationAsync(string action, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    private async Task<string?> ExecuteApplicationAsync(RegisteredResource resource, string action, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
+        var appsRoot = RegisteredApplicationsPath(resource);
         var slug = Required(OptionalSlug(parameters, "slug"), "slug");
-        var directory = ResolveChild(AppsRoot, slug);
+        var directory = ResolveChild(appsRoot, slug);
         if (action == "install")
         {
             if (Directory.Exists(directory)) throw new InvalidOperationException("The application is already installed.");
@@ -301,14 +301,14 @@ public sealed partial class ManagedActionExecutor(
             case "restart": await ComposeAsync(directory, ["restart"], cancellationToken); break;
             case "update":
             case "reinstall":
-                return await UpdateApplicationAsync(slug, directory, parameters, cancellationToken);
+                return await UpdateApplicationAsync(appsRoot, slug, directory, parameters, cancellationToken);
             case "uninstall":
                 var removeNamedVolumes = parameters.TryGetValue("deleteVolumes", out var delete) && bool.TryParse(delete, out var deleteVolumes) && deleteVolumes;
                 var args = removeNamedVolumes
                     ? new[] { "down", "--volumes", "--remove-orphans" }
                     : ["down", "--remove-orphans"];
                 await ComposeAsync(directory, args, cancellationToken);
-                RetainUninstalledApplication(AppsRoot, slug);
+                RetainUninstalledApplication(appsRoot, slug);
                 return JsonSerializer.Serialize(new { slug, state = "Uninstalled", bindDataRetained = true, configurationRetained = true, namedVolumesRemoved = removeNamedVolumes });
             default: throw new InvalidOperationException("The application action is unsupported.");
         }
@@ -335,6 +335,7 @@ public sealed partial class ManagedActionExecutor(
     }
 
     private async Task<string> UpdateApplicationAsync(
+        string appsRoot,
         string slug,
         string directory,
         IReadOnlyDictionary<string, string> parameters,
@@ -360,7 +361,7 @@ public sealed partial class ManagedActionExecutor(
             {
                 foreach (var dependency in dependenciesElement.EnumerateArray().Select(item => item.GetString()).Where(item => !string.IsNullOrWhiteSpace(item)))
                 {
-                    if (!Directory.Exists(ResolveChild(AppsRoot, dependency!)))
+                    if (!Directory.Exists(ResolveChild(appsRoot, dependency!)))
                         throw new InvalidOperationException("An application update dependency is not installed.");
                 }
             }
@@ -465,6 +466,17 @@ public sealed partial class ManagedActionExecutor(
     {
         if (!Directory.Exists(source)) return;
         foreach (var file in Directory.EnumerateFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+    }
+
+    private static string RegisteredApplicationsPath(RegisteredResource resource)
+    {
+        var path = resource.Path ?? throw new InvalidOperationException("The application root is not registered.");
+        if (resource.Id != "whaledeck.apps" || resource.Type != "ManagedDirectory" || resource.ProtectionLevel != "Managed" ||
+            path.Length > 4096 || path.Any(c => c is not ('/' or '.' or '_' or '-') && !char.IsAsciiLetterOrDigit(c)) ||
+            !Path.IsPathFullyQualified(path) || !string.Equals(Path.GetFullPath(path), path, StringComparison.Ordinal) ||
+            Path.GetFileName(path) != "apps" || Path.GetDirectoryName(path) is null or "/")
+            throw new InvalidOperationException("The application root is not approved.");
+        return path;
     }
 
     private static string RegisteredRepositoryPath(RegisteredResource resource)

@@ -22,12 +22,28 @@ public sealed class ResourceRegistry
     public ResourceRegistry(IConfiguration configuration)
     {
         var path = configuration["Agent:ResourceRegistryFile"] ?? "/etc/whaledeck/resources.json";
-        var resources = File.Exists(path)
-            ? JsonSerializer.Deserialize<RegisteredResource[]>(
-                File.ReadAllText(path),
-                RegistryJsonOptions) ?? []
+        var resources = configuration.GetValue<bool>("Agent:RequireResourceRegistry") || File.Exists(path)
+            ? ReadResources(path)
             : DefaultResources();
         _resources = resources.ToDictionary(item => item.Id, StringComparer.Ordinal);
+    }
+
+    private static RegisteredResource[] ReadResources(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var buffer = new byte[65537];
+            var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            if (length is 0 or > 65536) throw new InvalidOperationException("The registered resource file is unavailable.");
+            var content = buffer.AsSpan(0, length);
+            if (content.StartsWith("\uFEFF"u8)) content = content[3..];
+            return JsonSerializer.Deserialize<RegisteredResource[]>(content, RegistryJsonOptions) ?? [];
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new InvalidOperationException("The registered resource file is unavailable.");
+        }
     }
 
     public IReadOnlyCollection<RegisteredResource> All => _resources.Values.ToArray();

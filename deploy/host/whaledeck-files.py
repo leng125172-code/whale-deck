@@ -28,7 +28,19 @@ import time
 import uuid
 
 REGISTRY = '/etc/whaledeck/file-roots.json'
-BASE = '/data/WhaleDeck'
+def managed_data_root():
+    module = Path(__file__).with_name('whaledeck-managed-paths.py')
+    if not module.exists():
+        if os.path.lexists('/etc/whaledeck/managed-paths.json'):
+            raise SystemExit('MANAGED_PATHS_REJECTED')
+        return '/data/WhaleDeck'
+    specification = importlib.util.spec_from_file_location('managed_paths', module)
+    paths = importlib.util.module_from_spec(specification); specification.loader.exec_module(paths)
+    try: return paths.runtime_root()
+    except (ValueError, OSError, TypeError, KeyError): raise SystemExit('MANAGED_PATHS_REJECTED') from None
+
+
+BASE = managed_data_root()
 STATE = '/var/lib/whaledeck-files'
 CHUNK = 32768
 MAX_BYTES = 1024 * 1024 * 1024

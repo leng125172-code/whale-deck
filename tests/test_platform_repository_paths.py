@@ -210,11 +210,17 @@ class RepositoryPathTests(unittest.TestCase):
                 host = checkout/'deploy/host'
                 host.mkdir(parents=True)
                 (checkout/'deploy/install').mkdir()
-                for name in ['validate-runtime.py', 'whaledeck-repository-paths.py']:
+                for name in ['validate-runtime.py', 'whaledeck-repository-paths.py', 'whaledeck-managed-paths.py']:
                     text = (ROOT/'deploy/host'/name).read_text()
                     if name=='whaledeck-repository-paths.py':
                         text = text.replace("CONFIGURATION = Path('/etc/whaledeck/repositories.json')", 'CONFIGURATION = Path('+repr(str(self.configuration))+')')
                         text = text.replace("REGISTRY = Path('/etc/whaledeck/resources.json')", 'REGISTRY = Path('+repr(str(self.registry))+')').replace('owner=0', f'owner={os.geteuid()}')
+                    if name=='whaledeck-managed-paths.py':
+                        for constant, filename in [('CONFIGURATION', 'managed-paths.json'), ('RESOURCES', 'managed-resources.json'),
+                                                   ('FILE_ROOTS', 'file-roots.json'), ('REPOSITORIES', 'repositories.json')]:
+                            text = text.replace(f"{constant} = Path('/etc/whaledeck/{filename if constant != 'RESOURCES' else 'resources.json'}')",
+                                                constant + ' = Path(' + repr(str(self.directory / filename)) + ')')
+                        text = text.replace('owner=0', f'owner={os.geteuid()}')
                     (host/name).write_text(text)
                 (checkout/'deploy/install/instance-addresses.py').write_bytes((ROOT/'deploy/install/instance-addresses.py').read_bytes())
                 if registered:

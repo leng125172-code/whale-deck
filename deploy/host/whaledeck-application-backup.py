@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import re
@@ -18,7 +19,19 @@ import time
 import uuid
 from pathlib import Path, PurePosixPath
 
-APPS = Path('/data/WhaleDeck/apps')
+def managed_apps_root():
+    module = Path(__file__).with_name('whaledeck-managed-paths.py')
+    if not module.exists():
+        if os.path.lexists('/etc/whaledeck/managed-paths.json'):
+            raise SystemExit('MANAGED_PATHS_REJECTED')
+        return Path('/data/WhaleDeck/apps')
+    specification = importlib.util.spec_from_file_location('managed_paths', module)
+    paths = importlib.util.module_from_spec(specification); specification.loader.exec_module(paths)
+    try: return Path(paths.runtime_root()) / 'apps'
+    except (ValueError, OSError, TypeError, KeyError): raise SystemExit('MANAGED_PATHS_REJECTED') from None
+
+
+APPS = managed_apps_root()
 TARGET = Path('/data/DockerData/whaledeck/application-backups')
 STATE = Path('/var/lib/whaledeck-application-backup')
 REGISTRY = Path('/etc/whaledeck/resources.json')
