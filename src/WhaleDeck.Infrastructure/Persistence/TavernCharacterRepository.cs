@@ -310,6 +310,7 @@ public sealed partial class TavernCharacterRepository(PlatformDbContext db) : IT
             await db.SaveChangesAsync(token);
             await TavernWorldBookBindingRepository.ClearTargetAsync(db, actor.Subject, "character", id, token);
             await TavernRegexSettingsRepository.ClearCharacterAsync(db, actor.Subject, id, token);
+            await TavernAuthorNoteRepository.ClearCharacterAsync(db, actor.Subject, id, token);
             await transaction.CommitAsync(token);
         }, token);
 

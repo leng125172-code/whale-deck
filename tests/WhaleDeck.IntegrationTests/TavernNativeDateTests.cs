@@ -7,6 +7,8 @@ using WhaleDeck.Infrastructure;
 
 namespace WhaleDeck.IntegrationTests;
 
+// Uses the real bounded time runtime; exclude unrelated collection JIT/allocation work.
+[Collection("Tavern regex settings resource budget")]
 public sealed class TavernNativeDateTests
 {
     [Fact]

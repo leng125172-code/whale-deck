@@ -181,6 +181,7 @@ public sealed partial class NativeTavernCharacterTests
                 scope.ServiceProvider.GetRequiredService<PlatformDbContext>());
         await VerifyPrompts(owner, secondOwnerSession, other, anonymous, denied);
         await VerifyAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
+        await VerifyCharacterAuthorNotes(owner, secondOwnerSession, other, anonymous, denied, directory);
         await VerifyPromptOverrides(owner, secondOwnerSession, other);
         // Other native fixtures legitimately save Personas for independent subjects in this database.
         // Compare only this scenario's new events, without filtering by the expected owner:

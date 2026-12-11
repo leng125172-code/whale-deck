@@ -613,6 +613,7 @@ async function removeMessages(ids: string[]) {
         v-if="access === 'allowed' && (!requestedChat || archive)"
         :disabled="busy"
         :chat="archive ?? null"
+        :character-id="archive?.characterId ?? roleId"
         @changed="personaChatChanged"
         @error="report"
         @saved="context = null"
@@ -796,6 +797,11 @@ async function removeMessages(ids: string[]) {
             </p>
             <TavernMacroTime v-if="context?.macroTime" :value="context.macroTime" />
             <section v-if="context?.authorNote" aria-label="作者注释状态">
+              <p v-if="context.authorNote.characterSettingsVersion">
+                角色专属注释{{
+                  context.authorNote.characterEnabled ? '已启用' : '未启用'
+                }}，配置版本 {{ context.authorNote.characterSettingsVersion }}。
+              </p>
               <p>
                 作者注释：{{
                   context.authorNote.counterDisabled

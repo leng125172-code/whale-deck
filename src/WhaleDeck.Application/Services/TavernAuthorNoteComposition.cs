@@ -5,9 +5,10 @@ namespace WhaleDeck.Application.Services;
 // Captured with chat, complete nondeleted history and current owner settings in one RR read.
 // A missing snapshot means no authority to infer frequency from a filtered message list.
 public sealed record TavernAuthorNoteSnapshot(long SettingsVersion, TavernAuthorNoteDraft Draft,
-    bool AllowWorldScan, int UserMessages, TavernCharacterAuthorNote? Character = null);
+    bool AllowWorldScan, int UserMessages, TavernCharacterAuthorNote? Character = null, long CharacterSettingsVersion = 0);
 public sealed record TavernAuthorNoteInspection(long SettingsVersion, int UserMessages, int? MessagesUntilInsertion,
-    bool CounterDisabled, int Position, int Depth, int Role, bool AllowWorldScan, int Interval);
+    bool CounterDisabled, int Position, int Depth, int Role, bool AllowWorldScan, int Interval,
+    long CharacterSettingsVersion = 0, bool CharacterEnabled = false);
 
 public static class TavernAuthorNoteComposition
 {
@@ -15,7 +16,7 @@ public static class TavernAuthorNoteComposition
     {
         token.ThrowIfCancellationRequested();
         if (source.AuthorNote is not { } note) return new(null, false, null);
-        if (note.SettingsVersion < 0) throw new ArgumentException("TAVERN_AUTHOR_NOTE_INVALID");
+        if (note.SettingsVersion < 0 || note.CharacterSettingsVersion < 0) throw new ArgumentException("TAVERN_AUTHOR_NOTE_INVALID");
         return TavernAuthorNoteRules.Build(note.Draft, note.UserMessages, note.AllowWorldScan, note.Character, token: token);
     }
 
@@ -51,5 +52,6 @@ public static class TavernAuthorNoteComposition
 
     public static TavernAuthorNoteInspection? Describe(TavernContextSource source, TavernAuthorNotePlan plan) =>
         source.AuthorNote is not { } note ? null : new(note.SettingsVersion, note.UserMessages, plan.MessagesUntilInsertion,
-            plan.CounterDisabled, note.Draft.Position, note.Draft.Depth, note.Draft.Role, note.AllowWorldScan, note.Draft.Interval);
+            plan.CounterDisabled, note.Draft.Position, note.Draft.Depth, note.Draft.Role, note.AllowWorldScan, note.Draft.Interval,
+            note.CharacterSettingsVersion, note.Character?.Enabled ?? false);
 }

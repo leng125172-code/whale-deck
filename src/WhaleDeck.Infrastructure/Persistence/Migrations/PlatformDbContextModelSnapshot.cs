@@ -10267,6 +10267,47 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterAuthorNoteRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("character_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerSubject", "CharacterId");
+
+                    b.ToTable("tavern_character_author_notes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tavern_character_author_notes_content", "octet_length(content) <= 65536");
+
+                            t.HasCheckConstraint("ck_tavern_character_author_notes_position", "position BETWEEN 0 AND 2");
+
+                            t.HasCheckConstraint("ck_tavern_character_author_notes_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterImageRecord", b =>
                 {
                     b.Property<string>("OwnerSubject")
@@ -11741,6 +11782,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
                         .WithOne("CardAssets")
                         .HasForeignKey("WhaleDeck.Infrastructure.Persistence.TavernCharacterAssetRecord", "OwnerSubject", "CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Infrastructure.Persistence.TavernCharacterAuthorNoteRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Infrastructure.Persistence.TavernCharacterRecord", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Infrastructure.Persistence.TavernCharacterAuthorNoteRecord", "OwnerSubject", "CharacterId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

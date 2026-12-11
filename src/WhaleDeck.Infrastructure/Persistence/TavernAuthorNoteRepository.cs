@@ -6,7 +6,7 @@ using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
-public sealed class TavernAuthorNoteRepository(PlatformDbContext db) : ITavernAuthorNoteRepository
+public sealed partial class TavernAuthorNoteRepository(PlatformDbContext db) : ITavernAuthorNoteRepository
 {
     public Task<TavernAuthorNoteSettings> ReadAsync(string owner, CancellationToken token) => DefaultsAsync(db, owner, token);
 

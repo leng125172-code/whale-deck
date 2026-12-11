@@ -17,6 +17,17 @@ export interface TavernChatAuthorNote {
   conversationVersion: number
   draft: TavernAuthorNoteDraft
 }
+export interface TavernCharacterAuthorNoteDraft {
+  content: string
+  enabled: boolean
+  position: number
+}
+export interface TavernCharacterAuthorNoteSettings {
+  characterId: string
+  characterVersion: number
+  version: number
+  draft: TavernCharacterAuthorNoteDraft
+}
 export interface TavernAuthorNoteInspection {
   settingsVersion: number
   userMessages: number
@@ -27,11 +38,37 @@ export interface TavernAuthorNoteInspection {
   role: number
   allowWorldScan: boolean
   interval: number
+  characterSettingsVersion?: number
+  characterEnabled?: boolean
 }
 
 const defaultsPath = 'tavern/author-note-defaults'
 const chatPath = (id: string) => 'ai/conversations/' + encodeURIComponent(id) + '/author-note'
 export const tavernAuthorNotes = {
+  readCharacter(id: string, signal: AbortSignal) {
+    return apiRequest<TavernCharacterAuthorNoteSettings>(
+      'tavern/characters/' + encodeURIComponent(id) + '/author-note',
+      {
+        signal,
+        timeoutMs: 30_000,
+      },
+    )
+  },
+  saveCharacter(current: TavernCharacterAuthorNoteSettings, signal: AbortSignal) {
+    return apiRequest<TavernCharacterAuthorNoteSettings>(
+      'tavern/characters/' + encodeURIComponent(current.characterId) + '/author-note',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          expectedVersion: current.version,
+          expectedCharacterVersion: current.characterVersion,
+          draft: current.draft,
+        }),
+        signal,
+        timeoutMs: 30_000,
+      },
+    )
+  },
   readDefaults(signal: AbortSignal) {
     return apiRequest<TavernAuthorNoteSettings>(defaultsPath, { signal, timeoutMs: 30_000 })
   },

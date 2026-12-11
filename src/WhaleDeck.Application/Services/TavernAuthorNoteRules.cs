@@ -38,11 +38,7 @@ public static class TavernAuthorNoteRules
         token.ThrowIfCancellationRequested();
         Validate(draft);
         if (userMessages is < 0 or > TavernContext.MaximumMessages) throw Invalid();
-        if (character is not null)
-        {
-            Text(character.Content);
-            if (character.Position is < 0 or > 2) throw Invalid();
-        }
+        if (character is not null) ValidateCharacter(character);
         if (personaDescription is not null) Text(personaDescription);
         if (!hasChat) return new(null, false, null);
 
@@ -77,6 +73,13 @@ public static class TavernAuthorNoteRules
         Text(draft.Content);
         if (draft.Interval is < 0 or > MaximumDepth || draft.Position is < 0 or > 2 ||
             draft.Depth is < 0 or > MaximumDepth || draft.Role is < 0 or > 2) throw Invalid();
+    }
+
+    public static void ValidateCharacter(TavernCharacterAuthorNote note)
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        Text(note.Content);
+        if (note.Position is < 0 or > 2) throw Invalid();
     }
 
     private static string Join(string before, string after)

@@ -15,9 +15,12 @@ public interface ITavernAuthorNoteRepository
     Task<TavernChatAuthorNote> ReadChatAsync(string owner, Guid conversation, long version, CancellationToken token);
     Task<TavernChatAuthorNote> SaveChatAsync(TerminalActor actor, Guid conversation, SaveTavernChatAuthorNote command,
         DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<TavernCharacterAuthorNoteSettings> ReadCharacterAsync(string owner, Guid character, CancellationToken token);
+    Task<TavernCharacterAuthorNoteSettings> SaveCharacterAsync(TerminalActor actor, Guid character,
+        SaveTavernCharacterAuthorNote command, DateTimeOffset now, Func<CancellationToken, Task> authorize, CancellationToken token);
 }
 
-public sealed class TavernAuthorNotes(TavernCharacters access, ITavernAuthorNoteRepository repository, TimeProvider clock)
+public sealed partial class TavernAuthorNotes(TavernCharacters access, ITavernAuthorNoteRepository repository, TimeProvider clock)
 {
     public static TavernAuthorNoteSettings Empty => new(0, new());
 

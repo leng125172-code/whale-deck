@@ -7,9 +7,9 @@ namespace WhaleDeck.IntegrationTests;
 [CollectionDefinition("Tavern regex settings resource budget", DisableParallelization = true)]
 public sealed class TavernRegexSettingsResourceTestGroup;
 
-// These allocation checks execute the real bounded Jint runtime with large
-// replacement texts. Run them without unrelated test-collection CPU pressure;
-// retain the actual inputs, native regex deadline and all existing assertions.
+// The historical group name now covers real bounded regex and time runtimes.
+// Run native deadlines and allocation checks without unrelated collection CPU
+// pressure; preserve inputs, in-test concurrency, budgets and all assertions.
 [Collection("Tavern regex settings resource budget")]
 public sealed class TavernRegexSettingsTests
 {

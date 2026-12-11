@@ -65,7 +65,10 @@ public sealed partial class TavernConversationRepository
         var noteDraft = TavernAuthorNoteMetadata.Read(conversation.HeaderJson, token: token);
         var userMessages = await Messages(owner, id).AsNoTracking().CountAsync(row => !row.Deleted && row.Speaker == "user", token);
         if (userMessages > TavernContext.MaximumMessages) throw new ArgumentException("TAVERN_CONTEXT_LIMIT");
-        var authorNote = new TavernAuthorNoteSnapshot(noteSettings.Version, noteDraft, noteSettings.AllowWorldScan, userMessages);
+        var characterNote = await db.TavernCharacterAuthorNotes.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.OwnerSubject == owner && row.CharacterId == character.Id, token);
+        var authorNote = new TavernAuthorNoteSnapshot(noteSettings.Version, noteDraft, noteSettings.AllowWorldScan, userMessages,
+            characterNote?.Draft(), characterNote?.Version ?? 0);
         var regexRows = await db.TavernRegexSettings.AsNoTracking().Where(row => row.OwnerSubject == owner &&
             (row.TargetId == Guid.Empty || row.TargetId == character.Id)).ToArrayAsync(token);
         var regex = new TavernRegexSnapshot(regexRows.SingleOrDefault(row => row.TargetId == Guid.Empty)?.View() ?? TavernRegexSettingsService.Empty(Guid.Empty),

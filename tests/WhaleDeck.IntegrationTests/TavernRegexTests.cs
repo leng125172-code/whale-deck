@@ -6,6 +6,9 @@ using WhaleDeck.Infrastructure.Persistence;
 
 namespace WhaleDeck.IntegrationTests;
 
+// These tests execute native 25 ms regex deadlines and whole-attempt limits.
+// Keep unrelated integration collection JIT/allocation work out of their timing windows.
+[Collection("Tavern regex settings resource budget")]
 public sealed class TavernRegexTests
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };

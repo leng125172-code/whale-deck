@@ -21,6 +21,12 @@ public static class TraceAndErrors
                 (StatusCodes.Status413PayloadTooLarge, "TAVERN_AUTHOR_NOTE_LIMIT", "The author note or retained archive exceeds its bounded byte budget."),
             InvalidOperationException { Message: "TAVERN_AUTHOR_NOTE_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "TAVERN_AUTHOR_NOTE_CHANGED", "Reload the current default author note before saving."),
+            InvalidOperationException { Message: "TAVERN_CHARACTER_AUTHOR_NOTE_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_CHARACTER_AUTHOR_NOTE_CHANGED", "Reload the current character author note before saving."),
+            InvalidOperationException { Message: "TAVERN_AUTHOR_NOTE_BUDGET" } =>
+                (StatusCodes.Status409Conflict, "TAVERN_AUTHOR_NOTE_BUDGET", "Clear unused character author notes before saving more."),
+            InvalidOperationException { Message: "TAVERN_AUTHOR_NOTE_BUSY" } =>
+                (StatusCodes.Status429TooManyRequests, "TAVERN_AUTHOR_NOTE_BUSY", "Wait for the current author note operation before retrying."),
             ArgumentException { Message: "TAVERN_TIME_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "TAVERN_TIME_INVALID", "Use a supported time zone and bounded locale name."),
             ArgumentException { Message: "TAVERN_TIME_LIMIT" } =>

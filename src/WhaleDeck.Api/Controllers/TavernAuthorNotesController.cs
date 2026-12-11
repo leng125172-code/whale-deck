@@ -24,4 +24,12 @@ public sealed class TavernAuthorNotesController(TavernAuthorNotes notes, Termina
     [HttpPut("/api/v1/ai/conversations/{id:guid}/author-note"), Consumes("application/json")]
     public async Task<TavernChatAuthorNote> SaveChat(Guid id, SaveTavernChatAuthorNote command, CancellationToken token) =>
         await notes.SaveChatAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
+
+    [HttpGet("/api/v1/tavern/characters/{id:guid}/author-note")]
+    public async Task<TavernCharacterAuthorNoteSettings> ReadCharacter(Guid id, CancellationToken token) =>
+        await notes.ReadCharacterAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+
+    [HttpPut("/api/v1/tavern/characters/{id:guid}/author-note"), Consumes("application/json")]
+    public async Task<TavernCharacterAuthorNoteSettings> SaveCharacter(Guid id, SaveTavernCharacterAuthorNote command, CancellationToken token) =>
+        await notes.SaveCharacterAsync((await identity.ReadAsync(HttpContext)).Actor, id, command, token);
 }

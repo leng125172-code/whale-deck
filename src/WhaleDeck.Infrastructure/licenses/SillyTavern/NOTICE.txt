@@ -47,6 +47,10 @@ Additional adaptation on 2026-12-11:
   consistent private settings and complete user counts, pre-world note scanning,
   post-regex world-note routing and subsequent Persona composition. Source text,
   saved chat history and timed state are not mutated by these read-only stages.
+- Private character author-note settings use stable owner/character IDs, their
+  own versions and a bounded table; native Vue edits are separate from portable
+  card data. Rename retention, deletion clearing and copy opt-in are Whale Deck
+  persistence behavior, without importing upstream human account settings.
 
 These adaptations are provided under the GNU Affero General Public License
 version 3. The upstream JavaScript is not shipped as a Node backend. Two upstream

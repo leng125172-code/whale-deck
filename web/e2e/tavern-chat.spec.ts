@@ -6,6 +6,7 @@ import type { TavernPromptSettings } from '../src/services/tavernPrompts'
 import type {
   TavernAuthorNoteSettings,
   TavernChatAuthorNote,
+  TavernCharacterAuthorNoteSettings,
 } from '../src/services/tavernAuthorNotes'
 import type { TavernRegexSettings, TavernRegexScript } from '../src/services/tavernRegex'
 import type {
@@ -2706,3 +2707,196 @@ for (const width of [390, 768, 1440])
     await expect(status).toHaveCount(0)
     await expect(page.getByText('服务端已保存注释', { exact: true })).toHaveCount(0)
   })
+
+async function characterAuthorNoteFixture(page: Page) {
+  const control = await authorNoteFixture(page)
+  const state = { characterVersion: 1, budget: false, denied: 0, writes: 0 }
+  let current: TavernCharacterAuthorNoteSettings = {
+    characterId,
+    characterVersion: 1,
+    version: 0,
+    draft: { content: '', enabled: false, position: 0 },
+  }
+  await page.route('**/api/v1/tavern/characters/*/author-note', async (route) => {
+    if (state.denied) return route.fulfill({ status: state.denied, json: {} })
+    const request = route.request()
+    expect(new URL(request.url()).pathname.split('/').at(-2)).toBe(characterId)
+    if (request.method() === 'PUT') {
+      state.writes++
+      expect(request.headers()['x-xsrf-token']).toBe('local-browser')
+      const body = request.postDataJSON()
+      expect(Object.keys(body).sort()).toEqual([
+        'draft',
+        'expectedCharacterVersion',
+        'expectedVersion',
+      ])
+      expect(Object.keys(body.draft).sort()).toEqual(['content', 'enabled', 'position'])
+      if (state.budget)
+        return route.fulfill({ status: 409, json: { code: 'TAVERN_AUTHOR_NOTE_BUDGET' } })
+      if (
+        body.expectedCharacterVersion !== state.characterVersion ||
+        body.expectedVersion !== current.version
+      )
+        return route.fulfill({
+          status: 409,
+          json: { code: 'TAVERN_CHARACTER_AUTHOR_NOTE_CHANGED' },
+        })
+      current = { ...current, version: current.version + 1, draft: body.draft }
+    }
+    return route.fulfill({ json: { ...current, characterVersion: state.characterVersion } })
+  })
+  return { ...control, characterState: state, characterNote: () => current }
+}
+
+async function openCharacterAuthorNote(page: Page) {
+  await page.goto('/ai/chat?characterId=' + characterId)
+  await page.getByRole('button', { name: '作者注释', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '我的作者注释', exact: true })
+  await dialog.getByText('当前角色', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+  return dialog
+}
+
+for (const width of [390, 768, 1440])
+  test(`character author note saves composition and retains disabled content at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const control = await characterAuthorNoteFixture(page)
+    const dialog = await openCharacterAuthorNote(page)
+    const content = dialog.getByLabel('作者注释正文', { exact: true })
+    await expect(
+      dialog.getByRole('checkbox', { name: '启用当前角色作者注释', exact: true }),
+    ).not.toBeChecked()
+    await expect(dialog.getByRole('spinbutton')).toHaveCount(0)
+    await content.fill('角色专属 {{char}}\n保留换行与宏')
+    await dialog.getByText('启用当前角色作者注释', { exact: true }).click()
+    const position = dialog.getByRole('combobox', { name: '角色注释组合方式', exact: true })
+    await position.focus()
+    await position.press('ArrowDown')
+    await page.getByRole('option', { name: '放在聊天注释之后', exact: true }).click()
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+    expect(control.characterNote().draft).toEqual({
+      content: '角色专属 {{char}}\n保留换行与宏',
+      enabled: true,
+      position: 2,
+    })
+    expect(control.defaults().version).toBe(0)
+    expect(control.rows.size).toBe(0)
+    await page.screenshot({
+      path: testInfo.outputPath('character-author-notes-' + width + '.png'),
+      fullPage: true,
+    })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.reload()
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    await dialog.getByText('当前角色', { exact: true }).click()
+    await expect(content).toHaveValue('角色专属 {{char}}\n保留换行与宏')
+    await expect(
+      dialog.getByRole('checkbox', { name: '启用当前角色作者注释', exact: true }),
+    ).toBeChecked()
+    await dialog.getByText('启用当前角色作者注释', { exact: true }).click()
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+    expect(control.characterNote().draft).toEqual({
+      content: '角色专属 {{char}}\n保留换行与宏',
+      enabled: false,
+      position: 2,
+    })
+    expect(control.characterState.writes).toBe(2)
+  })
+
+for (const changed of ['note', 'character'])
+  test(`character author note ${changed} conflict retains draft until confirmed reload`, async ({
+    page,
+  }) => {
+    const control = await characterAuthorNoteFixture(page)
+    const dialog = await openCharacterAuthorNote(page)
+    const content = dialog.getByLabel('作者注释正文', { exact: true })
+    await content.fill('冲突时保留的角色私有草稿')
+    if (changed === 'character') control.characterState.characterVersion++
+    else control.characterNote().version++
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByText(/草稿已保留，请核对后重新加载/)).toBeVisible()
+    await expect(content).toHaveValue('冲突时保留的角色私有草稿')
+    await dialog.getByRole('button', { name: '暂时关闭并保留草稿' }).click()
+    await page.getByRole('button', { name: '作者注释', exact: true }).click()
+    await expect(content).toHaveValue('冲突时保留的角色私有草稿')
+    await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
+    await page.getByRole('button', { name: '保留草稿', exact: true }).click()
+    await expect(content).toHaveValue('冲突时保留的角色私有草稿')
+    await dialog.getByRole('button', { name: '放弃修改并重新加载', exact: true }).click()
+    await page.getByRole('button', { name: '放弃并重新加载', exact: true }).click()
+    await expect(content).toHaveValue('')
+    await content.fill('读取双版本后的角色草稿')
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+    expect(control.characterNote().draft.content).toBe('读取双版本后的角色草稿')
+    expect(control.characterState.writes).toBe(2)
+  })
+
+for (const denied of [403, 404])
+  test(`character author note ${denied} clears private draft and closes its dialog`, async ({
+    page,
+  }) => {
+    const control = await characterAuthorNoteFixture(page)
+    const dialog = await openCharacterAuthorNote(page)
+    await dialog.getByLabel('作者注释正文', { exact: true }).fill('不得残留的角色注释私有正文')
+    control.characterState.denied = denied
+    await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(await page.locator('body').textContent()).not.toContain('不得残留的角色注释私有正文')
+    expect(control.characterState.writes).toBe(0)
+    if (denied === 403) {
+      await expect(page.getByText('当前账号没有酒馆使用权限', { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: '作者注释', exact: true })).toHaveCount(0)
+    } else {
+      control.characterState.denied = 0
+      await page.getByRole('button', { name: '作者注释', exact: true }).click()
+      await dialog.getByText('当前角色', { exact: true }).click()
+      await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+    }
+  })
+
+test('character author note budget rejection keeps draft and recovers after capacity is freed', async ({
+  page,
+}) => {
+  const control = await characterAuthorNoteFixture(page)
+  const dialog = await openCharacterAuthorNote(page)
+  await dialog.getByLabel('作者注释正文', { exact: true }).fill('预算恢复后原草稿')
+  control.characterState.budget = true
+  await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+  await expect(
+    dialog.getByText('角色注释预算已满，请清空不再使用的角色注释后重试。', { exact: true }),
+  ).toBeVisible()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('预算恢复后原草稿')
+  expect(control.characterNote().version).toBe(0)
+  control.characterState.budget = false
+  await dialog.getByRole('button', { name: '保存作者注释', exact: true }).click()
+  await expect(dialog.getByRole('status')).toContainText('作者注释已保存')
+  expect(control.characterNote().draft.content).toBe('预算恢复后原草稿')
+})
+
+test('character and default author note drafts remain separate and chat navigation clears both', async ({
+  page,
+}) => {
+  const control = await characterAuthorNoteFixture(page)
+  const dialog = await openCharacterAuthorNote(page)
+  await dialog.getByLabel('作者注释正文', { exact: true }).fill('独立角色草稿')
+  await dialog.getByText('新聊天默认值', { exact: true }).click()
+  await dialog.getByLabel('作者注释正文', { exact: true }).fill('独立新聊天默认草稿')
+  await dialog.getByText('当前角色', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('独立角色草稿')
+  await dialog.getByText('新聊天默认值', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('独立新聊天默认草稿')
+  await dialog.getByRole('button', { name: '暂时关闭并保留草稿' }).click()
+  await page.getByLabel('新聊天标题', { exact: true }).fill('作用域清理')
+  await page.getByRole('button', { name: '新建聊天', exact: true }).click()
+  await page.getByRole('button', { name: '作者注释', exact: true }).click()
+  await dialog.getByText('当前角色', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+  await dialog.getByText('新聊天默认值', { exact: true }).click()
+  await expect(dialog.getByLabel('作者注释正文', { exact: true })).toHaveValue('')
+  expect(control.characterState.writes).toBe(0)
+})
