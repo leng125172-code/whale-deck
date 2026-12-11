@@ -22,6 +22,31 @@ validate_repository() {
   [[ $# -eq 1 && "$1" == "$approved_repository" && -d "$1/.git" ]] || exit 2
 }
 
+load_git_identity() {
+  local selector=${1:-database} entries key value
+  entries=$(/usr/bin/python3 -I /usr/local/libexec/whaledeck-repository-paths.py git-environment --repository "$selector") || exit 2
+  unset approved_git_user approved_git_home
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      WHALEDECK_GIT_USER) approved_git_user=$value ;;
+      WHALEDECK_GIT_HOME) approved_git_home=$value ;;
+      WHALEDECK_GIT_UID|WHALEDECK_GIT_GID) [[ $value =~ ^[0-9]+$ ]] || exit 2 ;;
+      *) exit 2 ;;
+    esac
+  done <<< "$entries"
+  [[ -n ${approved_git_user:-} && -n ${approved_git_home:-} ]] || exit 2
+}
+
+run_repository_git() {
+  /usr/sbin/runuser -u "$approved_git_user" -- /usr/bin/env HOME="$approved_git_home" GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 \
+    /usr/bin/git -c core.hooksPath=/dev/null "$@"
+}
+
+exec_repository_git() {
+  exec /usr/sbin/runuser -u "$approved_git_user" -- /usr/bin/env HOME="$approved_git_home" GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 \
+    /usr/bin/git -c core.hooksPath=/dev/null "$@"
+}
+
 validate_commit_message() {
   [[ $# -eq 1 && ${#1} -ge 3 && ${#1} -le 120 ]] || exit 2
   if LC_ALL=C /usr/bin/printf '%s' "$1" | /usr/bin/grep -q '[[:cntrl:]]'; then
@@ -1084,8 +1109,8 @@ case "$action" in
   config-repository-stage-host)
     [[ $# -eq 2 ]] || exit 2
     validate_repository "$2"
-    exec /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" add --all
+    load_git_identity database
+    exec_repository_git -C "$2" add --all
     ;;
   config-repository-status)
     [[ $# -eq 2 ]] || exit 2
@@ -1095,12 +1120,10 @@ case "$action" in
   config-repository-status-host)
     [[ $# -eq 2 ]] || exit 2
     validate_repository "$2"
-    branch=$(/usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" branch --show-current)
-    commit=$(/usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" rev-parse HEAD)
-    status=$(/usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" status --porcelain)
+    load_git_identity database
+    branch=$(run_repository_git -C "$2" branch --show-current)
+    commit=$(run_repository_git -C "$2" rev-parse HEAD)
+    status=$(run_repository_git -C "$2" status --porcelain)
     [[ -n "$status" ]] && dirty=true || dirty=false
     exec /usr/bin/jq -cn --arg branch "$branch" --arg commit "$commit" --argjson dirty "$dirty" \
       '{branch:$branch,commit:$commit,dirty:$dirty}'
@@ -1114,13 +1137,12 @@ case "$action" in
   config-repository-list-files-host)
     [[ $# -eq 3 ]] || exit 2
     validate_repository "$2"
+    load_git_identity database
     if [[ "$3" == working ]]; then
-      exec /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-        /usr/bin/git -C "$2" ls-files -co --exclude-standard -z
+      exec_repository_git -C "$2" ls-files -co --exclude-standard -z
     fi
     [[ "$3" == staged ]] || exit 2
-    exec /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" diff --cached --name-only -z
+    exec_repository_git -C "$2" diff --cached --name-only -z
     ;;
   config-repository-reset-stage)
     [[ $# -eq 2 ]] || exit 2
@@ -1130,8 +1152,8 @@ case "$action" in
   config-repository-reset-stage-host)
     [[ $# -eq 2 ]] || exit 2
     validate_repository "$2"
-    exec /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" reset --quiet
+    load_git_identity database
+    exec_repository_git -C "$2" reset --quiet
     ;;
   config-repository-commit-push)
     [[ $# -eq 3 ]] || exit 2
@@ -1142,14 +1164,12 @@ case "$action" in
   config-repository-commit-push-host)
     [[ $# -eq 3 ]] || exit 2
     validate_repository "$2"
+    load_git_identity database
     validate_commit_message "$3"
-    if ! /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" diff --cached --quiet; then
-      /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-        /usr/bin/git -C "$2" -c user.name='Whale Deck' -c user.email=whaledeck@localhost commit -m "$3"
+    if ! run_repository_git -C "$2" diff --cached --quiet; then
+      run_repository_git -C "$2" -c user.name='Whale Deck' -c user.email=whaledeck@localhost commit -m "$3"
     fi
-    exec /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-      /usr/bin/git -C "$2" push origin HEAD
+    exec_repository_git -C "$2" push origin HEAD
     ;;
   platform-plan-update)
     [[ $# -eq 1 ]] || exit 2
@@ -1160,8 +1180,8 @@ case "$action" in
     load_repository_paths
     for repository in "$approved_source" "$approved_repository"; do
       [[ -d "$repository/.git" ]] || exit 2
-      /usr/sbin/runuser -u user -- /usr/bin/env HOME=/home/user GIT_TERMINAL_PROMPT=0 \
-        /usr/bin/git -C "$repository" status --short
+      if [[ $repository == "$approved_source" ]]; then load_git_identity source; else load_git_identity database; fi
+      run_repository_git -C "$repository" status --short
     done
     ;;
   platform-diagnose)

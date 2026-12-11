@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import pwd
 import stat
 import subprocess
 import tempfile
@@ -255,6 +256,52 @@ class RepositoryPathTests(unittest.TestCase):
             self.assertEqual(expected, result.stdout.strip())
         with self.assertRaises(M.Rejected):
             M.resolve('/explicit/repos/whale-deck', '/explicit/repos/database-platform', **self.options)
+
+    def test_git_identity_uses_the_actual_registered_directory_owner_and_ignores_environment(self):
+        parent = self.directory/'git'
+        parent.mkdir()
+        profile = dict(self.profile, sourceRepository=str(parent/'whale-deck'), databaseRepository=str(parent/'database-platform'))
+        for key in ['sourceRepository', 'databaseRepository']:
+            Path(profile[key]).mkdir(mode=0o700)
+        account = pwd.getpwuid(os.getuid())
+        with patch.dict(os.environ, {'WHALEDECK_GIT_USER': 'unapproved', 'WHALEDECK_GIT_HOME': '/unapproved'}):
+            for selector in ['source', 'database']:
+                self.assertEqual({'WHALEDECK_GIT_USER': account.pw_name, 'WHALEDECK_GIT_HOME': account.pw_dir,
+                                  'WHALEDECK_GIT_UID': str(account.pw_uid), 'WHALEDECK_GIT_GID': str(account.pw_gid)},
+                                 M.git_environment(profile, selector))
+        with self.assertRaises(M.Rejected):
+            M.git_environment(profile, '../unapproved')
+
+    def test_git_identity_rejects_unknown_account_and_directory_change(self):
+        parent = self.directory/'git'
+        parent.mkdir()
+        profile = dict(self.profile, sourceRepository=str(parent/'whale-deck'), databaseRepository=str(parent/'database-platform'))
+        Path(profile['databaseRepository']).mkdir()
+        with patch.object(M.pwd, 'getpwuid', side_effect=KeyError('synthetic-unknown')):
+            with self.assertRaises(KeyError):
+                M.git_environment(profile, 'database')
+        account = pwd.getpwuid(os.getuid())
+        def replace_directory(uid):
+            path = Path(profile['databaseRepository'])
+            path.rename(path.with_name('old-database'))
+            path.mkdir()
+            return account
+        with patch.object(M.pwd, 'getpwuid', side_effect=replace_directory):
+            with self.assertRaises(M.Rejected):
+                M.git_environment(profile, 'database')
+
+    def test_git_identity_rejects_unsafe_account_values(self):
+        parent = self.directory/'git'
+        parent.mkdir()
+        profile = dict(self.profile, sourceRepository=str(parent/'whale-deck'), databaseRepository=str(parent/'database-platform'))
+        Path(profile['databaseRepository']).mkdir()
+        from types import SimpleNamespace
+        for name, home, uid in [('bad\tname', '/home/test', os.getuid()), ('safe', '/home/test\nother', os.getuid()),
+                                ('safe', 'relative-home', os.getuid()), ('safe', '/home/test', os.getuid()+1)]:
+            account = SimpleNamespace(pw_name=name, pw_dir=home, pw_uid=uid, pw_gid=os.getgid())
+            with self.subTest(name=name, home=home), patch.object(M.pwd, 'getpwuid', return_value=account):
+                with self.assertRaises(M.Rejected):
+                    M.git_environment(profile, 'database')
 
     def test_runtime_cli_cannot_use_path_arguments_to_override_registration(self):
         result = subprocess.run(['python3', '-I', str(ROOT/'deploy/host/whaledeck-repository-paths.py'), 'environment',

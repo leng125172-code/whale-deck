@@ -583,14 +583,35 @@ public sealed partial class ManagedActionExecutor(
             cancellationToken);
         foreach (var relative in files.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries))
         {
-            var full = Path.GetFullPath(Path.Combine(path, relative));
-            if (!full.StartsWith(Path.GetFullPath(path) + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(full)) continue;
-            if (IsSensitiveRepositoryFile(relative)) throw new InvalidOperationException("A sensitive file cannot be committed.");
+            await InspectRepositoryFileAsync(path, relative, cancellationToken);
+        }
+    }
+
+    private static async Task InspectRepositoryFileAsync(string path, string relative, CancellationToken cancellationToken)
+    {
+        var full = Path.GetFullPath(Path.Combine(path, relative));
+        if (!full.StartsWith(Path.GetFullPath(path) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new InvalidOperationException("The repository inspection path is outside its registered root.");
+        try
+        {
+            // File.Exists also returns false for access denial. A file reported
+            // by the owner-side Git listing must not silently bypass inspection
+            // merely because the Agent cannot traverse its directory.
+            var attributes = File.GetAttributes(full);
+            if ((attributes & FileAttributes.Directory) != 0) return;
+            if (IsSensitiveRepositoryFile(relative))
+                throw new InvalidOperationException("A sensitive file cannot be committed.");
             if (ShouldInspectRepositoryContent(relative) && new FileInfo(full).Length <= 1024 * 1024)
             {
                 var content = await File.ReadAllTextAsync(full, cancellationToken);
                 if (SensitiveContentPattern().IsMatch(content)) throw new InvalidOperationException("Sensitive-looking content blocked the configuration snapshot.");
             }
+        }
+        catch (FileNotFoundException) { /* A deleted tracked file has no content to inspect. */ }
+        catch (DirectoryNotFoundException) { /* A deleted tracked parent is permitted. */ }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("The repository file cannot be inspected for a configuration snapshot.");
         }
     }
 

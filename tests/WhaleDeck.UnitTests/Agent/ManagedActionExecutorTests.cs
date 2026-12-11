@@ -113,6 +113,51 @@ public sealed class ManagedActionExecutorTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync("ConfigRepository", resource, "snapshot", new Dictionary<string, string>(), CancellationToken.None));
     }
 
+    [Fact]
+    public async Task RepositoryInspectionAllowsReadableContentAndDeletionButRejectsEscape()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "whaledeck-inspection-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "settings.json"), "{\"enabled\":true}");
+            await Inspect(root, "settings.json");
+            await Inspect(root, "deleted.yaml");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Inspect(root, "../outside.json"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task UnprivilegedAgentCannotSkipAReportedFileInAnUnreadableDirectory()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Assert.NotEqual("root", Environment.UserName);
+        var root = Path.Combine(Path.GetTempPath(), "whaledeck-inspection-" + Guid.NewGuid().ToString("N"));
+        var privateDirectory = Path.Combine(root, "private");
+        Directory.CreateDirectory(privateDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(privateDirectory, "settings.json"), "{\"enabled\":true}");
+            File.SetUnixFileMode(privateDirectory, UnixFileMode.None);
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Inspect(root, "private/settings.json"));
+            Assert.DoesNotContain(root, error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(privateDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, true);
+        }
+    }
+
+    private static Task Inspect(string root, string relative)
+    {
+        var method = typeof(ManagedActionExecutor).GetMethod("InspectRepositoryFileAsync", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException("InspectRepositoryFileAsync was not found.");
+        return (Task)(method.Invoke(null, [root, relative, CancellationToken.None])
+            ?? throw new InvalidOperationException("Repository inspection did not return a task."));
+    }
+
     private static void InvokeValidateImage(string image)
         => InvokePrivate("ValidateImage", image);
 

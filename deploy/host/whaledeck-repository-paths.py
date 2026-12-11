@@ -9,6 +9,7 @@ import grp
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import stat
 import sys
@@ -161,16 +162,45 @@ def resource_entries(profile, template):
     return value
 
 
+def git_environment(profile, repository):
+    validate(profile)
+    if repository not in ('source', 'database'):
+        raise Rejected('Unknown registered repository.')
+    path = Path(profile['sourceRepository' if repository == 'source' else 'databaseRepository'])
+    fd = os.open(path, DIRECTORY)
+    try:
+        info = os.fstat(fd)
+        # A root-owned repository must not accept code/configuration from
+        # another writable principal before running Git as its owner.
+        if info.st_uid == 0 and info.st_mode & 0o022:
+            raise Rejected('A root-owned repository must not be group/world writable.')
+        account = pwd.getpwuid(info.st_uid)
+        if (not isinstance(account.pw_name, str) or not 1 <= len(account.pw_name.encode()) <= 256
+                or account.pw_name.startswith('-') or any(ord(c) < 32 or ord(c) == 127 for c in account.pw_name)
+                or account.pw_uid != info.st_uid or not isinstance(account.pw_dir, str)
+                or not account.pw_dir.startswith('/') or len(account.pw_dir.encode()) > 4096
+                or any(ord(c) < 32 or ord(c) == 127 for c in account.pw_dir)):
+            raise Rejected('The registered repository owner has no usable Unix identity.')
+        current = path.stat(follow_symlinks=False)
+        if (current.st_dev, current.st_ino, current.st_uid) != (info.st_dev, info.st_ino, info.st_uid):
+            raise Rejected('Repository ownership changed during inspection.')
+        return {'WHALEDECK_GIT_USER': account.pw_name, 'WHALEDECK_GIT_HOME': account.pw_dir,
+                'WHALEDECK_GIT_UID': str(account.pw_uid), 'WHALEDECK_GIT_GID': str(account.pw_gid)}
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('operation', choices=('environment', 'validate', 'install', 'registry', 'scan-sandbox'))
+    parser.add_argument('operation', choices=('environment', 'validate', 'install', 'registry', 'scan-sandbox', 'git-environment'))
     parser.add_argument('--source')
     parser.add_argument('--database')
     parser.add_argument('--template', type=Path)
+    parser.add_argument('--repository', choices=('source', 'database'))
     args = parser.parse_args()
-    if args.operation in ('environment', 'registry', 'scan-sandbox') and (args.source is not None or args.database is not None):
+    if args.operation in ('environment', 'registry', 'scan-sandbox', 'git-environment') and (args.source is not None or args.database is not None):
         raise Rejected('Runtime repository selection uses only installed metadata.')
-    profile = load() if args.operation in ('environment', 'registry', 'scan-sandbox') else resolve(args.source, args.database)
+    profile = load() if args.operation in ('environment', 'registry', 'scan-sandbox', 'git-environment') else resolve(args.source, args.database)
     if args.operation == 'install':
         install(profile, service_gid=grp.getgrnam('whaledeck').gr_gid)
     elif args.operation == 'registry':
@@ -179,6 +209,9 @@ def main():
         print(json.dumps(resource_entries(profile, json.loads(args.template.read_text(), object_pairs_hook=unique))))
     elif args.operation == 'scan-sandbox':
         print('[Service]\nInaccessiblePaths=-' + profile['sourceRepository'] + ' -' + profile['databaseRepository'])
+    elif args.operation == 'git-environment':
+        for key, value in git_environment(profile, args.repository).items():
+            print(key + '\t' + value)
     elif args.operation == 'environment':
         print('WHALEDECK_SOURCE_REPOSITORY_PATH\t' + profile['sourceRepository'])
         print('WHALEDECK_DATABASE_REPOSITORY_PATH\t' + profile['databaseRepository'])
