@@ -61,23 +61,51 @@ export async function verifyBundledApplicationInstallation({ page, read, expect,
   }, null, 2) + '\n', { mode: 0o600 })
   assert.equal(terminal.state, 'Succeeded', 'Initial application installation failed')
   const actual = JSON.parse(guest('purchase-inspect'))
+  const observations = []
+  const started = performance.now()
+  const inspected = Object.fromEntries(['imageId', 'containerId', 'workingDirectory',
+    'actualHttpHealthPassed', 'bundledTemplateIdentityProven', 'automaticDataVolumeProven']
+    .map(key => [key, actual[key]]))
+  async function saveObservation(observation) {
+    observations.push({ elapsedMs: Math.round(performance.now() - started), ...observation })
+    if (observations.length > 64) observations.shift()
+    await writeFile(lab + '/bundled-ui-install-observations.json', JSON.stringify({ inspected, observations }, null, 2) + '\n', { mode: 0o600 })
+  }
+  await saveObservation({ phase: 'actual-container-inspected' })
   assert.equal(actual.imageId, image)
   assert.equal(actual.actualHttpHealthPassed, true)
   assert.equal(actual.bundledTemplateIdentityProven, true)
   assert.equal(actual.automaticDataVolumeProven, true)
   assert.equal(actual.workingDirectory, '/var/lib/whaledeck-data/apps/' + slug)
-  const discovery = await read(page, '/api/v1/applications')
+  let discovery, found, installedCatalog, installedEntry, records, installation
+  // Job completion and the asynchronously refreshed inventory are separate
+  // observations. Use the caller's unchanged20-second page-readiness window;
+  // every original identity assertion below remains mandatory.
+  await expect.poll(async () => {
+    discovery = await read(page, '/api/v1/applications')
+    found = Array.isArray(discovery.data) ? discovery.data.find(item => item.id === 'application:' + slug) : undefined
+    installedCatalog = await read(page, '/api/v1/applications/popular')
+    installedEntry = installedCatalog.data?.applications?.find(item => item.id === 'purchase-list-generator')
+    records = await read(page, '/api/v1/applications/installations')
+    installation = Array.isArray(records.data) ? records.data.find(item => item.catalogAppId === slug) : undefined
+    await saveObservation({ phase: 'post-install-api-readiness',
+      discoveryStatus: discovery.status, type: found?.type ?? null,
+      isProtected: found?.isProtected ?? null, workingDirectory: found?.attributes?.workingDirectory ?? null,
+      catalogStatus: installedCatalog.status, catalogInstalled: installedEntry?.installed ?? null,
+      recordsStatus: records.status, templateId: installation?.templateId ?? null,
+      templateVersion: installation?.templateVersion ?? null })
+    return discovery.status === 200 && found?.type === 'ComposeApplication' && found.isProtected === false &&
+      found.attributes.workingDirectory === actual.workingDirectory && installedCatalog.status === 200 &&
+      installedEntry?.installed === true && records.status === 200 &&
+      installation?.templateId === 'bundled-purchase-list-generator' && installation.templateVersion === '1'
+  }, { intervals: [500] }).toBe(true)
   assert.equal(discovery.status, 200)
-  const found = discovery.data.find(item => item.id === 'application:' + slug)
   assert.equal(found?.type, 'ComposeApplication')
   assert.equal(found.isProtected, false)
   assert.equal(found.attributes.workingDirectory, actual.workingDirectory)
-  const installedCatalog = await read(page, '/api/v1/applications/popular')
   assert.equal(installedCatalog.status, 200)
   assert.equal(installedCatalog.data.applications.find(item => item.id === 'purchase-list-generator').installed, true)
-  const records = await read(page, '/api/v1/applications/installations')
   assert.equal(records.status, 200)
-  const installation = records.data.find(item => item.catalogAppId === slug)
   assert.equal(installation.templateId, 'bundled-purchase-list-generator')
   assert.equal(installation.templateVersion, '1')
   await page.reload()
