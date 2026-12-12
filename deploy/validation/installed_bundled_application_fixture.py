@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed 516198ea bundled-template proof, root only inside a disposable QA VM."""
+"""Fixed 7b1e13e5 bundled-template proof, root only inside a disposable QA VM."""
 import importlib.util
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ SPEC = importlib.util.spec_from_file_location('portable_bundled_qa_base',
     Path(__file__).with_name('installed_portable_application_fixture.py'))
 PORTABLE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PORTABLE)
-PORTABLE.SOURCE = '516198eac8dd635d0cc475008102746f8a741343'
+PORTABLE.SOURCE = '7b1e13e51783cf7349ea14925c34ad80cf86a1af'
 ORIGINAL_INSPECT = PORTABLE.inspect
 
 
