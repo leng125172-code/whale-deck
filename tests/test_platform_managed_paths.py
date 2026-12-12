@@ -48,6 +48,84 @@ class ManagedPathTests(unittest.TestCase):
             self.assertEqual({'schemaVersion': 1, 'dataRoot': M.LEGACY}, M.resolve(**self.options))
         self.assertEqual([], list(self.folder.iterdir()))
 
+    def install_selection(self, data_root=None):
+        return M.resolve_install(data_root, runtime_env=self.folder / '.env',
+                                 legacy_root=self.folder / 'legacy-data', **self.options)
+
+    def test_fresh_installer_selects_portable_root_without_creating_host_paths(self):
+        with patch.dict(os.environ, {'WHALEDECK_MANAGED_DATA_ROOT': '/unapproved/place'}):
+            selected = self.install_selection()
+        self.assertEqual({'schemaVersion': 1, 'dataRoot': '/var/lib/whaledeck-data'}, selected)
+        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertTrue(self.publish(selected))
+        inode = self.configuration.stat().st_ino
+        self.assertEqual(selected, self.install_selection())
+        self.assertFalse(self.publish(selected))
+        self.assertEqual(inode, self.configuration.stat().st_ino)
+        with self.assertRaisesRegex(M.Rejected, 'MIGRATION_REQUIRED'):
+            self.install_selection('/srv/other/data')
+
+    def test_legacy_environment_or_data_prevents_fresh_selection_without_reading_secrets(self):
+        for marker in [self.folder / '.env', self.folder / 'legacy-data']:
+            with self.subTest(marker=marker.name):
+                if marker.name == '.env': marker.write_bytes(b'private existing bytes')
+                else: marker.mkdir(mode=0o700)
+                info = marker.stat()
+                self.assertEqual(M.LEGACY, self.install_selection()['dataRoot'])
+                self.assertEqual((info.st_ino, info.st_mode, info.st_mtime_ns),
+                                 (marker.stat().st_ino, marker.stat().st_mode, marker.stat().st_mtime_ns))
+                if marker.is_dir(): marker.rmdir()
+                else: marker.unlink()
+                marker.symlink_to(self.folder / 'missing')
+                self.assertEqual(M.LEGACY, self.install_selection()['dataRoot'])
+                marker.unlink()
+        self.assertEqual([], list(self.folder.iterdir()))
+
+    def test_any_existing_registry_keeps_legacy_selection_and_custom_loss_refuses(self):
+        fixtures = [(self.resources, [{'id': 'whaledeck.apps', 'type': 'ManagedDirectory', 'path': M.LEGACY + '/apps'}]),
+                    (self.file_roots, [{'type': 'FileRoot', 'path': M.LEGACY + '/files'}]),
+                    (self.repositories, {'sourceRepository': '/srv/repos/whale-deck',
+                                         'databaseRepository': '/srv/repos/database-platform'})]
+        for path, value in fixtures:
+            with self.subTest(registry=path.name):
+                self.write(path, value); original = path.read_bytes()
+                self.assertEqual(M.LEGACY, self.install_selection()['dataRoot'])
+                self.assertEqual(original, path.read_bytes())
+                path.unlink(); path.symlink_to(self.folder / 'missing')
+                with self.assertRaises(OSError): self.install_selection()
+                path.unlink()
+        self.write(self.resources, [{'id': 'whaledeck.apps', 'type': 'ManagedDirectory',
+                                     'path': self.profile['dataRoot'] + '/apps'}])
+        with self.assertRaisesRegex(M.Rejected, 'MIGRATION_REQUIRED'): self.install_selection()
+        self.assertFalse(self.configuration.exists())
+        self.assertEqual(self.profile, self.install_selection(self.profile['dataRoot']))
+
+    def test_install_environment_cli_emits_exact_shell_contract_and_requires_context(self):
+        # Redirect fixed host metadata in a source copy; execute its actual CLI,
+        # argument validation and resolver without accessing this host's state.
+        source = (ROOT / 'deploy/host/whaledeck-managed-paths.py').read_text()
+        for key, path in [('CONFIGURATION', self.configuration), ('RESOURCES', self.resources),
+                          ('FILE_ROOTS', self.file_roots), ('REPOSITORIES', self.repositories)]:
+            original = f"{key} = Path('/etc/whaledeck/{path.name}')"
+            self.assertIn(original, source)
+            source = source.replace(original, f'{key} = Path({str(path)!r})')
+        source = source.replace('legacy_root=Path(LEGACY)', f'legacy_root=Path({str(self.folder / "legacy-data")!r})')
+        source = source.replace('owner=0', f'owner={os.geteuid()}')
+        executable = self.folder / 'resolver.py'; executable.write_text(source)
+        command = ['python3', '-B', '-I', str(executable), 'install-environment']
+        for arguments in [[], ['--runtime-env', 'relative.env']]:
+            result = subprocess.run(command + arguments, capture_output=True, text=True, timeout=5)
+            self.assertEqual(2, result.returncode); self.assertEqual('', result.stdout)
+        args = ['--runtime-env', str(self.folder / '.env')]
+        result = subprocess.run(command + args, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('WHALEDECK_MANAGED_DATA_ROOT\t/var/lib/whaledeck-data\n', result.stdout)
+        self.assertEqual(['resolver.py'], [p.name for p in self.folder.iterdir()])
+        self.publish()
+        result = subprocess.run(command + args, capture_output=True, text=True, timeout=5)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('WHALEDECK_MANAGED_DATA_ROOT\t' + self.profile['dataRoot'] + '\n', result.stdout)
+
     def test_existing_registration_rejects_new_install_argument_without_writes(self):
         self.publish(); raw = self.configuration.read_bytes(); inode = self.configuration.stat().st_ino
         with self.assertRaisesRegex(M.Rejected, 'MIGRATION_REQUIRED'):

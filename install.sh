@@ -49,7 +49,7 @@ Usage: sudo ./install.sh [options]
   --upgrade               Fast-forward an installed system from a prebuilt release.
   --recover-previous      Redeploy the recorded previous version from its prebuilt release.
   --install-root PATH      Repository parent (registered instance, else /data/GitRepos).
-  --data-root PATH         Managed application/file root (registered instance, else /data/WhaleDeck).
+  --data-root PATH         Managed application/file root (existing instance preserved; fresh host /var/lib/whaledeck-data).
   --runtime-root PATH      Database/cache runtime namespace (existing instance, else /var/lib/whaledeck-storage/runtime).
   --backup-root PATH       Persistent backup namespace (existing instance, else /var/lib/whaledeck-storage/persistent).
   --storage-mode MODE      local-retention or separate-filesystems; new hosts default to local-retention.
@@ -400,7 +400,7 @@ resolve_repository_paths() {
     fail 'The repository installation path conflicts with the installed instance.'
   local managed_options=() entries key value
   [[ -z $managed_data_root ]] || managed_options=(--data-root "$managed_data_root")
-  entries=$(python3 -I "$installer_root/deploy/host/whaledeck-managed-paths.py" resolve "${managed_options[@]}") ||
+  entries=$(python3 -I "$installer_root/deploy/host/whaledeck-managed-paths.py" install-environment --runtime-env "$source_dir/.env" "${managed_options[@]}") ||
     fail 'The managed data location requires a valid dedicated path or an explicit migration of the installed instance.'
   while IFS=$'\t' read -r key value; do
     [[ $key == WHALEDECK_MANAGED_DATA_ROOT ]] || fail 'Invalid managed data registration response.'

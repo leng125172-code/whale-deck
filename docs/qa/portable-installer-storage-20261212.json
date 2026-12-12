@@ -433,5 +433,377 @@
     "total": 201,
     "zeroSkipped": true,
     "rawSha256": "15137e581c03f7e558dbc5cd7ee55461e017c8a0b3e8ce847c5eb439845700b2"
+  },
+  "exactReadonlyRelease": {
+    "source": "368eadc7557df3b1212d17f31531c07a845cbc08",
+    "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+    "builderExitCode": 0,
+    "files": 741,
+    "hostFilesIndependentlyVerified": 708,
+    "archiveBytes": 2532761600,
+    "archiveSha256": "940756c6b86a984661ec638bc63f7479a20ebd12a8b1706eaf168b6f19464e99",
+    "components": [
+      {
+        "component": "WhaleDeck.Api",
+        "version": "0.1.0",
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      },
+      {
+        "component": "WhaleDeck.Worker",
+        "version": "0.1.0",
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      },
+      {
+        "component": "WhaleDeck.Migrator",
+        "version": "0.1.0",
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      },
+      {
+        "component": "WhaleDeck.Gateway",
+        "version": "0.1.0",
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      },
+      {
+        "component": "WhaleDeck.Agent",
+        "version": "0.1.0",
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      },
+      {
+        "component": "WhaleDeck.MaintenanceHost",
+        "version": "0.1.0",
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      }
+    ],
+    "containerLicenseCopies": 54,
+    "licenseVerification": [
+      {
+        "service": "api",
+        "files": {
+          "licenses/V8DateParser/LICENSE.txt": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+          "licenses/V8DateParser/NOTICE.txt": "5f2bbd8c77ba47cf0056de0108c5f97d7fee21624af75b2bfc7545cde28f4482",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/NOTICE.txt": "b72243bd23b5532a40fd5cebf00e54828ff445b06d67f6f72bb5ba12bbfb029d",
+          "licenses/seedrandom/LICENSE.txt": "54624bc262234371635aacf512f779e523fc06412869108d0758b71569f7c41a",
+          "licenses/seedrandom/NOTICE.txt": "d17aeed50325ba6e7e6f84e1dd5c157944bcac82267c0eb4b93434ac0645d2f3",
+          "licenses/Moment/LICENSE.txt": "8f38f320bbf5eb84c08e08676f7ee1d2204ebe5797f6a090d077329cf212fca3",
+          "licenses/Moment/NOTICE.txt": "c9f379d0ed485c24b8435a02c237db10f9ab337f14886d4f155a380a24572701",
+          "licenses/Handlebars/LICENSE.txt": "e1955f622a2386195a4b67a1f30b9e88fde5cfb3fa95da46afdc4093bb9d0c5c",
+          "licenses/Handlebars/NOTICE.txt": "4d948ec7698b1c66cc177f277e9f15bf8aaf21d9b38be14d82f302c054d0599e",
+          "licenses/NodaTime/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "licenses/NodaTime/NOTICE.txt": "b20873f8469e39d5d09bfbafa9ceb101d555cf8de61f8c2a31394161d3b4c6dd",
+          "licenses/NodaTime/DEPENDENCY.txt": "954a5ebce4a9cc23a4b720b92ebd3b7b84bdc43d2d3d21b4ad6e7372c865fb6d",
+          "licenses/Acornima/LICENSE.txt": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab",
+          "licenses/Acornima/NOTICE.txt": "db29de38017903463b447c47803c02db2f3375af57f9eff455556926187c7bb8",
+          "licenses/SillyTavern/LICENSE.txt": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "licenses/SillyTavern/NOTICE.txt": "a850452d1146128df8cbc7def35875e7510bd9038add585a2f087d02fa8bc61d",
+          "licenses/Jint/LICENSE.txt": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff"
+        }
+      },
+      {
+        "service": "worker",
+        "files": {
+          "licenses/V8DateParser/LICENSE.txt": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+          "licenses/V8DateParser/NOTICE.txt": "5f2bbd8c77ba47cf0056de0108c5f97d7fee21624af75b2bfc7545cde28f4482",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/NOTICE.txt": "b72243bd23b5532a40fd5cebf00e54828ff445b06d67f6f72bb5ba12bbfb029d",
+          "licenses/seedrandom/LICENSE.txt": "54624bc262234371635aacf512f779e523fc06412869108d0758b71569f7c41a",
+          "licenses/seedrandom/NOTICE.txt": "d17aeed50325ba6e7e6f84e1dd5c157944bcac82267c0eb4b93434ac0645d2f3",
+          "licenses/Moment/LICENSE.txt": "8f38f320bbf5eb84c08e08676f7ee1d2204ebe5797f6a090d077329cf212fca3",
+          "licenses/Moment/NOTICE.txt": "c9f379d0ed485c24b8435a02c237db10f9ab337f14886d4f155a380a24572701",
+          "licenses/Handlebars/LICENSE.txt": "e1955f622a2386195a4b67a1f30b9e88fde5cfb3fa95da46afdc4093bb9d0c5c",
+          "licenses/Handlebars/NOTICE.txt": "4d948ec7698b1c66cc177f277e9f15bf8aaf21d9b38be14d82f302c054d0599e",
+          "licenses/NodaTime/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "licenses/NodaTime/NOTICE.txt": "b20873f8469e39d5d09bfbafa9ceb101d555cf8de61f8c2a31394161d3b4c6dd",
+          "licenses/NodaTime/DEPENDENCY.txt": "954a5ebce4a9cc23a4b720b92ebd3b7b84bdc43d2d3d21b4ad6e7372c865fb6d",
+          "licenses/Acornima/LICENSE.txt": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab",
+          "licenses/Acornima/NOTICE.txt": "db29de38017903463b447c47803c02db2f3375af57f9eff455556926187c7bb8",
+          "licenses/SillyTavern/LICENSE.txt": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "licenses/SillyTavern/NOTICE.txt": "a850452d1146128df8cbc7def35875e7510bd9038add585a2f087d02fa8bc61d",
+          "licenses/Jint/LICENSE.txt": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff"
+        }
+      },
+      {
+        "service": "migrator",
+        "files": {
+          "licenses/V8DateParser/LICENSE.txt": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+          "licenses/V8DateParser/NOTICE.txt": "5f2bbd8c77ba47cf0056de0108c5f97d7fee21624af75b2bfc7545cde28f4482",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/NOTICE.txt": "b72243bd23b5532a40fd5cebf00e54828ff445b06d67f6f72bb5ba12bbfb029d",
+          "licenses/seedrandom/LICENSE.txt": "54624bc262234371635aacf512f779e523fc06412869108d0758b71569f7c41a",
+          "licenses/seedrandom/NOTICE.txt": "d17aeed50325ba6e7e6f84e1dd5c157944bcac82267c0eb4b93434ac0645d2f3",
+          "licenses/Moment/LICENSE.txt": "8f38f320bbf5eb84c08e08676f7ee1d2204ebe5797f6a090d077329cf212fca3",
+          "licenses/Moment/NOTICE.txt": "c9f379d0ed485c24b8435a02c237db10f9ab337f14886d4f155a380a24572701",
+          "licenses/Handlebars/LICENSE.txt": "e1955f622a2386195a4b67a1f30b9e88fde5cfb3fa95da46afdc4093bb9d0c5c",
+          "licenses/Handlebars/NOTICE.txt": "4d948ec7698b1c66cc177f277e9f15bf8aaf21d9b38be14d82f302c054d0599e",
+          "licenses/NodaTime/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "licenses/NodaTime/NOTICE.txt": "b20873f8469e39d5d09bfbafa9ceb101d555cf8de61f8c2a31394161d3b4c6dd",
+          "licenses/NodaTime/DEPENDENCY.txt": "954a5ebce4a9cc23a4b720b92ebd3b7b84bdc43d2d3d21b4ad6e7372c865fb6d",
+          "licenses/Acornima/LICENSE.txt": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab",
+          "licenses/Acornima/NOTICE.txt": "db29de38017903463b447c47803c02db2f3375af57f9eff455556926187c7bb8",
+          "licenses/SillyTavern/LICENSE.txt": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "licenses/SillyTavern/NOTICE.txt": "a850452d1146128df8cbc7def35875e7510bd9038add585a2f087d02fa8bc61d",
+          "licenses/Jint/LICENSE.txt": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff"
+        }
+      }
+    ],
+    "purchaseImageId": "sha256:94aa41dcfa5e97e403e5f576d2bf22d779c246aea326cca8e543cb48822526ae",
+    "purchaseSourceSnapshotSha256": "50308de335ba16b7eab38fa21f9af2ef77b295af93647139e2cb533d6f29165a",
+    "installed": false,
+    "physicalWorkstationPassed": false,
+    "masterPromoted": false,
+    "capabilities": {
+      "capabilities/managed-layout.json": {
+        "applicationBackupLayoutVersions": [
+          1
+        ],
+        "developmentStorageLayoutVersions": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "fileBackupLayoutVersions": [
+          1,
+          2
+        ],
+        "managedDataLayoutVersions": [
+          1
+        ],
+        "runtimeImageCacheLayoutVersions": [
+          1
+        ],
+        "schemaVersion": 1,
+        "sourceRevision": "368eadc7557df3b1212d17f31531c07a845cbc08"
+      },
+      "capabilities/database-storage-layout.json": {
+        "databaseRevision": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+        "schemaVersion": 1,
+        "serviceMountNamespaceVersions": [
+          1
+        ],
+        "storageLayoutVersions": [
+          1
+        ]
+      }
+    },
+    "nativeRuntimeAndTestFilesMatched": 11,
+    "postNativeReadonlyVerifierRegressionTests": 39,
+    "databaseReaderMatchesPinnedSource": true,
+    "exactOfficialDependencyReferencesVerified": 7
+  },
+  "exactReadonlyCi": {
+    "main": {
+      "run": 48918260944,
+      "headSha": "368eadc7557df3b1212d17f31531c07a845cbc08",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "0ad070203947f3d72060bbd4ba28043dd4ca49ad9e53690facaac106dc0668d5"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "97127a8e6bae42b44f90d79b78b42468fb7331a647142342e487c05b4c6d46c5"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "6a94edb42e12e1a2db7eb80eb28265afe7c5a983b53d097fd19b3011dd051dab"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "d04953c08f42780e6fe5443e2fbd33aa7c7c3680a858da4fb63d045e02c19285"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "cb49b8802f433ca2ecda502695f40a356afeba093fa89a7e08ff35137626e9e2"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "e3cf6f06c4adb82c9c7c40363999278d87f3e5eb647287b6b499f9ca3eb13d7d"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150450649547,
+          "name": "maintenance-socket-native",
+          "bytes": 18408,
+          "sha256": "a251cc83ce3b231b3ec113488564b582518cf767b94c4e81a59c495afecda512"
+        },
+        {
+          "job": 150450649792,
+          "name": "backend",
+          "bytes": 49200,
+          "sha256": "d21783729b072bc951885395bec25215868a5784f0fee1d7b44e4f69eb11bf5f"
+        },
+        {
+          "job": 150450649796,
+          "name": "frontend_checks",
+          "bytes": 202654,
+          "sha256": "9f82d8109a30ccb87d61e837dfebc0c9a633e89276a48a50bb3b9186b5494415"
+        },
+        {
+          "job": 150450649812,
+          "name": "installer",
+          "bytes": 100060,
+          "sha256": "c845f2c31d646c3393fa8d03f6abab41d077100071dc269b0d00361e4472d436"
+        },
+        {
+          "job": 150450649924,
+          "name": "native-valkey",
+          "bytes": 26403,
+          "sha256": "444e5df3a67005dd31bc09403ee06c3d654f22a3e690cf51e8425a892560f1a0"
+        },
+        {
+          "job": 150450649954,
+          "name": "native-postgres",
+          "bytes": 513955,
+          "sha256": "f081ad3fabc39a96b040993189c95f35380362cec1f470e084baf728d3dc9048"
+        },
+        {
+          "job": 150451295191,
+          "name": "frontend-browser (3/6)",
+          "bytes": 115011,
+          "sha256": "0ad070203947f3d72060bbd4ba28043dd4ca49ad9e53690facaac106dc0668d5"
+        },
+        {
+          "job": 150451295194,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113605,
+          "sha256": "97127a8e6bae42b44f90d79b78b42468fb7331a647142342e487c05b4c6d46c5"
+        },
+        {
+          "job": 150451295275,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115454,
+          "sha256": "6a94edb42e12e1a2db7eb80eb28265afe7c5a983b53d097fd19b3011dd051dab"
+        },
+        {
+          "job": 150451295279,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112417,
+          "sha256": "d04953c08f42780e6fe5443e2fbd33aa7c7c3680a858da4fb63d045e02c19285"
+        },
+        {
+          "job": 150451295303,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117175,
+          "sha256": "cb49b8802f433ca2ecda502695f40a356afeba093fa89a7e08ff35137626e9e2"
+        },
+        {
+          "job": 150451295338,
+          "name": "frontend-browser (2/6)",
+          "bytes": 112945,
+          "sha256": "e3cf6f06c4adb82c9c7c40363999278d87f3e5eb647287b6b499f9ca3eb13d7d"
+        },
+        {
+          "job": 150459633697,
+          "name": "frontend",
+          "bytes": 11008,
+          "sha256": "43df3d35542cce35deb9c0b79473e5e565e05403b52ba5b46757bef9166c4090"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 7 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 28 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "d21783729b072bc951885395bec25215868a5784f0fee1d7b44e4f69eb11bf5f",
+      "installer": {
+        "job": 150450649812,
+        "logSha256": "c845f2c31d646c3393fa8d03f6abab41d077100071dc269b0d00361e4472d436",
+        "confirmedSuiteCounts": [
+          239,
+          39,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "root": {
+      "run": 48918260831,
+      "headSha": "368eadc7557df3b1212d17f31531c07a845cbc08",
+      "attempt": 1,
+      "conclusion": "success",
+      "job": 150450649355,
+      "suiteCounts": [
+        17,
+        29,
+        17,
+        22,
+        14,
+        19,
+        12,
+        8,
+        15,
+        9,
+        10,
+        5,
+        12,
+        12
+      ],
+      "total": 201,
+      "zeroSkipped": true,
+      "rawSha256": "47093abc8ab488fa0993e2c5f5fc02e6a66e0d811211d9e7f8031d2b51943590"
+    }
+  },
+  "capacityRestoredBatch3": {
+    "result": "pass",
+    "receiptSha256": "749c6cdb4ffd47b774aea051327544114c821b4f87a501ff086fb9cf0436ab72",
+    "logicalPathRetained": true,
+    "logicalAndTargetMetadataVerified": true,
+    "transferFourFullByteHashesAlreadyPassed": true,
+    "noFifthHashClaim": true,
+    "hostInodeChanged": true,
+    "sparseAllocatedBytes": 796921856,
+    "originalAllocatedBytes": 2096132096,
+    "varTmpFreeBytes": 87359959040,
+    "original80GiBFloorUnchanged": true
+  },
+  "plainFullMatrix": {
+    "lab": "full-installer-plain.4i7i6jgb",
+    "status": "online-first-failed; independent offline-first still running",
+    "source": "368eadc7557df3b1212d17f31531c07a845cbc08",
+    "ordinaryVirtioRootOnly": true,
+    "actualProcessObserved": true,
+    "noDesktop": true,
+    "physicalWorkstationPassed": false,
+    "masterPromoted": false,
+    "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+    "observedOnlineFailure": {
+      "component": "prepare-managed-applications.py",
+      "reason": "legacy /data/WhaleDeck requires a non-root filesystem",
+      "installerStage": 7,
+      "firstPassed": false,
+      "replayExecuted": false,
+      "rebootExecuted": false
+    }
+  },
+  "freshManagedRootCandidate": {
+    "newHostDefault": "/var/lib/whaledeck-data",
+    "runtimeLegacyDefaultUnchanged": true,
+    "existingMarkersPreventFreshSelection": [
+      "managed-paths.json",
+      "resources.json",
+      "file-roots.json",
+      "repositories.json",
+      "runtime .env",
+      "legacy data directory including dangling symlinks"
+    ],
+    "local": {
+      "platformBeforeAdditionalCliTest": 242,
+      "managedPathsFinal": 19,
+      "releaseAndActualLauncher": 39,
+      "emptyPathBashCli": "passed"
+    },
+    "nativeAcceptance": false,
+    "wholeInstallAcceptance": false
   }
 }

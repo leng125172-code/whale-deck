@@ -19,6 +19,7 @@ RESOURCES = Path('/etc/whaledeck/resources.json')
 FILE_ROOTS = Path('/etc/whaledeck/file-roots.json')
 REPOSITORIES = Path('/etc/whaledeck/repositories.json')
 LEGACY = '/data/WhaleDeck'
+FRESH_DEFAULT = '/var/lib/whaledeck-data'
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
@@ -135,6 +136,22 @@ def install(profile, *, service_gid, configuration=CONFIGURATION, owner=0, **opt
         os.close(parent)
 
 
+def resolve_install(data_root=None, *, runtime_env, configuration=CONFIGURATION,
+                    resources=RESOURCES, file_roots=FILE_ROOTS,
+                    repositories=REPOSITORIES, legacy_root=Path(LEGACY), owner=0):
+    """Choose a portable default only before any existing instance is present.
+
+    Runtime readers retain their legacy default. Existing or dangling metadata,
+    a private runtime environment or an old data directory prevent fresh-host
+    selection; normal resolve() then validates them without migrating data.
+    """
+    markers = (configuration, resources, file_roots, repositories, runtime_env, legacy_root)
+    if data_root is None and not any(os.path.lexists(path) for path in markers):
+        data_root = FRESH_DEFAULT
+    return resolve(data_root, configuration=configuration, resources=resources,
+                   file_roots=file_roots, repositories=repositories, owner=owner)
+
+
 def runtime_root():
     # Production file helpers are root-only. Unprivileged source inspection
     # must not read a host's private service configuration at module import.
@@ -166,20 +183,27 @@ def agent_sandbox(profile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('validate', 'install', 'resolve', 'environment', 'registry', 'agent-sandbox'))
+    parser.add_argument('operation', choices=('validate', 'install', 'resolve', 'install-environment', 'environment', 'registry', 'agent-sandbox'))
     parser.add_argument('--data-root')
+    parser.add_argument('--runtime-env', type=Path)
     parser.add_argument('--template', type=Path)
     args = parser.parse_args()
     if args.operation in ('environment', 'registry', 'agent-sandbox') and args.data_root is not None:
         raise Rejected('MANAGED_PATHS_RUNTIME_OVERRIDE_FORBIDDEN')
-    profile = resolve(args.data_root)
+    if args.operation == 'install-environment':
+        if args.runtime_env is None or not args.runtime_env.is_absolute():
+            raise Rejected('MANAGED_PATHS_RUNTIME_ENV_REQUIRED')
+        profile = resolve_install(args.data_root, runtime_env=args.runtime_env)
+    else:
+        if args.runtime_env is not None: raise Rejected('MANAGED_PATHS_RUNTIME_OVERRIDE_FORBIDDEN')
+        profile = resolve(args.data_root)
     if args.operation == 'install': install(profile, service_gid=grp.getgrnam('whaledeck').gr_gid)
     elif args.operation == 'registry':
         if args.template is None: raise Rejected('MANAGED_PATHS_TEMPLATE_REQUIRED')
         print(json.dumps(resource_entries(profile, json.loads(args.template.read_bytes(), object_pairs_hook=unique))))
     elif args.operation == 'agent-sandbox':
         print(agent_sandbox(profile))
-    elif args.operation in ('resolve', 'environment'):
+    elif args.operation in ('resolve', 'install-environment', 'environment'):
         print('WHALEDECK_MANAGED_DATA_ROOT\t' + profile['dataRoot'])
     else: print(json.dumps(profile))
 
