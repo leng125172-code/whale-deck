@@ -5,7 +5,8 @@ import { writeFile } from 'node:fs/promises'
 // and automatically retained volume come from the preceding persistence proof.
 export async function verifyBundledApplicationReapply({ page, read, expect, guest, lab }) {
   const slug = 'portable-host-proof'
-  const row = page.locator('article.installed-row').filter({ has: page.getByText(slug, { exact: true }) })
+  const displayName = '普通主机页面安装验证'
+  const row = page.locator('article.installed-row').filter({ has: page.getByText(displayName, { exact: true }) })
   const jobs = []
   let before = JSON.parse(guest('purchase-business'))
   for (const [action, label] of [['update', '更新'], ['reinstall', '重装']]) {

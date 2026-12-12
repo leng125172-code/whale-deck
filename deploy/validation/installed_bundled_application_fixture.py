@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed 6e355001 bundled-template proof, root only inside a disposable QA VM."""
+"""Fixed 516198ea bundled-template proof, root only inside a disposable QA VM."""
 import importlib.util
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ SPEC = importlib.util.spec_from_file_location('portable_bundled_qa_base',
     Path(__file__).with_name('installed_portable_application_fixture.py'))
 PORTABLE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PORTABLE)
-PORTABLE.SOURCE = '6e355001a29cbbf6f757d796c3dc05a15b25b413'
+PORTABLE.SOURCE = '516198eac8dd635d0cc475008102746f8a741343'
 ORIGINAL_INSPECT = PORTABLE.inspect
 
 
@@ -33,10 +33,12 @@ def inspect():
     manifest = json.loads((PORTABLE.directory() / 'manifest.json').read_text())
     if (manifest.get('bundledApplicationId') != 'purchase-list-generator'
             or manifest.get('templateId') != 'bundled-purchase-list-generator'
-            or manifest.get('templateVersion') != '1' or manifest.get('autoUpdate') is not False):
+            or manifest.get('templateVersion') != '1' or manifest.get('autoUpdate') is not False
+            or manifest.get('displayName') != '普通主机页面安装验证'):
         raise ValueError('The initial installation did not use the fixed bundled template')
     return {**actual, 'bundledTemplateIdentityProven': True, 'automaticDataVolumeProven': True,
-            'persistentDataMountProven': True, 'volume': PORTABLE.VOLUME}
+            'persistentDataMountProven': True, 'volume': PORTABLE.VOLUME,
+            'displayNameFromManifest': manifest['displayName'], 'displayNamePersistedInManifest': True}
 
 
 PORTABLE.require_data_mount = require_bundled_mount

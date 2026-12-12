@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 
 export async function verifyBundledApplicationInstallation({ page, read, expect, guest, lab }) {
   const slug = 'portable-host-proof'
+  const displayName = '普通主机页面安装验证'
   const image = 'sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9'
   await page.goto(new URL('/applications', page.url()).href)
   await expect(page.getByRole('heading', { name: '应用管理', exact: true })).toBeVisible()
@@ -27,7 +28,7 @@ export async function verifyBundledApplicationInstallation({ page, read, expect,
     await field.getByRole('textbox').fill(value)
   }
   await fill('应用标识', slug)
-  await fill('显示名称', '普通主机页面安装验证')
+  await fill('显示名称', displayName)
   await expect(dialog.getByText('OCI 镜像', { exact: true })).toHaveCount(0)
   const ports = dialog.locator('.el-form-item').filter({ has: page.locator('label').filter({ hasText: /^端口映射$/ }) }).getByRole('textbox')
   await expect(ports).toHaveValue('127.0.0.1:18766:18766/tcp')
@@ -93,11 +94,13 @@ export async function verifyBundledApplicationInstallation({ page, read, expect,
       isProtected: found?.isProtected ?? null, workingDirectory: found?.attributes?.workingDirectory ?? null,
       catalogStatus: installedCatalog.status, catalogInstalled: installedEntry?.installed ?? null,
       recordsStatus: records.status, templateId: installation?.templateId ?? null,
-      templateVersion: installation?.templateVersion ?? null })
+      templateVersion: installation?.templateVersion ?? null,
+      discoveredDisplayName: found?.name ?? null, savedDisplayName: installation?.displayName ?? null })
     return discovery.status === 200 && found?.type === 'ComposeApplication' && found.isProtected === false &&
       found.attributes.workingDirectory === actual.workingDirectory && installedCatalog.status === 200 &&
       installedEntry?.installed === true && records.status === 200 &&
-      installation?.templateId === 'bundled-purchase-list-generator' && installation.templateVersion === '1'
+      installation?.templateId === 'bundled-purchase-list-generator' && installation.templateVersion === '1' &&
+      found.name === displayName && found.attributes.displayName === displayName && installation.displayName === displayName
   }, { intervals: [500] }).toBe(true)
   assert.equal(discovery.status, 200)
   assert.equal(found?.type, 'ComposeApplication')
@@ -108,11 +111,15 @@ export async function verifyBundledApplicationInstallation({ page, read, expect,
   assert.equal(records.status, 200)
   assert.equal(installation.templateId, 'bundled-purchase-list-generator')
   assert.equal(installation.templateVersion, '1')
+  assert.equal(installation.displayName, displayName)
+  assert.equal(found.name, displayName)
+  assert.equal(found.attributes.displayName, displayName)
+  assert.equal(actual.displayNameFromManifest, displayName)
   await page.reload()
-  const card = page.locator('article.installed-row').filter({ has: page.getByText(slug, { exact: true }) })
+  const card = page.locator('article.installed-row').filter({ has: page.getByText(displayName, { exact: true }) })
   await expect(card).toBeVisible()
   await expect(card.getByText('已启动', { exact: true })).toBeVisible()
   await card.screenshot({ path: lab + '/portable-ui-installed-card.png', animations: 'disabled' })
-  return { initialUiInstallationPassed: true, nativeCatalogUiInstallationProven: true, manualImageOrDataVolumeConfiguration: false, job: { id: job.id, state: terminal.state }, ...actual,
+  return { initialUiInstallationPassed: true, displayNameProven: true, displayName, nativeCatalogUiInstallationProven: true, manualImageOrDataVolumeConfiguration: false, job: { id: job.id, state: terminal.state }, ...actual,
     persistenceOrRecoveryProven: false, productionDataRead: false }
 }

@@ -3,9 +3,10 @@ import { writeFile } from 'node:fs/promises'
 
 export async function verifyPortableApplicationPersistence({ page, read, expect, guest, lab, dataMountAlreadyPresent = false }) {
   const slug = 'portable-host-proof'
+  const displayName = '普通主机页面安装验证'
   const resource = 'application:' + slug
   const volume = 'whaledeck-app-' + slug + '-data'
-  const row = page.locator('article.installed-row').filter({ has: page.getByText(slug, { exact: true }) })
+  const row = page.locator('article.installed-row').filter({ has: page.getByText(displayName, { exact: true }) })
   const initial = JSON.parse(guest('purchase-inspect'))
   const jobs = []
   async function configure(addMount) {

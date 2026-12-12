@@ -57,7 +57,7 @@ class BundledApplicationFixtureTests(unittest.TestCase):
 
     def test_manifest_template_and_update_policy_are_bound_to_the_actual_installation(self):
         identity = {'bundledApplicationId': 'purchase-list-generator', 'templateId': 'bundled-purchase-list-generator',
-                    'templateVersion': '1', 'autoUpdate': False}
+                    'templateVersion': '1', 'autoUpdate': False, 'displayName': '普通主机页面安装验证'}
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); manifest = root / 'manifest.json'
             with patch.object(M, 'ORIGINAL_INSPECT', return_value={'actualHttpHealthPassed': True}), \
@@ -66,7 +66,8 @@ class BundledApplicationFixtureTests(unittest.TestCase):
                 manifest.write_text(json.dumps(identity))
                 self.assertTrue(M.inspect()['automaticDataVolumeProven'])
                 for field, wrong in [('bundledApplicationId', 'other'), ('templateId', 'custom-oci'),
-                                     ('templateVersion', '2'), ('autoUpdate', True)]:
+                                     ('templateVersion', '2'), ('autoUpdate', True), ('displayName', 'portable-host-proof'),
+                                     ('displayName', None), ('displayName', '')]:
                     manifest.write_text(json.dumps(dict(identity, **{field: wrong})))
                     with self.subTest(field=field), self.assertRaises(ValueError): M.inspect()
 

@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 
 export async function verifyPortableApplicationInstallation({ page, read, expect, guest, lab }) {
   const slug = 'portable-host-proof'
+  const displayName = '普通主机页面安装验证'
   const image = 'sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9'
   await page.goto(new URL('/applications', page.url()).href)
   await expect(page.getByRole('heading', { name: '应用管理', exact: true })).toBeVisible()
@@ -16,7 +17,7 @@ export async function verifyPortableApplicationInstallation({ page, read, expect
     await field.getByRole('textbox').fill(value)
   }
   await fill('应用标识', slug)
-  await fill('显示名称', '普通主机页面安装验证')
+  await fill('显示名称', displayName)
   await fill('OCI 镜像', image)
   await fill('端口映射', '127.0.0.1:18766:18766')
   const queued = page.waitForResponse(response => response.request().method() === 'POST' &&
@@ -54,7 +55,7 @@ export async function verifyPortableApplicationInstallation({ page, read, expect
   assert.equal(found.isProtected, false)
   assert.equal(found.attributes.workingDirectory, actual.workingDirectory)
   await page.reload()
-  const card = page.locator('article.installed-row').filter({ has: page.getByText(slug, { exact: true }) })
+  const card = page.locator('article.installed-row').filter({ has: page.getByText(displayName, { exact: true }) })
   await expect(card).toBeVisible()
   await expect(card.getByText('已启动', { exact: true })).toBeVisible()
   await card.screenshot({ path: lab + '/portable-ui-installed-card.png', animations: 'disabled' })

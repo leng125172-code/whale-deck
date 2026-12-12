@@ -5,8 +5,9 @@ import { readFile, writeFile } from 'node:fs/promises'
 // Failure is an absent entrypoint inside its container, with its data volume kept.
 export async function verifyPortableApplicationRecovery({ page, read, expect, guest, lab }) {
   const slug = 'portable-host-proof'
+  const displayName = '普通主机页面安装验证'
   const resource = 'application:' + slug
-  const row = page.locator('article.installed-row').filter({ has: page.getByText(slug, { exact: true }) })
+  const row = page.locator('article.installed-row').filter({ has: page.getByText(displayName, { exact: true }) })
   const before = JSON.parse(guest('purchase-business'))
   const jobs = []
   async function configure(repair) {
