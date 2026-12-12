@@ -1032,7 +1032,7 @@
     },
     "matrix": {
       "lab": "full-fresh-managed.w2yt9f16",
-      "status": "online-first-running",
+      "status": "terminal/exit0; all six stages independently verified",
       "source": "f08384a05f74602e7f839630ab99282f07699cec",
       "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
       "actualProcessEvents": [
@@ -1053,9 +1053,101 @@
       ],
       "frozenInputs": 29,
       "retentionHashes": 17,
-      "allSixStagesPassed": false,
+      "allSixStagesPassed": true,
       "physicalWorkstationPassed": false,
-      "masterPromoted": false
+      "masterPromoted": false,
+      "independentVerification": {
+        "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/full-fresh-managed.w2yt9f16",
+        "source": "f08384a05f74602e7f839630ab99282f07699cec",
+        "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+        "archiveSha256": "1472d76e6f6825a11d47d38af41f26a5855aee8c23f27f8881656f29b29aed8e",
+        "allSixStagesPassed": true,
+        "allFourGuestProcessesEnded": true,
+        "ordinaryVirtioRootOnly": true,
+        "noDesktop": true,
+        "qaResourcesNotMinimumClaim": true,
+        "scriptAndTlsFilesUnchanged": 29,
+        "modes": {
+          "online": {
+            "firstReplayRebootPassed": true,
+            "oidcRequests": 18,
+            "maxOidcElapsedMs": 650,
+            "fiveComponentJsonRows": 15,
+            "gatewayRevisionAlsoCheckedByFrozenValidator": true,
+            "profilePurchaseAgentRootStorageChecks": 3,
+            "retainedPrivateMetadataAndDataHashes": 17,
+            "actualPostgresRowPreserved": true,
+            "bootIdChanged": true,
+            "bootIds": {
+              "first": "2b245966-ada3-4b2b-88a3-ca0d41b9e350",
+              "rerun": "2b245966-ada3-4b2b-88a3-ca0d41b9e350",
+              "reboot": "5692277e-c7f4-4bc5-877b-3acfd8980903"
+            }
+          },
+          "offline": {
+            "firstReplayRebootPassed": true,
+            "oidcRequests": 18,
+            "maxOidcElapsedMs": 656,
+            "fiveComponentJsonRows": 15,
+            "gatewayRevisionAlsoCheckedByFrozenValidator": true,
+            "profilePurchaseAgentRootStorageChecks": 3,
+            "retainedPrivateMetadataAndDataHashes": 17,
+            "actualPostgresRowPreserved": true,
+            "bootIdChanged": true,
+            "bootIds": {
+              "first": "ab85b053-a393-4544-9778-9a43af232360",
+              "rerun": "ab85b053-a393-4544-9778-9a43af232360",
+              "reboot": "404c8bd4-2370-4376-ba29-f9b57886aeb9"
+            },
+            "actualNoVirtualNicBothBoots": true
+          }
+        },
+        "logs": {
+          "full-online-first.log": {
+            "bytes": 329079,
+            "sha256": "53f2fa6fa9c1fbb8e5b0351107b306120aa817bfed6def5ac71ad64670afdf04"
+          },
+          "full-online-second.log": {
+            "bytes": 105199,
+            "sha256": "bfb3057f2d9461ebdd466c47f56afbc115a90f5b0f115c397e5c0594bbf30229"
+          },
+          "full-offline-first.log": {
+            "bytes": 349691,
+            "sha256": "ba8d5062b476ee06ca5da43de3ffa8f9663dcf4181bd93f0675c1453d70c1a1e"
+          },
+          "full-offline-second.log": {
+            "bytes": 126763,
+            "sha256": "efdade9be83ec22a966ef73f5e7da97b0b175397e4def73391c0be0f28202a45"
+          }
+        },
+        "physicalWorkstationPassed": false,
+        "masterPromoted": false,
+        "cleanBaseUnchanged": true,
+        "additionalReadonlyAclProbe": {
+          "source": "deploy/host/validate.sh",
+          "sourceFileSha256": "3f78adda1ad603b604f574ee50a31f0ffaf6966662002f97e46423108e5c3834",
+          "probeSha256": "e78db1b258b69de2d003764710224d7ae63d3c79916c16ae75f97dc52d6d9b10",
+          "scope": "Only the exact updated read-only ACL dependency heredoc; uncommitted QA follow-up, not the entire host validator or new product version"
+        },
+        "retainedInstallerMedia": {
+          "full-online-seed.iso": {
+            "bytes": 378880,
+            "sha256": "521485e085dbb1e09a5a6b65ae1337613bcd802f06ae2b3de6e3510075da22ad"
+          },
+          "full-online-media.raw": {
+            "bytes": 600064,
+            "sha256": "a2d8c253eb666794c506f4e1cc8f7ebb17652a56f9c064d8f3e364b86dde1fc8"
+          },
+          "full-offline-seed.iso": {
+            "bytes": 378880,
+            "sha256": "50cbb16e8c8ae014a3955878b6201d6d95aee767508577146272a6124b8f5537"
+          },
+          "full-offline-media.raw": {
+            "bytes": 2533382144,
+            "sha256": "274d342a8b6cb9579334b725a581fadc4bcd466d03ab14ee77dcfe9e8d985751"
+          }
+        }
+      }
     },
     "qaFollowup": {
       "productSource": "f08384a05f74602e7f839630ab99282f07699cec",
@@ -1068,13 +1160,437 @@
       "localPurchaseFixtureTests": 7,
       "nodeSyntaxPassed": true,
       "bashSyntaxPassed": true,
-      "actualBusinessPassed": false,
-      "aclProbeActualPassed": false,
+      "actualBusinessPassed": true,
+      "aclProbeActualPassed": true,
       "additionalAclProbe": {
         "source": "deploy/host/validate.sh",
         "sourceFileSha256": "3f78adda1ad603b604f574ee50a31f0ffaf6966662002f97e46423108e5c3834",
         "probeSha256": "e78db1b258b69de2d003764710224d7ae63d3c79916c16ae75f97dc52d6d9b10",
         "scope": "Only the exact updated read-only ACL dependency heredoc; uncommitted QA follow-up, not the entire host validator or new product version"
+      },
+      "aclProbeActualStages": 6,
+      "independentQaSource": "a9409accb17605a807abe185dff3c83cc64a52a2",
+      "proxyPreflight": {
+        "result": "pass",
+        "actualBrowserVersion": "158.0.8127.107",
+        "pinnedPlaywright": "1.64.0",
+        "runtimeSha256": "2325ca4c1c83070e89dc49fb82525508f0a68e0cf12e2a624277968da216b7e0",
+        "directLoopbackOriginRequests": 0,
+        "proxyProbeRequests": 1,
+        "onlyPrivateEphemeralTestServers": true,
+        "productApplicationTest": false
+      }
+    },
+    "exactMainCi": {
+      "run": 48922996013,
+      "headSha": "f08384a05f74602e7f839630ab99282f07699cec",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "8ea96d008dd45d4d3a77f2d156d5347c40a19dd88cc0d4259d423e4f485ce9e9"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "fe0a2b5114a3c5416b0c4cec06fc7d2a48ba749045dd566d1f546503c6c79663"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "fd2db7bdf1987e112ebb9f7ab9e9d609c5a1ff7a8615bff8f7a2db1202d100b1"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "3070f500d81508d64fabbe2af7fed611f0317e8a3634ffc8f90a6a1f1bc1161b"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "9ca99b5d9ad54e6f37077f30d1283bd9234c62a6b1bcec50dbc934bfdce5583b"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "5dc9f7fa37f9f955b7d291d8312a860acbc57e6cdfc123f3849b51451076431a"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150466499090,
+          "name": "native-postgres",
+          "bytes": 513848,
+          "sha256": "f14e21b5267179913df3d8b0d83d3de638073cadc3dc8f002506d67f049c5974"
+        },
+        {
+          "job": 150466499350,
+          "name": "native-valkey",
+          "bytes": 26404,
+          "sha256": "9713445e10eb98e994d4da2d8f7d45a8faeb4c56086f91750b79f0791d25ff67"
+        },
+        {
+          "job": 150466499364,
+          "name": "backend",
+          "bytes": 49201,
+          "sha256": "ddfa2cd99f89b24684e31805f2e8d67681edf37310435b8dd1242ee35038cd13"
+        },
+        {
+          "job": 150466499383,
+          "name": "frontend_checks",
+          "bytes": 200881,
+          "sha256": "f6916b0a3c861b5ca7e6be8764dac690e8253b5dfad078b5041929e43ce5d84e"
+        },
+        {
+          "job": 150466499392,
+          "name": "installer",
+          "bytes": 100069,
+          "sha256": "e8cc07fb3c2c2bf8abbc558c8a987ec1505bc3fa9db77540f3c3b8a6eac047cc"
+        },
+        {
+          "job": 150466499406,
+          "name": "maintenance-socket-native",
+          "bytes": 18409,
+          "sha256": "eba93290e5295ef2bcbf86d5e15cafaad9a40c8f03a48094865f328175957497"
+        },
+        {
+          "job": 150466941164,
+          "name": "frontend-browser (2/6)",
+          "bytes": 112862,
+          "sha256": "8ea96d008dd45d4d3a77f2d156d5347c40a19dd88cc0d4259d423e4f485ce9e9"
+        },
+        {
+          "job": 150466941199,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117332,
+          "sha256": "fe0a2b5114a3c5416b0c4cec06fc7d2a48ba749045dd566d1f546503c6c79663"
+        },
+        {
+          "job": 150466941208,
+          "name": "frontend-browser (3/6)",
+          "bytes": 114988,
+          "sha256": "fd2db7bdf1987e112ebb9f7ab9e9d609c5a1ff7a8615bff8f7a2db1202d100b1"
+        },
+        {
+          "job": 150466941222,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115519,
+          "sha256": "3070f500d81508d64fabbe2af7fed611f0317e8a3634ffc8f90a6a1f1bc1161b"
+        },
+        {
+          "job": 150466941225,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113671,
+          "sha256": "9ca99b5d9ad54e6f37077f30d1283bd9234c62a6b1bcec50dbc934bfdce5583b"
+        },
+        {
+          "job": 150466941240,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112337,
+          "sha256": "5dc9f7fa37f9f955b7d291d8312a860acbc57e6cdfc123f3849b51451076431a"
+        },
+        {
+          "job": 150474702790,
+          "name": "frontend",
+          "bytes": 11001,
+          "sha256": "52f22756128593b3f38727b8f20240dc7834e14be050ac4fde21a30aabebc5b3"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 42 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 38 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "ddfa2cd99f89b24684e31805f2e8d67681edf37310435b8dd1242ee35038cd13",
+      "installer": {
+        "job": 150466499392,
+        "logSha256": "e8cc07fb3c2c2bf8abbc558c8a987ec1505bc3fa9db77540f3c3b8a6eac047cc",
+        "confirmedSuiteCounts": [
+          243,
+          39,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "qaOwnMainCi": {
+      "run": 48925690948,
+      "headSha": "a9409accb17605a807abe185dff3c83cc64a52a2",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "1e31c5480adc95305e1555e96521fcf931364bedb9ad1938760baf862cfd21ee"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "4f15bb63b0c4d55bcbdf87b67871c901c0b0f50379007f14995449273378dc7f"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "d5126034654faaeace83e53fec2dfad14dcba6f22d8dee322ba9b4e079d1603f"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "e1a0a40df70fb90a9a8a8894e38de3a16dc45572d71ce1e7be2d6b08e26db367"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "f13d7c176c0b2eb531a280354f0b0e5d54832e771aa4ea9cd67d735ae887a4cb"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "de61dd520762740be08603ba03900c9e4d5787d0466db6365a024333b2d314c1"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150475497856,
+          "name": "frontend_checks",
+          "bytes": 201915,
+          "sha256": "08d533d673dcd76f6171400c932b1e5aae984b9380b863b289bd55ee6798d80d"
+        },
+        {
+          "job": 150475498075,
+          "name": "native-valkey",
+          "bytes": 26409,
+          "sha256": "eee3afd05c8044decf47def864eb5a7abe7298784692aab92d75d6454f0accdf"
+        },
+        {
+          "job": 150475498090,
+          "name": "native-postgres",
+          "bytes": 513861,
+          "sha256": "bade1314261c4cab1abd09ad36530510165d497e61b81f4d47ab558f5907ec07"
+        },
+        {
+          "job": 150475498110,
+          "name": "installer",
+          "bytes": 100074,
+          "sha256": "5b57c4c461a0aad24e4dc9fbe60c298170e346ad00085f91c050aba89cf06ac0"
+        },
+        {
+          "job": 150475498119,
+          "name": "maintenance-socket-native",
+          "bytes": 18416,
+          "sha256": "648d3978fbd543a2ace23c6439099d2d13f9508f7f9c80fb80dcfe163a1a1eca"
+        },
+        {
+          "job": 150475498151,
+          "name": "backend",
+          "bytes": 49202,
+          "sha256": "97ec22e93a8963597b040ba0d9e3a5ece899456d7a66f327bf504e7cf0065559"
+        },
+        {
+          "job": 150476027193,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113668,
+          "sha256": "1e31c5480adc95305e1555e96521fcf931364bedb9ad1938760baf862cfd21ee"
+        },
+        {
+          "job": 150476027203,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117246,
+          "sha256": "4f15bb63b0c4d55bcbdf87b67871c901c0b0f50379007f14995449273378dc7f"
+        },
+        {
+          "job": 150476027249,
+          "name": "frontend-browser (3/6)",
+          "bytes": 115064,
+          "sha256": "d5126034654faaeace83e53fec2dfad14dcba6f22d8dee322ba9b4e079d1603f"
+        },
+        {
+          "job": 150476027256,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115606,
+          "sha256": "e1a0a40df70fb90a9a8a8894e38de3a16dc45572d71ce1e7be2d6b08e26db367"
+        },
+        {
+          "job": 150476027257,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112824,
+          "sha256": "f13d7c176c0b2eb531a280354f0b0e5d54832e771aa4ea9cd67d735ae887a4cb"
+        },
+        {
+          "job": 150476027281,
+          "name": "frontend-browser (2/6)",
+          "bytes": 112863,
+          "sha256": "de61dd520762740be08603ba03900c9e4d5787d0466db6365a024333b2d314c1"
+        },
+        {
+          "job": 150483169854,
+          "name": "frontend",
+          "bytes": 10999,
+          "sha256": "1b0e97e285890ff735aa146f3df44f4e40aca0fd4456b513fe4d159c96bc369b"
+        }
+      ],
+      "installer": {
+        "job": 150475498110,
+        "logSha256": "5b57c4c461a0aad24e4dc9fbe60c298170e346ad00085f91c050aba89cf06ac0",
+        "confirmedSuiteCounts": [
+          246,
+          39,
+          585,
+          871
+        ]
+      },
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 11 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 35 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "97ec22e93a8963597b040ba0d9e3a5ece899456d7a66f327bf504e7cf0065559",
+      "browserTotal": 1235
+    },
+    "qaOwnRootCi": {
+      "run": 48925691022,
+      "headSha": "a9409accb17605a807abe185dff3c83cc64a52a2",
+      "attempt": 1,
+      "conclusion": "success",
+      "job": 150475498116,
+      "suiteCounts": [
+        17,
+        29,
+        17,
+        22,
+        14,
+        19,
+        12,
+        8,
+        15,
+        9,
+        10,
+        5,
+        12,
+        12
+      ],
+      "total": 201,
+      "zeroSkipped": true,
+      "rawSha256": "515cd40a057f4fe55d032e877897d0f546b898ae89cf06a650f9e66ff188127b"
+    },
+    "purchaseManagementBusiness": {
+      "productSource": "f08384a05f74602e7f839630ab99282f07699cec",
+      "qaSource": "a9409accb17605a807abe185dff3c83cc64a52a2",
+      "exitCode": 0,
+      "wholeInstalledPurchaseManagementRunPassed": true,
+      "allThreeActualProcessesEnded": true,
+      "normalPoweroff": true,
+      "frozenFilesUnchanged": 16,
+      "qaHelpersMatchExactGitCommit": true,
+      "realAuthentikLogins": [
+        "owner",
+        "peer",
+        "denied"
+      ],
+      "lifecycleJobs": [
+        {
+          "id": "53cb640e-456f-4396-82ba-fe3e8e6970c4",
+          "action": "restart",
+          "state": "Succeeded"
+        },
+        {
+          "id": "f8b40598-4546-4438-821c-77a1d20831fa",
+          "action": "stop",
+          "state": "Succeeded"
+        },
+        {
+          "id": "bec51baf-cd59-4fad-8ec1-ae7b281023c6",
+          "action": "start",
+          "state": "Succeeded"
+        },
+        {
+          "id": "74978026-2ff8-4a85-9d96-d72cd4354546",
+          "action": "redeploy",
+          "state": "Succeeded"
+        }
+      ],
+      "verifiedChecks": [
+        "managedDirectoryDiscovered",
+        "missingCsrfRejected",
+        "anonymousReadRejected",
+        "realRestartPreservedContainer",
+        "realStopRetainedData",
+        "realStartPreservedList",
+        "plannedRedeployReplacedContainer",
+        "savedListAndWorkbookPreserved",
+        "originalPrivateInputsUnchanged",
+        "authoritativeTavernRecheckRejected",
+        "administratorReadAndWriteAfterRecheckRejected",
+        "revokedUiDataCleared",
+        "revalidatedRejectionsPreservedRuntimeAndData",
+        "invalidOriginRejected",
+        "ordinaryMemberReadAndWriteRejected",
+        "outsideGroupReadAndWriteRejected",
+        "rejectedOperationsPreservedRuntimeAndData"
+      ],
+      "registeredWorkingDirectory": "/var/lib/whaledeck-data/apps/purchase-list-generator",
+      "cachedAdministratorReadBeforeRecheckStatus": 200,
+      "all13ObservedRejectionsExpected": true,
+      "clientErrors": 0,
+      "cleanup": {
+        "privateContainersAndNetworksRemoved": true,
+        "managedDataRetained": true,
+        "sqliteIntegrityPassed": true,
+        "productionDataRead": false
+      },
+      "visuallyInspected": [
+        "installed-purchase-card-1440.png",
+        "installed-purchase-compose-1440.png",
+        "installed-purchase-revalidated-1440.png"
+      ],
+      "sha256": {
+        "guest.log": "40b7cfdf0ac3e0bcb35095af5a1707439e2650dd62727cee8a29a50ff11d3ee6",
+        "browser-proof.log": "ef15f40958a3abab997ed08e7db05dbc60af37671575402f7ac6defe56601275",
+        "purchase-installed-receipt.json": "30710607027492beb82e8aa509fffaa15020509e06d8c8568aeef143cb22f845",
+        "purchase-lifecycle-receipt.json": "f0e84036d23421c7f1f09f42d27873312f44268646ac3ba54f852439e0b4b4ba",
+        "installed-purchase-card-1440.png": "920dee3e9342c29199bafbcf9e526f5ed24c9906378e8dc6ab56fbd7bc5ac7e3",
+        "installed-purchase-compose-1440.png": "a8fc611116b9c25c5057920603a19637b9a17e3e8682d92563cb723f132db8b7",
+        "installed-purchase-revalidated-1440.png": "be4aea1bc8a3fdf00e4c2e60deb437ebbb8ec5d0ac3613ad97c593a9874f81bd",
+        "parent-disk-before.json": "e54b8e8219f4f9a8613255b97abc542ed93cd924728c75789aba4449b175bc2e",
+        "parent-disk-after.json": "bac285f9b89fc84fc1099fa0f851db066366943cc5f996a763b7892de3e96f8b"
+      },
+      "cleanInstalledSnapshot": true,
+      "freshInstallation": false,
+      "offlineNoNic": false,
+      "restrictedQaNicWithoutDefaultRoute": true,
+      "parentDiskBytesAndMetadataUnchanged": true,
+      "parentDiskBytes": 15183446016,
+      "parentDiskSha256": "cbb0f834ee45885e805f7e6ca568e01ff5df8d0e29efa69c5eb8e060e1f6270e",
+      "initialUiApplicationDeploymentProven": false,
+      "physicalWorkstationDeployment": false,
+      "productionDataRead": false,
+      "masterPromoted": false
+    },
+    "purchasePreparationRefusal": {
+      "scope": "QA media preparation before any VM/account/business write",
+      "exitCode": 1,
+      "failure": "Prefix selected six recipe files but excluded images/purchase-list-generator.tar; exact seven-member contract assertion refused preparation",
+      "scriptSha256": "116574cb727d549c453b1e9a8b5fe1f4eb7838320bf1863823f9109348c15080",
+      "partialLab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/purchase-fresh-managed.uw0_80jt",
+      "vmCreated": false,
+      "accountsCreated": false,
+      "businessExecuted": false,
+      "filesPreserved": true
+    },
+    "initialUiDeploymentPreparation": {
+      "productSource": "f08384a05f74602e7f839630ab99282f07699cec",
+      "actualUiPassed": false,
+      "localFixtureTests": 4,
+      "localPlatform": 250,
+      "localPlatformLogSha256": "c0448dc5236f8e061bd7fb959287cd251402a9b83c2d485951f078729d9c7f71",
+      "filesSha256": {
+        "deploy/validation/installed_portable_application.mjs": "fecfdda8ec08529d19bf3b877029d8a606068f4b55d1c31cd8dd41c1232e1623",
+        "deploy/validation/installed_portable_application_fixture.py": "692d80e524eea3584d02e66f1fe02ea0397a01f38a6e8fdd9ccecd3db8a1e838",
+        "tests/test_platform_portable_application_fixture.py": "c57caa92ccf3a7e80b7141ee85e2f21d9e96074eaca0bf436c55b07221c5f0c6"
       }
     }
   },

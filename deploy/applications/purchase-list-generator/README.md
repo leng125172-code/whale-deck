@@ -38,11 +38,14 @@ docker compose --project-directory "$stage_root/qa" down
 
 ## 正式切换
 
-由工作站操作员在同一个 shell 使用已授权的 sudo。确认没有同名安装、测试容器已退出，再关闭旧服务。准备和校验最终快照期间，等候浏览器刷新和编辑。
+由目标主机操作员在同一个 shell 使用已授权的 sudo。应用目录从该实例的固定 Root 登记读取，不能把开发工作站的路径直接套到新机。确认没有同名安装、测试容器已退出，再关闭旧服务。准备和校验最终快照期间，等候浏览器刷新和编辑。
 
 ```bash
 set -e
-install_dir=/data/WhaleDeck/apps/purchase-list-generator
+registered_root=$(sudo -n /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-managed-paths.py environment)
+IFS=$'\t' read -r registered_key managed_root <<< "$registered_root"
+[[ $registered_key == WHALEDECK_MANAGED_DATA_ROOT && -n $managed_root ]]
+install_dir="$managed_root/apps/purchase-list-generator"
 sudo -n test ! -e "$install_dir"
 sudo -n test ! -L "$install_dir"
 sudo -n -v
