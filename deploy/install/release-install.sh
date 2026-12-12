@@ -148,6 +148,19 @@ check_release_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-release \
     --release-root "$release_directory" --revision "$release_database_revision" --require-database-layout >/dev/null ||
     fail 'The release does not declare support for the registered database storage layout.'
+  validate_host_requirements
+}
+
+validate_host_requirements() {
+  # This remains read-only, before package/service or credential changes. A
+  # preparation-only run installs tools, without claiming full-stack eligibility.
+  [[ ${prepare_only:-false} == false ]] || return 0
+  local options=() report
+  [[ ${dependencies_only:-false} == false ]] || options+=(--dependencies-only)
+  report=$(python3 -B -I "$installer_root/deploy/install/validate-host.py" \
+    --database-repository "$database_dir" "${options[@]}") ||
+    fail 'Host prerequisites failed. Check Linux amd64/AVX, local Docker and the configured per-container CPU limits before retrying.'
+  log "Read-only host prerequisites: $report"
 }
 
 check_source_layout() {
@@ -164,6 +177,7 @@ check_database_source_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-source \
     --repository "$selected" --revision "$selected_revision" --require-database-layout >/dev/null ||
     fail 'The selected database source does not declare support for the registered storage layout.'
+  validate_host_requirements
 }
 
 install_release_packages() {

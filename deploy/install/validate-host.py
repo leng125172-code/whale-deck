@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Read-only prerequisites for the complete local Linux/amd64 dependency stack.
+
+CPU quotas are ceilings, not reservations or performance promises. Memory is
+reported, not turned into an invented minimum from the sum of those ceilings.
+"""
+import sys
+sys.dont_write_bytecode = True
+
+import argparse
+from decimal import Decimal, InvalidOperation
+import importlib.util
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+
+GIB = 1024**3
+# Current pinned database-platform defaults (storage reader revision 92b4bde5).
+DATABASE = {
+    'MSSQL': ('8', '28g'), 'POSTGRES': ('8', '32g'), 'MARIADB': ('6', '16g'),
+    'MONGODB': ('6', '16g'), 'VALKEY': ('4', '6g'), 'VALKEY72': ('2', '4g'),
+}
+IDENTITY = {'AUTHENTIK_SERVER': ('2', '2g'), 'AUTHENTIK_WORKER': ('2', '2g')}
+CORE = {'gateway': ('1', '512m'), 'api': ('2', '2g'), 'worker': ('1', '1g')}
+REQUIRED_FLAGS = frozenset({'avx'})  # MongoDB 5+ requires AVX; current image is 7.0.
+LOCAL_DOCKER = frozenset({'unix:///var/run/docker.sock', 'unix:///run/docker.sock'})
+NUMBER = re.compile(r'(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,6})?\Z')
+MEMORY = re.compile(r'((?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,6})?)([kmgt]b?|b)?\Z', re.I)
+
+
+class Rejected(ValueError):
+    pass
+
+
+def require(condition, code):
+    if not condition:
+        raise Rejected(code)
+
+
+def cpu(value):
+    require(isinstance(value, str) and NUMBER.fullmatch(value) is not None, 'HOST_CPU_LIMIT_INVALID')
+    try:
+        result = Decimal(value)
+    except InvalidOperation:
+        raise Rejected('HOST_CPU_LIMIT_INVALID') from None
+    require(0 < result <= 1000000, 'HOST_CPU_LIMIT_INVALID')
+    return result
+
+
+def memory(value):
+    match = MEMORY.fullmatch(value) if isinstance(value, str) else None
+    require(match is not None, 'HOST_MEMORY_LIMIT_INVALID')
+    factor = {'b': 1, 'k': 1024, 'm': 1024**2, 'g': GIB, 't': 1024**4}.get((match[2] or 'b').lower()[0])
+    result = Decimal(match[1]) * factor
+    require(0 < result < 2**63 and result == int(result), 'HOST_MEMORY_LIMIT_INVALID')
+    return int(result)
+
+
+def reader():
+    location = Path(__file__).with_name('storage-plan.py')
+    spec = importlib.util.spec_from_file_location('host_storage_plan', location)
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    return module.reader()  # Reuse the exact pinned, FD/metadata checked reader.
+
+
+def literal(value):
+    value = value.strip()
+    if value[:1] in ('"', "'"):
+        match = re.fullmatch(r'''(['"])([^'"]*)\1(?:\s+\#.*)?''', value)
+        require(match is not None, 'HOST_RESOURCE_LITERAL_REQUIRED')
+        return match[2]
+    return value.split(' #', 1)[0].strip()
+
+
+def budget_lines(raw, keys):
+    """Extract literal resource assignments; never evaluate dotenv or print secrets."""
+    found = {}; quote = None
+    for line in raw.decode('utf-8').splitlines():
+        if quote is not None:
+            # Other private settings can be multiline. Resource-looking lines
+            # inside such a value must never override the actual Compose limits.
+            if re.search(r'(?<!\\)' + re.escape(quote), line): quote = None
+            continue
+        if not line.strip() or line.lstrip().startswith('#'): continue
+        key, separator, value = line.partition('=')
+        key = key.strip(); value = value.strip()
+        if key in keys:
+            require(separator and key not in found, 'HOST_RESOURCE_CONFIGURATION_INVALID')
+            found[key] = literal(value)
+        elif separator and value[:1] in ('"', "'"):
+            if re.search(r'(?<!\\)' + re.escape(value[0]), value[1:]) is None: quote = value[0]
+    require(quote is None, 'HOST_RESOURCE_CONFIGURATION_INVALID')
+    return found
+
+
+def limits(repository, defaults, *, read=None, environment=None):
+    keys = {name + suffix for name in defaults for suffix in ('_CPU_LIMIT', '_MEMORY_LIMIT')}
+    values = {name + suffix: pair[index] for name, pair in defaults.items()
+              for index, suffix in enumerate(('_CPU_LIMIT', '_MEMORY_LIMIT'))}
+    source = 'bundled-defaults'
+    if os.path.lexists(repository):
+        repository = Path(repository)
+        owners = {0, repository.stat().st_uid}
+        read = read or reader().read_file
+        def checked(name, **options):
+            try:
+                return read(repository / name, owners, **options)
+            except (ValueError, OSError):
+                raise Rejected('HOST_RESOURCE_FILE_UNSAFE') from None
+        raw = checked('.env')
+        if raw is not None:
+            parsed = budget_lines(raw, keys)
+            require(set(parsed) == keys, 'HOST_RESOURCE_CONFIGURATION_INCOMPLETE')
+            values.update(parsed); source = 'existing-private-settings'
+        else:
+            raw = checked('.env.example', public=True)
+            if raw is not None:
+                parsed = budget_lines(raw, keys)
+                require(set(parsed) == keys, 'HOST_RESOURCE_CONFIGURATION_INCOMPLETE')
+                values.update(parsed); source = 'source-defaults'
+    exported = os.environ if environment is None else environment
+    # Docker Compose gives exported variables priority over --env-file values.
+    overridden = False
+    for key in keys:
+        if key in exported:
+            values[key] = exported[key]; overridden = True
+    if overridden: source += '+exported-limits'
+    return {name: {'cpuLimit': str(cpu(values[name + '_CPU_LIMIT'])),
+                   'memoryLimitBytes': memory(values[name + '_MEMORY_LIMIT'])} for name in defaults}, source
+
+
+def architecture(value):
+    return {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}.get(value, value)
+
+
+def observe():
+    require(platform.system() == 'Linux', 'HOST_LINUX_REQUIRED')
+    require(Path('/proc/1/comm').read_text().strip() == 'systemd', 'HOST_SYSTEMD_REQUIRED')
+    count = os.cpu_count()
+    require(type(count) is int and count > 0, 'HOST_CPU_FACTS_INVALID')
+    blocks = [part for part in Path('/proc/cpuinfo').read_text().split('\n\n') if part.strip()]
+    flags = []
+    for block in blocks:
+        rows = dict(line.split(':', 1) for line in block.splitlines() if ':' in line)
+        rows = {key.strip(): value.strip() for key, value in rows.items()}
+        if 'processor' in rows:
+            flags.append(set(rows.get('flags', '').split()))
+    shared = set.intersection(*flags) if flags else set()
+    values = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
+    def kib(key):
+        match = re.fullmatch(r'\s*([0-9]+) kB\s*', values.get(key, ''))
+        require(match is not None and int(match[1]) > 0, 'HOST_MEMORY_FACTS_INVALID')
+        return int(match[1]) * 1024
+    return {'architecture': architecture(platform.machine()), 'logicalProcessors': count,
+            'cpuFlags': shared, 'memoryTotalBytes': kib('MemTotal'), 'memoryAvailableBytes': kib('MemAvailable')}
+
+
+def docker_facts(*, run=subprocess.run, find=shutil.which, environment=None):
+    env = os.environ if environment is None else environment
+    require(not env.get('DOCKER_HOST') or env['DOCKER_HOST'] in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
+    if not find('docker'): return None
+    result = run(['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+                 capture_output=True, text=True, timeout=8)
+    require(result.returncode == 0 and result.stdout.strip() in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
+    result = run(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}} {{.OSType}} {{.Architecture}}'],
+                 capture_output=True, text=True, timeout=8)
+    if result.returncode: return None  # Fresh/preparation state; never start Docker here.
+    require(len(result.stdout) <= 128, 'HOST_DOCKER_FACTS_INVALID')
+    fields = result.stdout.split()
+    require(len(fields) == 4 and fields[0].isdigit() and fields[1].isdigit() and
+            int(fields[0]) > 0 and int(fields[1]) > 0 and fields[2] == 'linux' and
+            architecture(fields[3]) == 'amd64', 'HOST_DOCKER_FACTS_INVALID')
+    return {'logicalProcessors': int(fields[0]), 'memoryTotalBytes': int(fields[1])}
+
+
+def check(facts, configured, *, daemon=None):
+    require(facts['architecture'] == 'amd64', 'HOST_AMD64_REQUIRED')
+    require(REQUIRED_FLAGS <= facts['cpuFlags'], 'HOST_AVX_REQUIRED')
+    require(type(facts['logicalProcessors']) is int and facts['logicalProcessors'] > 0, 'HOST_CPU_FACTS_INVALID')
+    require(type(facts['memoryTotalBytes']) is int and facts['memoryTotalBytes'] > 0 and
+            type(facts['memoryAvailableBytes']) is int and 0 <= facts['memoryAvailableBytes'] <= facts['memoryTotalBytes'],
+            'HOST_MEMORY_FACTS_INVALID')
+    require(bool(configured), 'HOST_RESOURCE_CONFIGURATION_INVALID')
+    available = min(facts['logicalProcessors'], daemon['logicalProcessors']) if daemon else facts['logicalProcessors']
+    largest = max(cpu(item['cpuLimit']) for item in configured.values())
+    require(largest <= available, 'HOST_CONTAINER_CPU_LIMIT_EXCEEDS_HOST')
+    total = sum(item['memoryLimitBytes'] for item in configured.values())
+    memory_total = min(facts['memoryTotalBytes'], daemon['memoryTotalBytes']) if daemon else facts['memoryTotalBytes']
+    return {'schemaVersion': 1, 'scope': 'architecture-cpu-and-memory-inventory',
+            'architecture': 'amd64', 'logicalProcessors': facts['logicalProcessors'],
+            'dockerLogicalProcessors': daemon['logicalProcessors'] if daemon else None,
+            'largestConfiguredCpuLimit': str(largest), 'requiredCpuFlags': sorted(REQUIRED_FLAGS),
+            'memoryTotalBytes': facts['memoryTotalBytes'], 'memoryAvailableBytes': facts['memoryAvailableBytes'],
+            'dockerMemoryTotalBytes': daemon['memoryTotalBytes'] if daemon else None,
+            'configuredMemoryCeilingsBytes': total, 'memoryCeilingsExceedPhysical': total > memory_total,
+            'memoryCeilingsAreReservations': False, 'minimumMemoryEstablished': False,
+            'gpuRequiredForCoreServices': False, 'services': configured}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--database-repository', type=Path, required=True)
+    parser.add_argument('--dependencies-only', action='store_true')
+    args = parser.parse_args()
+    configured, source = limits(args.database_repository, DATABASE)
+    identity, identity_source = limits(args.database_repository / 'authentik', IDENTITY)
+    configured.update(identity)
+    if not args.dependencies_only:
+        configured.update({name: {'cpuLimit': pair[0], 'memoryLimitBytes': memory(pair[1])} for name, pair in CORE.items()})
+    facts = observe()
+    # Refuse unsupported architecture/instructions before even asking Docker.
+    check(facts, configured)
+    result = check(facts, configured, daemon=docker_facts())
+    result.update(databaseLimitSource=source, identityLimitSource=identity_source)
+    print(json.dumps(result, separators=(',', ':')))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
+        code = str(error) if isinstance(error, Rejected) else 'HOST_PREFLIGHT_UNAVAILABLE'
+        print(code, file=sys.stderr)
+        raise SystemExit(1) from None

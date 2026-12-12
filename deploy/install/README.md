@@ -19,6 +19,25 @@ stage the archive, check both immutable capability declarations, and recheck
 available storage before upgrade intent, packages, or services. Storage is
 checked again before dependency credentials are prepared.
 
+Full installations also run `deploy/install/validate-host.py` before Docker
+toolchain preparation or release upgrade/package mutations. The current mandatory
+database images require Linux amd64 and AVX (MongoDB 7); each configured container
+CPU limit must fit the logical processors available to the host and, when already
+running, its local Docker engine. Existing private resource limits and exported
+Compose resource overrides are read without changing them. Resource expressions,
+incomplete private resource settings, unsafe file metadata and remote Docker
+contexts are refused with a public reason code. Public resource templates must
+also have safe ownership, one link and mode 0600 or 0644.
+
+The report lists physical memory and the sum of configured memory ceilings;
+ceilings are not reservations, and their sum is not a whole-host RAM minimum.
+This check does not establish performance or complete memory admission. A
+preparation-only run does not claim eligibility for the complete service stack.
+The pinned MongoDB AVX requirement is documented in its
+[production notes](https://www.mongodb.com/docs/v7.0/administration/production-notes/);
+Microsoft documents the SQL Server container's Linux x86-64 restriction in its
+[container quickstart](https://learn.microsoft.com/sql/linux/quickstart-install-connect-docker).
+
 The candidate shared storage entry accepts `--runtime-root`, `--backup-root`,
 and `--storage-mode local-retention|separate-filesystems` in source, online and
 offline modes. Existing root registration and private paths take precedence;

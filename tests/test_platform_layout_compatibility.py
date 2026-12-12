@@ -164,6 +164,7 @@ release_database_revision=$4
 managed_data_root=/srv/managed/data; recover_release=false; upgrade_release=true
 validate_release_storage() { :; }
 stage_install_release() { :; }
+validate_host_requirements() { :; } # Hardware admission has its own real guard suite.
 resolve_instance_addresses() { :; }
 log() { :; }
 fail() { echo "$1" >&2; exit 2; }
@@ -470,6 +471,7 @@ class DatabaseLayoutCompatibilityTests(unittest.TestCase):
 source "$1"
 installer_root=$2
 export GIT_OPTIONAL_LOCKS=0
+validate_host_requirements() { :; } # This harness isolates immutable layout admission.
 as_owner() { "$@"; }
 canonical_repository() { printf '%s' "$1"; }
 fail() { echo "$1" >&2; exit 2; }
@@ -508,6 +510,7 @@ managed_data_root=/srv/managed/data; recover_release=false; upgrade_release=true
 if [[ $5 == recover ]]; then recover_release=true; upgrade_release=false; fi
 validate_release_storage() { :; }
 stage_install_release() { :; }
+validate_host_requirements() { :; } # Hardware admission has its own real guard suite.
 resolve_instance_addresses() { :; }
 log() { :; }
 fail() { echo "$1" >&2; exit 2; }
