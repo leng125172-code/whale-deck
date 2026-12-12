@@ -247,6 +247,9 @@ assert_metadata /usr/local/libexec/whaledeck-file-backups.py '750:root:root'
 assert_metadata /usr/local/libexec/whaledeck-storage-paths.py '750:root:root'
 [[ ! -L /usr/local/libexec/whaledeck-storage-paths.py && $(stat -c %h /usr/local/libexec/whaledeck-storage-paths.py) == 1 ]]
 cmp -s -- /usr/local/libexec/whaledeck-storage-paths.py "$(dirname "$0")/whaledeck-storage-paths.py"
+assert_metadata /usr/local/libexec/whaledeck-database-paths.py '750:root:root'
+[[ ! -L /usr/local/libexec/whaledeck-database-paths.py && $(stat -c %h /usr/local/libexec/whaledeck-database-paths.py) == 1 ]]
+cmp -s -- /usr/local/libexec/whaledeck-database-paths.py "$(dirname "$0")/whaledeck-database-paths.py"
 assert_metadata /usr/local/libexec/whaledeck-file-archives.py '750:root:root'
 for module in /usr/local/libexec/whaledeck-file-tree.py /usr/local/libexec/whaledeck-tree-copies.py /usr/local/libexec/whaledeck-tree-moves.py /usr/local/libexec/whaledeck-tree-archive.py /usr/local/libexec/whaledeck-tree-packing.py /usr/local/libexec/whaledeck-tree-unpacking.py /usr/local/libexec/whaledeck-tree-backups.py /usr/local/libexec/whaledeck-tree-recycling.py /usr/local/libexec/whaledeck-tree-restoring.py /usr/local/libexec/whaledeck-tree-overwrite-restoring.py; do
   assert_metadata "$module" '750:root:root'

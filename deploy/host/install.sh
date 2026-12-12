@@ -164,7 +164,7 @@ printf 'Agent__AllowedPeerGid=%s\nAgent__RequireResourceRegistry=true\n' "$(gete
 chown root:whaledeck /etc/whaledeck/agent.env
 chmod 0640 /etc/whaledeck/agent.env
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-privileged" /usr/local/libexec/whaledeck-privileged
-for archive_module in whaledeck-storage-paths.py whaledeck-files.py whaledeck-file-backups.py whaledeck-application-storage.py whaledeck-application-backup.py; do
+for archive_module in whaledeck-storage-paths.py whaledeck-files.py whaledeck-file-backups.py whaledeck-database-paths.py whaledeck-application-storage.py whaledeck-application-backup.py; do
   install -o root -g root -m 0750 "$(dirname "$0")/$archive_module" "/usr/local/libexec/$archive_module"
 done
 install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-notification-config.py" /usr/local/libexec/whaledeck-notification-config.py

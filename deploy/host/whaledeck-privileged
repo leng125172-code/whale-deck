@@ -1299,7 +1299,7 @@ case "$action" in
       '{generatedAtUtc:$generatedAtUtc,hostName:$hostName,whaleDeckRevision:$whaleDeckRevision,databasePlatformRevision:$databasePlatformRevision}' \
       > "$temporary/metadata.json"
     /usr/bin/uname -a > "$temporary/kernel.txt"
-    /usr/bin/df -hT / /data /data/DockerData > "$temporary/storage.txt" 2>&1 || true
+    /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-database-paths.py diagnostics > "$temporary/storage.txt" 2>&1 || true
     /usr/bin/systemctl --no-pager --plain --full is-active docker.service whaledeck-agent.service whaledeck-maintenance.service database-platform-workstation-update.timer \
       > "$temporary/services.txt" 2>&1 || true
     /usr/bin/docker ps --all --format '{"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}}}' \
@@ -1409,8 +1409,9 @@ case "$action" in
     [[ "$verify_after_backup" == true || "$verify_after_backup" == false ]] || exit 2
     load_repository_paths
     if [[ "$verb" == run ]]; then
-      used_percent=$(/usr/bin/df --output=pcent /data/DockerData | /usr/bin/tail -n 1 | /usr/bin/tr -dc '0-9')
-      [[ -n "$used_percent" && "$used_percent" -lt "$critical_percent" ]] || {
+      used_percent=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-database-paths.py usage) || exit 2
+      [[ "$used_percent" =~ ^(0|[1-9][0-9]?|100)$ ]] || exit 2
+      [[ "$used_percent" -lt "$critical_percent" ]] || {
         echo 'Backup target has reached the configured critical capacity threshold.' >&2
         exit 75
       }

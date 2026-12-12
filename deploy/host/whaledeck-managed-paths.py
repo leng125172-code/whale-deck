@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 
 CONFIGURATION = Path('/etc/whaledeck/managed-paths.json')
@@ -149,6 +150,20 @@ def resource_entries(profile, template):
     return value
 
 
+def agent_sandbox(profile):
+    result = subprocess.run(['/usr/bin/python3', '-B', '-I', '/usr/local/libexec/whaledeck-database-paths.py', 'environment'],
+                            capture_output=True, text=True, check=True, timeout=15)
+    prefix = 'WHALEDECK_DATABASE_BACKUP_ROOT\t'
+    lines = result.stdout.splitlines()
+    if len(lines) != 1 or not lines[0].startswith(prefix): raise Rejected('MANAGED_PATHS_STORAGE_INVALID')
+    root = lines[0][len(prefix):]
+    if (len(root.encode()) > 2048 or not re.fullmatch(r'/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+', root)
+            or any(part in ('.', '..') for part in root.split('/'))):
+        raise Rejected('MANAGED_PATHS_STORAGE_INVALID')
+    return ('[Service]\nReadWritePaths=\nReadWritePaths=/run/whaledeck /var/lib/whaledeck-agent ' + profile['dataRoot'] +
+            '/apps ' + root + ' /etc/docker /var/lib/whaledeck-release-scan /var/lib/whaledeck-release-audits')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('validate', 'install', 'resolve', 'environment', 'registry', 'agent-sandbox'))
@@ -163,8 +178,7 @@ def main():
         if args.template is None: raise Rejected('MANAGED_PATHS_TEMPLATE_REQUIRED')
         print(json.dumps(resource_entries(profile, json.loads(args.template.read_bytes(), object_pairs_hook=unique))))
     elif args.operation == 'agent-sandbox':
-        print('[Service]\nReadWritePaths=\nReadWritePaths=/run/whaledeck /var/lib/whaledeck-agent ' + profile['dataRoot'] +
-              '/apps /data/DockerData /etc/docker /var/lib/whaledeck-release-scan /var/lib/whaledeck-release-audits')
+        print(agent_sandbox(profile))
     elif args.operation in ('resolve', 'environment'):
         print('WHALEDECK_MANAGED_DATA_ROOT\t' + profile['dataRoot'])
     else: print(json.dumps(profile))
@@ -172,6 +186,6 @@ def main():
 
 if __name__ == '__main__':
     try: main()
-    except (ValueError, OSError, KeyError, TypeError, RecursionError):
+    except (ValueError, OSError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
         print('MANAGED_PATHS_REJECTED', file=sys.stderr)
         raise SystemExit(2) from None
