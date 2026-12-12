@@ -171,6 +171,28 @@ for (const width of [1440, 320]) {
         .getByRole('button', { name: '详情', exact: true })
         .click()
       const actionButton = page.locator('.docker-event-action')
+      const detail = page.locator('.container-detail')
+      await expect(detail).toBeVisible()
+      // Visibility can precede the drawer's final transform, including the
+      // initial frame with reduced motion. Keep the strict viewport limits.
+      await expect
+        .poll(() =>
+          detail.evaluate((element, viewportWidth) => {
+            const bounds = element.getBoundingClientRect()
+            const buttons = [...element.querySelectorAll('.container-detail__actions button')]
+            return (
+              bounds.width > 0 &&
+              bounds.x >= 0 &&
+              bounds.right <= viewportWidth &&
+              buttons.length > 0 &&
+              buttons.every((button) => {
+                const rect = button.getBoundingClientRect()
+                return rect.left >= 0 && rect.right <= viewportWidth
+              })
+            )
+          }, width),
+        )
+        .toBe(true)
       const details = await page.locator('.container-detail').boundingBox()
       const actionBounds = await page
         .locator('.container-detail__actions button')
