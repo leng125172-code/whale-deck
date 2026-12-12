@@ -133,6 +133,7 @@ app.Use(async (context, next) =>
 
     await next();
 });
+app.UseMiddleware<ForwarderFailureDiagnostics>();
 app.UseStatusCodePages(async context =>
 {
     if (context.HttpContext.Response.StatusCode is not (502 or 503 or 504))
