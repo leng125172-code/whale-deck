@@ -96,7 +96,13 @@ def inspect_runtime(image, expected):
         raise ValueError("The purchase image configuration does not match its deployment contract")
     # Fixed metadata-only code, read-only root, no network/host mounts, no application startup.
     code = r'''
-import hashlib,importlib.metadata,json,pathlib,sys
+import hashlib,importlib.metadata,json,os,pathlib,stat,sys
+if (os.getuid(),os.getgid())!=(1000,1000):raise ValueError('Wrong default runtime identity')
+for name in ['/var/lib/purchase-list-generator','/var/lib/purchase-list-generator/reports']:
+ p=pathlib.Path(name);info=p.lstat()
+ if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=1000 or info.st_gid!=1000
+     or stat.S_IMODE(info.st_mode)!=0o750):
+  raise ValueError('Default purchase data directory is unavailable or unsafe')
 root=pathlib.Path('/app');names=set(['requirements.container.txt','app.py','workbook.py','bom_sheets.py'])
 for directory in ['assets','web','outputs/database-schema']:
  p=root/directory

@@ -1608,5 +1608,359 @@
     "logicalBytes": 77309411328,
     "varTmpFree": 87044591616,
     "wholeLaunchFloorGiBUnchanged": 80
+  },
+  "initialUiFirstFailure": {
+    "source": "f08384a05f74602e7f839630ab99282f07699cec",
+    "qaSource": "a283ba2aaf3578582a0004b7a7fd897a50b71403",
+    "failedExitCode": 1,
+    "originalFailureRetained": true,
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 16,
+    "helpersMatchExactGit": true,
+    "normalGuestPoweroff": true,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "cbb0f834ee45885e805f7e6ca568e01ff5df8d0e29efa69c5eb8e060e1f6270e",
+    "originalJobFailed": true,
+    "operation": {
+      "OperationId": "75936cc4-b415-4732-bd04-5a32c72a1c11",
+      "State": 5,
+      "Phase": "Failed",
+      "ErrorCode": "AGENT_COMPOSE_FAILED",
+      "ProgressPercent": 20
+    },
+    "originalFailureCauseNotProven": true,
+    "initialUiInstallationPassed": false,
+    "missingCleanupSerialMarker": true,
+    "scope": "Failure closure only; no successful initial installation, persistence, physical host or master acceptance",
+    "independentProofSha256": "36c1aa1cd9a61ab7198c615ad258006a9351212f68613c033337fb8ad71ef799"
+  },
+  "defaultPurchaseDirectoryFix": {
+    "componentProof": {
+      "passed": true,
+      "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+      "runtimeFilesMatchSnapshot": true,
+      "defaultUser": "1000:1000",
+      "sourceFiles": 30,
+      "productionDataRead": false,
+      "hostMounts": false,
+      "networkNone": true,
+      "persistenceOrUiAcceptance": false,
+      "actualHealthResults": [
+        {
+          "status": 200,
+          "body": {
+            "status": "ok"
+          },
+          "uid": 1000,
+          "gid": 1000
+        },
+        {
+          "status": 200,
+          "body": {
+            "status": "ok"
+          },
+          "uid": 1000,
+          "gid": 1000
+        }
+      ],
+      "actualNoMounts": true,
+      "actualRestartPassed": true,
+      "containerId": "eff690460247747fcac689e3952beb660069d091855d50cf8ef2e401a10dc6c0",
+      "isolatedContainerRemoved": true
+    },
+    "sourceSnapshotSha256": "78a212fb5d14b73478fcc753c9986ab33bac5b44b5016085f424fe587d8f08fc",
+    "sourceFiles": {
+      "Dockerfile": {
+        "bytes": 1158,
+        "sha256": "9be483fddaf6fe83200960d5226cb9f3db9ec1bf0d7823c0a31c9532dd336607"
+      },
+      "app.py": {
+        "bytes": 40478,
+        "sha256": "f94332d940250f4cd8c8feed1a9ab77a660df3177ba1d9300c5cec726db5f26f"
+      },
+      "assets/logo.png": {
+        "bytes": 33621,
+        "sha256": "d05f2d8ed077f547eb04dce23dc6d0ecb3d4527a3e2b926ed1a6f859b01e3861"
+      },
+      "assets/reference.tsv": {
+        "bytes": 5987,
+        "sha256": "72b79f6dccb88c03c452947a84d05e6ff2074b06b5a81b1bd725ede0801467de"
+      },
+      "bom_sheets.py": {
+        "bytes": 14741,
+        "sha256": "bfbad09a54c5f9076796d0f33fafeb93c55ca3906dfefe441f3f9ad4767e1c03"
+      },
+      "outputs/database-schema/bom-classification.dot": {
+        "bytes": 2128,
+        "sha256": "b481133357e38585ea2f15a1fdd075718fecdc433192cf451f590970d5b5e40f"
+      },
+      "outputs/database-schema/bom-classification.png": {
+        "bytes": 109590,
+        "sha256": "a19f43a06463df5bbbbce6e3312660e64b7f67c8d3e490e44849039329eb5085"
+      },
+      "outputs/database-schema/bom-classification.svg": {
+        "bytes": 7745,
+        "sha256": "a4227df461cdf6f3da20ade01b1640290e7255c51d46d5bd0f305d5178f2e63a"
+      },
+      "outputs/database-schema/database-schema.md": {
+        "bytes": 15551,
+        "sha256": "2329a4a226d7e33f6b939cf0cce7b64568eb583309d1956ff7be9e391e0efa04"
+      },
+      "outputs/database-schema/index.html": {
+        "bytes": 56623,
+        "sha256": "d964d4b355ff5409110f04cdbe47c2bf0c530a13dc2d5c433f01b89ede828c3f"
+      },
+      "outputs/database-schema/overview.dot": {
+        "bytes": 3727,
+        "sha256": "e11a38773e607d86d7b7bae471580e5dbe540b31b36da8c19db835dd08bea611"
+      },
+      "outputs/database-schema/overview.png": {
+        "bytes": 226775,
+        "sha256": "42f9bb5512018b28643a18bdb161ce6d167a89c24334ddbe87972dffb9e8b012"
+      },
+      "outputs/database-schema/overview.svg": {
+        "bytes": 16280,
+        "sha256": "cae0a2e5693c5a0322ce9667c2f508366f1c3e012d4f2765b969ca72392b0316"
+      },
+      "outputs/database-schema/templates-history.dot": {
+        "bytes": 3614,
+        "sha256": "116f01c173b685f88ed2c1478958b749dde683882ba77a84e056556d03b0ecf8"
+      },
+      "outputs/database-schema/templates-history.png": {
+        "bytes": 217236,
+        "sha256": "0c8f6a57862714403519d9018b9be96fc60852555e54e14c8ed7ab96b7ed0ff9"
+      },
+      "outputs/database-schema/templates-history.svg": {
+        "bytes": 13990,
+        "sha256": "06a87294d159f794b5c013b9329524e8135e5662b05cc68de57ec0c9367964de"
+      },
+      "requirements.container.txt": {
+        "bytes": 383,
+        "sha256": "c3905cfaf06dc122a31fab618f5420c900da8b84421c0f6a0cbe638e32e9f532"
+      },
+      "web/app.js": {
+        "bytes": 65866,
+        "sha256": "fdba195e905185c754c0f23801fca99d8436d6401309d7c5666ad5ef2ca60d4e"
+      },
+      "web/assets/favicon.ico": {
+        "bytes": 10756,
+        "sha256": "2c29a1c4a12ccac37e13273c97e944541f52f86fa9dfebb4efb0083686306b5b"
+      },
+      "web/assets/sanhua-icon-16.png": {
+        "bytes": 841,
+        "sha256": "af5e538d4b9acbcfd97a924da94da54c751306e5e381cb7c0152dba279fbd093"
+      },
+      "web/assets/sanhua-icon-32.png": {
+        "bytes": 2458,
+        "sha256": "31c1f8b63c993943338bdd8dde01026bed542a322d5282d7eba1065acbb1151d"
+      },
+      "web/assets/sanhua-icon.png": {
+        "bytes": 2968,
+        "sha256": "8e30ab18b8b67dec90202e1cb6b7f817f678bf1b4f9ad018ebaf77f39e7276e7"
+      },
+      "web/index.html": {
+        "bytes": 2062,
+        "sha256": "cbfa3f76bb3fbc5c350d9531340ccb40d26f536968c0b0f0227dc34ee6f726b9"
+      },
+      "web/style.css": {
+        "bytes": 11950,
+        "sha256": "f1f0a608ebc5700675c6dc5e8e1f3044ab9a5391a0a12e24cabb3410d443730f"
+      },
+      "web/vendor/element-plus-LICENSE": {
+        "bytes": 1077,
+        "sha256": "0790118bb4d66681db1d63181f72ef68e632d632f6db0373ef87cf328561af27"
+      },
+      "web/vendor/element-plus.css": {
+        "bytes": 345044,
+        "sha256": "e6a7f20d4e15c240cfbe750cff6b63d2bc643e4106018c862af2c1d6ddfe814c"
+      },
+      "web/vendor/element-plus.min.js": {
+        "bytes": 1074873,
+        "sha256": "298ee5d66c354c4fc1519fe75d686b91334d265a650b0caf46951f88d9e92458"
+      },
+      "web/vendor/vue-LICENSE": {
+        "bytes": 1091,
+        "sha256": "1bb85cc9b13b81ef41c81c51866172fc345e0503c86726a6755b796590b70175"
+      },
+      "web/vendor/vue.runtime.global.prod.js": {
+        "bytes": 102748,
+        "sha256": "63ff6df077f0e9e03b0551eb442c44136c32239b1d5cbb09e26268900ee30f6b"
+      },
+      "workbook.py": {
+        "bytes": 23842,
+        "sha256": "742e66e2c187149b7a8a0846403ae74709e8618064fe8368c8fee2385ee7616c"
+      }
+    },
+    "oldImageActuallyRefused": true,
+    "fullWhaleDeckReleaseRebuilt": false,
+    "correctedInitialUiInstallationPassed": false,
+    "firstBuildFailurePreserved": true,
+    "firstIndexProbeFailurePreserved": true,
+    "localPlatformTests": 250,
+    "localPackageTests": 9,
+    "externalDockerfileBackupSha256": "c6e0e34f88104db5eed2049b225148de4125b72599757156c498dc7cb44b1a91"
+  },
+  "initialUiPreparationExactCi": {
+    "main": {
+      "run": 48931204901,
+      "headSha": "a283ba2aaf3578582a0004b7a7fd897a50b71403",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "883ee8841ba2e705ebc399ed4fdcb565b71db4d8b394c2db019aa1bdca2cc903"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "a005f3420c415ba88c3e51643a8bd6662a52103378a9641880b903a986c016cd"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "8bfccabf9985f7f30fb064a6411b0e0ff8a8ecafd65609fd790cafcb1bc54d6d"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "285673ee6e898849d248e534eca9ead29f989676931a78aa51ac153020494cdf"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "0a1ef2418a5e242a463a5f44b1f56ef0fb1f087c083f789ec5429b797cc33191"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "ab21b5ece8a30b62d00d6b8e24a094bee8e4b092aac1b84f65f39506581ecb22"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150493639288,
+          "name": "native-valkey",
+          "bytes": 26406,
+          "sha256": "9ca20f4945e57247b0f71506a2f71456ef1385abb5557cf68c8d5b3f8e6460bf"
+        },
+        {
+          "job": 150493639520,
+          "name": "installer",
+          "bytes": 100070,
+          "sha256": "627adc1cfc205bdc1f9dbd6b564c62a81dc19cb4ee29568a6bee37cc0a5a2c33"
+        },
+        {
+          "job": 150493639627,
+          "name": "maintenance-socket-native",
+          "bytes": 18412,
+          "sha256": "c460450bb1c38fcce27f3ff9c46a3a336768389c2552a15991dfab34ee9b6a6b"
+        },
+        {
+          "job": 150493639680,
+          "name": "native-postgres",
+          "bytes": 513958,
+          "sha256": "93579ccd54f7ff4b7bec4cd1d79a96a36ee4a88fa33bec50d1e4602fa9ecf1e3"
+        },
+        {
+          "job": 150493639702,
+          "name": "backend",
+          "bytes": 49209,
+          "sha256": "3db4b7b8666b91f4e4efad1d7f0eb36bcb68b23ed8a59648ab433888e48b1350"
+        },
+        {
+          "job": 150493639721,
+          "name": "frontend_checks",
+          "bytes": 201442,
+          "sha256": "e1605ee090aefcc2a14341479c4ff93ed9c0aac57aa74ab6c1449f24e59ac271"
+        },
+        {
+          "job": 150494112675,
+          "name": "frontend-browser (2/6)",
+          "bytes": 112871,
+          "sha256": "883ee8841ba2e705ebc399ed4fdcb565b71db4d8b394c2db019aa1bdca2cc903"
+        },
+        {
+          "job": 150494112677,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117183,
+          "sha256": "a005f3420c415ba88c3e51643a8bd6662a52103378a9641880b903a986c016cd"
+        },
+        {
+          "job": 150494112691,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112761,
+          "sha256": "8bfccabf9985f7f30fb064a6411b0e0ff8a8ecafd65609fd790cafcb1bc54d6d"
+        },
+        {
+          "job": 150494112698,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113603,
+          "sha256": "285673ee6e898849d248e534eca9ead29f989676931a78aa51ac153020494cdf"
+        },
+        {
+          "job": 150494112699,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115450,
+          "sha256": "0a1ef2418a5e242a463a5f44b1f56ef0fb1f087c083f789ec5429b797cc33191"
+        },
+        {
+          "job": 150494112812,
+          "name": "frontend-browser (3/6)",
+          "bytes": 114913,
+          "sha256": "ab21b5ece8a30b62d00d6b8e24a094bee8e4b092aac1b84f65f39506581ecb22"
+        },
+        {
+          "job": 150501188089,
+          "name": "frontend",
+          "bytes": 11009,
+          "sha256": "8d637c497fc65aa58864410cfe13599cd951cb6af0891c911dec925822bd0b4f"
+        }
+      ],
+      "installer": {
+        "job": 150493639520,
+        "logSha256": "627adc1cfc205bdc1f9dbd6b564c62a81dc19cb4ee29568a6bee37cc0a5a2c33",
+        "confirmedSuiteCounts": [
+          250,
+          39,
+          585,
+          871
+        ]
+      },
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 19 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 35 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "3db4b7b8666b91f4e4efad1d7f0eb36bcb68b23ed8a59648ab433888e48b1350",
+      "browserTotal": 1235
+    },
+    "root": {
+      "run": 48931204913,
+      "headSha": "a283ba2aaf3578582a0004b7a7fd897a50b71403",
+      "attempt": 1,
+      "conclusion": "success",
+      "job": 150493639193,
+      "suiteCounts": [
+        17,
+        29,
+        17,
+        22,
+        14,
+        19,
+        12,
+        8,
+        15,
+        9,
+        10,
+        5,
+        12,
+        12
+      ],
+      "total": 201,
+      "zeroSkipped": true,
+      "rawSha256": "92945bdc426793583375deed91f3788a5b5e67f6354c686a1a3ec0f8bfa7374c"
+    }
   }
 }

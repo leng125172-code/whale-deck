@@ -12,7 +12,7 @@ import subprocess
 
 SLUG = 'portable-host-proof'
 PROJECT = 'whaledeck-app-' + SLUG
-IMAGE = 'sha256:94aa41dcfa5e97e403e5f576d2bf22d779c246aea326cca8e543cb48822526ae'
+IMAGE = 'sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9'
 SOURCE = 'f08384a05f74602e7f839630ab99282f07699cec'
 MARKER = Path('/var/lib/whaledeck-qa-portable-ui.json')
 

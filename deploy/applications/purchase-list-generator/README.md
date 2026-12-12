@@ -13,7 +13,7 @@ wheel_dir=$(mktemp -d)
 "$source_dir/.venv/bin/python" -m pip download --index-url https://pypi.org/simple \
   --only-binary=:all: --require-hashes \
   -r "$source_dir/requirements.container.txt" --dest "$wheel_dir"
-docker build --build-context "purchase-wheels=$wheel_dir" \
+docker build --provenance=false --build-context "purchase-wheels=$wheel_dir" \
   --tag purchase-list-generator:local "$source_dir"
 image_id=$(docker image inspect --format '{{.Id}}' purchase-list-generator:local)
 image="purchase-list-generator:local-${image_id:7:12}"
@@ -21,6 +21,8 @@ docker tag "$image_id" "$image"
 ```
 
 在 Whale Deck 仓库根目录运行以上命令。依赖锁适用于工作站的 Linux x86-64 和 Python 3.12。构建阶段离线安装并再次校验 wheel 哈希。
+
+镜像预建 UID/GID `1000:1000`、权限 `0750` 的空数据目录及报表子目录，使默认非 root 入口可以初始化空实例。打包探针同时核对这两个目录和实际运行身份；不满足时拒绝打包。仅填写镜像和端口的自定义安装将数据写入容器可写层，不能用作持久数据部署；正式采购单安装继续使用下述显式数据挂载和一致快照流程，不通过匿名卷隐藏数据位置。
 
 以原服务用户运行 `prepare.py`，它会经 SQLite 在线备份接口读取一致快照，校验数据库完整性，并复制两个由原应用提供下载的工作簿。目标必须是新目录。测试使用单独端口和单独快照，正式切换时重新取快照。
 

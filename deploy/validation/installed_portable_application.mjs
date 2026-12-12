@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
 
 export async function verifyPortableApplicationInstallation({ page, read, expect, guest, lab }) {
   const slug = 'portable-host-proof'
-  const image = 'sha256:94aa41dcfa5e97e403e5f576d2bf22d779c246aea326cca8e543cb48822526ae'
+  const image = 'sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9'
   await page.goto(new URL('/applications', page.url()).href)
   await expect(page.getByRole('heading', { name: '应用管理', exact: true })).toBeVisible()
   const before = await read(page, '/api/v1/applications')
@@ -34,6 +35,13 @@ export async function verifyPortableApplicationInstallation({ page, read, expect
     terminal = result.data
     return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(terminal.state)
   }, { timeout: 150000, intervals: [1500] }).toBe(true)
+  // Keep bounded task metadata even when the first real installation fails.
+  // Diagnostic bodies can contain private environment values; omit them.
+  const finite = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null
+  await writeFile(lab + '/portable-ui-job-terminal.json', JSON.stringify({
+    id: finite(job.id), state: finite(terminal.state),
+    errorCode: finite(terminal.errorCode), phase: finite(terminal.phase),
+  }, null, 2) + '\n', { mode: 0o600 })
   assert.equal(terminal.state, 'Succeeded', 'Initial application installation failed')
   const actual = JSON.parse(guest('purchase-inspect'))
   assert.equal(actual.imageId, image)
