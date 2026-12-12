@@ -1700,10 +1700,10 @@ test('context inspection paginates every saved item through a working control', 
   const context = record.getByRole('region', { name: '基础上下文检查', exact: true })
   await expect(context.getByText('分页项目 1', { exact: true })).toBeVisible()
   await expect(context.getByText('分页项目 25', { exact: true })).toHaveCount(0)
-  await context.getByRole('button', { name: 'Go to next page', exact: true }).click()
+  await context.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(context.getByText('分页项目 25', { exact: true })).toBeVisible()
   await expect(context.getByText('分页项目 1', { exact: true })).toHaveCount(0)
-  await context.getByRole('button', { name: 'Go to previous page', exact: true }).click()
+  await context.getByRole('button', { name: '上一页', exact: true }).click()
   await expect(context.getByText('分页项目 1', { exact: true })).toBeVisible()
 })
 
