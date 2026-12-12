@@ -3294,5 +3294,129 @@
     "localPlatformChecks": 252,
     "wholeNewFrozenUiRunPassed": false,
     "productionDataRead": false
+  },
+  "onlineFullBundleUiPersistence23347": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/initial-ui-online-bundled-fixed._neh111y",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "qaSource": "23347cec487682fc5317fc3422de8fc25e35e92d",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 17,
+    "helpersMatchExactGit": 3,
+    "candidatePayloadFilesUnchanged": 7,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "ae864e940bf43f5a11dfac848edd29cda497c556596823f2b700b4cf825921f0",
+    "actualInitialUiTaskSucceeded": true,
+    "initialJob": {
+      "id": "0fae7124-d3d9-4bbc-9f0d-b71c3fd5f07c",
+      "state": "Succeeded"
+    },
+    "persistentJobs": [
+      {
+        "id": "4e1ebe2e-2eea-4f7d-b9f4-512270210645",
+        "state": "Succeeded"
+      },
+      {
+        "id": "4c0ca406-c89d-47da-ac32-3cd370a8a8db",
+        "state": "Succeeded"
+      }
+    ],
+    "actualHttpHealthPassed": true,
+    "actualRegisteredDirectory": "/var/lib/whaledeck-data/apps/portable-host-proof",
+    "actualExplicitNamedVolume": "whaledeck-app-portable-host-proof-data",
+    "actualContainerRecreations": 2,
+    "savedListAndXlsxPreserved": true,
+    "clientErrors": 0,
+    "cleanupPassed": true,
+    "retainedSyntheticSqliteIntegrityAndForeignKeysPassed": true,
+    "normalGuestPoweroff": true,
+    "screenshots": {
+      "portable-ui-installed-card.png": "6bd3a78f4fcdeee1ba5e2c4d9f1737c2124200b7442f34f5de5d441f294b5c9a",
+      "portable-ui-persistent-configuration.png": "62af373b1457a8a0dd2bf82b5fe9f154ae66d75c382f51327d51050c5e633d21"
+    },
+    "uiScreenshotVisualReviewPending": false,
+    "correctedApplicationCandidateSuppliedSeparately": false,
+    "completeReleaseWithNewImageProven": true,
+    "parentInstalledMode": "online",
+    "fullOnlineOfflineSixStagesProven": false,
+    "failureRecoveryProven": false,
+    "guestRebootPersistenceProven": false,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false,
+    "logs": {
+      "guest.log": {
+        "bytes": 130841,
+        "sha256": "0aa839e5f0e49fa6eba6073354696063872db10d45d8750bd45a9e5b8aeafc04"
+      },
+      "browser-proof.log": {
+        "bytes": 165,
+        "sha256": "a0366b79b16e30bdc60c3191360fb8eaa4d37bd5e47a90c98693498151a09461"
+      },
+      "portable-ui-receipt.json": {
+        "bytes": 1577,
+        "sha256": "4700712c46b9916c5038be056513589f9dfceff5e0399155b752c1964df76aa4"
+      },
+      "portable-ui-job-terminal.json": {
+        "bytes": 120,
+        "sha256": "62727848bbf3e6676d5b516f08b528d631a006c2f3b1fb6e7ee7d187f41645f0"
+      },
+      "portable-ui-persistence-receipt.json": {
+        "bytes": 1999,
+        "sha256": "e4318dcad240162871fc03e3b9ef106963b59fb26f98159c86abc9b361d859de"
+      },
+      "portable-ui-persistence-before-recreate.json": {
+        "bytes": 669,
+        "sha256": "94412e874cfeae88fc6f75bb15ec6a17e893623278a1734867796bd9fafda33d"
+      },
+      "portable-ui-persistence-jobs.json": {
+        "bytes": 171,
+        "sha256": "ef6b3c84ec4fe170787d2b336fc51bbbc2bda5da97e1bc27eb63f6ad1d9d4936"
+      }
+    },
+    "uiScreenshotsActuallyViewed": [
+      "portable-ui-installed-card.png",
+      "portable-ui-persistent-configuration.png"
+    ],
+    "visualReviewSummary": "Running corrected image card and explicit writable application named-volume configuration reviewed; no environment overrides displayed."
+  },
+  "sqliteImmutableRootCi23347": {
+    "run": 48945849998,
+    "headSha": "23347cec487682fc5317fc3422de8fc25e35e92d",
+    "attempt": 1,
+    "conclusion": "success",
+    "job": 150541379466,
+    "suiteCounts": [
+      17,
+      29,
+      17,
+      22,
+      14,
+      19,
+      12,
+      8,
+      15,
+      9,
+      10,
+      5,
+      12,
+      12
+    ],
+    "total": 201,
+    "zeroSkipped": true,
+    "rawSha256": "b66f8f911685d7d6926aa024ec661293bbfa53276131512a2bca8c9870857a5c"
+  },
+  "applicationRecoveryRebootQaCandidate": {
+    "actualVmAcceptance": "pending",
+    "fixedSyntheticApplicationOnly": true,
+    "noUserSelectedCommandPathOrResource": true,
+    "actualFailedJobAndExplicitRepairRequired": true,
+    "actualBootIdChangeAndSameContainerRequired": true,
+    "localFixtureTests": 7,
+    "localPlatformTests": 253,
+    "testLogs": {
+      "portable-application-recovery-fixture-tests.log": "b87848d6d6931f1843c79bd0356fe08c0adc1e5fa21391c9c70db4cce0fd9c70",
+      "portable-application-recovery-platform-tests.log": "d4e43c1a62868971ec9978c618f456ea3dcc3fd1934adb16e6775b8c31b303bf"
+    }
   }
 }

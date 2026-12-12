@@ -23,7 +23,7 @@ class PortableApplicationFixtureTests(unittest.TestCase):
         import os
         if os.geteuid() == 0:
             self.skipTest('This boundary requires an unprivileged caller')
-        for action in ['setup', 'inspect', 'write', 'business', 'cleanup']:
+        for action in ['setup', 'inspect', 'write', 'business', 'failure', 'cleanup']:
             with self.subTest(action=action):
                 result = subprocess.run([sys.executable, '-B', '-I', str(PATH), action], capture_output=True, text=True, timeout=5)
                 self.assertEqual(1, result.returncode)
@@ -46,6 +46,28 @@ class PortableApplicationFixtureTests(unittest.TestCase):
         with self.assertRaises(ValueError) as captured:
             M.run(sys.executable, '-c', 'import sys;sys.stderr.write("private-fixture-diagnostic");sys.exit(2)')
         self.assertEqual('The fixed portable application QA command failed', str(captured.exception))
+
+    def test_failure_refuses_other_or_running_application_before_reading_retained_data(self):
+        good = {'Image': M.IMAGE, 'Id': 'a' * 64,
+                'Config': {'User': '1000:1000', 'Entrypoint': M.FAILED_ENTRYPOINT,
+                           'Labels': {'com.docker.compose.project': M.PROJECT,
+                                      'com.docker.compose.service': 'app'}},
+                'State': {'Running': False, 'Status': 'created', 'Error': 'fixed missing entrypoint'},
+                'Mounts': [{'Type': 'volume', 'Name': M.VOLUME,
+                            'Destination': '/var/lib/purchase-list-generator', 'RW': True}]}
+        import copy
+        for field, value in [('Image', 'different'), ('Running', True), ('Entrypoint', ['/other']),
+                             ('Volume', 'other-volume'), ('Readonly', False), ('Error', '')]:
+            bad = copy.deepcopy(good)
+            if field in ('Running', 'Error'): bad['State'][field] = value
+            elif field == 'Entrypoint': bad['Config'][field] = value
+            elif field == 'Volume': bad['Mounts'][0]['Name'] = value
+            elif field == 'Readonly': bad['Mounts'][0]['RW'] = value
+            else: bad[field] = value
+            with (self.subTest(field=field), patch.object(M, 'directory', return_value=Path('/unused')),
+                  patch.object(M, 'run', return_value=json.dumps([bad])), patch.object(M, 'retained_data') as retained):
+                with self.assertRaises(ValueError): M.failure()
+                retained.assert_not_called()
 
     def test_business_transport_uses_fixed_origin_and_bounds_real_http_responses(self):
         received = []

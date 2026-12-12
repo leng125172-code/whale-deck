@@ -22,6 +22,7 @@ MARKER = Path('/var/lib/whaledeck-qa-portable-ui.json')
 WRITE_MARKER = Path('/var/lib/whaledeck-qa-portable-ui-write-attempted.json')
 BUSINESS_MARKER = Path('/var/lib/whaledeck-qa-portable-ui-business.json')
 VOLUME = PROJECT + '-data'
+FAILED_ENTRYPOINT = ['/whaledeck-qa-missing-entrypoint']
 
 
 def run(*arguments):
@@ -101,7 +102,15 @@ def inspect():
             raise ValueError('The UI-created application did not serve its real health endpoint')
     return {'containerId': value['Id'], 'imageId': value['Image'], 'workingDirectory': str(path),
             'project': PROJECT, 'service': 'app', 'running': True, 'actualHttpHealthPassed': True,
-            'initialDeploymentOnly': True, 'persistentDataMountProven': False}
+            'initialDeploymentOnly': True, 'persistentDataMountProven': False,
+            'bootId': boot_id()}
+
+
+def boot_id():
+    value = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    if not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', value):
+        raise ValueError('The disposable guest boot identity differs')
+    return value
 
 
 def canonical(value):
@@ -231,6 +240,42 @@ print(json.dumps(result))
 '''
 
 
+def retained_data():
+    state = business_state()
+    volume = json.loads(run('/usr/bin/docker', 'volume', 'inspect', VOLUME))[0]
+    if (volume['Driver'] != 'local' or volume.get('Options')
+            or (volume.get('Labels') or {}).get('com.docker.compose.project') != PROJECT):
+        raise ValueError('The retained synthetic volume differs')
+    result = json.loads(run('/usr/bin/docker', 'run', '--rm', '--pull', 'never', '--network', 'none',
+        '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+        '--memory', '128m', '--pids-limit', '32', '--user', '1000:1000',
+        '--mount', 'type=volume,source=' + VOLUME + ',target=/qa-data,readonly',
+        '--entrypoint', 'python', IMAGE, '-c', retained_sqlite_probe(), str(state['listId'])))
+    if result != {'integrity': [['ok']], 'foreignKeys': [], 'list': [state['title'], state['revision']],
+                  'originalDataFileUnchanged': True}:
+        raise ValueError('The retained synthetic SQLite data differs')
+    return True
+
+
+def failure():
+    path = directory()
+    value = json.loads(run('/usr/bin/docker', 'inspect', PROJECT))[0]
+    if (value['Image'] != IMAGE or value['Config']['User'] != '1000:1000'
+            or value['Config']['Labels'].get('com.docker.compose.project') != PROJECT
+            or value['Config']['Labels'].get('com.docker.compose.service') != 'app'
+            or value['Config']['Entrypoint'] != FAILED_ENTRYPOINT
+            or value['State']['Running'] or not value['State'].get('Error')
+            or value['State']['Status'] != 'created'):
+        raise ValueError('The actual failed synthetic application differs')
+    mounts = value['Mounts']
+    if (len(mounts) != 1 or mounts[0]['Type'] != 'volume' or mounts[0]['Name'] != VOLUME
+            or mounts[0]['Destination'] != '/var/lib/purchase-list-generator' or not mounts[0]['RW']):
+        raise ValueError('The failed synthetic application volume differs')
+    return {'actualMissingEntrypointFailure': True, 'containerId': value['Id'],
+            'configurationRetained': path.is_dir(), 'persistentSyntheticDataRetained': retained_data(),
+            'productionDataRead': False, 'bootId': boot_id()}
+
+
 def cleanup():
     path = directory()
     members = run('/usr/bin/docker', 'ps', '--all', '--filter', 'label=com.docker.compose.project=' + PROJECT, '--quiet')
@@ -243,27 +288,14 @@ def cleanup():
         raise ValueError('The isolated UI deployment remained after cleanup')
     retained = False
     if os.path.lexists(BUSINESS_MARKER):
-        state = business_state()
-        volume = json.loads(run('/usr/bin/docker', 'volume', 'inspect', VOLUME))[0]
-        if (volume['Driver'] != 'local' or volume.get('Options')
-                or (volume.get('Labels') or {}).get('com.docker.compose.project') != PROJECT):
-            raise ValueError('The retained synthetic volume differs')
-        result = json.loads(run('/usr/bin/docker', 'run', '--rm', '--pull', 'never', '--network', 'none',
-            '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
-            '--memory', '128m', '--pids-limit', '32', '--user', '1000:1000',
-            '--mount', 'type=volume,source=' + VOLUME + ',target=/qa-data,readonly',
-            '--entrypoint', 'python', IMAGE, '-c', retained_sqlite_probe(), str(state['listId'])))
-        if result != {'integrity': [['ok']], 'foreignKeys': [], 'list': [state['title'], state['revision']],
-                      'originalDataFileUnchanged': True}:
-            raise ValueError('The retained synthetic SQLite data differs')
-        retained = True
+        retained = retained_data()
     return {'privateProjectRemoved': True, 'configurationRetained': path.is_dir(),
             'persistentSyntheticDataRetained': retained, 'productionDataRead': False}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('setup', 'inspect', 'write', 'business', 'cleanup'))
+    parser.add_argument('action', choices=('setup', 'inspect', 'write', 'business', 'failure', 'cleanup'))
     args = parser.parse_args()
     if os.geteuid() != 0 or subprocess.run(['systemd-detect-virt', '--vm'], capture_output=True).returncode:
         raise SystemExit('This fixed fixture is restricted to root inside a disposable QA VM.')
@@ -271,7 +303,8 @@ def main():
     if args.action == 'setup': result = setup()
     else:
         context()
-        result = {'inspect': inspect, 'write': write, 'business': business, 'cleanup': cleanup}[args.action]()
+        result = {'inspect': inspect, 'write': write, 'business': business,
+                  'failure': failure, 'cleanup': cleanup}[args.action]()
     print(json.dumps(result, separators=(',', ':')))
 
 
