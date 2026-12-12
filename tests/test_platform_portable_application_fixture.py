@@ -3,9 +3,12 @@ import importlib.util
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
+import sqlite3
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -88,6 +91,47 @@ class PortableApplicationFixtureTests(unittest.TestCase):
         finally:
             server.shutdown(); server.server_close(); thread.join(timeout=5)
             self.assertFalse(thread.is_alive())
+
+    def test_retained_probe_reads_checkpointed_wal_database_and_refuses_pending_wal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / 'purchase.sqlite3'
+            db = sqlite3.connect(path)
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('CREATE TABLE lists(id INTEGER PRIMARY KEY,title TEXT,revision INTEGER)')
+            db.execute("INSERT INTO lists VALUES(1,'synthetic-retention',1)")
+            db.commit(); db.close()
+            self.assertEqual(b'\x02\x02', path.read_bytes()[18:20])
+            self.assertFalse((root / 'purchase.sqlite3-wal').exists())
+            before = hashlib.sha256(path.read_bytes()).hexdigest()
+            path.chmod(0o400); root.chmod(0o500)
+            try:
+                result = subprocess.run([sys.executable, '-c', M.retained_sqlite_probe(str(root)), '1'],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual({'integrity': [['ok']], 'foreignKeys': [],
+                    'list': ['synthetic-retention', 1], 'originalDataFileUnchanged': True},
+                    json.loads(result.stdout))
+                self.assertEqual(['purchase.sqlite3'], [p.name for p in root.iterdir()])
+                self.assertEqual(before, hashlib.sha256(path.read_bytes()).hexdigest())
+            finally:
+                root.chmod(0o700); path.chmod(0o600)
+            db = sqlite3.connect(path)
+            try:
+                db.execute('PRAGMA wal_autocheckpoint=0')
+                db.execute("INSERT INTO lists VALUES(2,'uncheckpointed',1)")
+                db.commit()
+                wal = root / 'purchase.sqlite3-wal'
+                self.assertTrue(wal.exists())
+                pending = hashlib.sha256(wal.read_bytes()).hexdigest()
+                result = subprocess.run([sys.executable, '-c', M.retained_sqlite_probe(str(root)), '1'],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual('', result.stdout)
+                self.assertIn('WAL; immutable inspection was refused', result.stderr)
+                self.assertEqual(pending, hashlib.sha256(wal.read_bytes()).hexdigest())
+            finally:
+                db.close()
 
 
 if __name__ == '__main__':

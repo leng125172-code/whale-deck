@@ -199,6 +199,38 @@ def business():
             'xlsxContainsSavedTitle': True, 'productionDataRead': False}
 
 
+def retained_sqlite_probe(root='/qa-data'):
+    # The Root CLI always uses the fixed mount. Tests supply a private temporary
+    # directory to exercise the actual SQLite/WAL protocol without Docker.
+    return f'''import sqlite3,json,pathlib,os,stat,hashlib,sys
+from contextlib import closing
+root=pathlib.Path({root!r});database=root/'purchase.sqlite3';wal=root/'purchase.sqlite3-wal';journal=root/'purchase.sqlite3-journal'
+if os.path.lexists(wal):
+ raise ValueError('The stopped synthetic database still has a WAL; immutable inspection was refused')
+if os.path.lexists(journal):
+ raise ValueError('The stopped synthetic database has a rollback journal; immutable inspection was refused')
+before=database.lstat()
+if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or not 0<before.st_size<=32*1024*1024:
+ raise ValueError('The stopped synthetic database file is unavailable or unsafe')
+def digest():
+ with database.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+original=digest()
+# A checkpointed database can retain its WAL header after the sidecars vanish.
+# immutable avoids creating coordination files; the WAL absence guard above is
+# required, since immutable would otherwise ignore uncheckpointed transactions.
+with closing(sqlite3.connect(database.as_uri()+'?mode=ro&immutable=1',uri=True)) as db:
+ result={{'integrity':db.execute('PRAGMA integrity_check').fetchall(),
+          'foreignKeys':db.execute('PRAGMA foreign_key_check').fetchall(),
+          'list':db.execute('SELECT title,revision FROM lists WHERE id=?',(int(sys.argv[1]),)).fetchone()}}
+after=database.lstat()
+if ((before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns)
+    or original!=digest() or os.path.lexists(wal) or os.path.lexists(journal)):
+ raise ValueError('The stopped synthetic database changed during inspection')
+result['originalDataFileUnchanged']=True
+print(json.dumps(result))
+'''
+
+
 def cleanup():
     path = directory()
     members = run('/usr/bin/docker', 'ps', '--all', '--filter', 'label=com.docker.compose.project=' + PROJECT, '--quiet')
@@ -216,20 +248,13 @@ def cleanup():
         if (volume['Driver'] != 'local' or volume.get('Options')
                 or (volume.get('Labels') or {}).get('com.docker.compose.project') != PROJECT):
             raise ValueError('The retained synthetic volume differs')
-        code = '''import sqlite3,json
-from contextlib import closing
-with closing(sqlite3.connect('file:/qa-data/purchase.sqlite3?mode=ro',uri=True)) as db:
- result={'integrity':db.execute('PRAGMA integrity_check').fetchall(),
-         'foreignKeys':db.execute('PRAGMA foreign_key_check').fetchall(),
-         'list':db.execute('SELECT title,revision FROM lists WHERE id=?',(int(__import__('sys').argv[1]),)).fetchone()}
- print(json.dumps(result))
-'''
         result = json.loads(run('/usr/bin/docker', 'run', '--rm', '--pull', 'never', '--network', 'none',
             '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
             '--memory', '128m', '--pids-limit', '32', '--user', '1000:1000',
             '--mount', 'type=volume,source=' + VOLUME + ',target=/qa-data,readonly',
-            '--entrypoint', 'python', IMAGE, '-c', code, str(state['listId'])))
-        if result != {'integrity': [['ok']], 'foreignKeys': [], 'list': [state['title'], state['revision']]}:
+            '--entrypoint', 'python', IMAGE, '-c', retained_sqlite_probe(), str(state['listId'])))
+        if result != {'integrity': [['ok']], 'foreignKeys': [], 'list': [state['title'], state['revision']],
+                      'originalDataFileUnchanged': True}:
             raise ValueError('The retained synthetic SQLite data differs')
         retained = True
     return {'privateProjectRemoved': True, 'configurationRetained': path.is_dir(),

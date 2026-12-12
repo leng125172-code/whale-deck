@@ -2394,5 +2394,905 @@
     "actualUiPersistencePassed": false,
     "guestRebootPersistenceProven": false,
     "failureRecoveryProven": false
+  },
+  "correctedPurchaseOnlineThree": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/full-purchase-default-data.vvpmd_q2",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allSixStagesPassed": false,
+    "allOnlineThreeStagesPassed": true,
+    "allOnlineGuestProcessesEnded": true,
+    "offlineFirstFailed": true,
+    "ordinaryVirtioRootOnly": true,
+    "noDesktop": true,
+    "qaResourcesNotMinimumClaim": true,
+    "scriptAndTlsFilesUnchanged": 29,
+    "modes": {
+      "online": {
+        "firstReplayRebootPassed": true,
+        "oidcRequests": 18,
+        "maxOidcElapsedMs": 614,
+        "fiveComponentJsonRows": 15,
+        "gatewayRevisionAlsoCheckedByFrozenValidator": true,
+        "profilePurchaseAgentRootStorageChecks": 3,
+        "retainedPrivateMetadataAndDataHashes": 17,
+        "actualPostgresRowPreserved": true,
+        "bootIdChanged": true,
+        "bootIds": {
+          "first": "32079899-1645-46f4-ae24-297d5551fd9b",
+          "rerun": "32079899-1645-46f4-ae24-297d5551fd9b",
+          "reboot": "035d3997-16d0-4c57-adb7-92263e711ae3"
+        }
+      }
+    },
+    "logs": {
+      "full-online-first.log": {
+        "bytes": 329629,
+        "sha256": "728df9a883ab1133420e009b5c8ae92257bbdf4ae564fc32e41f76d04b2251cf"
+      },
+      "full-online-second.log": {
+        "bytes": 105441,
+        "sha256": "27d40a7045674c318e4916006608ff194e8fd1d076fb620d7367ed9e37e0a4d0"
+      }
+    },
+    "physicalWorkstationPassed": false,
+    "masterPromoted": false,
+    "cleanBaseUnchanged": true,
+    "additionalReadonlyAclProbe": {
+      "source": "deploy/host/validate.sh",
+      "sourceFileSha256": "3f78adda1ad603b604f574ee50a31f0ffaf6966662002f97e46423108e5c3834",
+      "probeSha256": "e78db1b258b69de2d003764710224d7ae63d3c79916c16ae75f97dc52d6d9b10",
+      "scope": "Exact read-only ACL dependency heredoc committed in the product revision; additional probe, not a substitute for the installed host validator"
+    },
+    "retainedInstallerMedia": {
+      "full-online-seed.iso": {
+        "bytes": 378880,
+        "sha256": "bb36e80b0a76f18ccd0cf74f56bdbe16e6fde7df408d527f6b6883a21942c018"
+      },
+      "full-online-media.raw": {
+        "bytes": 600064,
+        "sha256": "00cf79e2ef2085883378134b39fa537c512a33da82b7ffe86368930638604516"
+      }
+    }
+  },
+  "correctedPurchaseWholeMatrixFailure": {
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "originalWholeMatrixExitCode": 1,
+    "originalFailureRetained": true,
+    "observedGuestProcesses": 3,
+    "allObservedGuestProcessesEnded": true,
+    "allOnlineThreeStagesPassed": true,
+    "offlineFirstFailed": true,
+    "offlineReplayAndRebootNotStarted": true,
+    "failedOfflineActualNoVirtualNic": true,
+    "failedOfflineNormalPoweroff": true,
+    "frozenControlInputsUnchanged": 29,
+    "baseUnchanged": true,
+    "offlineLogSha256": "613e6fb15d6b51fe4e4bbef963115bb31520807c7ac6aa4b89fcde18d1c4aebc",
+    "originalFailure": "MariaDB unhealthy during first dependency bootstrap; initialization TLS/SSL Broken pipe and restart observed in original container logs; underlying disconnection cause still under investigation",
+    "allSixStagesPassed": false,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false
+  },
+  "bundledOnlineUiFirstFailure": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/initial-ui-online-bundled.y624nwy3",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "qaSource": "10114de792c4a8b8aab1ad300b0bf3ee8729523c",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 17,
+    "helpersMatchExactGit": 3,
+    "candidatePayloadFilesUnchanged": 7,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "ae864e940bf43f5a11dfac848edd29cda497c556596823f2b700b4cf825921f0",
+    "actualInitialUiTaskSucceeded": true,
+    "initialJob": {
+      "id": "ab6826e8-3595-450d-bc82-43d01d0c9aa2",
+      "state": "Succeeded"
+    },
+    "persistentJobs": [
+      {
+        "id": "e478300d-dbc5-4e91-ad69-bb514b1365fe",
+        "state": "Succeeded"
+      },
+      {
+        "id": "053bb667-6063-40fc-9078-733ffd7265bc",
+        "state": "Succeeded"
+      }
+    ],
+    "actualHttpHealthPassed": true,
+    "actualRegisteredDirectory": "/var/lib/whaledeck-data/apps/portable-host-proof",
+    "actualExplicitNamedVolume": "whaledeck-app-portable-host-proof-data",
+    "actualContainerRecreations": 2,
+    "savedListAndXlsxPreserved": true,
+    "clientErrors": 0,
+    "cleanupPassed": false,
+    "overallExitCode": 1,
+    "retainedSyntheticSqliteIntegrityAndForeignKeysPassed": false,
+    "normalGuestPoweroff": true,
+    "screenshots": {
+      "portable-ui-installed-card.png": "f43bd66fd96da98b7cb56669679f5c024128af4bf6fa073ae25677d3334580c6",
+      "portable-ui-persistent-configuration.png": "61dbcb46d47d25b90751f550538b6a5a21f978e1c9ad8096841358ead60cef0d"
+    },
+    "uiScreenshotVisualReviewPending": false,
+    "screenshotsActuallyViewed": true,
+    "correctedApplicationCandidateSuppliedSeparately": false,
+    "completeReleaseWithNewImageProven": true,
+    "parentInstalledMode": "online",
+    "fullOnlineOfflineSixStagesProven": false,
+    "failureRecoveryProven": false,
+    "guestRebootPersistenceProven": false,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false,
+    "logs": {
+      "guest.log": {
+        "bytes": 128462,
+        "sha256": "ab99fd454f6b430eed283b4753909f0d8bc32b88710b175e2cdb3b9737664529"
+      },
+      "browser-proof.log": {
+        "bytes": 269,
+        "sha256": "4bb3cd86b2eb79047a4d9a6400e342ca2106d058a465f4e60cd6e2e4980616ce"
+      },
+      "portable-ui-receipt.json": {
+        "bytes": 1577,
+        "sha256": "c072d78f01c82e8c552598de49070985e3cb57e4e0924a45c3b74746e7c5d070"
+      },
+      "portable-ui-job-terminal.json": {
+        "bytes": 120,
+        "sha256": "c979839b254c0d0a1d3df4a29d9b9969c3d280de4e72dd72ca2a04ef2916808d"
+      },
+      "portable-ui-persistence-receipt.json": {
+        "bytes": 1999,
+        "sha256": "e7bbda577b7491218fb79368e542953e695eef2d30699931e36bf472e99b65b9"
+      },
+      "portable-ui-persistence-before-recreate.json": {
+        "bytes": 669,
+        "sha256": "bb152900d78cd8eb2957dfe2308281a6ac454a02487ab0a29c85f836d60b8d10"
+      },
+      "portable-ui-persistence-jobs.json": {
+        "bytes": 171,
+        "sha256": "3f8f2cc5afaf1c56d66c55a283b0030d58ef48980f99ea1f4b69f21556318291"
+      }
+    }
+  },
+  "persistenceQaExactCi": {
+    "main": {
+      "run": 48938101679,
+      "headSha": "10114de792c4a8b8aab1ad300b0bf3ee8729523c",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "506c0bb6debe362a67a6f367ae76970bda22722671595e33a21e9b8cca43eedd"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "231cecd27afe69f6339c020a514589bfa497ed885c99628279a3208418485464"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "c9631d15434aa88bf210046333d5f37753f2cb835513f975443f8e0bbd61664e"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "73fe77c0e6d3822d2a1306e3ceb8d8ac024a810159626830a147352989db11eb"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "c497d666a486dc8c2114ef777cb34c3ea47d3f61d053e5684ea9492fdb6f8070"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "00674d58d36697d11e2f873766f9dc507379bbd1b9917c05cffbd0009d2a6800"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150516223365,
+          "name": "native-valkey",
+          "bytes": 26403,
+          "sha256": "41f73b3246ea7ce7761af9e7c7f3f67973c0305b964ed8be603ffbf26a094662"
+        },
+        {
+          "job": 150516223536,
+          "name": "frontend_checks",
+          "bytes": 201728,
+          "sha256": "409b2ce5d81913a9bdd1656af8d3d1af27429e4756f351961773c7a46a114716"
+        },
+        {
+          "job": 150516223540,
+          "name": "maintenance-socket-native",
+          "bytes": 18408,
+          "sha256": "4350306cca70e6376cdc98978364952605da5562d9e84836b8b4b7e7eab9fca4"
+        },
+        {
+          "job": 150516223576,
+          "name": "backend",
+          "bytes": 49210,
+          "sha256": "d0f6efbcf0dc1eeb454a32e9010666259bc9eb6fb33d0e52431a86056f5c3c94"
+        },
+        {
+          "job": 150516223582,
+          "name": "installer",
+          "bytes": 100078,
+          "sha256": "6ff60d91428f9daa71f696c7b58869dbc4b18079132a5648300ee01f9500b4b2"
+        },
+        {
+          "job": 150516223666,
+          "name": "native-postgres",
+          "bytes": 513876,
+          "sha256": "5059e5293235710d13d8362ba0b94d12a7588110f2f10e2d07ef9c09387148d3"
+        },
+        {
+          "job": 150516649460,
+          "name": "frontend-browser (3/6)",
+          "bytes": 115327,
+          "sha256": "506c0bb6debe362a67a6f367ae76970bda22722671595e33a21e9b8cca43eedd"
+        },
+        {
+          "job": 150516649500,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117172,
+          "sha256": "231cecd27afe69f6339c020a514589bfa497ed885c99628279a3208418485464"
+        },
+        {
+          "job": 150516649506,
+          "name": "frontend-browser (2/6)",
+          "bytes": 112940,
+          "sha256": "c9631d15434aa88bf210046333d5f37753f2cb835513f975443f8e0bbd61664e"
+        },
+        {
+          "job": 150516649534,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112346,
+          "sha256": "73fe77c0e6d3822d2a1306e3ceb8d8ac024a810159626830a147352989db11eb"
+        },
+        {
+          "job": 150516649546,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113600,
+          "sha256": "c497d666a486dc8c2114ef777cb34c3ea47d3f61d053e5684ea9492fdb6f8070"
+        },
+        {
+          "job": 150516649550,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115453,
+          "sha256": "00674d58d36697d11e2f873766f9dc507379bbd1b9917c05cffbd0009d2a6800"
+        },
+        {
+          "job": 150523200931,
+          "name": "frontend",
+          "bytes": 11006,
+          "sha256": "ba2d08e8e5a4dc2e31403c47f71e4616a410ffeb7087f593c7d99ae4a55dfd70"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 40 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 37 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "d0f6efbcf0dc1eeb454a32e9010666259bc9eb6fb33d0e52431a86056f5c3c94",
+      "installer": {
+        "job": 150516223582,
+        "logSha256": "6ff60d91428f9daa71f696c7b58869dbc4b18079132a5648300ee01f9500b4b2",
+        "confirmedSuiteCounts": [
+          251,
+          39,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "root": {
+      "run": 48938101693,
+      "headSha": "10114de792c4a8b8aab1ad300b0bf3ee8729523c",
+      "attempt": 1,
+      "conclusion": "success",
+      "job": 150516223204,
+      "suiteCounts": [
+        17,
+        29,
+        17,
+        22,
+        14,
+        19,
+        12,
+        8,
+        15,
+        9,
+        10,
+        5,
+        12,
+        12
+      ],
+      "total": 201,
+      "zeroSkipped": true,
+      "rawSha256": "b7d346a9acbaed00073d13b3bb3b3bd87c402d20fb555e26a54a0df3c1f0570c"
+    }
+  },
+  "isolatedDiagnosticReceipts": {
+    "mariadbOriginal": {
+      "logSha256": "6d33d9ce8ef10fd8852cab54cf76c2424d2b0bf12dcd08dca7cd2337954e99ee",
+      "payload": {
+        "diagnosisOnly": true,
+        "originalContainerMetadata": [
+          {
+            "name": "database-platform-postgres",
+            "memoryLimit": 34359738368,
+            "nanoCpus": 8000000000,
+            "originalState": {
+              "Running": false,
+              "OOMKilled": false,
+              "ExitCode": 0,
+              "Error": "",
+              "StartedAt": "2026-12-12T06:08:43.513494621Z",
+              "FinishedAt": "2026-12-12T06:10:01.254591396Z"
+            },
+            "originalHealth": {
+              "status": "unhealthy",
+              "failingStreak": 0,
+              "log": [
+                {
+                  "start": "2026-12-12T06:08:56.921546754Z",
+                  "end": "2026-12-12T06:09:01.336677555Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "connect"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:03.513808243Z",
+                  "end": "2026-12-12T06:09:16.867724233Z",
+                  "exitCode": 2,
+                  "classes": []
+                },
+                {
+                  "start": "2026-12-12T06:09:26.869552768Z",
+                  "end": "2026-12-12T06:09:26.97729884Z",
+                  "exitCode": 0,
+                  "classes": [
+                    "connect"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:36.979332858Z",
+                  "end": "2026-12-12T06:09:40.836809303Z",
+                  "exitCode": 0,
+                  "classes": [
+                    "connect"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:50.838073847Z",
+                  "end": "2026-12-12T06:09:58.514257327Z",
+                  "exitCode": 0,
+                  "classes": [
+                    "connect"
+                  ]
+                }
+              ]
+            },
+            "healthConfiguration": {
+              "Interval": 10000000000,
+              "Timeout": 5000000000,
+              "StartPeriod": 20000000000,
+              "StartInterval": null,
+              "Retries": 12
+            }
+          },
+          {
+            "name": "database-platform-mariadb",
+            "memoryLimit": 17179869184,
+            "nanoCpus": 6000000000,
+            "originalState": {
+              "Running": false,
+              "OOMKilled": false,
+              "ExitCode": 137,
+              "Error": "",
+              "StartedAt": "2026-12-12T06:10:00.62954617Z",
+              "FinishedAt": "2026-12-12T06:10:11.216255592Z"
+            },
+            "originalHealth": {
+              "status": "unhealthy",
+              "failingStreak": 0,
+              "log": [
+                {
+                  "start": "2026-12-12T06:09:33.522504574Z",
+                  "end": "2026-12-12T06:09:42.267536391Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "connect",
+                    "error"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:47.268408463Z",
+                  "end": "2026-12-12T06:10:00.402914495Z",
+                  "exitCode": -1,
+                  "classes": []
+                },
+                {
+                  "start": "2026-12-12T06:10:05.781106648Z",
+                  "end": "2026-12-12T06:10:05.861801379Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "Access denied",
+                    "initialized",
+                    "error"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:10:10.863347257Z",
+                  "end": "2026-12-12T06:10:10.943808164Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "Access denied",
+                    "initialized",
+                    "error"
+                  ]
+                }
+              ]
+            },
+            "healthConfiguration": {
+              "Interval": 10000000000,
+              "Timeout": 5000000000,
+              "StartPeriod": 30000000000,
+              "StartInterval": null,
+              "Retries": 12
+            }
+          }
+        ],
+        "originalLogBytes": 9677,
+        "originalLogSha256": "f56b1973e34412a19e5e320df20f269f04f51fd39c018935998036157ec411b3",
+        "classes": {
+          "ERROR": 2,
+          "Warning": 10,
+          "Permission denied": 0,
+          "Access denied": 6,
+          "Cannot allocate memory": 0,
+          "out of memory": 0,
+          "ready for connections": 2,
+          "Starting temporary server": 1,
+          "Temporary server stopped": 0,
+          "init process done": 0,
+          "Shutdown complete": 0,
+          "No space left on device": 0
+        },
+        "errors": [],
+        "milestones": [
+          {
+            "time": "2026-12-12T06:09:43.998182392Z",
+            "event": "Starting temporary server"
+          },
+          {
+            "time": "2026-12-12T06:09:44.836905987Z",
+            "event": "ready for connections"
+          },
+          {
+            "time": "2026-12-12T06:10:03.347681037Z",
+            "event": "ready for connections"
+          }
+        ],
+        "diagnosticNoContainersStarted": true
+      }
+    },
+    "mariadbExtended": {
+      "logSha256": "7ae33086dfba11b7b9aecc0a32d4e3dccfd0bac1815c846fa63c73f8a6972518",
+      "payload": {
+        "diagnosisOnly": true,
+        "originalContainerMetadata": [
+          {
+            "name": "database-platform-postgres",
+            "memoryLimit": 34359738368,
+            "nanoCpus": 8000000000,
+            "originalState": {
+              "Running": false,
+              "OOMKilled": false,
+              "ExitCode": 0,
+              "Error": "",
+              "StartedAt": "2026-12-12T06:08:43.513494621Z",
+              "FinishedAt": "2026-12-12T06:10:01.254591396Z"
+            },
+            "originalHealth": {
+              "status": "unhealthy",
+              "failingStreak": 0,
+              "log": [
+                {
+                  "start": "2026-12-12T06:08:56.921546754Z",
+                  "end": "2026-12-12T06:09:01.336677555Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "connect"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:03.513808243Z",
+                  "end": "2026-12-12T06:09:16.867724233Z",
+                  "exitCode": 2,
+                  "classes": []
+                },
+                {
+                  "start": "2026-12-12T06:09:26.869552768Z",
+                  "end": "2026-12-12T06:09:26.97729884Z",
+                  "exitCode": 0,
+                  "classes": [
+                    "connect"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:36.979332858Z",
+                  "end": "2026-12-12T06:09:40.836809303Z",
+                  "exitCode": 0,
+                  "classes": [
+                    "connect"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:50.838073847Z",
+                  "end": "2026-12-12T06:09:58.514257327Z",
+                  "exitCode": 0,
+                  "classes": [
+                    "connect"
+                  ]
+                }
+              ]
+            },
+            "healthConfiguration": {
+              "Interval": 10000000000,
+              "Timeout": 5000000000,
+              "StartPeriod": 20000000000,
+              "StartInterval": null,
+              "Retries": 12
+            }
+          },
+          {
+            "name": "database-platform-mariadb",
+            "memoryLimit": 17179869184,
+            "nanoCpus": 6000000000,
+            "originalState": {
+              "Running": false,
+              "OOMKilled": false,
+              "ExitCode": 137,
+              "Error": "",
+              "StartedAt": "2026-12-12T06:10:00.62954617Z",
+              "FinishedAt": "2026-12-12T06:10:11.216255592Z"
+            },
+            "originalHealth": {
+              "status": "unhealthy",
+              "failingStreak": 0,
+              "log": [
+                {
+                  "start": "2026-12-12T06:09:33.522504574Z",
+                  "end": "2026-12-12T06:09:42.267536391Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "connect",
+                    "error"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:09:47.268408463Z",
+                  "end": "2026-12-12T06:10:00.402914495Z",
+                  "exitCode": -1,
+                  "classes": []
+                },
+                {
+                  "start": "2026-12-12T06:10:05.781106648Z",
+                  "end": "2026-12-12T06:10:05.861801379Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "Access denied",
+                    "initialized",
+                    "error"
+                  ]
+                },
+                {
+                  "start": "2026-12-12T06:10:10.863347257Z",
+                  "end": "2026-12-12T06:10:10.943808164Z",
+                  "exitCode": 1,
+                  "classes": [
+                    "Access denied",
+                    "initialized",
+                    "error"
+                  ]
+                }
+              ]
+            },
+            "healthConfiguration": {
+              "Interval": 10000000000,
+              "Timeout": 5000000000,
+              "StartPeriod": 30000000000,
+              "StartInterval": null,
+              "Retries": 12
+            }
+          }
+        ],
+        "originalLogBytes": 9677,
+        "originalLogSha256": "f56b1973e34412a19e5e320df20f269f04f51fd39c018935998036157ec411b3",
+        "classes": {
+          "ERROR": 2,
+          "Warning": 10,
+          "Permission denied": 0,
+          "Access denied": 6,
+          "Cannot allocate memory": 0,
+          "out of memory": 0,
+          "ready for connections": 2,
+          "Starting temporary server": 1,
+          "Temporary server stopped": 0,
+          "init process done": 0,
+          "Shutdown complete": 0,
+          "No space left on device": 0
+        },
+        "errors": [
+          "2026-12-12T06:09:31.213286575Z 2026-12-12 14:09:31+08:00 [Note] [Entrypoint]: Initializing database files",
+          "2026-12-12T06:09:43.996271272Z 2026-12-12 14:09:43+08:00 [Note] [Entrypoint]: Database files initialized",
+          "2026-12-12T06:09:43.998182392Z 2026-12-12 14:09:43+08:00 [Note] [Entrypoint]: Starting temporary server",
+          "2026-12-12T06:09:45.023340584Z 2026-12-12 14:09:45+08:00 [Note] [Entrypoint]: Temporary server started.",
+          "2026-12-12T06:09:29.187784495Z 2026-12-12 14:09:29+08:00 [Warn] [Entrypoint]: /sys/fs/cgroup///memory.pressure not writable, functionality unavailable to MariaDB",
+          "2026-12-12T06:09:44.091842715Z 2026-12-12 14:09:44 0 [Note] InnoDB: Completed initialization of buffer pool",
+          "2026-12-12T06:09:44.836905987Z 2026-12-12 14:09:44 0 [Note] mariadbd: ready for connections.",
+          "2026-12-12T06:09:55.612651282Z 2026-12-12 14:09:55 5 [Warning] Aborted connection 5 to db: 'unconnected' user: 'unauthenticated' host: 'localhost' (This connection closed normally without authentication)",
+          "2026-12-12T06:10:00.396054458Z ERROR 2026 (HY000): TLS/SSL error: Broken pipe (32)",
+          "2026-12-12T06:10:01.125749767Z 2026-12-12 14:10:01+08:00 [Warn] [Entrypoint]: /sys/fs/cgroup///memory.pressure not writable, functionality unavailable to MariaDB",
+          "2026-12-12T06:10:01.724217413Z 2026-12-12 14:10:01 0 [Note] InnoDB: Completed initialization of buffer pool",
+          "2026-12-12T06:10:01.758046470Z 2026-12-12 14:10:01 0 [Note] InnoDB: Removed temporary tablespace data file: \"./ibtmp1\"",
+          "2026-12-12T06:10:01.760306721Z 2026-12-12 14:10:01 0 [Note] InnoDB: Loading buffer pool(s) from /var/lib/mysql/ib_buffer_pool",
+          "2026-12-12T06:10:03.347681037Z 2026-12-12 14:10:03 0 [Note] mariadbd: ready for connections."
+        ],
+        "milestones": [
+          {
+            "time": "2026-12-12T06:09:43.998182392Z",
+            "event": "Starting temporary server"
+          },
+          {
+            "time": "2026-12-12T06:09:44.836905987Z",
+            "event": "ready for connections"
+          },
+          {
+            "time": "2026-12-12T06:10:03.347681037Z",
+            "event": "ready for connections"
+          }
+        ],
+        "diagnosticNoContainersStarted": true
+      }
+    },
+    "sqliteOriginal": {
+      "logSha256": "2cea7ec5bc0bc1fca09825878976f0e657dfd98caf33e9966d420749851b6ddb",
+      "payload": {
+        "diagnosisOnly": true,
+        "observations": [
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-ps",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-ps",
+            "exitCode": 0
+          },
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-volume",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-run",
+            "exitCode": 1,
+            "stderrClasses": [
+              "OperationalError",
+              "unable to open"
+            ],
+            "lastErrorLine": "sqlite3.OperationalError: unable to open database file"
+          }
+        ],
+        "outcome": {
+          "errorClass": "ValueError",
+          "error": "A fixed diagnostic command failed"
+        },
+        "noApplicationServersStarted": true
+      }
+    },
+    "sqliteWalHeader": {
+      "logSha256": "335319a2c061b7117da8b106d7bc759de55a6c19f4da40f2c9c8a0acaa20d365",
+      "payload": {
+        "diagnosisOnly": true,
+        "observations": [
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-ps",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-ps",
+            "exitCode": 0
+          },
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-volume",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-run",
+            "exitCode": 1,
+            "stderrClasses": [
+              "OperationalError",
+              "unable to open"
+            ],
+            "lastErrorLine": "sqlite3.OperationalError: unable to open database file"
+          }
+        ],
+        "outcome": {
+          "errorClass": "ValueError",
+          "error": "A fixed diagnostic command failed"
+        },
+        "volumeProbe": {
+          "files": [
+            {
+              "name": "reports",
+              "bytes": 4096,
+              "uid": 1000,
+              "gid": 1000,
+              "mode": "0o750"
+            },
+            {
+              "name": "purchase.sqlite3",
+              "bytes": 167936,
+              "uid": 1000,
+              "gid": 1000,
+              "mode": "0o644"
+            }
+          ],
+          "uid": 1000,
+          "gid": 1000,
+          "readonly": {
+            "errorClass": "OperationalError",
+            "message": "unable to open database file"
+          },
+          "immutable": {
+            "integrity": [
+              [
+                "ok"
+              ]
+            ],
+            "lists": 1
+          }
+        },
+        "noApplicationServersStarted": true
+      }
+    },
+    "sqliteFixedCandidate": {
+      "logSha256": "a4cec57014d7378aee007dabb99048dae7b772a76e909a04cba221e4bdb80413",
+      "payload": {
+        "diagnosisOnly": true,
+        "candidateFixtureSha256": "d81c553a699a6d4824253376cf6b0245f03fc92ce62443830a3bed8b4e8cd2a4",
+        "observations": [
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-ps",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-ps",
+            "exitCode": 0
+          },
+          {
+            "kind": "fixed-reader",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-volume",
+            "exitCode": 0
+          },
+          {
+            "kind": "docker-run",
+            "exitCode": 0,
+            "resultKeys": [
+              "integrity",
+              "foreignKeys",
+              "list",
+              "originalDataFileUnchanged"
+            ],
+            "integrity": [
+              [
+                "ok"
+              ]
+            ],
+            "foreignKeys": [],
+            "listRevision": 1,
+            "listTitleSha256": "e0b8a9c878eedd5779fbd72d8b4e32a6e1f7b9b3f2b3fd28638e751f57507e72"
+          }
+        ],
+        "outcome": {
+          "cleanup": {
+            "privateProjectRemoved": true,
+            "configurationRetained": true,
+            "persistentSyntheticDataRetained": true,
+            "productionDataRead": false
+          }
+        },
+        "volumeProbe": {
+          "files": [
+            {
+              "name": "reports",
+              "bytes": 4096,
+              "uid": 1000,
+              "gid": 1000,
+              "mode": "0o750"
+            },
+            {
+              "name": "purchase.sqlite3",
+              "bytes": 167936,
+              "uid": 1000,
+              "gid": 1000,
+              "mode": "0o644"
+            }
+          ],
+          "uid": 1000,
+          "gid": 1000,
+          "readonly": {
+            "errorClass": "OperationalError",
+            "message": "unable to open database file"
+          },
+          "immutable": {
+            "integrity": [
+              [
+                "ok"
+              ]
+            ],
+            "lists": 1
+          }
+        },
+        "noApplicationServersStarted": true
+      }
+    }
+  },
+  "immutableSqliteQaFix": {
+    "fixtureSha256": "d81c553a699a6d4824253376cf6b0245f03fc92ce62443830a3bed8b4e8cd2a4",
+    "fixedCowCleanupPassed": true,
+    "originalDataFileUnchanged": true,
+    "onlyWithoutWalAndRollbackJournal": true,
+    "fixtureChecks": 6,
+    "localPlatformChecks": 252,
+    "wholeNewFrozenUiRunPassed": false,
+    "productionDataRead": false
   }
 }
