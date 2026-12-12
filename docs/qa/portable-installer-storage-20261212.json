@@ -3418,5 +3418,395 @@
       "portable-application-recovery-fixture-tests.log": "b87848d6d6931f1843c79bd0356fe08c0adc1e5fa21391c9c70db4cce0fd9c70",
       "portable-application-recovery-platform-tests.log": "d4e43c1a62868971ec9978c618f456ea3dcc3fd1934adb16e6775b8c31b303bf"
     }
+  },
+  "sqliteImmutableMainCi23347": {
+    "run": 48945849968,
+    "headSha": "23347cec487682fc5317fc3422de8fc25e35e92d",
+    "attempt": 1,
+    "jobs": 13,
+    "conclusion": "success",
+    "browser": [
+      {
+        "name": "frontend-browser (6/6)",
+        "passed": 186,
+        "sha256": "2ef8e425b6ca174357bcccafe7f45aabedb3e0884cb5852dd75e63fbf16478b4"
+      },
+      {
+        "name": "frontend-browser (1/6)",
+        "passed": 212,
+        "sha256": "b3de039caa208b5a2a7b2ba54fcd1166621c31d350d03cfbcef8b0f8f9eaa286"
+      },
+      {
+        "name": "frontend-browser (3/6)",
+        "passed": 205,
+        "sha256": "f46ce189aeb45f645013497f2bfce4e9c755ee3d4e0a1fed859ba95ecf6cded4"
+      },
+      {
+        "name": "frontend-browser (2/6)",
+        "passed": 203,
+        "sha256": "d3d8deb1f3e153dbc9391b1f0c984ad9f3c56063b8a1d2311d3b2f6fe8e12e70"
+      },
+      {
+        "name": "frontend-browser (5/6)",
+        "passed": 197,
+        "sha256": "5ef9fb9abac1e36da3f45cef656a64fb6415691cfa86111bf7c993d459cd060b"
+      },
+      {
+        "name": "frontend-browser (4/6)",
+        "passed": 232,
+        "sha256": "53bf90b18a1900f0449cc605faab84f7b512804401fe0fcac01843d8df15d257"
+      }
+    ],
+    "rawLogs": [
+      {
+        "job": 150541379331,
+        "name": "installer",
+        "bytes": 100076,
+        "sha256": "ec49227d5d57c7cf0ad39d94aa1e9bf9b0e369d7ddb616482b4e2aca77c3d66a"
+      },
+      {
+        "job": 150541379523,
+        "name": "native-valkey",
+        "bytes": 26405,
+        "sha256": "db39b1efa2fa8b014bc0ee6722181000804ab34bad5b9368e7d4a45549523829"
+      },
+      {
+        "job": 150541379608,
+        "name": "maintenance-socket-native",
+        "bytes": 18408,
+        "sha256": "a1fb314879de489d09ccc5bc420a034cecd10f4169cbeb622d94a15031335a8f"
+      },
+      {
+        "job": 150541379629,
+        "name": "frontend_checks",
+        "bytes": 202830,
+        "sha256": "0cd4e0dd9fe5c28242bb646f8279591c83d21d1ab0ea3c20cd12e1540294ffdb"
+      },
+      {
+        "job": 150541379630,
+        "name": "backend",
+        "bytes": 49201,
+        "sha256": "3f916b1ac44e19ef71ceef207c3242950c48b83095c0219ac3300ae2462b36f6"
+      },
+      {
+        "job": 150541379648,
+        "name": "native-postgres",
+        "bytes": 514120,
+        "sha256": "1aedaaf9ce4737292e39032d93a4477dde5e4db73d25afe92ddee0a94ade4863"
+      },
+      {
+        "job": 150541969348,
+        "name": "frontend-browser (6/6)",
+        "bytes": 112346,
+        "sha256": "2ef8e425b6ca174357bcccafe7f45aabedb3e0884cb5852dd75e63fbf16478b4"
+      },
+      {
+        "job": 150541969358,
+        "name": "frontend-browser (1/6)",
+        "bytes": 115867,
+        "sha256": "b3de039caa208b5a2a7b2ba54fcd1166621c31d350d03cfbcef8b0f8f9eaa286"
+      },
+      {
+        "job": 150541969364,
+        "name": "frontend-browser (3/6)",
+        "bytes": 115072,
+        "sha256": "f46ce189aeb45f645013497f2bfce4e9c755ee3d4e0a1fed859ba95ecf6cded4"
+      },
+      {
+        "job": 150541969379,
+        "name": "frontend-browser (2/6)",
+        "bytes": 113284,
+        "sha256": "d3d8deb1f3e153dbc9391b1f0c984ad9f3c56063b8a1d2311d3b2f6fe8e12e70"
+      },
+      {
+        "job": 150541969411,
+        "name": "frontend-browser (5/6)",
+        "bytes": 113605,
+        "sha256": "5ef9fb9abac1e36da3f45cef656a64fb6415691cfa86111bf7c993d459cd060b"
+      },
+      {
+        "job": 150541969681,
+        "name": "frontend-browser (4/6)",
+        "bytes": 117262,
+        "sha256": "53bf90b18a1900f0449cc605faab84f7b512804401fe0fcac01843d8df15d257"
+      },
+      {
+        "job": 150548759009,
+        "name": "frontend",
+        "bytes": 11006,
+        "sha256": "4887d7310529b4726014d2a048074cb185abeda667edb4c456d918fd0804f7df"
+      }
+    ],
+    "installer": {
+      "job": 150541379331,
+      "logSha256": "ec49227d5d57c7cf0ad39d94aa1e9bf9b0e369d7ddb616482b4e2aca77c3d66a",
+      "confirmedSuiteCounts": [
+        252,
+        39,
+        585,
+        871
+      ]
+    },
+    "backendSummaryLines": [
+      "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 22 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+      "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 35 s - WhaleDeck.UnitTests.dll (net10.0)"
+    ],
+    "backendLogSha256": "3f916b1ac44e19ef71ceef207c3242950c48b83095c0219ac3300ae2462b36f6",
+    "browserTotal": 1235
+  },
+  "applicationRecoveryRebootFirstFailure479": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/ui-recovery-reboot.mjkc7143",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "qaSource": "479887dea740fc8ac29fb8286feb47c3e4067d49",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 19,
+    "helpersMatchExactGit": 4,
+    "candidatePayloadFilesUnchanged": 7,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "ae864e940bf43f5a11dfac848edd29cda497c556596823f2b700b4cf825921f0",
+    "actualInitialUiTaskSucceeded": true,
+    "initialJob": {
+      "id": "4bc02b86-bbb3-49eb-a9b4-8900ca1c783a",
+      "state": "Succeeded"
+    },
+    "persistentJobs": [
+      {
+        "id": "d0f0e23c-a67e-4606-b621-1370bbfb7de6",
+        "state": "Succeeded"
+      },
+      {
+        "id": "ad35dab7-5918-4a6b-88b5-a6e499ccc6c3",
+        "state": "Succeeded"
+      }
+    ],
+    "actualHttpHealthPassed": true,
+    "actualRegisteredDirectory": "/var/lib/whaledeck-data/apps/portable-host-proof",
+    "actualExplicitNamedVolume": "whaledeck-app-portable-host-proof-data",
+    "actualContainerRecreations": 2,
+    "savedListAndXlsxPreserved": true,
+    "clientErrors": 0,
+    "cleanupPassed": true,
+    "retainedSyntheticSqliteIntegrityAndForeignKeysPassed": true,
+    "normalGuestPoweroff": true,
+    "screenshots": {
+      "portable-ui-installed-card.png": "ce94c7bd29010c5993af53fb41db289c9028b28f433e683ad3d4bd3a27bf187c",
+      "portable-ui-persistent-configuration.png": "24545db09538dc234c485626def8d0178bfb106f4dd88c77f520f69a4bca9603"
+    },
+    "uiScreenshotVisualReviewPending": false,
+    "correctedApplicationCandidateSuppliedSeparately": false,
+    "completeReleaseWithNewImageProven": true,
+    "parentInstalledMode": "online",
+    "fullOnlineOfflineSixStagesProven": false,
+    "failureRecoveryProven": false,
+    "guestRebootPersistenceProven": false,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false,
+    "logs": {
+      "guest.log": {
+        "bytes": 130038,
+        "sha256": "c513d341a83bce170aa4346a1b3e518b5eb6d71165c075d4e200d71676e59b59"
+      },
+      "browser-proof.log": {
+        "bytes": 298,
+        "sha256": "7b192f3b6746082a25bd2b2e8775f4296cff9baa7d64bf073118c442be0aba0e"
+      },
+      "portable-ui-receipt.json": {
+        "bytes": 1748,
+        "sha256": "e06cd3bf9288511af88f68291ce038e05d9d83e409e4aadbb1d844863bc180fd"
+      },
+      "portable-ui-job-terminal.json": {
+        "bytes": 120,
+        "sha256": "0ab7a4df2942e301b78fd18d62ca29735cb7bc2b23345958a322f8209dc6cbc3"
+      },
+      "portable-ui-persistence-receipt.json": {
+        "bytes": 2170,
+        "sha256": "3beead0716302f33eb6020fad435967c4f8dd9d1f4c83ffeb1fe64920709700f"
+      },
+      "portable-ui-persistence-before-recreate.json": {
+        "bytes": 721,
+        "sha256": "e3b051e10b89072d4662f6468668cb34d8abffa5bdb589cf98a205bbf2140023"
+      },
+      "portable-ui-persistence-jobs.json": {
+        "bytes": 171,
+        "sha256": "fd5e3729e6651aca2d1091b4e5b895690df95571ea79b9097f4c7434c1c22230"
+      }
+    },
+    "wholeExitCode": 1,
+    "expectedFailedJobObserved": {
+      "id": "19ca0447-9f91-4c8e-9fa3-2d029683b321",
+      "state": "Failed",
+      "repair": false
+    },
+    "failureProbeRefused": true,
+    "explicitUiRepairNotExecuted": true,
+    "guestRebootNotExecuted": true,
+    "originalFailurePreserved": true,
+    "uiScreenshotsActuallyViewed": [
+      "portable-ui-installed-card.png",
+      "portable-ui-persistent-configuration.png"
+    ]
+  },
+  "applicationRecoveryRebootRootCi479": {
+    "run": 48947926484,
+    "headSha": "479887dea740fc8ac29fb8286feb47c3e4067d49",
+    "attempt": 1,
+    "conclusion": "success",
+    "job": 150548056505,
+    "suiteCounts": [
+      17,
+      29,
+      17,
+      22,
+      14,
+      19,
+      12,
+      8,
+      15,
+      9,
+      10,
+      5,
+      12,
+      12
+    ],
+    "total": 201,
+    "zeroSkipped": true,
+    "rawSha256": "0144a43d9750d9fba7ebb3416c859f967b678c8f2040bd1a805e231c8d6eebc4"
+  },
+  "applicationRecoveryRestartBackoffDiagnostics": {
+    "portableFailureStateFirst": {
+      "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/portable-failure-state-diagnostic.y5b2kzi9",
+      "logSha256": "cbfe88bbc58117234fba8ae56686e5789ef2cd308cf36dcb328e305dea9229fb",
+      "normalPoweroff": true,
+      "payload": null,
+      "firstDiagnosticAssumptionRefused": true
+    },
+    "portableFailureStateOriginal": {
+      "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/portable-failure-state-diagnostic-v2.0jpw7u30",
+      "logSha256": "42bd1869df7d34760c5edb6326fae77b586b480195f806aedbcdb78948106583",
+      "normalPoweroff": true,
+      "payload": {
+        "diagnosisOnly": true,
+        "savedEntrypointIsMissingTestPath": true,
+        "composeExitCode": 0,
+        "missingEntrypointInComposeError": false,
+        "container": {
+          "id": "923f04c621a302646f3d190ffb9476e49f017762ebbb9fd280e0930c619c66b9",
+          "image": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+          "user": "1000:1000",
+          "entrypoint": [
+            "/whaledeck-qa-missing-entrypoint"
+          ],
+          "labels": {
+            "com.docker.compose.project": "whaledeck-app-portable-host-proof",
+            "com.docker.compose.service": "app"
+          },
+          "state": {
+            "Status": "restarting",
+            "Running": true,
+            "ExitCode": 127
+          },
+          "nonemptyStateError": false,
+          "mounts": [
+            {
+              "Type": "volume",
+              "Name": "whaledeck-app-portable-host-proof-data",
+              "Source": "/var/lib/docker/volumes/whaledeck-app-portable-host-proof-data/_data",
+              "Destination": "/var/lib/purchase-list-generator",
+              "Driver": "local",
+              "Mode": "rw",
+              "RW": true,
+              "Propagation": ""
+            }
+          ]
+        },
+        "failureProbeError": "The actual failed synthetic application differs",
+        "cleanup": {
+          "privateProjectRemoved": true,
+          "configurationRetained": true,
+          "persistentSyntheticDataRetained": true,
+          "productionDataRead": false
+        },
+        "noApplicationServersStarted": true,
+        "originalAgentConfigurationFailureLogs": [
+          "{\"Timestamp\":\"2026-12-12T07:49:03.7304286+00:00\",\"Level\":\"Error\",\"MessageTemplate\":\"Agent operation {OperationId} failed with code {ErrorCode}\",\"TraceId\":\"[HEX]\",\"SpanId\":\"5fd451adc263a00d\",\"Exception\":\"System.InvalidOperationException: Configured application did not become healthy. Data and new configuration are retained for repair.\\n   at WhaleDeck.Agent.Services.ApplicationConfigurationManager.ExecuteAsync(RegisteredActionRequest request, ApplicationConfigurationPreview approved, CancellationToken cancellationToken) in /src/src/WhaleDeck.Agent/Services/ApplicationConfigurationManager.cs:line 107\\n   at WhaleDeck.Agent.Services.OperationCoordinator.<>c__DisplayClass5_0.<<Start>b__0>d.MoveNext() in /src/src/WhaleDeck.Agent/Services/OperationCoordinator.cs:line 38\",\"Properties\":{\"OperationId\":\"2a0d4f6b-4abf-47df-8d08-e8b4e252ab41\",\"ErrorCode\":\"APPLICATION_CONFIGURATION_FAILED\",\"EventId\":{\"Id\":2101,\"Name\":\"AgentOperationFailed\"},\"SourceContext\":\"WhaleDeck.Agent.Services.OperationCoordinator\",\"RequestId\":\"0HNQO4FCB4N14:00000217\",\"RequestPath\":\"/whaledeck.agent.v1.ManagedResourceService/RunComposeAction\",\"ConnectionId\":\"0HNQO4FCB4N14\"}}"
+        ]
+      },
+      "firstDiagnosticAssumptionRefused": false
+    },
+    "portableFailureStateFixed": {
+      "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/portable-failure-state-diagnostic-fixed.mob66n_m",
+      "logSha256": "2137e62fff1cc6d535feff0213860e3efb47ca4e1a8b78b4c1664c24ce1d7405",
+      "normalPoweroff": true,
+      "payload": {
+        "diagnosisOnly": true,
+        "candidateFixtureSha256": "c43242b42c869bb7290c3c8aa4c6339c41a7815cd3a861dacb9d3482a689b5c2",
+        "savedEntrypointIsMissingTestPath": true,
+        "composeExitCode": 0,
+        "missingEntrypointInComposeError": false,
+        "container": {
+          "id": "d3301849afd24145899033556c84c95a49584af483dfd7afdacd735bcae1a07d",
+          "image": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+          "user": "1000:1000",
+          "entrypoint": [
+            "/whaledeck-qa-missing-entrypoint"
+          ],
+          "labels": {
+            "com.docker.compose.project": "whaledeck-app-portable-host-proof",
+            "com.docker.compose.service": "app"
+          },
+          "state": {
+            "Status": "restarting",
+            "Running": true,
+            "ExitCode": 127
+          },
+          "nonemptyStateError": false,
+          "mounts": [
+            {
+              "Type": "volume",
+              "Name": "whaledeck-app-portable-host-proof-data",
+              "Source": "/var/lib/docker/volumes/whaledeck-app-portable-host-proof-data/_data",
+              "Destination": "/var/lib/purchase-list-generator",
+              "Driver": "local",
+              "Mode": "rw",
+              "RW": true,
+              "Propagation": ""
+            }
+          ]
+        },
+        "failureProbe": {
+          "actualMissingEntrypointFailure": true,
+          "containerId": "d3301849afd24145899033556c84c95a49584af483dfd7afdacd735bcae1a07d",
+          "configurationRetained": true,
+          "persistentSyntheticDataRetained": true,
+          "productionDataRead": false,
+          "bootId": "b1e43d5c-79d8-4c30-bc26-3a52ae73746e",
+          "actualFailedStatus": "restarting",
+          "actualExitCode": 127
+        },
+        "cleanup": {
+          "privateProjectRemoved": true,
+          "configurationRetained": true,
+          "persistentSyntheticDataRetained": true,
+          "productionDataRead": false
+        },
+        "noApplicationServersStarted": true,
+        "originalAgentConfigurationFailureLogs": [
+          "{\"Timestamp\":\"2026-12-12T07:49:03.7304286+00:00\",\"Level\":\"Error\",\"MessageTemplate\":\"Agent operation {OperationId} failed with code {ErrorCode}\",\"TraceId\":\"[HEX]\",\"SpanId\":\"5fd451adc263a00d\",\"Exception\":\"System.InvalidOperationException: Configured application did not become healthy. Data and new configuration are retained for repair.\\n   at WhaleDeck.Agent.Services.ApplicationConfigurationManager.ExecuteAsync(RegisteredActionRequest request, ApplicationConfigurationPreview approved, CancellationToken cancellationToken) in /src/src/WhaleDeck.Agent/Services/ApplicationConfigurationManager.cs:line 107\\n   at WhaleDeck.Agent.Services.OperationCoordinator.<>c__DisplayClass5_0.<<Start>b__0>d.MoveNext() in /src/src/WhaleDeck.Agent/Services/OperationCoordinator.cs:line 38\",\"Properties\":{\"OperationId\":\"2a0d4f6b-4abf-47df-8d08-e8b4e252ab41\",\"ErrorCode\":\"APPLICATION_CONFIGURATION_FAILED\",\"EventId\":{\"Id\":2101,\"Name\":\"AgentOperationFailed\"},\"SourceContext\":\"WhaleDeck.Agent.Services.OperationCoordinator\",\"RequestId\":\"0HNQO4FCB4N14:00000217\",\"RequestPath\":\"/whaledeck.agent.v1.ManagedResourceService/RunComposeAction\",\"ConnectionId\":\"0HNQO4FCB4N14\"}}"
+        ]
+      },
+      "firstDiagnosticAssumptionRefused": false
+    }
+  },
+  "applicationRestartBackoffFixCandidate": {
+    "actualWholeUiAcceptance": "pending",
+    "localFixtureTests": 8,
+    "localPlatformTests": 254,
+    "fixtureSha256": "c43242b42c869bb7290c3c8aa4c6339c41a7815cd3a861dacb9d3482a689b5c2",
+    "testLogs": {
+      "portable-restart-backoff-fixture-tests.log": "5a9f4753d350697f6f02b4d971362adbdf0ce6b4027a74c58150860569a49ba0",
+      "portable-restart-backoff-platform-tests.log": "b49eb161832b5ededf57a9f595bdf3954d76f8233f72d1b3c6f24a5f49228555"
+    }
   }
 }

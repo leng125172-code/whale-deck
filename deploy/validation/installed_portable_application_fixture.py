@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import time
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -259,21 +260,37 @@ def retained_data():
 
 def failure():
     path = directory()
-    value = json.loads(run('/usr/bin/docker', 'inspect', PROJECT))[0]
-    if (value['Image'] != IMAGE or value['Config']['User'] != '1000:1000'
-            or value['Config']['Labels'].get('com.docker.compose.project') != PROJECT
-            or value['Config']['Labels'].get('com.docker.compose.service') != 'app'
-            or value['Config']['Entrypoint'] != FAILED_ENTRYPOINT
-            or value['State']['Running'] or not value['State'].get('Error')
-            or value['State']['Status'] != 'created'):
-        raise ValueError('The actual failed synthetic application differs')
+    for attempt in range(10):
+        value = json.loads(run('/usr/bin/docker', 'inspect', PROJECT))[0]
+        if (value['Image'] != IMAGE or value['Config']['User'] != '1000:1000'
+                or value['Config']['Labels'].get('com.docker.compose.project') != PROJECT
+                or value['Config']['Labels'].get('com.docker.compose.service') != 'app'
+                or value['Config']['Entrypoint'] != FAILED_ENTRYPOINT):
+            raise ValueError('The actual failed synthetic application differs')
+        if failed_state(value): break
+        if attempt == 9:
+            raise ValueError('The actual synthetic application did not reach its expected failed state')
+        time.sleep(0.5)
     mounts = value['Mounts']
     if (len(mounts) != 1 or mounts[0]['Type'] != 'volume' or mounts[0]['Name'] != VOLUME
             or mounts[0]['Destination'] != '/var/lib/purchase-list-generator' or not mounts[0]['RW']):
         raise ValueError('The failed synthetic application volume differs')
     return {'actualMissingEntrypointFailure': True, 'containerId': value['Id'],
             'configurationRetained': path.is_dir(), 'persistentSyntheticDataRetained': retained_data(),
-            'productionDataRead': False, 'bootId': boot_id()}
+            'productionDataRead': False, 'bootId': boot_id(),
+            'actualFailedStatus': value['State']['Status'], 'actualExitCode': value['State']['ExitCode']}
+
+
+def failed_state(value):
+    state = value['State']
+    if state.get('ExitCode') != 127 or type(state.get('Pid')) is not int or state['Pid'] != 0:
+        return False
+    # Docker can retain Running=true while waiting to restart a failed command.
+    # Require the actual restarting flag, exit status and no live process.
+    if state.get('Status') == 'restarting':
+        return state.get('Restarting') is True and value.get('RestartCount', 0) > 0
+    return (not state.get('Running') and (state.get('Status') == 'exited'
+            or (state.get('Status') == 'created' and bool(state.get('Error')))))
 
 
 def cleanup():

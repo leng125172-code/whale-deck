@@ -33,7 +33,9 @@ export async function verifyPortableApplicationRecovery({ page, read, expect, gu
       return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(terminal.state)
     }, { timeout: 150000, intervals: [1500] }).toBe(true)
     // Keep only bounded, nonsecret task metadata; raw diagnostics can contain env.
-    jobs.push({ id: job.id, state: terminal.state, repair })
+    const finite = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null
+    jobs.push({ id: finite(job.id), state: finite(terminal.state), repair,
+      errorCode: finite(terminal.errorCode), phase: finite(terminal.phase) })
     await writeFile(lab + '/portable-ui-recovery-jobs.json', JSON.stringify(jobs, null, 2) + '\n', { mode: 0o600 })
     assert.equal(terminal.state, repair ? 'Succeeded' : 'Failed')
     await expect(dialog).not.toBeVisible()

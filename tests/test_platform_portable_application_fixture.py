@@ -52,7 +52,8 @@ class PortableApplicationFixtureTests(unittest.TestCase):
                 'Config': {'User': '1000:1000', 'Entrypoint': M.FAILED_ENTRYPOINT,
                            'Labels': {'com.docker.compose.project': M.PROJECT,
                                       'com.docker.compose.service': 'app'}},
-                'State': {'Running': False, 'Status': 'created', 'Error': 'fixed missing entrypoint'},
+                'State': {'Running': False, 'Status': 'created', 'ExitCode': 127, 'Pid': 0,
+                          'Error': 'fixed missing entrypoint'},
                 'Mounts': [{'Type': 'volume', 'Name': M.VOLUME,
                             'Destination': '/var/lib/purchase-list-generator', 'RW': True}]}
         import copy
@@ -65,9 +66,21 @@ class PortableApplicationFixtureTests(unittest.TestCase):
             elif field == 'Readonly': bad['Mounts'][0]['RW'] = value
             else: bad[field] = value
             with (self.subTest(field=field), patch.object(M, 'directory', return_value=Path('/unused')),
-                  patch.object(M, 'run', return_value=json.dumps([bad])), patch.object(M, 'retained_data') as retained):
+                  patch.object(M, 'run', return_value=json.dumps([bad])), patch.object(M.time, 'sleep'),
+                  patch.object(M, 'retained_data') as retained):
                 with self.assertRaises(ValueError): M.failure()
                 retained.assert_not_called()
+
+    def test_restart_backoff_requires_exit_127_no_live_process_and_actual_restart_flag(self):
+        value = {'RestartCount': 3, 'State': {'Running': True, 'Restarting': True,
+                 'Status': 'restarting', 'ExitCode': 127, 'Pid': 0}}
+        self.assertTrue(M.failed_state(value))
+        import copy
+        for key, replacement in [('ExitCode', 0), ('Pid', 42), ('Restarting', False), ('Status', 'running')]:
+            invalid = copy.deepcopy(value); invalid['State'][key] = replacement
+            with self.subTest(key=key): self.assertFalse(M.failed_state(invalid))
+        value['RestartCount'] = 0
+        self.assertFalse(M.failed_state(value))
 
     def test_business_transport_uses_fixed_origin_and_bounds_real_http_responses(self):
         received = []
