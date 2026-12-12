@@ -62,11 +62,15 @@ available() {
 # later apt-get update/install in this same disposable job.
 browser_sources=$(mktemp)
 browser_configuration=$(mktemp)
-trap 'rm -f -- "$browser_sources" "$browser_configuration"' EXIT
+retained_sources=$(mktemp)
+trap 'rm -f -- "$browser_sources" "$browser_configuration" "$retained_sources"' EXIT
 sources > "$browser_sources"
 configuration > "$browser_configuration"
+script_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+python3 -B -I "$script_root/prepare-browser-apt.py" > "$retained_sources"
 sudo -n install -d -o root -g root -m 0755 /etc/apt/whaledeck-ci-browser.sources.d
 sudo -n install -o root -g root -m 0644 -- "$browser_sources" /etc/apt/whaledeck-ci-browser.sources.d/ubuntu.sources
+sudo -n install -o root -g root -m 0644 -- "$retained_sources" /etc/apt/whaledeck-ci-browser.sources.d/runner-ubuntu.sources
 sudo -n install -o root -g root -m 0644 -- "$browser_configuration" /etc/apt/apt.conf.d/99zz-whaledeck-ci-browser-sources
 sudo -n apt-get "${apt_options[@]}" update
 apt-cache policy "${fonts[@]}"

@@ -616,13 +616,382 @@
       },
       "main": {
         "run": 48901503860,
+        "headSha": "bbc9b0bc6faf92a308b72a2f91417e760dbcbc59",
         "attempt": 1,
-        "state": "in_progress with observed first failure; no wholeCI pass",
-        "failedJob": 150394107443,
-        "failedName": "frontend-browser (2/6)",
-        "rawSha256": "2dfa0295638ee779273cc80eb274b818927b27167124d19cdfbceac435c5bedb",
-        "failure": "APT update exit100: preinstalled Microsoft Ubuntu26 resolute InRelease403; browser shard not started",
-        "allRawLogsAndTerminal": "pending exact original observer"
+        "conclusion": "failure",
+        "jobs": 13,
+        "successfulJobs": 11,
+        "rawLogs": [
+          {
+            "job": 150393436667,
+            "name": "frontend_checks",
+            "conclusion": "success",
+            "bytes": 201752,
+            "sha256": "5e0974662a0d7258a95517e824ba9d9a4fc30b81a261770b751e08bbd7b9dec0"
+          },
+          {
+            "job": 150393437122,
+            "name": "installer",
+            "conclusion": "success",
+            "bytes": 100022,
+            "sha256": "7e097945b0527868015a453306606876561a60adbb6d47f3eb344b889baac5a1"
+          },
+          {
+            "job": 150393437127,
+            "name": "native-valkey",
+            "conclusion": "success",
+            "bytes": 26406,
+            "sha256": "9e457844e865da4677704a0d67aa262ad49fab825f016c8dc0f4c6348ca7fa2a"
+          },
+          {
+            "job": 150393437167,
+            "name": "maintenance-socket-native",
+            "conclusion": "success",
+            "bytes": 18409,
+            "sha256": "fe9d525abe79ac62cbc0c53fa9f81cbf5108e7aedbfba7f733ce7472b3fe5dcd"
+          },
+          {
+            "job": 150393437239,
+            "name": "backend",
+            "conclusion": "success",
+            "bytes": 49202,
+            "sha256": "d6239a47b919a3f18f2254b756a8f84503bc0e0835947f7cb7118ffaa74a4538"
+          },
+          {
+            "job": 150393437271,
+            "name": "native-postgres",
+            "conclusion": "success",
+            "bytes": 514218,
+            "sha256": "3de6bad0e26bbba4db77d235e5ad2cc0f500b5fb115cc40ae75650ead83345d4"
+          },
+          {
+            "job": 150394107437,
+            "name": "frontend-browser (3/6)",
+            "conclusion": "success",
+            "bytes": 109504,
+            "sha256": "c47a858a0b03f0bbb23cba5479998fe6169bcc929bee56089b738079e4b1144f"
+          },
+          {
+            "job": 150394107443,
+            "name": "frontend-browser (2/6)",
+            "conclusion": "failure",
+            "bytes": 44051,
+            "sha256": "2dfa0295638ee779273cc80eb274b818927b27167124d19cdfbceac435c5bedb"
+          },
+          {
+            "job": 150394107450,
+            "name": "frontend-browser (5/6)",
+            "conclusion": "success",
+            "bytes": 108546,
+            "sha256": "d06cdfa520b7e04d2480151a14e16b5aad7fc9126d3976840d0f4262801d046b"
+          },
+          {
+            "job": 150394107478,
+            "name": "frontend-browser (4/6)",
+            "conclusion": "success",
+            "bytes": 112108,
+            "sha256": "d28807841ce6a97887438d85dab13c989f368adbceb6c32c3a9c7dd4fc255597"
+          },
+          {
+            "job": 150394107481,
+            "name": "frontend-browser (6/6)",
+            "conclusion": "success",
+            "bytes": 107340,
+            "sha256": "9df986a0d810eda6795849a1578fc7a8aa86da0d6e77c91526d34f023c37218a"
+          },
+          {
+            "job": 150394107549,
+            "name": "frontend-browser (1/6)",
+            "conclusion": "success",
+            "bytes": 110324,
+            "sha256": "a7bb92ef72cb0cc57ff4956b26b34b1d4cffaebd9df5841c1c279e0c9854262c"
+          },
+          {
+            "job": 150404541207,
+            "name": "frontend",
+            "conclusion": "failure",
+            "bytes": 11160,
+            "sha256": "a4006adf7ab88a914c2e0bd660eff528bf3ff9518bbf75a8181b2eb97944eceb"
+          }
+        ],
+        "browsers": [
+          {
+            "job": 150394107437,
+            "name": "frontend-browser (3/6)",
+            "conclusion": "success",
+            "bytes": 109504,
+            "sha256": "c47a858a0b03f0bbb23cba5479998fe6169bcc929bee56089b738079e4b1144f",
+            "passed": 205
+          },
+          {
+            "job": 150394107443,
+            "name": "frontend-browser (2/6)",
+            "conclusion": "failure",
+            "bytes": 44051,
+            "sha256": "2dfa0295638ee779273cc80eb274b818927b27167124d19cdfbceac435c5bedb",
+            "browserStarted": false,
+            "failure": "preinstalledMicrosoftInRelease403"
+          },
+          {
+            "job": 150394107450,
+            "name": "frontend-browser (5/6)",
+            "conclusion": "success",
+            "bytes": 108546,
+            "sha256": "d06cdfa520b7e04d2480151a14e16b5aad7fc9126d3976840d0f4262801d046b",
+            "passed": 197
+          },
+          {
+            "job": 150394107478,
+            "name": "frontend-browser (4/6)",
+            "conclusion": "success",
+            "bytes": 112108,
+            "sha256": "d28807841ce6a97887438d85dab13c989f368adbceb6c32c3a9c7dd4fc255597",
+            "passed": 232
+          },
+          {
+            "job": 150394107481,
+            "name": "frontend-browser (6/6)",
+            "conclusion": "success",
+            "bytes": 107340,
+            "sha256": "9df986a0d810eda6795849a1578fc7a8aa86da0d6e77c91526d34f023c37218a",
+            "passed": 186
+          },
+          {
+            "job": 150394107549,
+            "name": "frontend-browser (1/6)",
+            "conclusion": "success",
+            "bytes": 110324,
+            "sha256": "a7bb92ef72cb0cc57ff4956b26b34b1d4cffaebd9df5841c1c279e0c9854262c",
+            "passed": 212
+          }
+        ],
+        "installer": {
+          "suiteCounts": [
+            211,
+            38,
+            585,
+            871
+          ],
+          "rawSha256": "7e097945b0527868015a453306606876561a60adbb6d47f3eb344b889baac5a1"
+        },
+        "backend": {
+          "summaryLines": [
+            "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 30 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+            "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 40 s - WhaleDeck.UnitTests.dll (net10.0)"
+          ],
+          "rawSha256": "d6239a47b919a3f18f2254b756a8f84503bc0e0835947f7cb7118ffaa74a4538"
+        },
+        "browserPassed": 1032
+      },
+      "browserAptFirstFollowup": {
+        "revision": "ddc9f7a555bc7374d554fc5e9439e2260069930d",
+        "main": {
+          "run": 48903767104,
+          "headSha": "ddc9f7a555bc7374d554fc5e9439e2260069930d",
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": 13,
+          "successfulJobs": 6,
+          "rawLogs": [
+            {
+              "job": 150401241018,
+              "name": "maintenance-socket-native",
+              "conclusion": "success",
+              "bytes": 18416,
+              "sha256": "19112c5ca6968eff1f5d2e1936c949371e532cbca555b24dd9f14bac26c395b0"
+            },
+            {
+              "job": 150401241034,
+              "name": "frontend_checks",
+              "conclusion": "success",
+              "bytes": 201602,
+              "sha256": "0ebbaa3a14a2b1084b7e93fdaf260477cafede345b8e9d46cd82b576de416faa"
+            },
+            {
+              "job": 150401241072,
+              "name": "installer",
+              "conclusion": "success",
+              "bytes": 100024,
+              "sha256": "dd5abb93bc5a0fe74902cb10bcb10503174ab3d045be2ab1088a1224ed44a3ae"
+            },
+            {
+              "job": 150401241132,
+              "name": "native-valkey",
+              "conclusion": "success",
+              "bytes": 26518,
+              "sha256": "d53c0f4f1d8f54a94c17329cd88c3e1488609854c4335b831b628552f0c3665c"
+            },
+            {
+              "job": 150401241162,
+              "name": "backend",
+              "conclusion": "success",
+              "bytes": 49206,
+              "sha256": "4fce7ede3012b5950ad96465370ea55cb0dd22145415b21e4dce7c9b8bc640c2"
+            },
+            {
+              "job": 150401241178,
+              "name": "native-postgres",
+              "conclusion": "success",
+              "bytes": 513875,
+              "sha256": "caf1ef6f119b3cf55aef6e610a237367f6027e0c58cc906165122569756bbb72"
+            },
+            {
+              "job": 150401925789,
+              "name": "frontend-browser (3/6)",
+              "conclusion": "failure",
+              "bytes": 52174,
+              "sha256": "81cdd36ffecbdbe8b53c5e4176b5f115b79f08f881a5b2037b5908849d3fdfb6"
+            },
+            {
+              "job": 150401925876,
+              "name": "frontend-browser (4/6)",
+              "conclusion": "failure",
+              "bytes": 52272,
+              "sha256": "60655830be147aa31d5d7af928c822d7c5c849fa73b44884d8ae93d68069f7b0"
+            },
+            {
+              "job": 150401925898,
+              "name": "frontend-browser (5/6)",
+              "conclusion": "failure",
+              "bytes": 52177,
+              "sha256": "4784aae5d2b816e638431fc406bed0b270a3500d48a4296cbd9c0d268d95714d"
+            },
+            {
+              "job": 150401925913,
+              "name": "frontend-browser (2/6)",
+              "conclusion": "failure",
+              "bytes": 52265,
+              "sha256": "8b3ae72db2321a318b92825e41c28e0123181aa440f14ddb85e09845abd6882b"
+            },
+            {
+              "job": 150401925990,
+              "name": "frontend-browser (6/6)",
+              "conclusion": "failure",
+              "bytes": 52173,
+              "sha256": "5ee0fd303bc4605ace616ad9eafb756904aa557e5930f8aa5d857913de342bc6"
+            },
+            {
+              "job": 150401925994,
+              "name": "frontend-browser (1/6)",
+              "conclusion": "failure",
+              "bytes": 52175,
+              "sha256": "c6a577edef0743119af51b3e4f6e69fef33026bcf4e108353ee5cf006a36f6fb"
+            },
+            {
+              "job": 150402383843,
+              "name": "frontend",
+              "conclusion": "failure",
+              "bytes": 11154,
+              "sha256": "e64e57f2b23544cbe4922fc6d2abd87f8ef03c7f3b197bc48e48f870f28f7be0"
+            }
+          ],
+          "browsers": [
+            {
+              "job": 150401925789,
+              "name": "frontend-browser (3/6)",
+              "conclusion": "failure",
+              "bytes": 52174,
+              "sha256": "81cdd36ffecbdbe8b53c5e4176b5f115b79f08f881a5b2037b5908849d3fdfb6",
+              "browserStarted": false,
+              "failure": "amd64-only source list omitted original optimized repository; APT refused downgrades"
+            },
+            {
+              "job": 150401925876,
+              "name": "frontend-browser (4/6)",
+              "conclusion": "failure",
+              "bytes": 52272,
+              "sha256": "60655830be147aa31d5d7af928c822d7c5c849fa73b44884d8ae93d68069f7b0",
+              "browserStarted": false,
+              "failure": "amd64-only source list omitted original optimized repository; APT refused downgrades"
+            },
+            {
+              "job": 150401925898,
+              "name": "frontend-browser (5/6)",
+              "conclusion": "failure",
+              "bytes": 52177,
+              "sha256": "4784aae5d2b816e638431fc406bed0b270a3500d48a4296cbd9c0d268d95714d",
+              "browserStarted": false,
+              "failure": "amd64-only source list omitted original optimized repository; APT refused downgrades"
+            },
+            {
+              "job": 150401925913,
+              "name": "frontend-browser (2/6)",
+              "conclusion": "failure",
+              "bytes": 52265,
+              "sha256": "8b3ae72db2321a318b92825e41c28e0123181aa440f14ddb85e09845abd6882b",
+              "browserStarted": false,
+              "failure": "amd64-only source list omitted original optimized repository; APT refused downgrades"
+            },
+            {
+              "job": 150401925990,
+              "name": "frontend-browser (6/6)",
+              "conclusion": "failure",
+              "bytes": 52173,
+              "sha256": "5ee0fd303bc4605ace616ad9eafb756904aa557e5930f8aa5d857913de342bc6",
+              "browserStarted": false,
+              "failure": "amd64-only source list omitted original optimized repository; APT refused downgrades"
+            },
+            {
+              "job": 150401925994,
+              "name": "frontend-browser (1/6)",
+              "conclusion": "failure",
+              "bytes": 52175,
+              "sha256": "c6a577edef0743119af51b3e4f6e69fef33026bcf4e108353ee5cf006a36f6fb",
+              "browserStarted": false,
+              "failure": "amd64-only source list omitted original optimized repository; APT refused downgrades"
+            }
+          ],
+          "installer": {
+            "suiteCounts": [
+              211,
+              38,
+              585,
+              871
+            ],
+            "rawSha256": "dd5abb93bc5a0fe74902cb10bcb10503174ab3d045be2ab1088a1224ed44a3ae"
+          },
+          "backend": {
+            "summaryLines": [
+              "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 22 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+              "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 41 s - WhaleDeck.UnitTests.dll (net10.0)"
+            ],
+            "rawSha256": "4fce7ede3012b5950ad96465370ea55cb0dd22145415b21e4dce7c9b8bc640c2"
+          },
+          "browserPassed": 0
+        },
+        "root": {
+          "run": 48903767067,
+          "headSha": "ddc9f7a555bc7374d554fc5e9439e2260069930d",
+          "attempt": 1,
+          "conclusion": "success",
+          "job": 150401240469,
+          "suiteCounts": [
+            17,
+            26,
+            22,
+            14,
+            19,
+            12,
+            15,
+            9,
+            10,
+            5,
+            12,
+            12
+          ],
+          "total": 173,
+          "zeroSkipped": true,
+          "rawSha256": "2989d3011bfc5ab5be9b9bfa1275d4015eb7d955f39fcb000dc8e4f7661ff051"
+        }
+      },
+      "retainedUbuntuSourceRepair": {
+        "state": "new exact commit/first CI pending",
+        "localFrontendControl": 25,
+        "preservesOriginalUbuntuArchitectureAndTargets": true,
+        "preservesOriginalSourceFiles": true,
+        "onlyOfficialSignedUbuntuSources": true,
+        "aptDowngradeRefusalPreserved": true,
+        "wholeBrowserPass": false
       }
     },
     "wholeReleaseAndPhysicalAcceptance": false
