@@ -8,9 +8,40 @@ Stages are deliberately resumable:
 2. verify or add official Docker and Microsoft package sources and report latency;
 3. install the bounded CLI/toolchain set;
 4. optionally merge one registry mirror into `daemon.json`, validate it, restart Docker and roll back on failure;
-5. clone or fast-forward `database-platform`;
+5. use the source targets already checked before Docker, or restore pinned release checkouts;
 6. generate private environment files and start all `database-platform-*` dependencies (legacy migration is a separate explicit workflow);
-7. clone or fast-forward Whale Deck, publish/install Agent and MaintenanceHost, build images, migrate PostgreSQL, and start the platform.
+7. publish/install Agent and MaintenanceHost, build images, migrate PostgreSQL, and start the platform.
+
+For a full source installation, checkout selection and immutable layout checks run
+before the Docker toolchain/service preparation. Source preflight may first
+install the basic Python/Git prerequisites if missing. Prebuilt modes verify and
+stage the archive, check both immutable capability declarations, and recheck
+available storage before upgrade intent, packages, or services. Storage is
+checked again before dependency credentials are prepared.
+
+The candidate shared storage entry accepts `--runtime-root`, `--backup-root`,
+and `--storage-mode local-retention|separate-filesystems` in source, online and
+offline modes. Existing root registration and private paths take precedence;
+conflicts require an explicit migration. A genuinely fresh host defaults to
+`/var/lib/whaledeck-storage/runtime` and
+`/var/lib/whaledeck-storage/persistent` with `local-retention`. This mode describes
+local version retention; different filesystem UUIDs alone do not prove separate
+physical disks. An old unregistered private environment requires the explicit
+`--initialize-existing-storage` option, which preserves its paths and secrets.
+Missing private pairs or an installed guard with a lost registration are refused.
+
+The installer bundles the database planning reader verbatim from the commit in
+`database-storage-reader.json`, checks its SHA-256 before import and uses only
+read-only planning. It attests persistent mounts, UUIDs and pinned namespaces,
+rejects overlapping component/control paths and read-only destinations, and
+retains the less-than-85-percent usage limit. The original 64GiB runtime and
+8GiB archive outer reserves are combined on a shared filesystem. Development
+image sizes, quota provisioning, Runner cache 56/40GiB preparation/replay checks,
+archive limits and all later runtime attestations remain separate requirements;
+these outer reserves are not a complete disk minimum or a supported-host claim.
+The installer never partitions, formats or mounts a host disk to satisfy these
+checks. Whole-release installation and the support matrix still require actual
+same-version online/offline and physical-host acceptance.
 
 Preview without root access, networking, package installation or Docker actions:
 

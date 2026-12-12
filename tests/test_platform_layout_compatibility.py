@@ -42,6 +42,22 @@ class LayoutCompatibilityTests(unittest.TestCase):
         M.require_compatible(dict(self.profile, dataRoot='/data/WhaleDeck'), missing)
         with self.assertRaisesRegex(M.Rejected, 'UNSUPPORTED'): M.require_compatible(self.profile, missing)
 
+    def test_fresh_registered_storage_requires_every_consumer_before_registration_exists(self):
+        installer = self.fixture_installer()
+        command = ['python3', '-I', str(installer / 'deploy/host/whaledeck-layout-compatibility.py'),
+                   'source', '--repository', str(self.repo), '--data-root', '/srv/managed/data',
+                   '--require-registered-storage', '--revision']
+        refused = subprocess.run([*command, self.current], capture_output=True, timeout=10)
+        self.assertEqual(2, refused.returncode)
+        capabilities = {**self.versions, 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1],
+                        'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3, 4]}
+        current = self.commit(capabilities)
+        passed = subprocess.run([*command, current], capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, passed.returncode, passed.stderr)
+        receipt = json.loads(passed.stdout)
+        self.assertEqual((2, 1, 1, 4), tuple(receipt[k] for k in ['fileBackupLayoutVersion',
+                         'applicationBackupLayoutVersion', 'runtimeImageCacheLayoutVersion', 'developmentStorageLayoutVersion']))
+
     def test_committed_declaration_controls_compatibility_and_dirty_worktree_does_not(self):
         index = (self.repo / '.git/index').read_bytes(); head = self.git('rev-parse', 'HEAD')
         self.path.write_text('{"schemaVersion":1,"managedDataLayoutVersions":[2]}')
@@ -137,7 +153,7 @@ class LayoutCompatibilityTests(unittest.TestCase):
         release = self.folder / 'release'; release.mkdir()
         script = self.folder / 'preflight.sh'
         text = (ROOT / 'install.sh').read_text()
-        begin = text.index('  validate_release_storage /data /dataNvme\n')
+        begin = text.index('  validate_release_storage\n')
         end = text.index("\nelse\n  log 'Stage 2/7:", begin)
         # Only unrelated storage/verified-staging and external write boundaries
         # are replaced. The actual installer ordering and compatibility CLI run.
@@ -162,6 +178,9 @@ install_release_packages() { touch "$release_directory/service-write"; }
         (release / 'capabilities').mkdir()
         (release / M.RELEASE_CONTRACT).write_text(json.dumps({**self.versions, 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
+        (release / M.DATABASE_RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1,
+            'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [1], 'databaseRevision': self.current}))
+        (release / M.DATABASE_RELEASE_CONTRACT).chmod(0o600)
         result = execute(); self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue((release / 'ledger-write').exists()); self.assertTrue((release / 'service-write').exists())
         self.assertEqual([], list(installer.rglob('__pycache__')))
@@ -479,7 +498,7 @@ log() { :; }
         (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3, 4], 'sourceRevision': self.current}))
         (release / M.RELEASE_CONTRACT).chmod(0o600)
         text = (ROOT / 'install.sh').read_text()
-        begin = text.index('  validate_release_storage /data /dataNvme\n')
+        begin = text.index('  validate_release_storage\n')
         end = text.index("\nelse\n  log 'Stage 2/7:", begin)
         script = self.folder / 'database-release-check.sh'
         script.write_text('''set -Eeuo pipefail

@@ -1,0 +1,195 @@
+"""Real private files/FDs and Bash ordering; kernel mount facts are synthetic here."""
+import copy
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location('install_storage', ROOT / 'deploy/install/storage-plan.py')
+M = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(M)
+FACT = dict(mountPoint='/', filesystemUuid='11111111-1111-1111-1111-111111111111')
+
+
+class InstallStorageTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='wd-install-storage.'); self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name); self.repo = self.root/'repos/database-platform'
+        self.config = self.root/'policy/storage-layout.json'; self.config.parent.mkdir(mode=0o700)
+        self.db = M.reader(); self.db.CONFIG_OWNER = os.geteuid()
+        profile = self.db.profile
+        self.patches = [patch.object(M, 'reader', return_value=self.db),
+                        patch.object(M, 'BOOT_HELPER', self.root/'boot-helper'),
+                        patch.object(self.db, 'profile', side_effect=lambda *a, **kw: profile(self.config)),
+                        patch.object(self.db, 'observe', return_value=FACT), patch.object(self.db, 'persistent_mount'),
+                        patch.object(M.os, 'fstatvfs', return_value=self.space(80))]
+        for p in self.patches: p.start(); self.addCleanup(p.stop)
+        self.arguments = dict(repository=self.repo, source=str(self.root/'repos/whale-deck'), managed='/srv/managed/data')
+
+    def space(self, free_gib):
+        return SimpleNamespace(f_frsize=M.GIB, f_bavail=free_gib, f_bfree=free_gib, f_blocks=100, f_flag=0)
+
+    def plan(self, **kw): return M.plan(**{**self.arguments, **kw})
+
+    def environment(self):
+        self.repo.mkdir(parents=True, mode=0o755)
+        p = self.repo/'.env'; p.write_text('NVME_DATA_ROOT=/srv/db/runtime\nHDD_DATA_ROOT=/srv/db/archive\nSECRET=not-output\n'); p.chmod(0o600)
+        images=self.repo/'.images.env';images.write_bytes(b'IMAGE=public-digest-fixture\n');images.chmod(0o644)
+        return p
+
+    def register(self):
+        value = dict(schemaVersion=1, repository=str(self.repo), runtimeRoot='/srv/db/runtime', backupRoot='/srv/db/archive',
+                     mode='local-retention', runtime=dict(FACT), backup=dict(FACT),
+                     namespaceInodes=dict(runtime=None, backup=None), directoryInodes={}, authentikInitialized=False)
+        self.config.write_text(json.dumps(value)); self.config.chmod(0o644)
+        return value
+
+    def test_fresh_future_checkout_has_portable_defaults_and_creates_nothing(self):
+        before = sorted(str(p) for p in self.root.rglob('*'))
+        v = self.plan()
+        self.assertEqual((M.FRESH_RUNTIME, M.FRESH_BACKUP, 'local-retention'), (v['runtimeRoot'],v['backupRoot'],v['mode']))
+        self.assertFalse(v['registered']); self.assertEqual(before, sorted(str(p) for p in self.root.rglob('*')))
+
+    def test_explicit_roots_remain_the_single_selected_layout(self):
+        v = self.plan(runtime='/srv/instance/runtime', backup='/srv/instance/persistent', mode='local-retention')
+        self.assertEqual('/srv/instance/runtime',v['runtimeRoot']); self.assertEqual('/srv/instance/persistent',v['backupRoot'])
+
+    def test_same_filesystem_cannot_be_claimed_as_separate_filesystems(self):
+        with self.assertRaisesRegex(self.db.Rejected,'SEPARATE_FILESYSTEMS_REQUIRED'):
+            self.plan(mode='separate-filesystems')
+
+    def test_private_existing_layout_needs_explicit_registration_and_never_overwrites_environment(self):
+        p = self.environment(); before = (p.read_bytes(),p.stat().st_ino,p.stat().st_mtime_ns)
+        with self.assertRaisesRegex(self.db.Rejected,'INITIALIZATION_REQUIRED'): self.plan()
+        v = self.plan(mode='local-retention',initialize_existing=True)
+        self.assertEqual(('/srv/db/runtime','/srv/db/archive'),(v['runtimeRoot'],v['backupRoot']))
+        self.assertEqual(before,(p.read_bytes(),p.stat().st_ino,p.stat().st_mtime_ns)); self.assertFalse(self.config.exists())
+
+    def test_registered_layout_is_preserved_and_conflicting_roots_or_mode_reject(self):
+        self.environment(); self.register(); before=self.config.read_bytes()
+        v=self.plan(); self.assertTrue(v['registered']); self.assertEqual('/srv/db/runtime',v['runtimeRoot'])
+        for kw in [dict(runtime='/srv/other/runtime'),dict(backup='/srv/other/archive'),dict(mode='separate-filesystems')]:
+            with self.subTest(kw=kw), self.assertRaises(self.db.Rejected): self.plan(**kw)
+        self.assertEqual(before,self.config.read_bytes())
+
+    def test_installed_guard_with_missing_registration_never_selects_fresh_defaults(self):
+        M.BOOT_HELPER.write_bytes(b'not executed\n')
+        with self.assertRaisesRegex(M.Rejected,'CONFIGURATION_MISSING'): self.plan()
+
+    def test_missing_registered_repository_never_becomes_a_fresh_instance(self):
+        self.environment(); self.register(); (self.repo/'.env').unlink(); (self.repo/'.images.env').unlink(); self.repo.rmdir()
+        with self.assertRaises(FileNotFoundError): self.plan()
+        self.assertFalse(self.repo.exists())
+
+    def test_missing_private_image_pair_refuses_before_discovery_without_regeneration(self):
+        p=self.environment();before=p.read_bytes();(self.repo/'.images.env').unlink()
+        with self.assertRaisesRegex(M.Rejected,'PRIVATE_PAIR_INCOMPLETE'):self.plan(initialize_existing=True)
+        self.db.observe.assert_not_called();self.assertEqual(before,p.read_bytes())
+        self.assertFalse((self.repo/'.images.env').exists())
+
+    def test_public_image_manifest_keeps_owner_link_and_nonwrite_checks(self):
+        self.environment(); p=self.repo/'.images.env'
+        p.chmod(0o666)
+        with self.assertRaisesRegex(self.db.Rejected,'METADATA_UNSAFE'):self.plan(initialize_existing=True)
+        p.chmod(0o644);os.link(p,self.root/'linked-image-manifest')
+        with self.assertRaisesRegex(self.db.Rejected,'METADATA_UNSAFE'):self.plan(initialize_existing=True)
+
+    def test_cross_component_namespace_overlap_rejects_both_directions(self):
+        for root in ['/srv/managed/data/runtime','/srv/managed', '/var/lib/whaledeck-agent/runtime',
+                     str(self.root/'repos/whale-deck/runtime')]:
+            with self.subTest(root=root), self.assertRaises((M.Rejected,self.db.Rejected)):
+                self.plan(runtime=root)
+
+    def test_alias_and_dot_namespaces_reject_before_any_creation(self):
+        for root in ['/srv/a/../runtime','/srv/a/./runtime','/etc/runtime']:
+            with self.subTest(root=root),self.assertRaises(self.db.Rejected): self.plan(runtime=root)
+        alias=self.root/'alias';alias.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaisesRegex(self.db.Rejected,'ALIAS'): self.plan(repository=alias/'future')
+
+    def test_authentik_conflict_fails_before_mount_discovery_and_private_writes(self):
+        self.environment(); auth=self.repo/'authentik';auth.mkdir()
+        p=auth/'.env';p.write_text('AUTHENTIK_DATA_ROOT=/srv/other/authentik\nSECRET=not-output\n');p.chmod(0o600)
+        before=(p.read_bytes(),p.stat().st_ino)
+        self.db.observe.reset_mock()
+        with self.assertRaisesRegex(self.db.Rejected,'AUTHENTIK_CONFLICT'):
+            self.plan(mode='local-retention',initialize_existing=True)
+        self.db.observe.assert_not_called();self.assertEqual(before,(p.read_bytes(),p.stat().st_ino))
+
+    def test_shared_filesystem_reserves_are_combined_and_boundary_is_inclusive(self):
+        for free,accepted in [(71,False),(72,True)]:
+            with self.subTest(free=free),patch.object(M.os,'fstatvfs',return_value=self.space(free)):
+                if accepted:
+                    v=self.plan();self.assertEqual(1,len(v['capacity']))
+                    self.assertEqual(72*M.GIB,v['capacity'][0]['requiredReserveBytes'])
+                else:
+                    with self.assertRaisesRegex(M.Rejected,'RESERVE_INSUFFICIENT'):self.plan()
+
+    def test_df_usage_rounding_reserved_blocks_and_malformed_capacity_reject(self):
+        for values in [dict(f_frsize=M.GIB,f_bavail=15,f_bfree=15,f_blocks=100),
+                       dict(f_frsize=M.GIB,f_bavail=15,f_bfree=16,f_blocks=100),
+                       dict(f_frsize=0,f_bavail=80,f_bfree=80,f_blocks=100),
+                       dict(f_frsize=M.GIB,f_bavail=-1,f_bfree=80,f_blocks=100),
+                       dict(f_frsize=M.GIB,f_bavail=80,f_bfree=80,f_blocks=100,f_flag=os.ST_RDONLY)]:
+            with self.subTest(values=values),patch.object(M.os,'fstatvfs',return_value=SimpleNamespace(**{'f_flag':0,**values})):
+                with self.assertRaises(M.Rejected):self.plan()
+
+
+class InstallerStorageBoundaries(unittest.TestCase):
+    def test_pinned_reader_bytes_and_provenance_are_checked_before_import(self):
+        reader=M.reader();self.assertTrue(callable(reader.plan))
+        with tempfile.TemporaryDirectory(prefix='wd-reader-integrity.') as folder:
+            root=Path(folder)
+            for name in ['database-storage-reader.json','database-storage-reader.py']:
+                (root/name).write_bytes((ROOT/'deploy/install'/name).read_bytes())
+            fake=root/'storage-plan.py';fake.write_bytes(b'fixture\n')
+            (root/'database-storage-reader.py').write_bytes(b'# changed reader\n')
+            with patch.object(M,'__file__',str(fake)),self.assertRaisesRegex(M.Rejected,'READER_INVALID'):M.reader()
+
+    def test_source_preflight_and_immutable_target_checks_precede_docker_start(self):
+        text=(ROOT/'install.sh').read_text();a=text.index("  log 'Stage 2/7:");b=text.index('\nfi\n[[ $prepare_only',a)
+        with tempfile.TemporaryDirectory(prefix='wd-storage-order.') as folder:
+            root=Path(folder);script=root/'check.sh'
+            script.write_text('''set -Eeuo pipefail
+trace=$1; reject=$2; prepare_only=false; dependencies_only=false; registry_mirror=
+install_root=/unneeded; install_owner=root; database_repository=fixture; database_branch=main; source_repository=fixture; source_branch=dev
+database_dir=/unneeded/database-platform; source_dir=/unneeded/whale-deck
+log() { :; }; install() { :; }; id() { printf root; }; probe_url() { :; }
+install_base_tools() { echo base >> "$trace"; }
+resolve_repository_paths() { :; }; resolve_instance_addresses() { :; }
+resolve_install_storage() { echo storage >> "$trace"; [[ $reject == false ]]; }
+clone_or_update() { echo checkout >> "$trace"; }
+as_owner() { printf '%040d' 0; }
+check_database_source_layout() { echo database-contract >> "$trace"; }
+check_source_layout() { echo source-contract >> "$trace"; }
+ensure_toolchain() { echo docker >> "$trace"; }
+configure_registry_mirror() { echo mirror >> "$trace"; }
+''' + text[a:b]+'\n')
+            trace=root/'trace'
+            for reject in ['true','false']:
+                trace.unlink(missing_ok=True)
+                r=subprocess.run(['bash',str(script),str(trace),reject],capture_output=True,text=True,timeout=10)
+                rows=trace.read_text().splitlines()
+                if reject=='true':self.assertNotEqual(0,r.returncode);self.assertEqual(['base','storage'],rows)
+                else:
+                    self.assertEqual(0,r.returncode,r.stderr)
+                    self.assertLess(rows.index('storage'),rows.index('docker'))
+                    self.assertLess(rows.index('database-contract'),rows.index('docker'))
+                    self.assertLess(rows.index('source-contract'),rows.index('docker'))
+
+    def test_storage_cli_options_validate_without_tools_or_root(self):
+        env=dict(os.environ,PATH='/nonexistent')
+        for options in [['--runtime-root','relative'],['--runtime-root','/srv/../runtime'],['--storage-mode','other']]:
+            r=subprocess.run(['/usr/bin/bash',str(ROOT/'install.sh'),'--dry-run',*options],env=env,capture_output=True,timeout=5)
+            self.assertEqual(2,r.returncode)
+        r=subprocess.run(['/usr/bin/bash',str(ROOT/'install.sh'),'--dry-run','--runtime-root','/srv/db/runtime',
+                          '--backup-root','/srv/db/archive','--storage-mode','local-retention'],env=env,capture_output=True,timeout=5)
+        self.assertEqual(0,r.returncode,r.stderr)
+
+
+if __name__ == '__main__':unittest.main()

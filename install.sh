@@ -28,6 +28,10 @@ authentik_state_dir="/var/lib/whaledeck-install"
 instance_host="${WHALEDECK_INSTALL_HOST:-}"
 instance_external_host="${WHALEDECK_INSTALL_EXTERNAL_HOST:-}"
 managed_data_root="${WHALEDECK_MANAGED_DATA_ROOT:-}"
+runtime_root="${WHALEDECK_RUNTIME_ROOT:-}"
+backup_root="${WHALEDECK_BACKUP_ROOT:-}"
+storage_mode="${WHALEDECK_STORAGE_MODE:-}"
+initialize_existing_storage=false
 
 usage() {
   cat <<'EOF'
@@ -46,6 +50,10 @@ Usage: sudo ./install.sh [options]
   --recover-previous      Redeploy the recorded previous version from its prebuilt release.
   --install-root PATH      Repository parent (registered instance, else /data/GitRepos).
   --data-root PATH         Managed application/file root (registered instance, else /data/WhaleDeck).
+  --runtime-root PATH      Database/cache runtime namespace (existing instance, else /var/lib/whaledeck-storage/runtime).
+  --backup-root PATH       Persistent backup namespace (existing instance, else /var/lib/whaledeck-storage/persistent).
+  --storage-mode MODE      local-retention or separate-filesystems; new hosts default to local-retention.
+  --initialize-existing-storage  Explicitly register an existing unregistered database environment; never migrate it.
   --host HOST              Panel host or IP; automatically inspected when omitted.
   --external-host HOST     Optional second host; defaults to the selected host.
   --database-branch NAME   database-platform branch (default main).
@@ -70,6 +78,10 @@ while (($#)); do
     --recover-previous) recover_release=true ;;
     --install-root) install_root=${2:?missing value}; install_root_explicit=true; shift ;;
     --data-root) managed_data_root=${2:?missing value}; shift ;;
+    --runtime-root) runtime_root=${2:?missing value}; shift ;;
+    --backup-root) backup_root=${2:?missing value}; shift ;;
+    --storage-mode) storage_mode=${2:?missing value}; shift ;;
+    --initialize-existing-storage) initialize_existing_storage=true ;;
     --host) instance_host=${2:?missing value}; shift ;;
     --external-host) instance_external_host=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
@@ -84,6 +96,15 @@ done
 
 [[ $install_root == /* && $install_root != / && $install_root != /root && $install_root != /home ]] || { echo 'Use an absolute, dedicated repository parent directory.' >&2; exit 2; }
 [[ -z $configure_mirror || $configure_mirror =~ ^[yYnN]$ ]] || { echo 'Mirror choice must be y or n.' >&2; exit 2; }
+[[ -z $storage_mode || $storage_mode == local-retention || $storage_mode == separate-filesystems ]] || {
+  echo 'Storage mode must be local-retention or separate-filesystems.' >&2; exit 2;
+}
+for storage_path in "$runtime_root" "$backup_root"; do
+  if [[ -n $storage_path ]]; then
+    [[ $storage_path =~ ^/([A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+$ && $storage_path != */../* && $storage_path != */./* &&
+       $storage_path != */.. && $storage_path != */. ]] || { echo 'Use a canonical absolute storage namespace.' >&2; exit 2; }
+  fi
+done
 release_modes=0
 for release_option in "$verify_release" "$online_release" "$offline_release"; do
   [[ -z $release_option ]] || release_modes=$((release_modes + 1))
@@ -130,6 +151,7 @@ if [[ $upgrade_release == true || $recover_release == true ]]; then
   }
 fi
 if [[ $dry_run == true ]]; then
+  printf '%s\n' 'Read-only storage preflight: preserve registration/private paths, attest mounts and combine reserves on shared filesystems.'
   if [[ $release_mode == true ]]; then
     printf '%s\n' 'Acquire the installer lock and check the workstation storage.'
     if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
@@ -334,10 +356,10 @@ deploy_dependencies() {
   if [[ $release_mode == true ]]; then
     (
       prepare_release_authentik "$repository"
-      env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh"
+      env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh" "${database_storage_arguments[@]}"
     )
   else
-    "$repository/bootstrap/install-dependencies.sh"
+    "$repository/bootstrap/install-dependencies.sh" "${database_storage_arguments[@]}"
     "$repository/bootstrap/install-workstation-update-systemd.sh"
   fi
 }
@@ -461,17 +483,15 @@ source_dir="$install_root/whale-deck"
 # that prerequisite first, before any Docker/service or credential changes.
 if [[ $release_mode == true ]] || command -v python3 >/dev/null 2>&1; then
   resolve_repository_paths
+  resolve_install_storage
 fi
-for mount in /data /dataNvme; do
-  [[ -d $mount ]] || fail "Required storage path is missing: $mount"
-  used=$(df -P "$mount" | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
-  ((used < 85)) || fail "$mount usage is ${used}%; installation requires less than 85%."
-done
 
 if [[ $release_mode == true ]]; then
-  validate_release_storage /data /dataNvme
+  validate_release_storage
   stage_install_release
   check_release_layout
+  # Account for the staged package before upgrade intent or service changes.
+  validate_release_storage
   if [[ $recover_release == true ]]; then
     recover_previous_release
     exit 0
@@ -484,11 +504,25 @@ else
   log 'Stage 2/7: package-source checks and latency probes.'
   install_base_tools
   resolve_repository_paths
+  resolve_install_storage
   resolve_instance_addresses
   probe_url GitHub https://github.com/
   probe_url Docker https://download.docker.com/
   probe_url Microsoft https://packages.microsoft.com/
   [[ -n $registry_mirror ]] && probe_url RegistryMirror "$registry_mirror"
+  if [[ $prepare_only == false ]]; then
+    install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
+    log 'Verifying repository targets before starting Docker or creating credentials.'
+    clone_or_update "$database_repository" "$database_branch" "$database_dir" database
+    selected_database_revision=$(as_owner git -C "$database_dir" rev-parse HEAD)
+    check_database_source_layout "$database_dir" "$selected_database_revision"
+    if [[ $dependencies_only == false ]]; then
+      clone_or_update "$source_repository" "$source_branch" "$source_dir" true
+      selected_source_revision=$(as_owner git -C "$source_dir" rev-parse HEAD)
+      check_source_layout "$source_dir" "$selected_source_revision"
+    fi
+    resolve_install_storage
+  fi
   log 'Stage 3/7: required CLI and runtime installation.'
   ensure_toolchain
   log 'Stage 4/7: optional Docker accelerator configuration.'
@@ -511,10 +545,7 @@ if [[ $release_mode == true ]]; then
   fi
   load_release_images
 else
-  clone_or_update "$database_repository" "$database_branch" "$database_dir" database
-  if [[ $dependencies_only == false ]]; then
-    clone_or_update "$source_repository" "$source_branch" "$source_dir" true
-  fi
+  log 'Using the source targets verified before Docker preparation.'
 fi
 selected_database_revision=$(as_owner git -C "$database_dir" rev-parse HEAD)
 check_database_source_layout "$database_dir" "$selected_database_revision"
@@ -524,6 +555,7 @@ if [[ $dependencies_only == false ]]; then
 fi
 
 log 'Stage 6/7: database-platform dependency deployment.'
+resolve_install_storage
 deploy_dependencies "$database_dir"
 [[ $dependencies_only == true ]] && { log 'All database-platform-* dependencies are healthy.'; exit 0; }
 

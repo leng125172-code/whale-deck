@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Read-only storage preflight shared by source, online and offline installers.
+
+The bundled database reader is copied verbatim from a pinned immutable commit.
+Only its planning API is used here; no checkout, credential, namespace, mount,
+service or registration is created. Runtime consumers keep their fixed readers.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+sys.dont_write_bytecode = True
+BOOT_HELPER = Path('/usr/local/libexec/database-platform-storage-layout.py')
+FRESH_RUNTIME = '/var/lib/whaledeck-storage/runtime'
+FRESH_BACKUP = '/var/lib/whaledeck-storage/persistent'
+GIB = 1024**3
+
+
+class Rejected(ValueError):
+    pass
+
+
+def require(value, code='INSTALL_STORAGE_REJECTED'):
+    if not value: raise Rejected(code)
+
+
+def reader():
+    root = Path(__file__).parent
+    metadata = json.loads((root / 'database-storage-reader.json').read_bytes())
+    require(isinstance(metadata, dict) and set(metadata) == {'schemaVersion', 'repository', 'revision', 'path', 'sha256'}
+            and type(metadata['schemaVersion']) is int and metadata['schemaVersion'] == 1
+            and metadata['repository'] == 'https://github.com/leng125172-code/database-platform'
+            and metadata['path'] == 'bootstrap/storage-layout.py'
+            and isinstance(metadata['revision'], str) and re.fullmatch(r'[a-f0-9]{40}', metadata['revision'])
+            and isinstance(metadata['sha256'], str) and re.fullmatch(r'[a-f0-9]{64}', metadata['sha256']),
+            'INSTALL_STORAGE_READER_INVALID')
+    path = root / 'database-storage-reader.py'
+    with path.open('rb') as stream: raw = stream.read(131073)
+    require(0 < len(raw) <= 131072 and hashlib.sha256(raw).hexdigest() == metadata['sha256'],
+            'INSTALL_STORAGE_READER_INVALID')
+    spec = importlib.util.spec_from_loader('installer_database_storage', loader=None, origin=str(path))
+    module = importlib.util.module_from_spec(spec); module.__file__ = str(path)
+    exec(compile(raw, str(path), 'exec'), module.__dict__)
+    return module
+
+
+def capacity(db, value):
+    groups = {}
+    for kind, reserve in [('runtime', 64 * GIB), ('backup', 8 * GIB)]:
+        root = Path(value[kind + 'Root']); existing = root
+        while not os.path.lexists(existing):
+            require(value['namespaceInodes'][kind] is None, 'INSTALL_STORAGE_NAMESPACE_MISSING')
+            require(existing != existing.parent); existing = existing.parent
+        fd = db.absolute_directory(str(existing))
+        try:
+            info = os.fstat(fd); space = os.fstatvfs(fd)
+            require(stat.S_ISDIR(info.st_mode) and space.f_frsize > 0
+                    and 0 <= space.f_bavail <= space.f_bfree <= space.f_blocks, 'INSTALL_STORAGE_CAPACITY_INVALID')
+            require(not space.f_flag & os.ST_RDONLY, 'INSTALL_STORAGE_READONLY')
+            used = space.f_blocks - space.f_bfree; denominator = used + space.f_bavail
+            percent = (used * 100 + denominator - 1) // denominator if denominator else 100
+            require(percent < 85, 'INSTALL_STORAGE_USAGE_LIMIT')
+            free = space.f_bavail * space.f_frsize
+            group = groups.setdefault(info.st_dev, dict(availableBytes=free, requiredReserveBytes=0, domains=[]))
+            group['availableBytes'] = min(group['availableBytes'], free)
+            group['requiredReserveBytes'] += reserve; group['domains'].append(kind)
+        finally: os.close(fd)
+    require(all(g['availableBytes'] >= g['requiredReserveBytes'] for g in groups.values()),
+            'INSTALL_STORAGE_RESERVE_INSUFFICIENT')
+    return list(groups.values())
+
+
+def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, initialize_existing=False):
+    db = reader(); repository = Path(repository)
+    pinned = db.profile()
+    require(pinned is not None or not os.path.lexists(BOOT_HELPER), 'INSTALL_STORAGE_CONFIGURATION_MISSING')
+    existing = db.environment(repository)
+    owners = {0, repository.stat().st_uid} if repository.exists() else {0}
+    # generate-env.sh publishes immutable image references at0644; the secret
+    # .env remains0600. Retain owner/link/nonwrite guards for both file kinds.
+    images = db.read_file(repository / '.images.env', owners, public=True)
+    require((existing is None) == (images is None), 'INSTALL_STORAGE_PRIVATE_PAIR_INCOMPLETE')
+    if pinned is None and existing is None:
+        runtime = FRESH_RUNTIME if runtime is None else runtime
+        backup = FRESH_BACKUP if backup is None else backup
+        mode = 'local-retention' if mode is None else mode
+    chosen, _ = db.selection(repository, runtime, backup, mode, allow_missing_repository=True)
+    # Validate cross-component namespaces before accepting a filesystem plan.
+    protected = [source, str(repository), managed, '/var/lib/whaledeck-agent', '/var/lib/whaledeck-files',
+                 '/var/lib/whaledeck-development', '/var/lib/whaledeck-development-disks',
+                 '/var/lib/whaledeck-development-images', '/var/lib/whaledeck-install']
+    for path in protected: db.path(path)
+    require(all(not db.overlaps(chosen[kind + 'Root'], path) for kind in ('runtime', 'backup') for path in protected),
+            'INSTALL_STORAGE_NAMESPACE_OVERLAP')
+    selected = db.plan(repository, runtime, backup, mode, initialize_existing=initialize_existing)
+    require(all(selected[k] == chosen[k] for k in chosen), 'INSTALL_STORAGE_SELECTION_CHANGED')
+    budgets = capacity(db, selected)
+    db.attest(selected)
+    return dict(schemaVersion=1, runtimeRoot=selected['runtimeRoot'], backupRoot=selected['backupRoot'],
+                mode=selected['mode'], registered=pinned is not None,
+                runtime=selected['runtime'], backup=selected['backup'], capacity=budgets)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('operation', choices=('plan', 'environment'))
+    p.add_argument('--database-repository', required=True); p.add_argument('--source-repository', required=True)
+    p.add_argument('--data-root', required=True)
+    p.add_argument('--runtime-root'); p.add_argument('--backup-root')
+    p.add_argument('--storage-mode', choices=('local-retention', 'separate-filesystems'))
+    p.add_argument('--initialize-existing-storage', action='store_true')
+    args = p.parse_args()
+    result = plan(args.database_repository, args.source_repository, args.data_root,
+                  args.runtime_root, args.backup_root, args.storage_mode,
+                  initialize_existing=args.initialize_existing_storage)
+    if args.operation == 'plan': print(json.dumps(result, sort_keys=True))
+    else:
+        for key, field in [('NVME_DATA_ROOT', 'runtimeRoot'), ('HDD_DATA_ROOT', 'backupRoot'),
+                           ('DATABASE_PLATFORM_STORAGE_MODE', 'mode')]:
+            print(key + '\t' + result[field])
+
+
+if __name__ == '__main__':
+    try: main()
+    except Exception:
+        # No private metadata, paths from an exception, or environment content.
+        print('INSTALL_STORAGE_PREFLIGHT_REJECTED', file=sys.stderr)
+        raise SystemExit(2) from None

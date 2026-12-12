@@ -1,0 +1,363 @@
+{
+  "schemaVersion": 1,
+  "scope": "Shared source/online/offline installer readonly storage preflight and exact DB registration/preparation/replay/reboot; not a full release installation",
+  "whaleSourceBase": "3b3513f96cdf4bc968a695000ac66c8d9ac5dc7f",
+  "databaseRevision": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+  "runtimeAndTestSha256": {
+    "install.sh": "65a36a36dbc99ea9992323ef7038ba8ef7d89798944622d5837888b2e5cb5f00",
+    "deploy/install/release-install.sh": "08bc92dc0926bdad0c5810a8bbd264bc7c014df50ee1e8a8eb44f78c66973d83",
+    "deploy/install/storage-plan.py": "e504cd193e54ac1dff8bcb52960df88982d666fee2e3667000b2c4b593eb7785",
+    "deploy/install/database-storage-reader.py": "2b6cae4dab6f44e7c2d4bb7c037df79540f4c800d50c2bee55f0fb89370ef5a9",
+    "deploy/install/database-storage-reader.json": "7972068046e20b0a0b0b7e30ac1389aaff86e4046e48dc9a444fdb9261b3abd4",
+    "deploy/install/make-installer.py": "c30a63c6390f600c3a6e7ed6ea6131085fc22e1fb15f1e5f870b399b32e92d7f",
+    "deploy/host/whaledeck-layout-compatibility.py": "30ae55054b3c26b00d99fc4c96c7fe1975eb9de012e49f2b87582e680586de49",
+    "tests/test_platform_install_storage.py": "8befd296b687be972d7bd5ca4722d4aea93364790d4fb67a8c36ab5a7df8a3b4",
+    "tests/test_platform_layout_compatibility.py": "ecb3139fa1b44c7677a06ff8e154c8647ce65a9c31a23ce37161db243b384003",
+    "tests/test_install_release.py": "d3cf724fd690befa8ed62bac72f674f7bbcf1d7cca1dd8d9f19df896b7ff2715",
+    "tests/installer-cli.sh": "66b56359f439d91914ed828a569fea6c6d46eb7b6b9053074c0959aa490d45d9",
+    ".github/workflows/portable-storage.yml": "2ab455cd1c8859337646257eb94e84ef222121b35e5d07483b88bde1d7e6d0c8"
+  },
+  "mediaFiles": 4566,
+  "whaleSourceFiles": 4431,
+  "databaseSourceFiles": 131,
+  "sourceAfterNativeOnlyDocumentation": true,
+  "local": [
+    {
+      "pattern": "test_platform_*.py",
+      "returncode": 0,
+      "log": "installer-storage-final-test_platform_all.py.log",
+      "sha256": "fe75a061cc4fc4d12f4510b9e7dacd051f256fdb4381af8ddc7d908c78afc2ff",
+      "tail": "_exact_directory_object_are_attested_without_writes) ... ok\ntest_uuid_foreign_duplicate_and_unsafe_device_metadata_are_refused (test_platform_storage_paths.StoragePathsTests.test_uuid_foreign_duplicate_and_unsafe_device_metadata_are_refused) ... ok\n\n----------------------------------------------------------------------\nRan 239 tests in 27.325s\n\nOK\n"
+    },
+    {
+      "pattern": "test_install_release.py",
+      "returncode": 0,
+      "log": "installer-storage-final-test_install_release.py.log",
+      "sha256": "b0722c2d2b141d15a2c29b2c13ef67fc07c0e81ec140b437da1627fc415d2efc",
+      "tail": "leaseVerification.test_trailing_content_is_refused_even_with_an_exact_archive_checksum) ... ok\ntest_upgrade_history_is_bound_to_the_target_revision (test_install_release.ReleaseVerification.test_upgrade_history_is_bound_to_the_target_revision) ... ok\n\n----------------------------------------------------------------------\nRan 38 tests in 5.379s\n\nOK\n"
+    }
+  ],
+  "additionalLocal": [
+    {
+      "pattern": "test_build_*.py",
+      "returncode": 0,
+      "log": "installer-storage-local-test_build_all.py.log",
+      "sha256": "8780e508d8723d3d0067aef807d08d5400ea4e48ec2a7c9444ce65c9c497376d",
+      "tail": "matches (test_build_provenance.BuildProvenanceTests.test_missing_binary_revision_is_rejected_even_if_image_label_matches) ... ok\ntest_wrong_image_label_is_rejected (test_build_provenance.BuildProvenanceTests.test_wrong_image_label_is_rejected) ... ok\n\n----------------------------------------------------------------------\nRan 11 tests in 0.233s\n\nOK\n"
+    },
+    {
+      "pattern": "test_host_runtime.py",
+      "returncode": 0,
+      "log": "installer-storage-local-test_host_runtime.py.log",
+      "sha256": "74b66c969cb4544d681b687554170878b3a7a8d3e4a81c6fad028421a80e3305",
+      "tail": "pkcs_is_rejected_even_with_new_framework (test_host_runtime.HostRuntimeTests.test_old_pkcs_is_rejected_even_with_new_framework) ... ok\ntest_oversized_metadata_is_rejected (test_host_runtime.HostRuntimeTests.test_oversized_metadata_is_rejected) ... ok\n\n----------------------------------------------------------------------\nRan 12 tests in 0.005s\n\nOK\n"
+    }
+  ],
+  "native": [
+    {
+      "result": "pass",
+      "lab": "installer-storage-local-retention.gj7umgze",
+      "mode": "local-retention",
+      "noVnic": true,
+      "cpus": 2,
+      "memoryMiB": 4096,
+      "firstSerialSha256": "caa9498cdb93111fc39baa646039832c9dd3de26ca4f70518c400c2c1a26dd35",
+      "secondSerialSha256": "e50ff57e9e00e2b4f2b344970f5ceb5892d1cc9c8e57917d3ae5399613a4895f",
+      "mediaIsoSha256": "4b24d50b264cdd02a1cbab0b89751cf60bbd47edb6e680aa026f2fcf6534c7d5",
+      "mediaFilesVerified": 4566,
+      "suiteCounts": [
+        31,
+        17,
+        29,
+        38,
+        38
+      ],
+      "zeroSkipped": true,
+      "distinctBootIdsAsserted": true,
+      "actualFreshBeforeCheckout": true,
+      "actualRegistrationAnd31Directories": true,
+      "actualReplay": true,
+      "wrongBindRefused": true,
+      "readonlyTargetRefused": true,
+      "missingNamespaceNoRecreation": true,
+      "privatePairLostRefused": true,
+      "threePrivateHashesPreserved": true,
+      "realMountFactsAndCapacity": true,
+      "normalPoweroff": true,
+      "processEnded": true,
+      "scope": "Actual installer storage preflight and database registration/preparation/replay/reboot; not full installer packages/Docker/application services or .NETAgent/BFF/UI",
+      "sourceAndMediaFrozenSha256": "69a1814eea996f49d13d3441b4de4d23fbb663c666fc90d9058b7250195ce4e0"
+    },
+    {
+      "result": "pass",
+      "lab": "installer-storage-separate-filesystems.o0cf8jyz",
+      "mode": "separate-filesystems",
+      "noVnic": true,
+      "cpus": 2,
+      "memoryMiB": 4096,
+      "firstSerialSha256": "aca9370255436901eeea26ff5484c1c115d643f2c9aac4b99edba794d3485093",
+      "secondSerialSha256": "498081026b181c188f01850260b69b304e6a782aac55e4710ace5c8150b5abd9",
+      "mediaIsoSha256": "86a9c8493507ef78249572a2c63607971376e4ae795f4c4f03901b23bc1ad260",
+      "mediaFilesVerified": 4566,
+      "suiteCounts": [
+        31,
+        17,
+        29,
+        38,
+        38
+      ],
+      "zeroSkipped": true,
+      "distinctBootIdsAsserted": true,
+      "actualFreshBeforeCheckout": true,
+      "actualRegistrationAnd31Directories": true,
+      "actualReplay": true,
+      "wrongBindRefused": true,
+      "readonlyTargetRefused": true,
+      "missingNamespaceNoRecreation": true,
+      "privatePairLostRefused": true,
+      "threePrivateHashesPreserved": true,
+      "realMountFactsAndCapacity": true,
+      "normalPoweroff": true,
+      "processEnded": true,
+      "scope": "Actual installer storage preflight and database registration/preparation/replay/reboot; not full installer packages/Docker/application services or .NETAgent/BFF/UI",
+      "sourceAndMediaFrozenSha256": "69a1814eea996f49d13d3441b4de4d23fbb663c666fc90d9058b7250195ce4e0"
+    }
+  ],
+  "preservedFailures": [
+    {
+      "result": "failed",
+      "scope": "first installer storage candidate",
+      "cause": "New wrapper read generated public0644 image manifest as private0600; exact generator contract unchanged; oldVM kept",
+      "nativeRootSuiteCounts": [
+        31,
+        16,
+        29,
+        38,
+        38
+      ],
+      "firstSerialSha256": "ee7472523dd4484450221a17de11e2034fe7ba0e102a7423c97762ab0bcd3d6a",
+      "normalPoweroff": true,
+      "processEnded": true,
+      "fix": "Only image manifest uses original bounded owner/nlink/nonwrite public600/644 reader; secret environment600 unchanged; add unsafe mode/link test; fresh candidate also covers explicit readonly target refusal"
+    },
+    {
+      "result": "failed",
+      "reason": "QA inherited ERR trap powered off on first deliberate exit2 refusal despite set+e; use conditional status capture, product unchanged",
+      "rawSha256": "e1a181f1f607d217aa859dcb36d2a06aae8b33aaf5a2342e56fc12e94ed9b528",
+      "rootSuiteCounts": [
+        31,
+        17,
+        29,
+        38,
+        38
+      ],
+      "registrationAndInitialReplayReached": true,
+      "readonlyAndRebootNotAccepted": true
+    },
+    {
+      "result": "failed",
+      "reason": "QA inherited ERR trap powered off on first deliberate exit2 refusal despite set+e; use conditional status capture, product unchanged",
+      "rawSha256": "9bc1fcd4416932dab3755d704e8dd387de2704bf16d69542dce4197ccdf438df",
+      "rootSuiteCounts": [
+        31,
+        17,
+        29,
+        38,
+        38
+      ],
+      "registrationAndInitialReplayReached": true,
+      "readonlyAndRebootNotAccepted": true
+    }
+  ],
+  "qaTrapReproduction": {
+    "result": "pass",
+    "cases": [
+      {
+        "case": "old",
+        "trapCalls": 1,
+        "exitStatusCaptured": 2
+      },
+      {
+        "case": "fixed",
+        "trapCalls": 0,
+        "exitStatusCaptured": 2
+      }
+    ],
+    "scope": "actual Bash expected-denial status capture; no systemctl or service changes"
+  },
+  "qaFloorsGiB": {
+    "componentLaunch": 70,
+    "whileRunning": 20,
+    "wholeCleanMatrix": 80
+  },
+  "priorCi": {
+    "revision": "3b3513f96cdf4bc968a695000ac66c8d9ac5dc7f",
+    "main": {
+      "run": 48912716465,
+      "headSha": "3b3513f96cdf4bc968a695000ac66c8d9ac5dc7f",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "131a1db5aa4723d7e43931ee0766ef6e2c09bcfecf290afb3c296760ac16f360"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "2e59f4cd7fcf0de5d9a75d0e3b2c473019fcaed13f5eff48dfac5ae0b7ee6766"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "6984f10901027ab9a2a24822b5ae15069b6e63f9f39bce31d488114a16da023c"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "1120a8a140bf9d9e7898b22ed3a66615fc998629fea79a6e0d0afdd175fbfa87"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "091a57fc526a23a7feca5b3ee35ad5d672ac8199e15bf3d98dac120ea2b39ede"
+        },
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "0855ed7428b82737d4913e8e918747f7e53ad828da2c7c61d7585cad7ea3a317"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150431901553,
+          "name": "frontend_checks",
+          "bytes": 201778,
+          "sha256": "6e8831bbfd5e8391c9dea1122d585b09f79a257d0ef5ffe2c1686dc949acec7e"
+        },
+        {
+          "job": 150431901786,
+          "name": "backend",
+          "bytes": 49206,
+          "sha256": "09dfa14ee90fa985e9b1653a674e54fd1568d90e6ff09ab9bb0e124ec545eca8"
+        },
+        {
+          "job": 150431901809,
+          "name": "installer",
+          "bytes": 100039,
+          "sha256": "3fd7f4f5b5b172193f5f72877a976a2d8799ed2fdae07096fdd664dfc7a9d6d8"
+        },
+        {
+          "job": 150431901819,
+          "name": "native-valkey",
+          "bytes": 26406,
+          "sha256": "20b8785f1756f9c73edcd2a96bf23de7f52e9462756c01410a3ea8a6c7e9b55c"
+        },
+        {
+          "job": 150431901916,
+          "name": "maintenance-socket-native",
+          "bytes": 18408,
+          "sha256": "38b9aa16aa512c3054a7827fae4a59b38255d461334446aac18411afbf0d5e60"
+        },
+        {
+          "job": 150431902176,
+          "name": "native-postgres",
+          "bytes": 513926,
+          "sha256": "5cca5c94979c3dbbb743de08d7cb696b383e0795cda4e3e9ce1a1bd8bb5311cb"
+        },
+        {
+          "job": 150432520252,
+          "name": "frontend-browser (3/6)",
+          "bytes": 114859,
+          "sha256": "131a1db5aa4723d7e43931ee0766ef6e2c09bcfecf290afb3c296760ac16f360"
+        },
+        {
+          "job": 150432520278,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115466,
+          "sha256": "2e59f4cd7fcf0de5d9a75d0e3b2c473019fcaed13f5eff48dfac5ae0b7ee6766"
+        },
+        {
+          "job": 150432520282,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112355,
+          "sha256": "6984f10901027ab9a2a24822b5ae15069b6e63f9f39bce31d488114a16da023c"
+        },
+        {
+          "job": 150432520308,
+          "name": "frontend-browser (2/6)",
+          "bytes": 113300,
+          "sha256": "1120a8a140bf9d9e7898b22ed3a66615fc998629fea79a6e0d0afdd175fbfa87"
+        },
+        {
+          "job": 150432520316,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113689,
+          "sha256": "091a57fc526a23a7feca5b3ee35ad5d672ac8199e15bf3d98dac120ea2b39ede"
+        },
+        {
+          "job": 150432520334,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117189,
+          "sha256": "0855ed7428b82737d4913e8e918747f7e53ad828da2c7c61d7585cad7ea3a317"
+        },
+        {
+          "job": 150441360330,
+          "name": "frontend",
+          "bytes": 11020,
+          "sha256": "74988f2211fa40d88322e944a019899a2659d728ca2facd6df3001790e5abe3f"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 9 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 34 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "09dfa14ee90fa985e9b1653a674e54fd1568d90e6ff09ab9bb0e124ec545eca8",
+      "installer": {
+        "job": 150431901809,
+        "logSha256": "3fd7f4f5b5b172193f5f72877a976a2d8799ed2fdae07096fdd664dfc7a9d6d8",
+        "confirmedSuiteCounts": [
+          221,
+          38,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    },
+    "root": {
+      "run": 48912716486,
+      "headSha": "3b3513f96cdf4bc968a695000ac66c8d9ac5dc7f",
+      "attempt": 1,
+      "conclusion": "success",
+      "job": 150431901479,
+      "suiteCounts": [
+        17,
+        28,
+        22,
+        14,
+        19,
+        12,
+        8,
+        15,
+        9,
+        10,
+        5,
+        12,
+        12
+      ],
+      "total": 183,
+      "zeroSkipped": true,
+      "rawSha256": "0c0a189cde3f4aac1c409d77e309f0cbfe4405e32b565c3b95b8e96c45af04b2"
+    }
+  },
+  "remaining": [
+    "exact new commit CI and immutable complete release/DB dependency binding",
+    "actual full .NETAgent/BFF/UI and topology/support matrix",
+    "procurement generate/download/persistence/recovery on new hosts",
+    "same-version clean online and no-VNIC offline first/replay/reboot",
+    "physical host and every59/272ST/6PET/16 requirement and deployable master"
+  ]
+}

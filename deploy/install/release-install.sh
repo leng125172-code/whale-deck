@@ -27,12 +27,33 @@ acquire_install_lock() {
 }
 
 validate_release_storage() {
-  local backup_path=$1 runtime_path=$2 backup_device runtime_device
-  mountpoint -q -- "$backup_path" || fail "Required backup storage is not mounted: $backup_path"
-  backup_device=$(stat -Lc '%d' -- "$backup_path")
-  runtime_device=$(stat -Lc '%d' -- "$runtime_path")
-  [[ $backup_device != "$runtime_device" ]] ||
-    fail "Backup storage $backup_path and runtime storage $runtime_path must use separate filesystems."
+  resolve_install_storage
+}
+
+resolve_install_storage() {
+  local options=() entries key value count=0 seen_runtime=false seen_backup=false seen_mode=false
+  [[ -z ${runtime_root:-} ]] || options+=(--runtime-root "$runtime_root")
+  [[ -z ${backup_root:-} ]] || options+=(--backup-root "$backup_root")
+  [[ -z ${storage_mode:-} ]] || options+=(--storage-mode "$storage_mode")
+  [[ ${initialize_existing_storage:-false} == false ]] || options+=(--initialize-existing-storage)
+  entries=$(python3 -B -I "$installer_root/deploy/install/storage-plan.py" environment \
+    --database-repository "$database_dir" --source-repository "$source_dir" \
+    --data-root "$managed_data_root" "${options[@]}") ||
+    fail 'Storage preflight failed: inspect registration, paths, persistent mounts and capacity before retrying. Existing unregistered database settings require --initialize-existing-storage.'
+  while IFS=$'\t' read -r key value; do
+    [[ -n $value ]] || fail 'Invalid storage preflight response.'
+    case "$key" in
+      NVME_DATA_ROOT) [[ $seen_runtime == false ]] || fail 'Duplicate storage root.'; seen_runtime=true; runtime_root=$value ;;
+      HDD_DATA_ROOT) [[ $seen_backup == false ]] || fail 'Duplicate backup root.'; seen_backup=true; backup_root=$value ;;
+      DATABASE_PLATFORM_STORAGE_MODE) [[ $seen_mode == false ]] || fail 'Duplicate storage mode.'; seen_mode=true; storage_mode=$value ;;
+      *) fail 'Invalid storage preflight response.' ;;
+    esac
+    count=$((count + 1))
+  done <<< "$entries"
+  [[ $count == 3 ]] || fail 'Incomplete storage preflight response.'
+  database_storage_arguments=(--runtime-root "$runtime_root" --backup-root "$backup_root" --storage-mode "$storage_mode")
+  [[ ${initialize_existing_storage:-false} == false ]] || database_storage_arguments+=(--initialize-existing)
+  log "Storage mode: $storage_mode; runtime $runtime_root; persistent $backup_root."
 }
 
 install_release_runtimes() {
@@ -119,25 +140,29 @@ print(receipt["release"]["database"])
 }
 
 check_release_layout() {
+  local storage_options=()
+  [[ -z ${storage_mode:-} ]] || storage_options+=(--require-registered-storage)
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" release \
-    --release-root "$release_directory" --revision "$release_source_revision" --data-root "$managed_data_root" >/dev/null ||
+    --release-root "$release_directory" --revision "$release_source_revision" --data-root "$managed_data_root" "${storage_options[@]}" >/dev/null ||
     fail 'The release does not declare support for this managed data layout.'
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-release \
-    --release-root "$release_directory" --revision "$release_database_revision" >/dev/null ||
+    --release-root "$release_directory" --revision "$release_database_revision" --require-database-layout >/dev/null ||
     fail 'The release does not declare support for the registered database storage layout.'
 }
 
 check_source_layout() {
   local selected=$1 selected_revision=$2
+  local storage_options=()
+  [[ -z ${storage_mode:-} ]] || storage_options+=(--require-registered-storage)
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" source \
-    --repository "$selected" --revision "$selected_revision" --data-root "$managed_data_root" >/dev/null ||
+    --repository "$selected" --revision "$selected_revision" --data-root "$managed_data_root" "${storage_options[@]}" >/dev/null ||
     fail 'The selected source does not declare support for this managed data layout.'
 }
 
 check_database_source_layout() {
   local selected=$1 selected_revision=$2
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-source \
-    --repository "$selected" --revision "$selected_revision" >/dev/null ||
+    --repository "$selected" --revision "$selected_revision" --require-database-layout >/dev/null ||
     fail 'The selected database source does not declare support for the registered storage layout.'
 }
 

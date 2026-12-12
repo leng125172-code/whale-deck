@@ -237,9 +237,12 @@ def main():
     parser.add_argument('--revision', required=True)
     parser.add_argument('--data-root')
     parser.add_argument('--require-database-layout', action='store_true')
+    parser.add_argument('--require-registered-storage', action='store_true')
     args = parser.parse_args()
     database = args.operation in ('database-source', 'database-release', 'emit-database-release')
     if args.require_database_layout and not database or database and args.data_root is not None:
+        raise Rejected('LAYOUT_SOURCE_INVALID')
+    if args.require_registered_storage and (database or args.operation not in ('source', 'release')):
         raise Rejected('LAYOUT_SOURCE_INVALID')
     if args.operation in ('source', 'emit-release', 'database-source', 'emit-database-release'):
         if args.repository is None: raise Rejected('LAYOUT_SOURCE_INVALID')
@@ -264,6 +267,13 @@ def main():
     application_version = application_backup_layout_version()
     runtime_cache_version = runtime_cache_layout_version()
     development_version = development_storage_layout_version()
+    if args.require_registered_storage:
+        # The unified installer will register database storage after this
+        # preflight. Require every consumer before the registration exists.
+        backup_version = max(backup_version, 2)
+        application_version = max(application_version, 1)
+        runtime_cache_version = max(runtime_cache_version, 1)
+        development_version = max(development_version, 4)
     require_compatible(profile, declaration, backup_version=backup_version, application_version=application_version,
                        runtime_cache_version=runtime_cache_version, development_version=development_version)
     print(json.dumps({'compatible': True, 'managedDataLayoutVersion': profile['schemaVersion'],

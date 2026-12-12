@@ -481,37 +481,32 @@ advance_release_checkout "$3" master "$4" "$5"
 
 
 class ReleaseStorage(unittest.TestCase):
-    def validate(self, backup_mounted, runtime_device):
-        return subprocess.run(
-            ['bash', '-ec', r'''
+    def validate(self, response):
+        with tempfile.TemporaryDirectory(prefix='release-storage-') as folder:
+            root = Path(folder); helper = root / 'deploy/install/storage-plan.py'; helper.parent.mkdir(parents=True)
+            helper.write_text('import sys\nprint(' + repr(response) + ')\n')
+            return subprocess.run(['bash', '-ec', r'''
 source "$1"
+installer_root=$2; database_dir=/srv/repos/database-platform; source_dir=/srv/repos/whale-deck
+managed_data_root=/srv/managed/data; initialize_existing_storage=true
 fail() { echo "$1" >&2; exit 1; }
-mountpoint() { [[ $3 == /data && $mock_backup_mounted == yes ]]; }
-stat() {
-    case "$4" in
-        /data) printf '19\n' ;;
-        /dataNvme) printf '%s\n' "$mock_runtime_device" ;;
-        *) return 1 ;;
-    esac
-}
-mock_backup_mounted=$2
-mock_runtime_device=$3
-validate_release_storage /data /dataNvme
-''', 'release-storage', str(ROOT / 'deploy/install/release-install.sh'), backup_mounted, runtime_device],
-            check=False, text=True, capture_output=True, timeout=10,
-        )
+log() { :; }
+validate_release_storage
+printf '%s\n' "${database_storage_arguments[@]}"
+''', 'release-storage', str(ROOT / 'deploy/install/release-install.sh'), str(root)],
+                check=False, text=True, capture_output=True, timeout=10)
 
-    def test_runtime_can_use_root_when_the_mounted_backup_is_separate(self):
-        result = self.validate('yes', '24')
+    def test_release_uses_the_same_resolved_namespaces_and_explicit_initialization_arguments(self):
+        result = self.validate('NVME_DATA_ROOT\t/srv/runtime\nHDD_DATA_ROOT\t/srv/persistent\nDATABASE_PLATFORM_STORAGE_MODE\tlocal-retention')
         self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(['--runtime-root', '/srv/runtime', '--backup-root', '/srv/persistent', '--storage-mode',
+                          'local-retention', '--initialize-existing'], result.stdout.splitlines())
 
-    def test_missing_backup_mount_or_shared_filesystem_is_rejected(self):
-        missing = self.validate('no', '24')
-        self.assertEqual(1, missing.returncode)
-        self.assertIn('backup storage is not mounted', missing.stderr)
-        shared = self.validate('yes', '19')
-        self.assertEqual(1, shared.returncode)
-        self.assertIn('must use separate filesystems', shared.stderr)
+    def test_incomplete_duplicate_unknown_and_empty_storage_responses_are_rejected(self):
+        for response in ['NVME_DATA_ROOT\t/srv/runtime', 'NVME_DATA_ROOT\t/srv/a\nNVME_DATA_ROOT\t/srv/b',
+                         'OTHER\t/srv/runtime', 'NVME_DATA_ROOT\t']:
+            with self.subTest(response=response):
+                self.assertNotEqual(0, self.validate(response).returncode)
 
 
 class InstallationLock(unittest.TestCase):
