@@ -364,8 +364,30 @@ public sealed partial class ManagedActionExecutor(
         CancellationToken cancellationToken)
     {
         var manifestPath = Path.Combine(directory, "manifest.json");
-        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath, cancellationToken));
+        var manifestContent = await File.ReadAllTextAsync(manifestPath, cancellationToken);
+        using var manifest = JsonDocument.Parse(manifestContent);
         var root = manifest.RootElement;
+        if (BundledApplicationInstall.InstalledDefinition(root, slug) is { } bundled)
+        {
+            BundledApplicationInstall.ValidateManualLifecycle(parameters);
+            var fingerprint = ComposeProjectManager.ConfigurationFingerprint(directory);
+            if (manifestContent != await File.ReadAllTextAsync(manifestPath, cancellationToken))
+                throw new InvalidOperationException("The bundled application configuration changed during preflight.");
+            await docker.ValidateBundledApplicationAsync(bundled, slug, cancellationToken, requireExistingVolume: true);
+            var resolved = await ComposeAsync(directory, ["config", "--format", "json"], cancellationToken);
+            var model = JsonNode.Parse(resolved.StandardOutput)?.AsObject()
+                ?? throw new InvalidOperationException("Invalid bundled application configuration.");
+            BundledApplicationInstall.ValidateInstalledModel(model, slug, bundled);
+            if (fingerprint != ComposeProjectManager.ConfigurationFingerprint(directory))
+                throw new InvalidOperationException("The bundled application configuration changed during preflight.");
+            // The image is immutable and already local. Reapply this installed
+            // bundle without registry access, retagging, configuration rewrites
+            // or a rollback that could conceal a user-requested failed repair.
+            await ComposeAsync(directory, ["up", "-d", "--pull", "never", "--no-build", "--force-recreate"], cancellationToken);
+            await EnsureApplicationHealthyAsync(slug, cancellationToken);
+            return await BuildApplicationResultAsync(slug, bundled.Image, bundled.Image, false, false,
+                root.TryGetProperty("versionPolicy", out var policy) ? policy.GetString() ?? "*" : "*", cancellationToken);
+        }
         var image = Required(root.GetProperty("image").GetString(), "image");
         var autoUpdate = root.TryGetProperty("autoUpdate", out var autoUpdateElement) && autoUpdateElement.GetBoolean();
         var versionPolicy = root.TryGetProperty("versionPolicy", out var policyElement) ? policyElement.GetString() ?? "*" : "*";

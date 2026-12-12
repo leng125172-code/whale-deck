@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Docker.DotNet.Models;
 using WhaleDeck.Contracts.Applications;
 
@@ -32,6 +34,54 @@ internal static partial class BundledApplicationInstall
     {
         if (!Slug().IsMatch(slug)) throw new InvalidOperationException("Invalid bundled application identifier.");
         return "whaledeck-app-" + slug + "-data";
+    }
+
+    internal static BundledApplicationDefinition? InstalledDefinition(JsonElement manifest, string slug)
+    {
+        static string? Text(JsonElement source, string key) => source.TryGetProperty(key, out var value) &&
+            value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var definition = BundledApplications.ForTemplate(Text(manifest, "templateId"));
+        if (definition is null)
+        {
+            if (manifest.TryGetProperty("bundledApplicationId", out var marker) && marker.ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("The installed bundled application identity is incomplete.");
+            return null;
+        }
+        if (Text(manifest, "slug") != slug || Text(manifest, "image") != definition.Image ||
+            Text(manifest, "bundledApplicationId") != definition.Id || Text(manifest, "templateVersion") != definition.Version ||
+            !manifest.TryGetProperty("autoUpdate", out var automatic) || automatic.ValueKind != JsonValueKind.False)
+            throw new InvalidOperationException("The installed bundled application does not match this release; an explicit version migration is required.");
+        return definition;
+    }
+
+    internal static void ValidateManualLifecycle(IReadOnlyDictionary<string, string> parameters)
+    {
+        if (parameters.TryGetValue("automatic", out var value) &&
+            (!bool.TryParse(value, out var automatic) || automatic))
+            throw new InvalidOperationException("Bundled applications require an explicitly confirmed manual action.");
+    }
+
+    internal static void ValidateInstalledModel(JsonObject model, string slug, BundledApplicationDefinition definition)
+    {
+        var services = model["services"]?.AsObject();
+        var app = services?["app"]?.AsObject();
+        var mounts = app?["volumes"]?.AsArray();
+        var data = mounts?.Where(item => item?["target"]?.ToString() == definition.DataTarget).ToArray();
+        // Structured edits can give an existing named volume another Compose
+        // key or declare it external. Its physical name and engine ownership,
+        // not that local alias, identify the retained application data.
+        var source = data?.Length == 1 ? data[0]?["source"]?.ToString() : null;
+        var volume = source is null ? null : model["volumes"]?[source]?.AsObject();
+        if (services is null || services.Count != 1 || app is null || volume is null || data is null || data.Length != 1 ||
+            model["name"]?.ToString() != "whaledeck-app-" + slug ||
+            app["image"]?.ToString() != definition.Image || app["user"]?.ToString() != "1000:1000" ||
+            app["read_only"]?.GetValue<bool>() != true || app.ContainsKey("build") ||
+            volume["name"]?.ToString() != VolumeName(slug) ||
+            volume["driver"]?.ToString() is { } driver && driver != "local" ||
+            volume["driver_opts"]?.AsObject().Count > 0 ||
+            data[0]?["type"]?.ToString() != "volume" ||
+            data[0]?["read_only"]?.GetValue<bool>() == true)
+            throw new InvalidOperationException("The bundled application configuration no longer uses its exact image and retained data volume.");
     }
 
     internal static void ValidateVolume(VolumeResponse volume, string slug)

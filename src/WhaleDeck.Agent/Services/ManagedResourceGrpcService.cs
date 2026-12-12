@@ -344,17 +344,30 @@ public sealed class ManagedResourceGrpcService(
         }
     }
 
-    private Task<ComposeProjectPreview> PreviewApplicationLifecycleAsync(RegisteredActionRequest request, CancellationToken cancellationToken)
+    private async Task<ComposeProjectPreview> PreviewApplicationLifecycleAsync(RegisteredActionRequest request, CancellationToken cancellationToken)
     {
         registry.Require("whaledeck.apps", request.Action);
         var resourceId = "application:" + (request.Parameters.GetValueOrDefault("slug") ?? throw new InvalidOperationException("An application slug is required."));
         _ = ComposeProjectManager.ParseResourceId(resourceId);
         if (request.Resource.ResourceId.Length > 0 && request.Resource.ResourceId != resourceId)
             throw new InvalidOperationException("The application resource and slug differ.");
-        return composeProjects.PreviewAsync(new RegisteredActionRequest
+        var preview = await composeProjects.PreviewAsync(new RegisteredActionRequest
         {
             Action = "redeploy", Resource = new ResourceReference { ResourceId = resourceId, ResourceType = "compose-projects" }
         }, cancellationToken);
+        if (request.Action is "update" or "reinstall")
+        {
+            using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(preview.Directory, "manifest.json"), cancellationToken));
+            if (BundledApplicationInstall.InstalledDefinition(manifest.RootElement, request.Parameters["slug"]) is { } bundled)
+            {
+                BundledApplicationInstall.ValidateManualLifecycle(request.Parameters);
+                await docker.ValidateBundledApplicationAsync(bundled, request.Parameters["slug"], cancellationToken, requireExistingVolume: true);
+                return preview with { Changes = [.. preview.Changes,
+                    $"Reapply installed bundled {bundled.Name} {bundled.Version}; exact local image; no pull or build",
+                    "Retain current configuration and data volume; a failed start requires explicit repair"] };
+            }
+        }
+        return preview;
     }
 
     public override Task<OperationHandle> RunConfigRepositoryAction(RegisteredActionRequest request, ServerCallContext context) =>

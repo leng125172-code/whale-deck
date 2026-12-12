@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace WhaleDeck.Agent.Services;
@@ -145,6 +146,10 @@ public static class ApplicationConfigurationPatch
             changes.Add("Application dependencies changed");
         }
         ValidateSafety(model, directory, slug);
+        if (nextManifest["templateId"]?.ToString().StartsWith("bundled-", StringComparison.Ordinal) == true)
+            nextManifest["image"] = services["app"]?["image"]?.DeepClone();
+        if (BundledApplicationInstall.InstalledDefinition(JsonSerializer.SerializeToElement(nextManifest), slug) is { } bundled)
+            BundledApplicationInstall.ValidateInstalledModel(model, slug, bundled);
         ComposeProjectManager.ValidateProjectIdentity(model.ToJsonString(), "whaledeck-app-" + slug, registry);
         var apply = input["apply"]?.GetValue<bool>() ?? false;
         if (model.ToJsonString().Length > 65_536 || nextManifest.ToJsonString().Length > 65_536) throw Invalid();

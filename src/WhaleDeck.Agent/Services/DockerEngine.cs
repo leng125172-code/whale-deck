@@ -117,7 +117,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
     }
 
     internal async Task ValidateBundledApplicationAsync(BundledApplicationDefinition definition, string slug,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool requireExistingVolume = false)
     {
         var image = await InspectImageAsync(definition.Image, false, cancellationToken);
         if (image.ID != definition.Image || image.Os != definition.OperatingSystem ||
@@ -126,6 +126,8 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
             throw new InvalidOperationException("The bundled application requires its exact local Linux amd64 image and non-root user.");
         var existing = (await ListVolumesAsync(cancellationToken)).SingleOrDefault(
             item => item.Name == BundledApplicationInstall.VolumeName(slug));
+        if (existing is null && requireExistingVolume)
+            throw new InvalidOperationException("The retained bundled application data volume is missing; restore it before retrying.");
         if (existing is not null) BundledApplicationInstall.ValidateVolume(existing, slug);
     }
 
