@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
 import type { AiRegistry, AiRegistryDraft } from '../src/services/aiProviders'
 
 test.use({ baseURL: process.env.WHALEDECK_PRODUCTION_PREVIEW_URL || 'http://127.0.0.1:5174' })
@@ -115,7 +115,30 @@ for (const width of [390, 1440])
     await page.getByLabel('模型显示名称', { exact: true }).fill('我的显示名称')
     await page.getByLabel('实际模型 ID', { exact: true }).fill('actual-wire-42')
     await page.getByRole('button', { name: '添加 chat 绑定', exact: true }).click()
+    let releaseSave!: () => void
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve
+    })
+    const isSave = (request: Request) =>
+      request.method() === 'PUT' && new URL(request.url()).pathname === '/api/v1/ai/providers'
+    await page.route('**/api/v1/ai/providers', async (route) => {
+      if (isSave(route.request())) await saveGate
+      await route.fallback()
+    })
+    const submitted = page.waitForRequest(isSave)
+    const saved = page.waitForResponse((response) => isSave(response.request()))
     await page.getByRole('button', { name: '保存供应商配置', exact: true }).click()
+    await submitted
+    try {
+      await expect(page.getByRole('button', { name: '保存供应商配置', exact: true })).toBeDisabled()
+      expect(state.value.version).toBe(0)
+    } finally {
+      releaseSave()
+    }
+    expect((await saved).status()).toBe(200)
+    await expect(
+      page.getByRole('button', { name: '保存或替换连接凭据', exact: true }),
+    ).toBeEnabled()
     await expect(page.getByRole('button', { name: '保存供应商配置', exact: true })).toBeDisabled()
     expect(state.value.version).toBe(1)
     expect(state.value.models[0]!.verificationState).toBe('unknown')

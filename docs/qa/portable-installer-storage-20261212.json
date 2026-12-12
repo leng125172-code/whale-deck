@@ -1962,5 +1962,437 @@
       "zeroSkipped": true,
       "rawSha256": "92945bdc426793583375deed91f3788a5b5e67f6354c686a1a3ec0f8bfa7374c"
     }
+  },
+  "correctedCandidateInitialUi": {
+    "source": "f08384a05f74602e7f839630ab99282f07699cec",
+    "qaSource": "5adad042de967aba9a7135749671092cf563a98b",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "sourceSnapshotSha256": "78a212fb5d14b73478fcc753c9986ab33bac5b44b5016085f424fe587d8f08fc",
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 16,
+    "helpersMatchExactGit": true,
+    "candidatePayloadFilesUnchanged": 7,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "cbb0f834ee45885e805f7e6ca568e01ff5df8d0e29efa69c5eb8e060e1f6270e",
+    "actualInitialUiTaskSucceeded": true,
+    "job": {
+      "id": "460024b2-a7be-4601-860b-5b8967b92a26",
+      "state": "Succeeded"
+    },
+    "actualHttpHealthPassed": true,
+    "actualRegisteredDirectory": "/var/lib/whaledeck-data/apps/portable-host-proof",
+    "clientErrors": 0,
+    "cleanupPassed": true,
+    "normalGuestPoweroff": true,
+    "screenshotSha256": "dff8dae2993a584e547f0a52b1b8413f7f06bc951b16b4779e3d1669d271a194",
+    "screenshotActuallyViewed": true,
+    "correctedApplicationCandidateSuppliedSeparately": true,
+    "completeReleaseWithNewImageProven": false,
+    "persistenceOrRecoveryProven": false,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false,
+    "logs": {
+      "guest.log": {
+        "bytes": 101570,
+        "sha256": "bd47cee5a4926e61cda08f21e05fa1e6ac00ebbdb9bc1c76e08f551752eca2af"
+      },
+      "browser-proof.log": {
+        "bytes": 113,
+        "sha256": "f24c9da883c6b184c52e2c11f1546f26021f3d13267ae9cda8117d719be7d8bf"
+      },
+      "portable-ui-receipt.json": {
+        "bytes": 1375,
+        "sha256": "6103f199376f7d1570b72bb9eebd54ee4440c1c16b85d79ae43b3d8bca4f1045"
+      },
+      "portable-ui-job-terminal.json": {
+        "bytes": 120,
+        "sha256": "2bedf609dcaed72b00c47b7acd09d3291af2c1fa6d951c0c5699d016f05d1879"
+      }
+    }
+  },
+  "correctedPurchaseCompleteRelease": {
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+    "builderExitCode": 0,
+    "files": 741,
+    "hostFilesIndependentlyVerified": 708,
+    "archiveBytes": 2532833280,
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "components": [
+      {
+        "component": "WhaleDeck.Api",
+        "version": "0.1.0",
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      },
+      {
+        "component": "WhaleDeck.Worker",
+        "version": "0.1.0",
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      },
+      {
+        "component": "WhaleDeck.Migrator",
+        "version": "0.1.0",
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      },
+      {
+        "component": "WhaleDeck.Gateway",
+        "version": "0.1.0",
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      },
+      {
+        "component": "WhaleDeck.Agent",
+        "version": "0.1.0",
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      },
+      {
+        "component": "WhaleDeck.MaintenanceHost",
+        "version": "0.1.0",
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      }
+    ],
+    "containerLicenseCopies": 54,
+    "licenseVerification": [
+      {
+        "service": "api",
+        "files": {
+          "licenses/V8DateParser/LICENSE.txt": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+          "licenses/V8DateParser/NOTICE.txt": "5f2bbd8c77ba47cf0056de0108c5f97d7fee21624af75b2bfc7545cde28f4482",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/NOTICE.txt": "b72243bd23b5532a40fd5cebf00e54828ff445b06d67f6f72bb5ba12bbfb029d",
+          "licenses/seedrandom/LICENSE.txt": "54624bc262234371635aacf512f779e523fc06412869108d0758b71569f7c41a",
+          "licenses/seedrandom/NOTICE.txt": "d17aeed50325ba6e7e6f84e1dd5c157944bcac82267c0eb4b93434ac0645d2f3",
+          "licenses/Moment/LICENSE.txt": "8f38f320bbf5eb84c08e08676f7ee1d2204ebe5797f6a090d077329cf212fca3",
+          "licenses/Moment/NOTICE.txt": "c9f379d0ed485c24b8435a02c237db10f9ab337f14886d4f155a380a24572701",
+          "licenses/Handlebars/LICENSE.txt": "e1955f622a2386195a4b67a1f30b9e88fde5cfb3fa95da46afdc4093bb9d0c5c",
+          "licenses/Handlebars/NOTICE.txt": "4d948ec7698b1c66cc177f277e9f15bf8aaf21d9b38be14d82f302c054d0599e",
+          "licenses/NodaTime/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "licenses/NodaTime/NOTICE.txt": "b20873f8469e39d5d09bfbafa9ceb101d555cf8de61f8c2a31394161d3b4c6dd",
+          "licenses/NodaTime/DEPENDENCY.txt": "954a5ebce4a9cc23a4b720b92ebd3b7b84bdc43d2d3d21b4ad6e7372c865fb6d",
+          "licenses/Acornima/LICENSE.txt": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab",
+          "licenses/Acornima/NOTICE.txt": "db29de38017903463b447c47803c02db2f3375af57f9eff455556926187c7bb8",
+          "licenses/SillyTavern/LICENSE.txt": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "licenses/SillyTavern/NOTICE.txt": "a850452d1146128df8cbc7def35875e7510bd9038add585a2f087d02fa8bc61d",
+          "licenses/Jint/LICENSE.txt": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff"
+        }
+      },
+      {
+        "service": "worker",
+        "files": {
+          "licenses/V8DateParser/LICENSE.txt": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+          "licenses/V8DateParser/NOTICE.txt": "5f2bbd8c77ba47cf0056de0108c5f97d7fee21624af75b2bfc7545cde28f4482",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/NOTICE.txt": "b72243bd23b5532a40fd5cebf00e54828ff445b06d67f6f72bb5ba12bbfb029d",
+          "licenses/seedrandom/LICENSE.txt": "54624bc262234371635aacf512f779e523fc06412869108d0758b71569f7c41a",
+          "licenses/seedrandom/NOTICE.txt": "d17aeed50325ba6e7e6f84e1dd5c157944bcac82267c0eb4b93434ac0645d2f3",
+          "licenses/Moment/LICENSE.txt": "8f38f320bbf5eb84c08e08676f7ee1d2204ebe5797f6a090d077329cf212fca3",
+          "licenses/Moment/NOTICE.txt": "c9f379d0ed485c24b8435a02c237db10f9ab337f14886d4f155a380a24572701",
+          "licenses/Handlebars/LICENSE.txt": "e1955f622a2386195a4b67a1f30b9e88fde5cfb3fa95da46afdc4093bb9d0c5c",
+          "licenses/Handlebars/NOTICE.txt": "4d948ec7698b1c66cc177f277e9f15bf8aaf21d9b38be14d82f302c054d0599e",
+          "licenses/NodaTime/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "licenses/NodaTime/NOTICE.txt": "b20873f8469e39d5d09bfbafa9ceb101d555cf8de61f8c2a31394161d3b4c6dd",
+          "licenses/NodaTime/DEPENDENCY.txt": "954a5ebce4a9cc23a4b720b92ebd3b7b84bdc43d2d3d21b4ad6e7372c865fb6d",
+          "licenses/Acornima/LICENSE.txt": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab",
+          "licenses/Acornima/NOTICE.txt": "db29de38017903463b447c47803c02db2f3375af57f9eff455556926187c7bb8",
+          "licenses/SillyTavern/LICENSE.txt": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "licenses/SillyTavern/NOTICE.txt": "a850452d1146128df8cbc7def35875e7510bd9038add585a2f087d02fa8bc61d",
+          "licenses/Jint/LICENSE.txt": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff"
+        }
+      },
+      {
+        "service": "migrator",
+        "files": {
+          "licenses/V8DateParser/LICENSE.txt": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509",
+          "licenses/V8DateParser/NOTICE.txt": "5f2bbd8c77ba47cf0056de0108c5f97d7fee21624af75b2bfc7545cde28f4482",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "licenses/Microsoft.AspNetCore.DataProtection.Abstractions/NOTICE.txt": "b72243bd23b5532a40fd5cebf00e54828ff445b06d67f6f72bb5ba12bbfb029d",
+          "licenses/seedrandom/LICENSE.txt": "54624bc262234371635aacf512f779e523fc06412869108d0758b71569f7c41a",
+          "licenses/seedrandom/NOTICE.txt": "d17aeed50325ba6e7e6f84e1dd5c157944bcac82267c0eb4b93434ac0645d2f3",
+          "licenses/Moment/LICENSE.txt": "8f38f320bbf5eb84c08e08676f7ee1d2204ebe5797f6a090d077329cf212fca3",
+          "licenses/Moment/NOTICE.txt": "c9f379d0ed485c24b8435a02c237db10f9ab337f14886d4f155a380a24572701",
+          "licenses/Handlebars/LICENSE.txt": "e1955f622a2386195a4b67a1f30b9e88fde5cfb3fa95da46afdc4093bb9d0c5c",
+          "licenses/Handlebars/NOTICE.txt": "4d948ec7698b1c66cc177f277e9f15bf8aaf21d9b38be14d82f302c054d0599e",
+          "licenses/NodaTime/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "licenses/NodaTime/NOTICE.txt": "b20873f8469e39d5d09bfbafa9ceb101d555cf8de61f8c2a31394161d3b4c6dd",
+          "licenses/NodaTime/DEPENDENCY.txt": "954a5ebce4a9cc23a4b720b92ebd3b7b84bdc43d2d3d21b4ad6e7372c865fb6d",
+          "licenses/Acornima/LICENSE.txt": "4182d3e7ce42f69b01f35c6ed27d075d26794a3c2f0b0182aa475be6ca565bab",
+          "licenses/Acornima/NOTICE.txt": "db29de38017903463b447c47803c02db2f3375af57f9eff455556926187c7bb8",
+          "licenses/SillyTavern/LICENSE.txt": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef",
+          "licenses/SillyTavern/NOTICE.txt": "a850452d1146128df8cbc7def35875e7510bd9038add585a2f087d02fa8bc61d",
+          "licenses/Jint/LICENSE.txt": "7fd0f56c1bc3ac00b50e44fc9b93eeeaeb6905b62a272eb310590b68d4a5c3ff"
+        }
+      }
+    ],
+    "purchaseImageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "purchaseSourceSnapshotSha256": "78a212fb5d14b73478fcc753c9986ab33bac5b44b5016085f424fe587d8f08fc",
+    "installed": false,
+    "physicalWorkstationPassed": false,
+    "masterPromoted": false,
+    "capabilities": {
+      "capabilities/managed-layout.json": {
+        "applicationBackupLayoutVersions": [
+          1
+        ],
+        "developmentStorageLayoutVersions": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "fileBackupLayoutVersions": [
+          1,
+          2
+        ],
+        "managedDataLayoutVersions": [
+          1
+        ],
+        "runtimeImageCacheLayoutVersions": [
+          1
+        ],
+        "schemaVersion": 1,
+        "sourceRevision": "5adad042de967aba9a7135749671092cf563a98b"
+      },
+      "capabilities/database-storage-layout.json": {
+        "databaseRevision": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+        "schemaVersion": 1,
+        "serviceMountNamespaceVersions": [
+          1
+        ],
+        "storageLayoutVersions": [
+          1
+        ]
+      }
+    },
+    "nativeRuntimeAndTestFilesMatched": 10,
+    "postNativeReadonlyVerifierRegressionTests": 39,
+    "freshManagedPathsRuntimeFilesChanged": [
+      "install.sh",
+      "deploy/host/whaledeck-managed-paths.py"
+    ],
+    "freshManagedPathsLocalChecks": 19,
+    "databaseReaderMatchesPinnedSource": true,
+    "exactOfficialDependencyReferencesVerified": 7
+  },
+  "correctedPurchaseCompleteReleaseBusiness": {
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "sourceSnapshotSha256": "78a212fb5d14b73478fcc753c9986ab33bac5b44b5016085f424fe587d8f08fc",
+    "completeReleasePurchaseBusinessPassed": true,
+    "exactGitValidatorSourceMatched": true,
+    "syntheticSourceFilesUnchanged": 3,
+    "sourceDatabaseLogicalHashUnchanged": true,
+    "retainedListRevisionAndSqliteIntegrityVerified": true,
+    "actualPrivateContainersAndNetworksAbsent": true,
+    "whaleDeckUiAcceptance": false,
+    "physicalWorkstationDeployment": false,
+    "receiptSha256": "c05f4f160b92f000324d2757ee2e48b005ac4d19b2cb35d12ec85aeed87353d6",
+    "rawLogSha256": "4fa429bfd4539f7429390b4f4999314f2091da23906e358c6c0afb3e36ac2de6"
+  },
+  "correctedPurchaseFirstMainCiFailure": {
+    "run": 48934725472,
+    "headSha": "5adad042de967aba9a7135749671092cf563a98b",
+    "attempt": 1,
+    "conclusion": "failure",
+    "jobs": 13,
+    "successfulJobs": 11,
+    "rawLogs": [
+      {
+        "job": 150505172238,
+        "name": "maintenance-socket-native",
+        "bytes": 18409,
+        "sha256": "60a798d7e99750462ebfb52a9a91db5699309947d379d2526052abcc6202dd64",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505172494,
+        "name": "frontend_checks",
+        "bytes": 201746,
+        "sha256": "2a4775911163ce604c4b5ac8ded82967639d6980bf202d4ae813c2285b9e82fe",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505172507,
+        "name": "native-postgres",
+        "bytes": 513915,
+        "sha256": "70570c83f8adbf7223baaa115113828702717f9778c9f17ee8e5bf7ef833290e",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505172518,
+        "name": "native-valkey",
+        "bytes": 26405,
+        "sha256": "6945fdd67341a3762a44e76c54177594b581850084e6179f7724780a838cc374",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505172597,
+        "name": "installer",
+        "bytes": 100072,
+        "sha256": "c1a53ce12b4d0c0a937c879ea043a2fb82ed544f6abeabe59580ce703629b512",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505172697,
+        "name": "backend",
+        "bytes": 49200,
+        "sha256": "65a85eca7cba3ba3302e9d5aaa4be0005740ee40ada0745eaa47080dee6e6c89",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505645432,
+        "name": "frontend-browser (5/6)",
+        "bytes": 113663,
+        "sha256": "e4678e5b14ba1b1c6514e127c19fa9ee1240efbea7d45878254c58d004afe9ba",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505645451,
+        "name": "frontend-browser (4/6)",
+        "bytes": 117580,
+        "sha256": "2c4adc11a351f5294a009d50766bd0707f48b1e0391d73f17d12a51d529b9853",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505645488,
+        "name": "frontend-browser (1/6)",
+        "bytes": 117739,
+        "sha256": "b03fe3208180a93f9473d215b162fa9c3ceedc65e07a4337d2c09a36326346c1",
+        "conclusion": "failure"
+      },
+      {
+        "job": 150505645491,
+        "name": "frontend-browser (3/6)",
+        "bytes": 114755,
+        "sha256": "001b5c05e4cbaa0988afb6a706e6139fb7b37e2ac6250fbf424eee690574fce4",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505645518,
+        "name": "frontend-browser (2/6)",
+        "bytes": 112930,
+        "sha256": "9ca6d557eec5e1888bea03cdafc1755a8eee24080353cd77a38aaaa11c24506a",
+        "conclusion": "success"
+      },
+      {
+        "job": 150505645525,
+        "name": "frontend-browser (6/6)",
+        "bytes": 112333,
+        "sha256": "7bfcc78220540636a3a59717d220a5a4c55b612e386ff9e520419c6d1f62743b",
+        "conclusion": "success"
+      },
+      {
+        "job": 150512536601,
+        "name": "frontend",
+        "bytes": 11163,
+        "sha256": "852790906088e9f9427ef423c7185e3b1e50477dbe847f45ebb547ca0852602b",
+        "conclusion": "failure"
+      }
+    ],
+    "browser": [
+      {
+        "name": "frontend-browser (5/6)",
+        "passed": 197,
+        "failed": 0
+      },
+      {
+        "name": "frontend-browser (4/6)",
+        "passed": 232,
+        "failed": 0
+      },
+      {
+        "name": "frontend-browser (1/6)",
+        "passed": 211,
+        "failed": 1
+      },
+      {
+        "name": "frontend-browser (3/6)",
+        "passed": 205,
+        "failed": 0
+      },
+      {
+        "name": "frontend-browser (2/6)",
+        "passed": 203,
+        "failed": 0
+      },
+      {
+        "name": "frontend-browser (6/6)",
+        "passed": 186,
+        "failed": 0
+      }
+    ],
+    "installerCounts": [
+      250,
+      39,
+      585,
+      871
+    ],
+    "backendSummaryLines": [
+      "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 20 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+      "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 37 s - WhaleDeck.UnitTests.dll (net10.0)"
+    ],
+    "browserPassed": 1234,
+    "browserFailed": 1,
+    "failure": "Provider UI browser assertion observed version 0 while the save request was still in flight; disabled save button is not completion evidence",
+    "failurePreserved": true
+  },
+  "correctedPurchaseRootCi": {
+    "run": 48934725437,
+    "headSha": "5adad042de967aba9a7135749671092cf563a98b",
+    "attempt": 1,
+    "conclusion": "success",
+    "job": 150505172265,
+    "suiteCounts": [
+      17,
+      29,
+      17,
+      22,
+      14,
+      19,
+      12,
+      8,
+      15,
+      9,
+      10,
+      5,
+      12,
+      12
+    ],
+    "total": 201,
+    "zeroSkipped": true,
+    "rawSha256": "c403f371d0c5b617c1638491c20fe30ce0a6c22305b15fb873601d73cc0e25d9"
+  },
+  "providerSaveSynchronizationFix": {
+    "productSource": "5adad042de967aba9a7135749671092cf563a98b",
+    "originalCiRun": 48934725472,
+    "originalCiFailurePreserved": true,
+    "controlledHeldPutOriginalConditionFailedBothWidths": true,
+    "fixedWholeProviderBrowserFilePassed": 3,
+    "unchangedProductSourceDistConfigFiles": 638,
+    "productTimeoutsUnchanged": true,
+    "requestBudgetNotRelaxed": true,
+    "localTypecheckAndTargetedEslintPassed": true,
+    "sourceSha256": "3c98944185c29fa75616efbb35eae751e5d78235cf5d4b0baf01489426e3fd8d",
+    "logs": {
+      "ai-provider-save-held-original.log": "c4c997772273277aa8555aaf88eb45e3e412bea9076d6545e88bb9a71832bf47",
+      "ai-provider-save-fixed.log": "a0213e1352b58d51302d9149967402e3eb2c8753e3e8808988739eb716b65917",
+      "ai-provider-save-typecheck.log": "8897db01053844a51978770317e5198993269920f6b2eaf5915bffa4f4fbe160",
+      "ai-provider-save-eslint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "newExactCiStillRequired": true
+  },
+  "portablePersistencePreparation": {
+    "productSource": "5adad042de967aba9a7135749671092cf563a98b",
+    "fixtureTests": 5,
+    "localPlatformTests": 251,
+    "ordinaryHostActionsRefused": [
+      "setup",
+      "inspect",
+      "write",
+      "business",
+      "cleanup"
+    ],
+    "actualUiPersistencePassed": false,
+    "guestRebootPersistenceProven": false,
+    "failureRecoveryProven": false
   }
 }
