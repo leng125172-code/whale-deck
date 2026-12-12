@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 
 CHECKOUT = Path('/data/GitRepos/whale-deck')
 BASE = Path('/var/lib/whaledeck-qa-purchase')
-INSTALL = Path('/data/WhaleDeck/apps/purchase-list-generator')
+INSTALL = None  # Selected from the fixed installed registration after the VM guard.
 PROJECT = 'whaledeck-app-purchase-list-generator'
 STATE = BASE / 'qa-state.json'
 PORT = 18766
@@ -59,6 +59,17 @@ def run(*args, timeout=90):
 
 def docker(*args, timeout=90):
     return run('docker', *args, timeout=timeout)
+
+
+def registered_install():
+    # Called only after main's disposable-VM/root guard, never at import time.
+    # The fixed installed reader validates Root metadata and registry agreement;
+    # neither caller arguments nor an environment variable select a host path.
+    response = run('python3', '-B', '-I', '/usr/local/libexec/whaledeck-managed-paths.py', 'environment')
+    match = re.fullmatch(r'WHALEDECK_MANAGED_DATA_ROOT\t(/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+)', response)
+    if match is None or any(part in ('.', '..') for part in match[1].split('/')):
+        raise ValueError('The installed managed data registration is invalid')
+    return Path(match[1]) / 'apps/purchase-list-generator'
 
 
 def compose(*args):
@@ -216,6 +227,7 @@ def inspect():
     if bindings != {f'{PORT}/tcp': [{'HostIp': '127.0.0.1', 'HostPort': str(PORT)}]}:
         raise RuntimeError('The installed purchase port binding changed')
     result = {'containerId': value['Id'], 'imageId': value['Image'], 'running': value['State']['Running'],
+              'workingDirectory': str(INSTALL),
               'startedAt': value['State']['StartedAt'], 'inputFilesUnchanged': True,
               'managedDataRetained': (INSTALL / 'data/purchase.sqlite3').is_file()}
     if value['State']['Running']:
@@ -249,6 +261,7 @@ def cleanup():
 
 
 def main():
+    global INSTALL
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['setup', 'write', 'inspect', 'cleanup'])
     parser.add_argument('--source')
@@ -258,6 +271,7 @@ def main():
     args = parser.parse_args()
     if os.geteuid() != 0 or subprocess.run(['systemd-detect-virt', '--vm'], capture_output=True).returncode:
         raise SystemExit('This fixed fixture is restricted to root inside a disposable QA VM.')
+    INSTALL = registered_install()
     os.umask(0o077)
     result = setup(args) if args.action == 'setup' else {'write': write, 'inspect': inspect, 'cleanup': cleanup}[args.action]()
     print(json.dumps(result, separators=(',', ':')))

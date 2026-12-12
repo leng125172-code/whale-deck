@@ -176,12 +176,15 @@ for module in /usr/local/libexec/whaledeck-container-acl.py /usr/local/libexec/w
 done
 # Read-only dependency probe: exact FD mount identity, initial user namespace,
 # and actual POSIX ACL xattr support. A missing syscall is never assumed safe.
-python3 -I - <<'ACL_DEPENDENCIES'
+python3 -B -I - <<'ACL_DEPENDENCIES'
 import errno, importlib.util, os
+from pathlib import Path
 spec = importlib.util.spec_from_file_location('whaledeck_acl_dependency_check', '/usr/local/libexec/whaledeck-container-acl-transport.py')
 module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
 assert os.stat('/proc/1/ns/user').st_ino == os.stat('/proc/self/ns/user').st_ino
-fd = os.open('/data/WhaleDeck/apps', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+paths_spec = importlib.util.spec_from_file_location('whaledeck_acl_managed_paths', '/usr/local/libexec/whaledeck-managed-paths.py')
+paths = importlib.util.module_from_spec(paths_spec); paths_spec.loader.exec_module(paths)
+fd = os.open(Path(paths.resolve()['dataRoot']) / 'apps', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 try:
     module.require_unmapped(fd)
     try: os.getxattr(fd, 'system.posix_acl_access')

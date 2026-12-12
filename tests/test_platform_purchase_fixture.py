@@ -1,6 +1,7 @@
 """Real loopback HTTP checks for the disposable VM fixture's transport."""
 import importlib.util
 import http.client
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import threading
@@ -12,6 +13,28 @@ PATH = Path(__file__).resolve().parents[1] / 'deploy/validation/installed_purcha
 SPEC = importlib.util.spec_from_file_location('installed_purchase_fixture_http_test', PATH)
 FIXTURE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(FIXTURE)
+
+
+class PurchaseFixtureRegistrationTests(unittest.TestCase):
+    def test_fixed_reader_selects_existing_legacy_portable_and_custom_namespaces(self):
+        for root in ['/data/WhaleDeck', '/var/lib/whaledeck-data', '/srv/custom/managed']:
+            with self.subTest(root=root), patch.object(FIXTURE, 'run', return_value='WHALEDECK_MANAGED_DATA_ROOT\t' + root) as command:
+                with patch.dict(os.environ, {'WHALEDECK_MANAGED_DATA_ROOT': '/ignored/path'}):
+                    self.assertEqual(Path(root) / 'apps/purchase-list-generator', FIXTURE.registered_install())
+                command.assert_called_once_with('python3', '-B', '-I', '/usr/local/libexec/whaledeck-managed-paths.py', 'environment')
+
+    def test_invalid_reader_output_is_refused_without_a_legacy_fallback(self):
+        for response in ['', 'OTHER\t/srv/data', 'WHALEDECK_MANAGED_DATA_ROOT\trelative/data',
+                         'WHALEDECK_MANAGED_DATA_ROOT\t/srv/../data', 'WHALEDECK_MANAGED_DATA_ROOT\t/srv/./data',
+                         'WHALEDECK_MANAGED_DATA_ROOT\t/srv/a b', 'WHALEDECK_MANAGED_DATA_ROOT\t/srv/data\nEXTRA\t/srv/other']:
+            with self.subTest(response=response), patch.object(FIXTURE, 'run', return_value=response), self.assertRaises(ValueError):
+                FIXTURE.registered_install()
+
+    def test_reader_refusal_propagates_without_retry_or_fallback(self):
+        failure = FIXTURE.FixtureCommandFailure('fixed-command', 1, 2)
+        with patch.object(FIXTURE, 'run', side_effect=failure) as command, self.assertRaises(FIXTURE.FixtureCommandFailure):
+            FIXTURE.registered_install()
+        self.assertEqual(1, command.call_count)
 
 
 class PurchaseFixtureHttpTests(unittest.TestCase):
