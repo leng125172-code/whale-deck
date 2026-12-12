@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 
-export async function verifyPortableApplicationPersistence({ page, read, expect, guest, lab }) {
+export async function verifyPortableApplicationPersistence({ page, read, expect, guest, lab, dataMountAlreadyPresent = false }) {
   const slug = 'portable-host-proof'
   const resource = 'application:' + slug
   const volume = 'whaledeck-app-' + slug + '-data'
@@ -12,7 +12,7 @@ export async function verifyPortableApplicationPersistence({ page, read, expect,
     await row.getByRole('button', { name: '参数', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '应用参数', exact: true })
     await expect(dialog.getByRole('button', { name: '预检并提交', exact: true })).toBeEnabled()
-    if (addMount) {
+    if (addMount && !dataMountAlreadyPresent) {
       await dialog.getByRole('button', { name: '添加挂载', exact: true }).click()
       await expect(dialog.getByRole('textbox', { name: '挂载 1 来源', exact: true })).toHaveValue(volume)
       await dialog.getByRole('textbox', { name: '挂载 1 容器路径', exact: true }).fill('/var/lib/purchase-list-generator')

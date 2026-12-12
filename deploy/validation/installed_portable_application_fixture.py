@@ -133,16 +133,21 @@ def request(path, payload=None, expected=200):
 def persistent():
     actual = inspect()
     value = json.loads(run('/usr/bin/docker', 'inspect', PROJECT))[0]
-    mounts = value['Mounts']
-    if (value['Id'] != actual['containerId'] or len(mounts) != 1
-            or mounts[0]['Type'] != 'volume' or mounts[0]['Name'] != VOLUME
-            or mounts[0]['Destination'] != '/var/lib/purchase-list-generator' or not mounts[0]['RW']):
+    if value['Id'] != actual['containerId']:
         raise ValueError('The fixed persistent QA mount differs')
+    require_data_mount(value)
     volume = json.loads(run('/usr/bin/docker', 'volume', 'inspect', VOLUME))[0]
     if (volume['Driver'] != 'local' or volume.get('Options')
             or (volume.get('Labels') or {}).get('com.docker.compose.project') != PROJECT):
         raise ValueError('The fixed persistent QA volume differs')
     return {**actual, 'initialDeploymentOnly': False, 'persistentDataMountProven': True, 'volume': VOLUME}
+
+
+def require_data_mount(value):
+    mounts = value['Mounts']
+    if (len(mounts) != 1 or mounts[0]['Type'] != 'volume' or mounts[0]['Name'] != VOLUME
+            or mounts[0]['Destination'] != '/var/lib/purchase-list-generator' or not mounts[0]['RW']):
+        raise ValueError('The fixed persistent QA mount differs')
 
 
 def write_private(path, value):
@@ -271,10 +276,7 @@ def failure():
         if attempt == 9:
             raise ValueError('The actual synthetic application did not reach its expected failed state')
         time.sleep(0.5)
-    mounts = value['Mounts']
-    if (len(mounts) != 1 or mounts[0]['Type'] != 'volume' or mounts[0]['Name'] != VOLUME
-            or mounts[0]['Destination'] != '/var/lib/purchase-list-generator' or not mounts[0]['RW']):
-        raise ValueError('The failed synthetic application volume differs')
+    require_data_mount(value)
     return {'actualMissingEntrypointFailure': True, 'containerId': value['Id'],
             'configurationRetained': path.is_dir(), 'persistentSyntheticDataRetained': retained_data(),
             'productionDataRead': False, 'bootId': boot_id(),
