@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Create or verify a prebuilt Whale Deck release without applying any changes."""
 
+import sys
+
+# Disable caches before importing any reader. In particular SourceFileLoader
+# compiles the adjacent capability reader before executing its module body.
+# Verifying an archive must leave a generated installer's temporary tree clean.
+sys.dont_write_bytecode = True
+
 import argparse
 import contextlib
 import hashlib
@@ -11,12 +18,10 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
-import sys
 import importlib.util
 import subprocess
 import tarfile
 import tempfile
-
 
 GIB = 1024**3
 MAX_ARCHIVE_BYTES = 48 * GIB

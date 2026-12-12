@@ -20,7 +20,7 @@
   "mediaFiles": 4566,
   "whaleSourceFiles": 4431,
   "databaseSourceFiles": 131,
-  "sourceAfterNativeOnlyDocumentation": true,
+  "sourceAfterNativeOnlyDocumentation": false,
   "local": [
     {
       "pattern": "test_platform_*.py",
@@ -359,5 +359,79 @@
     "procurement generate/download/persistence/recovery on new hosts",
     "same-version clean online and no-VNIC offline first/replay/reboot",
     "physical host and every59/272ST/6PET/16 requirement and deployable master"
-  ]
+  ],
+  "nativeCommittedAt": "9317e8d05275293195ba614c31a4bfe8fadc905a",
+  "postNativeFollowup": {
+    "scope": "Readonly archive verifier startup and real dual-capability standalone cleanup regression only; registered storage runtime unchanged",
+    "files": {
+      "deploy/install/verify-release.py": "5dc4de5940740cf2771e24a893f08cf6091baf459dcd812fa256bcdd6f9a3049",
+      "tests/test_install_release.py": "6bfee9bca6e1ea676118c2a0f5a0354c3d10e51fceae29e8e46d7de2b3a8e7e7"
+    },
+    "releaseTests": {
+      "result": "pass",
+      "tests": 39,
+      "zeroSkipped": true,
+      "rawSha256": "f1e8bd015a76a4f5a4136c832de2e4f6dbb58611d6a81aeffe79a3be74063e22"
+    },
+    "failedBuild": {
+      "result": "failed",
+      "source": "9317e8d05275293195ba614c31a4bfe8fadc905a",
+      "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+      "buildExitCode": 1,
+      "stage": "release-installer-storage.p44lgyde",
+      "archiveVerifiedFiles": 741,
+      "archiveSha256": "9e6082990d94deb8c2af59db8eb36046d9f440b44ebe092a5deb768547969075",
+      "failedPhase": "Generated standalone launcher cleanup: dynamic capability import wrote whaledeck-layout-compatibility.cpython-314.pyc",
+      "oldTemporaryEvidence": "/var/tmp/whaledeck-launcher.I7wNhpHS/deploy/host/__pycache__/whaledeck-layout-compatibility.cpython-314.pyc",
+      "driverLogSha256": "d2f3e3ced50c0f55d64338177cf01c022e1cedd5c80436a278917085831d50e4",
+      "planKeptTerminalFailure": true,
+      "notInstalled": true
+    },
+    "actualArchiveVerification": {
+      "result": "pass",
+      "scope": "Final current readonly verifier candidate on actual failed9317 archive; no rebuilt new-source release claim",
+      "archiveSha256": "9e6082990d94deb8c2af59db8eb36046d9f440b44ebe092a5deb768547969075",
+      "archiveBytes": 2532751360,
+      "verified": {
+        "platform": {
+          "architecture": "amd64",
+          "distribution": "ubuntu",
+          "version": "26.04"
+        },
+        "source": "9317e8d05275293195ba614c31a4bfe8fadc905a",
+        "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+        "verifiedFiles": 741
+      },
+      "exitCode": 0,
+      "temporaryTreeRemoved": true,
+      "stderrEmpty": true,
+      "verifierSha256": "5dc4de5940740cf2771e24a893f08cf6091baf459dcd812fa256bcdd6f9a3049"
+    }
+  },
+  "ci9317Root": {
+    "run": 48916515149,
+    "headSha": "9317e8d05275293195ba614c31a4bfe8fadc905a",
+    "attempt": 1,
+    "conclusion": "success",
+    "job": 150444748042,
+    "suiteCounts": [
+      17,
+      29,
+      17,
+      22,
+      14,
+      19,
+      12,
+      8,
+      15,
+      9,
+      10,
+      5,
+      12,
+      12
+    ],
+    "total": 201,
+    "zeroSkipped": true,
+    "rawSha256": "15137e581c03f7e558dbc5cd7ee55461e017c8a0b3e8ce847c5eb439845700b2"
+  }
 }

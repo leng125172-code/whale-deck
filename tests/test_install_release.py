@@ -94,6 +94,32 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(len(FILES), json.loads(result.stdout)['verifiedFiles'])
 
+    def test_portable_installer_with_both_capabilities_leaves_no_bytecode_or_temporary_tree(self):
+        payload = dict(FILES); metadata = manifest()
+        values = {'capabilities/managed-layout.json': {'schemaVersion': 1, 'managedDataLayoutVersions': [1],
+                   'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1],
+                   'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3, 4],
+                   'sourceRevision': 'a' * 40},
+                  'capabilities/database-storage-layout.json': {'schemaVersion': 1, 'storageLayoutVersions': [1],
+                   'serviceMountNamespaceVersions': [1], 'databaseRevision': 'b' * 40}}
+        for name, value in values.items():
+            payload[name] = json.dumps(value).encode()
+            metadata['files'][name] = {'bytes': len(payload[name]), 'sha256': hashlib.sha256(payload[name]).hexdigest()}
+        checksum = self.write_archive(metadata, payload=payload.items())
+        root = self.archive.parent / 'launcher-trees'; root.mkdir()
+        raw = subprocess.check_output(['python3', '-B', '-I', str(ROOT / 'deploy/install/make-installer.py')])
+        # Relocate only the QA temporary prefix; the generated files, real
+        # capability import and actual launcher cleanup execute unchanged.
+        self.assertEqual(1, raw.count(b'/var/tmp/whaledeck-launcher.XXXXXXXX'))
+        launcher = self.archive.parent / 'capability-install.sh'
+        launcher.write_bytes(raw.replace(b'/var/tmp/whaledeck-launcher.XXXXXXXX', str(root / 'launch.XXXXXXXX').encode()))
+        result = subprocess.run(['bash', str(launcher), '--verify-release', str(self.archive),
+                                 '--release-sha256', checksum], capture_output=True, text=True, timeout=10,
+                                cwd=self.archive.parent)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(len(payload), json.loads(result.stdout)['verifiedFiles'])
+        self.assertEqual([], list(root.iterdir()))
+
     def test_missing_and_duplicate_members_are_refused(self):
         incomplete = [(name, value) for name, value in FILES.items() if name != 'images/containers.tar']
         self.assertIn('missing a declared file', self.cli(self.write_archive(payload=incomplete)).stderr)
