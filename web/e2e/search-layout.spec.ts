@@ -70,7 +70,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
           path: `test-results/search-${width}-${colorScheme}.png`,
           scale: 'css',
         })
-      await dialog.getByRole('button', { name: 'Close this dialog' }).click()
+      await dialog.getByRole('button', { name: '关闭此对话框' }).click()
       await expect(dialog).not.toBeVisible()
     }
     // A short window still exposes the search field and scrolls inside the results.

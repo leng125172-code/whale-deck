@@ -68,7 +68,7 @@ try {
   await expect(detail.getByRole('region', { name: '回收安全结果', exact: true })).toContainText('任务未完成')
   await expect(detail.getByRole('button', { name: '重新预检并重试', exact: true })).toHaveCount(0)
   await page.screenshot({ path: join(evidence, 'original-failed-job.png') })
-  await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+  await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   assert.equal(registrations, 1); assert.equal(confirmations, 1); assert.equal(cancellations, 0); assert.equal(ownerLogoutPosts, 0)
   phase = 'normal-owner-logout'; const logout = await logoutFromUserMenu(page, context, base)
   await writeSignal(evidence, 'browser.json', { revision, kind: f.kind, subject: profile.subject, result, registrations, confirmations, cancellations, originalOwnerStillAdministrator: true, logout, actualUi: true })

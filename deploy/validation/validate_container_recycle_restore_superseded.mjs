@@ -119,7 +119,7 @@ try {
   await expect(detail.getByRole('button', { name: '重新预检并重试', exact: true })).toHaveCount(0)
   await expect(detail.getByRole('link', { name: '前往文件页核对原回收或恢复任务', exact: true })).toHaveAttribute('href', '/files')
   assert.deepEqual(retryRequests, []); await page.screenshot({ path: join(evidence, 'superseded-job.png') })
-  await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+  await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   assert.equal(mutations.filter(p => p === recycle).length, 1); assert.equal(mutations.filter(p => p === endpoint).length, 1)
   assert.equal(mutations.filter(p => p.endsWith('/confirm')).length, 2); assert.equal(mutations.filter(p => p.endsWith('/cancel')).length, 0)
   assert.ok((await Promise.all(headerChecks)).every(Boolean))

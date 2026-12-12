@@ -104,7 +104,7 @@ try {
   const detail = page.getByRole('dialog', { name: '任务详情', exact: true }), summary = detail.getByRole('region', { name: '独立恢复安全结果', exact: true })
   await expect(summary).toContainText('已取消'); await expect(summary).toContainText(source.id)
   await expect(summary).toContainText(source.executionJobId); await page.screenshot({ path: join(evidence, 'canceled-job.png') })
-  await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+  await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   assert.equal(mutations.filter(p => p === recycle).length, 1); assert.equal(mutations.filter(p => p === endpoint).length, 1)
   assert.equal(mutations.filter(p => p.endsWith('/confirm')).length, 2); assert.equal(mutations.filter(p => p.endsWith('/cancel')).length, 1)
   assert.ok((await Promise.all(headerChecks)).every(Boolean))

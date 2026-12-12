@@ -120,7 +120,7 @@ try {
     const detail = adminPage.getByRole('dialog', { name: '任务详情', exact: true }), summary = detail.getByRole('region', { name: '独立恢复安全结果', exact: true })
     await expect(summary).toContainText(title); await expect(summary).toContainText('未证明'); await expect(summary).toContainText(source.id)
     await expect(detail.getByRole('button', { name: '重新预检并重试', exact: true })).toHaveCount(0)
-    await adminPage.screenshot({ path: join(evidence, screenshot) }); await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+    await adminPage.screenshot({ path: join(evidence, screenshot) }); await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   }
   await showJob('Running', '结果未知，仍需核实原任务', 'unknown-job.png')
   await adminPage.goto(base + '/files'); await adminPage.getByRole('button', { name: '容器文件恢复异常', exact: true }).click()

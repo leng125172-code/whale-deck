@@ -238,7 +238,7 @@ try {
     await expect(summary).toContainText(index === 0 ? '预检完成，尚未删除留存原件' : '留存原件清理已完成')
     await expect(summary).toContainText(source.id); await expect(summary).toContainText(source.executionJobId)
     await page.screenshot({ path: join(evidence, 'actual-job-' + index + '.png') }); jobProofs.push(job)
-    await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+    await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   }
   for(const [index,id] of [archives[0].planningJobId,archives[1].executionJobId].entries()) {
     const listing=page.waitForResponse(r=>isJobPageResponse(r,base));await page.goto(base+'/jobs');const rows=await (await listing).json();const position=rows.findIndex(x=>x.id===id);assert.ok(position>=0)
@@ -250,7 +250,7 @@ try {
     await expect(detail.getByRole('button',{name:'重新预检并重试',exact:true})).toHaveCount(0)
     await expect(summary).toContainText(index===0?'预检完成，尚未从HDD复制':'已取消归档恢复')
     await expect(summary).toContainText(source.id);await expect(summary).toContainText(completed[1].id)
-    await page.screenshot({path:join(evidence,'actual-archive-job-'+index+'.png')});archiveJobProofs.push(job);await detail.getByRole('button',{name:'Close this dialog',exact:true}).click()
+    await page.screenshot({path:join(evidence,'actual-archive-job-'+index+'.png')});archiveJobProofs.push(job);await detail.getByRole('button',{name:'关闭此对话框',exact:true}).click()
   }
   assert.equal(mutations.filter(x=>x===archiveEndpoint).length,2)
   assert.equal(mutations.filter(x=>x.startsWith(archiveEndpoint+'/')&&x.endsWith('/confirm')).length,1)

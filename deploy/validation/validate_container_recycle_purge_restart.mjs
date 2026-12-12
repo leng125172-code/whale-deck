@@ -105,7 +105,7 @@ try {
   const detail=page.getByRole('dialog',{name:'任务详情',exact:true}),summary=detail.getByRole('region',{name:'留存清理安全结果',exact:true})
   await expect(summary).toContainText('清理任务未完成');await expect(detail.getByRole('button',{name:'重新预检并重试',exact:true})).toHaveCount(0)
   await page.screenshot({path:join(evidence,'interrupted-execution-job.png')});jobProofs.push(job)
-  await detail.getByRole('button',{name:'Close this dialog',exact:true}).click()
+  await detail.getByRole('button',{name:'关闭此对话框',exact:true}).click()
   assert.equal(mutations.filter(p=>p===endpoint).length,1)
   assert.equal(mutations.filter(p=>p.startsWith(endpoint+'/')&&p.endsWith('/confirm')).length,1)
   assert.equal(mutations.filter(p=>p.startsWith(endpoint+'/')&&p.endsWith('/cancel')).length,0)

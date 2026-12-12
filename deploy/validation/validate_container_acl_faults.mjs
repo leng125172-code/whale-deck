@@ -180,7 +180,7 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         const screenshot = execution ? 'execution-job.png' : 'plan-job.png'; await page.screenshot({ path: join(directory, screenshot) })
         tasks.push({ id, intentId: intent.id, execution, screenshot, noGenericWriteControls: true })
-        await drawer.getByRole('button', { name: 'Close this dialog', exact: true }).click(); await expect(drawer).not.toBeVisible()
+        await drawer.getByRole('button', { name: '关闭此对话框', exact: true }).click(); await expect(drawer).not.toBeVisible()
       }
       assert.equal(jobWrites, 0); jobReadsOnly = true; await writeSignal(directory, 'task-results.json', proof)
     }

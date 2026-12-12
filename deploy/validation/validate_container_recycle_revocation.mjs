@@ -95,7 +95,7 @@ try {
   await expect(detail).toContainText(result.executionJobId)
   await expect(detail.getByRole('region', { name: '回收安全结果', exact: true })).toContainText('已取消')
   await adminPage.screenshot({ path: join(evidence, 'original-canceled-job.png') })
-  await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+  await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   assert.equal(managementWrites, 0)
   phase = 'current-admin-normal-logout'; const recoveryLogout = await logoutFromUserMenu(adminPage, recovery, base)
   await writeSignal(evidence, 'browser.json', { revision, kind: f.kind, subject: profile.subject, recoverySubject: admin.subject, result, registrations, confirmations, cancellations, ownerLogoutPosts, managementWrites, originalIntentStatus, currentIdentityStatus, currentSubject, currentlyAdministrator, renderedRevocationPage, privatePanelsAbsent: true, hintsCleared: true, recoveryLogout, actualUi: true })

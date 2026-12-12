@@ -206,7 +206,7 @@ try {
     const listing=page.waitForResponse(r=>isJobPageResponse(r,base));await page.goto(base+'/jobs');const rows=await(await listing).json(),pos=rows.findIndex(j=>j.id===archives[1].executionJobId);assert.ok(pos>=0);assert.equal(rows[pos].state,state)
     const job=await get('/api/v1/jobs/'+archives[1].executionJobId),facts=JSON.parse(job.resultJson);assert.equal(Object.keys(facts).length,19);assert.equal(facts.archiveCopied,null);assert.equal(facts.receiptState,'Unknown');assert.equal(facts.sourceIntentId,completed[1].id)
     await page.locator('.jobs-page .el-table__body tr').nth(pos).getByRole('button',{name:'详情',exact:true}).click();const d=page.getByRole('dialog',{name:'任务详情',exact:true}),summary=d.getByRole('region',{name:'归档复制安全结果',exact:true})
-    await expect(summary).toContainText(title);await expect(summary).toContainText('未证明');await expect(d.getByRole('button',{name:'重新预检并重试',exact:true})).toHaveCount(0);await page.screenshot({path:join(evidence,screenshot)});jobProofs.push(job);await d.getByRole('button',{name:'Close this dialog',exact:true}).click()
+    await expect(summary).toContainText(title);await expect(summary).toContainText('未证明');await expect(d.getByRole('button',{name:'重新预检并重试',exact:true})).toHaveCount(0);await page.screenshot({path:join(evidence,screenshot)});jobProofs.push(job);await d.getByRole('button',{name:'关闭此对话框',exact:true}).click()
   }
   await showJob('Running','归档结果未知，仍需核实原任务','unknown-job.png')
   phase='different-admin-decision';await page.goto(base+'/files');await page.getByRole('button',{name:'容器归档恢复异常',exact:true}).click()

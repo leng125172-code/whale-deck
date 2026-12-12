@@ -37,7 +37,7 @@ try{
   const confirmation=await field('ACL 已确认','未证明');await confirmation.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));await expect(confirmation).toBeInViewport({ratio:1});const box=await drawer.locator('.el-drawer__body').boundingBox();assert.ok(box)
   for(const b of await region.locator('dd').evaluateAll(elements=>elements.map(el=>{const b=el.getBoundingClientRect();return {left:b.left,right:b.right}})))assert.ok(b.left>=box.x&&b.right<=box.x+box.width)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));const factsScreenshot=`failed-plan-facts-${width}-${colorScheme}.png`;await page.screenshot({path:join(evidence,factsScreenshot)})
-  taskCenter.push({id:intent.planningJobId,width,colorScheme,titleScreenshot,factsScreenshot,missingConfirmationVisible:true,noGenericWriteControls:true});await drawer.getByRole('button',{name:'Close this dialog',exact:true}).click()
+  taskCenter.push({id:intent.planningJobId,width,colorScheme,titleScreenshot,factsScreenshot,missingConfirmationVisible:true,noGenericWriteControls:true});await drawer.getByRole('button',{name:'关闭此对话框',exact:true}).click()
  }
  assert.equal(registrations,1);assert.equal(confirmations,0);assert.equal(contentWrites,0);assert.equal(jobWrites,0);phase='normal-original-dual-logout';const logout=await logoutFromUserMenu(page,context,base)
  await writeSignal(evidence,'browser.json',{revision,subject:profile.subject,id:intent.id,actualUi:true,normalDualLogout:true,logout,registrations,registrationRetries:1,confirmations,contentWrites,jobWrites,taskCenter});await context.close();await browser.close();browser=undefined;console.log(JSON.stringify({aclStaleBrowser:'passed',actualUi:true}))

@@ -111,7 +111,7 @@ for (const width of [320, 1440])
       await page.getByRole('button', { name: '尝试记录', exact: true }).click()
       const attempts = page.getByRole('dialog', { name: '投递尝试记录', exact: true })
       await expect(attempts.getByText('Accepted', { exact: true })).toBeVisible()
-      await attempts.getByRole('button', { name: 'Close this dialog' }).click()
+      await attempts.getByRole('button', { name: '关闭此对话框' }).click()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )

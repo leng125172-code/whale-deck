@@ -96,7 +96,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     const factsScreenshot = `failed-plan-facts-${width}-${colorScheme}.png`; await page.screenshot({ path: join(directory, factsScreenshot) })
     taskCenter.push({ id: id, width, colorScheme, titleScreenshot, factsScreenshot, unprovedConfirmationVisible: true, noGenericWriteControls: true })
-    await drawer.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+    await drawer.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   }
   const logout = await logoutFromUserMenu(page, context, base); loggedOut = true
   assert.equal(registrations, 1); assert.equal(confirmations, 0); assert.equal(cancellations, 0); assert.equal(contentWrites, 0); assert.equal(jobWrites, 0)

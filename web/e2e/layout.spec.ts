@@ -288,7 +288,7 @@ for (const width of [1920, 1280, 1100, 1046, 1045, 900, 760, 600, 390, 320]) {
               path: `test-results/process-details-${width}-${colorScheme}.png`,
               scale: 'css',
             })
-          await page.getByRole('dialog').getByRole('button', { name: 'Close this dialog' }).click()
+          await page.getByRole('dialog').getByRole('button', { name: '关闭此对话框' }).click()
           await expect(page.getByRole('dialog')).not.toBeVisible()
         }
       }

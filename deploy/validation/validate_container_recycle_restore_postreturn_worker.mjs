@@ -100,7 +100,7 @@ try {
   await expect(detail.getByRole('region', { name: '独立恢复安全结果', exact: true })).toContainText('文件恢复已完成')
   await expect(detail.getByRole('button', { name: '重新预检并重试', exact: true })).toHaveCount(0)
   await page.screenshot({ path: join(evidence, 'original-failed-job.png') })
-  await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+  await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   const registrations = mutations.filter(p => p === endpoint).length, confirmations = mutations.filter(p => p.startsWith(endpoint + '/') && p.endsWith('/confirm')).length
   const cancellations = mutations.filter(p => p.endsWith('/cancel')).length
   assert.equal(registrations, 1); assert.equal(confirmations, 1); assert.equal(cancellations, 0); assert.equal(ownerLogoutPosts, 0)

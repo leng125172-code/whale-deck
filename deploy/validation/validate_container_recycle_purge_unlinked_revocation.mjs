@@ -116,7 +116,7 @@ try {
     const listing=page.waitForResponse(r=>isJobPageResponse(r,base));await page.goto(base+'/jobs');const jobs=await(await listing).json(),position=jobs.findIndex(j=>j.id===cut.executionJobId);assert.ok(position>=0);assert.equal(jobs[position].state,state)
     const job=await get('/api/v1/jobs/'+cut.executionJobId),facts=JSON.parse(job.resultJson);assert.equal(Object.keys(facts).length,16);assert.equal(facts.purgeApplied,null);assert.equal(facts.receiptState,'Unknown')
     await page.locator('.jobs-page .el-table__body tr').nth(position).getByRole('button',{name:'详情',exact:true}).click();const detail=page.getByRole('dialog',{name:'任务详情',exact:true}),summary=detail.getByRole('region',{name:'留存清理安全结果',exact:true})
-    await expect(summary).toContainText(title);await expect(summary).toContainText('未证明');await expect(detail.getByRole('button',{name:'重新预检并重试',exact:true})).toHaveCount(0);await page.screenshot({path:join(evidence,screenshot)});jobProofs.push(job);await detail.getByRole('button',{name:'Close this dialog',exact:true}).click()
+    await expect(summary).toContainText(title);await expect(summary).toContainText('未证明');await expect(detail.getByRole('button',{name:'重新预检并重试',exact:true})).toHaveCount(0);await page.screenshot({path:join(evidence,screenshot)});jobProofs.push(job);await detail.getByRole('button',{name:'关闭此对话框',exact:true}).click()
   }
   await showJob('Running','清理结果未知，仍需核实原任务','unknown-job.png')
   await page.goto(base+'/files');await page.getByRole('button',{name:'容器留存清理异常',exact:true}).click()

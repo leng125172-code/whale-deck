@@ -88,7 +88,7 @@ try {
     await expect(result).toContainText(title); await expect(result).toContainText('未证明')
     await expect(detail.getByRole('button', { name: '重新预检并重试', exact: true })).toHaveCount(0)
     await adminPage.screenshot({ path: join(evidence, screenshot) })
-    await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+    await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   }
   await showJob('Running', '结果未知，仍需核实原任务', 'original-unknown-job.png')
   await adminPage.goto(base + '/files'); await adminPage.getByRole('button', { name: '容器文件回收异常', exact: true }).click()

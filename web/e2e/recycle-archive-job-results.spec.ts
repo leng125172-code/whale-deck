@@ -224,7 +224,7 @@ for (const width of [320, 1440])
           await page.screenshot({
             path: `../deploy/artifacts/ui-candidates/recycle-archive-summary/${width}-${colorScheme}.png`,
           })
-        await drawer.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+        await drawer.getByRole('button', { name: '关闭此对话框', exact: true }).click()
       }
       expect(writes).toEqual([])
       expect(errors).toEqual([])

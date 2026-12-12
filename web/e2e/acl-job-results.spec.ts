@@ -95,7 +95,7 @@ for (const width of [320, 1440])
         if (index === jobs.length - 1) {
           await link.click()
           await expect(page).toHaveURL(/\/files$/)
-        } else await drawer.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+        } else await drawer.getByRole('button', { name: '关闭此对话框', exact: true }).click()
       }
       expect(errors).toEqual([])
       expect(writes).toEqual([])
@@ -348,7 +348,7 @@ for (const width of [320, 1440])
             path: `../deploy/artifacts/ui-candidates/acl-job-summary/acl-job-result-${i}-${width}-${colorScheme}.png`,
             scale: 'css',
           })
-        await drawer.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+        await drawer.getByRole('button', { name: '关闭此对话框', exact: true }).click()
         await expect(drawer).not.toBeVisible()
       }
       expect(writes).toEqual([])

@@ -135,7 +135,7 @@ try {
     await expect(summary).toContainText(index === 0 ? '预检完成，尚未删除留存原件' : '留存原件清理已完成')
     await expect(summary).toContainText(source.id); await expect(summary).toContainText(source.executionJobId)
     await page.screenshot({ path: join(evidence, 'actual-job-' + index + '.png') }); jobProofs.push(job)
-    await detail.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+    await detail.getByRole('button', { name: '关闭此对话框', exact: true }).click()
   }
   assert.equal((await get(endpoint + '/sources')).items.some(r => r.sourceIntentId === source.id), false)
   assert.equal(mutations.filter(p => p === recycle).length, 1); assert.equal(mutations.filter(p => p === recycle + '/' + source.id + '/confirm').length, 1)

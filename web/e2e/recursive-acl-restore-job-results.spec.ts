@@ -267,7 +267,7 @@ for (const width of [320, 1440])
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         )
-        await drawer.getByRole('button', { name: 'Close this dialog', exact: true }).click()
+        await drawer.getByRole('button', { name: '关闭此对话框', exact: true }).click()
         await expect(drawer).not.toBeVisible()
       }
       expect(writes).toEqual([])

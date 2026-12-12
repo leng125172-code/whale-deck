@@ -42,7 +42,7 @@ test('320px long directory link remains pointer-clickable beside the fixed actio
   await directory.click()
   await expect(
     page
-      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('navigation', { name: '面包屑' })
       .getByRole('button', { name: directoryName, exact: true }),
   ).toBeVisible()
   expect(
@@ -74,7 +74,7 @@ for (const width of [320, 1045, 1440])
             .getByRole('button', { name: '恢复此版本' }),
         ).toBeDisabled()
       await page.screenshot({ path: `test-results/file-history-${width}-${colorScheme}.png` })
-      await history.getByRole('button', { name: 'Close this dialog' }).click()
+      await history.getByRole('button', { name: '关闭此对话框' }).click()
       await trash(page, control.entry.name)
       expect(creates(control)).toHaveLength(0)
       const dialog = page.getByRole('dialog', { name: '移入回收站', exact: true })

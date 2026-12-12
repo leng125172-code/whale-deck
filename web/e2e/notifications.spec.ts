@@ -123,6 +123,6 @@ for (const width of [320, 1440])
       fail = false
       await drawer.getByRole('button', { name: '重试', exact: true }).click()
       await expect(drawer.getByRole('alert')).not.toBeVisible()
-      await drawer.getByRole('button', { name: 'Close this dialog' }).click()
+      await drawer.getByRole('button', { name: '关闭此对话框' }).click()
       await expect(drawer).not.toBeVisible()
     })
