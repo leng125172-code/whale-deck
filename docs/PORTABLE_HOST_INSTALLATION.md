@@ -4,7 +4,18 @@
 
 WhaleDeck应能在任意满足支持条件的主机独立安装，每台主机管理自己的应用。Precision-7920-Tower继续作为工作空间名称及实体验收对象；产品不能要求安装在这一型号或这一网络环境。原59主任务、272ST、6PET及16供应商/Live2D门槛、采购单生成器和可部署master交付保持。
 
-[1Panel官方安装介绍](https://1panel.cn/)提供准备Linux服务器、运行安装脚本和浏览器访问的连续流程，并区分在线与内网离线安装。以此作为体验参照；WhaleDeck只声明自己经过完整依赖与业务验证的系统和架构，不照搬1Panel的支持矩阵。
+2026-12-12复核的直接参照是1Panel的[在线安装文档](https://1panel-dev.github.io/docs/v2/installation/online_installation/)、
+[离线安装及升级文档](https://1panel-dev.github.io/docs/v2/installation/enterprise_installation/)，以及
+[v2安装器](https://github.com/1Panel-dev/installer/blob/v2/install.sh)和
+[架构选择入口](https://github.com/1Panel-dev/installer/blob/v2/quick_start.sh)。参照安装、配置与应用管理的连续体验，
+WhaleDeck的支持条件由自身必需依赖和真实验证确定。
+
+| 对照点 | WhaleDeck实现与验收口径 |
+| --- | --- |
+| 环境与架构选择，命令行参数及非交互安装 | 同一入口明确系统、架构、访问和存储配置；固定发布平台校验、只读主机预检先于服务/凭据变更 |
+| 既有Docker配置及可选择的配置动作 | 保留已有daemon设置；镜像加速调整须显式选择，并经过备份、校验及失败恢复 |
+| 独立离线安装包和升级入口 | 同一准确版本脚本、完整包与SHA；包包含宿主组件、运行时、CLI、固定依赖及随包应用，不依赖开发机目录或缓存 |
+| 服务就绪及实际应用管理 | 分别核对服务、任务、真实HTTP业务、配置/数据保留和重启；当前固定随包版本重建明确使用本地镜像，跨版本迁移另验 |
 
 参考依据为1Panel官方[在线安装](https://1panel-dev.github.io/docs/v2/installation/online_installation/)与[应用商店概述](https://1panel-dev.github.io/docs/v2/user_manual/appstore/appstore/)：借鉴受支持Linux主机的独立安装、容器应用目录及安装/升级/备份恢复体验。其发行版和架构覆盖不直接成为Whale Deck的支持声明；本项目仍按每个平台实际整包实装证据登记。
 
