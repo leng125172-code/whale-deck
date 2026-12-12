@@ -53,8 +53,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.00"
-          memory: 512m
+          cpus: "${WHALEDECK_GATEWAY_CPU_LIMIT:-1.00}"
+          memory: ${WHALEDECK_GATEWAY_MEMORY_LIMIT:-512m}
 
   api:
     <<: *service-defaults
@@ -141,8 +141,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.00"
-          memory: 2g
+          cpus: "${WHALEDECK_API_CPU_LIMIT:-2.00}"
+          memory: ${WHALEDECK_API_MEMORY_LIMIT:-2g}
 
   worker:
     <<: *service-defaults
@@ -193,8 +193,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.00"
-          memory: 1g
+          cpus: "${WHALEDECK_WORKER_CPU_LIMIT:-1.00}"
+          memory: ${WHALEDECK_WORKER_MEMORY_LIMIT:-1g}
 
   migrator:
     <<: *service-defaults

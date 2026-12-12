@@ -26,6 +26,7 @@ DATABASE = {
 }
 IDENTITY = {'AUTHENTIK_SERVER': ('2', '2g'), 'AUTHENTIK_WORKER': ('2', '2g')}
 CORE = {'gateway': ('1', '512m'), 'api': ('2', '2g'), 'worker': ('1', '1g')}
+CORE_SETTINGS = {'WHALEDECK_' + name.upper(): pair for name, pair in CORE.items()}
 REQUIRED_FLAGS = frozenset({'avx'})  # MongoDB 5+ requires AVX; current image is 7.0.
 LOCAL_DOCKER = frozenset({'unix:///var/run/docker.sock', 'unix:///run/docker.sock'})
 NUMBER = re.compile(r'(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,6})?\Z')
@@ -97,12 +98,12 @@ def budget_lines(raw, keys):
     return found
 
 
-def limits(repository, defaults, *, read=None, environment=None):
+def limits(repository, defaults, *, read=None, environment=None, optional=False):
     keys = {name + suffix for name in defaults for suffix in ('_CPU_LIMIT', '_MEMORY_LIMIT')}
     values = {name + suffix: pair[index] for name, pair in defaults.items()
               for index, suffix in enumerate(('_CPU_LIMIT', '_MEMORY_LIMIT'))}
     source = 'bundled-defaults'
-    if os.path.lexists(repository):
+    if repository is not None and os.path.lexists(repository):
         repository = Path(repository)
         owners = {0, repository.stat().st_uid}
         read = read or reader().read_file
@@ -114,13 +115,13 @@ def limits(repository, defaults, *, read=None, environment=None):
         raw = checked('.env')
         if raw is not None:
             parsed = budget_lines(raw, keys)
-            require(set(parsed) == keys, 'HOST_RESOURCE_CONFIGURATION_INCOMPLETE')
+            require(optional or set(parsed) == keys, 'HOST_RESOURCE_CONFIGURATION_INCOMPLETE')
             values.update(parsed); source = 'existing-private-settings'
         else:
             raw = checked('.env.example', public=True)
             if raw is not None:
                 parsed = budget_lines(raw, keys)
-                require(set(parsed) == keys, 'HOST_RESOURCE_CONFIGURATION_INCOMPLETE')
+                require(optional or set(parsed) == keys, 'HOST_RESOURCE_CONFIGURATION_INCOMPLETE')
                 values.update(parsed); source = 'source-defaults'
     exported = os.environ if environment is None else environment
     # Docker Compose gives exported variables priority over --env-file values.
@@ -129,8 +130,19 @@ def limits(repository, defaults, *, read=None, environment=None):
         if key in exported:
             values[key] = exported[key]; overridden = True
     if overridden: source += '+exported-limits'
+    if optional:
+        # New core Compose parameters use :- fallbacks, including an explicitly
+        # empty value. Old private files need no migration or template merge.
+        fallback = {name + suffix: pair[index] for name, pair in defaults.items()
+                    for index, suffix in enumerate(('_CPU_LIMIT', '_MEMORY_LIMIT'))}
+        values = {key: value or fallback[key] for key, value in values.items()}
     return {name: {'cpuLimit': str(cpu(values[name + '_CPU_LIMIT'])),
                    'memoryLimitBytes': memory(values[name + '_MEMORY_LIMIT'])} for name in defaults}, source
+
+
+def core_limits(repository=None, *, environment=None):
+    values, source = limits(repository, CORE_SETTINGS, environment=environment, optional=True)
+    return {name: values['WHALEDECK_' + name.upper()] for name in CORE}, source
 
 
 def architecture(value):
@@ -204,18 +216,22 @@ def check(facts, configured, *, daemon=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database-repository', type=Path, required=True)
+    parser.add_argument('--source-repository', type=Path)
     parser.add_argument('--dependencies-only', action='store_true')
     args = parser.parse_args()
     configured, source = limits(args.database_repository, DATABASE)
     identity, identity_source = limits(args.database_repository / 'authentik', IDENTITY)
     configured.update(identity)
     if not args.dependencies_only:
-        configured.update({name: {'cpuLimit': pair[0], 'memoryLimitBytes': memory(pair[1])} for name, pair in CORE.items()})
+        core, core_source = core_limits(args.source_repository)
+        configured.update(core)
     facts = observe()
     # Refuse unsupported architecture/instructions before even asking Docker.
     check(facts, configured)
     result = check(facts, configured, daemon=docker_facts())
     result.update(databaseLimitSource=source, identityLimitSource=identity_source)
+    if not args.dependencies_only:
+        result['coreLimitSource'] = core_source
     print(json.dumps(result, separators=(',', ':')))
 
 

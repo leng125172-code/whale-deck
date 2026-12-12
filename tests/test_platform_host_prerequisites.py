@@ -6,6 +6,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -159,7 +161,7 @@ class HostPrerequisitesTests(unittest.TestCase):
             root=Path(directory);trace=root/'trace';script=root/'run.sh'
             script.write_text('''set -Eeuo pipefail
 source "$1"
-prepare_only=false; dependencies_only=false; installer_root=/unused; database_dir=/unused
+prepare_only=false; dependencies_only=false; installer_root=/unused; database_dir=/unused; source_dir=/unused
 fail() { printf '%s\\n' "$1" >&2; exit 1; }; log() { :; }
 python3() { printf 'HOST_AVX_REQUIRED\\n' >&2; return 1; }
 validate_host_requirements
@@ -177,6 +179,103 @@ printf changed > "$2"
         self.assertLess(stage.index('check_release_layout'),stage.index('install_release_packages'))
         source=shell.split('check_database_source_layout() {',1)[1].split('\n}',1)[0]
         self.assertLess(source.index('database-source'),source.index('validate_host_requirements'))
+
+    def test_old_core_private_file_retains_compose_defaults_and_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); private = root / '.env'
+            private.write_text('PRIVATE="secret\nWHALEDECK_API_MEMORY_LIMIT=99g\n"\n'); private.chmod(0o600)
+            before = private.read_bytes(), private.stat().st_ino, private.stat().st_mtime_ns
+            values, source = M.core_limits(root, environment={})
+            self.assertEqual('existing-private-settings', source)
+            self.assertEqual(defaults()['api'], values['api'])
+            self.assertEqual(defaults()['gateway'], values['gateway'])
+            self.assertEqual(before, (private.read_bytes(), private.stat().st_ino, private.stat().st_mtime_ns))
+
+    def test_partial_and_empty_new_core_values_match_compose_fallback_and_export_priority(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); private = root / '.env'
+            private.write_text('WHALEDECK_API_MEMORY_LIMIT=1g\nWHALEDECK_GATEWAY_CPU_LIMIT=\n'); private.chmod(0o600)
+            values, _ = M.core_limits(root, environment={'WHALEDECK_WORKER_MEMORY_LIMIT':'768m', 'WHALEDECK_API_CPU_LIMIT':'1.5'})
+            self.assertEqual('1', values['gateway']['cpuLimit'])
+            self.assertEqual(1024**3, values['api']['memoryLimitBytes'])
+            self.assertEqual('1.5', values['api']['cpuLimit'])
+            self.assertEqual(768 * 1024**2, values['worker']['memoryLimitBytes'])
+            values, _ = M.core_limits(root, environment={'WHALEDECK_API_MEMORY_LIMIT':''})
+            self.assertEqual(2 * 1024**3, values['api']['memoryLimitBytes'])
+
+    def test_new_core_values_reject_unsafe_private_files_duplicates_and_expressions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); private = root / '.env'
+            for raw in ['WHALEDECK_API_CPU_LIMIT=1\nWHALEDECK_API_CPU_LIMIT=2\n',
+                        'WHALEDECK_API_MEMORY_LIMIT=$(id)\n', 'WHALEDECK_API_CPU_LIMIT=0\n']:
+                private.write_text(raw); private.chmod(0o600)
+                with self.assertRaises(M.Rejected): M.core_limits(root, environment={})
+            private.chmod(0o644)
+            with self.assertRaisesRegex(M.Rejected,'FILE_UNSAFE'): M.core_limits(root, environment={})
+
+    @unittest.skipUnless(shutil.which('docker'), 'Actual Docker Compose client required')
+    def test_actual_core_compose_models_match_readonly_inventory_for_legacy_and_custom_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); private = root / '.env'
+            config = root / 'docker-config'; config.mkdir()
+            clean = {'PATH':os.environ['PATH'], 'DOCKER_CONFIG':str(config), 'LANG':'C'}
+            custom = {'WHALEDECK_GATEWAY_CPU_LIMIT':'0.5', 'WHALEDECK_GATEWAY_MEMORY_LIMIT':'128m',
+                      'WHALEDECK_API_CPU_LIMIT':'2', 'WHALEDECK_API_MEMORY_LIMIT':'1g',
+                      'WHALEDECK_WORKER_CPU_LIMIT':'1', 'WHALEDECK_WORKER_MEMORY_LIMIT':'768m'}
+            for overrides in [{}, custom]:
+                # Exclude new keys to exercise an actual old private file.
+                text = '\n'.join(line for line in (ROOT / '.env.example').read_text().splitlines()
+                                 if line.partition('=')[0] not in {name + suffix for name in M.CORE_SETTINGS for suffix in ['_CPU_LIMIT','_MEMORY_LIMIT']})
+                text += '\n' + ''.join(key + '=' + value + '\n' for key, value in overrides.items())
+                private.write_text(text); private.chmod(0o600)
+                result = subprocess.run(['docker','compose','--env-file',str(private),
+                                         '-f',str(ROOT / 'compose.yml'),'config','--no-env-resolution','--format','json'],
+                                        env=clean,capture_output=True,text=True,timeout=30)
+                self.assertEqual(0, result.returncode, result.stderr)
+                services = json.loads(result.stdout)['services']
+                inventory, _ = M.core_limits(root, environment={})
+                for name in M.CORE:
+                    actual = services[name]['deploy']['resources']['limits']
+                    self.assertEqual(M.cpu(inventory[name]['cpuLimit']), M.cpu(str(actual['cpus'])))
+                    self.assertEqual(inventory[name]['memoryLimitBytes'], int(actual['memory']))
+                for name in ['api','worker']:
+                    self.assertFalse(services[name].get('ports'))
+                    self.assertFalse(any('docker.sock' in json.dumps(mount) for mount in services[name].get('volumes', [])))
+
+    def test_actual_installer_writer_persists_explicit_limits_only_on_first_creation(self):
+        text = (ROOT / 'install.sh').read_text()
+        functions = '\n'.join(name + '() {' + text.split(name + '() {', 1)[1].split('\n}', 1)[0] + '\n}'
+                              for name in ['read_env_value','write_secret_setting','write_runtime_environment'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); source = root / 'source'; database = root / 'database'
+            source.mkdir(); database.mkdir()
+            (database / '.env').write_text('WHALEDECK_POSTGRES_PASSWORD=synthetic-database-token\nWHALEDECK_VALKEY_PASSWORD=synthetic-cache-token\n')
+            (database / '.env').chmod(0o600)
+            script = root / 'writer.sh'
+            script.write_text('set -Eeuo pipefail\n' + functions + '''
+log() { :; }
+getent() { [[ "$*" == 'group whaledeck' ]]; printf 'whaledeck:x:1234:\\n'; }
+install_owner=$(id -un)
+write_runtime_environment "$1" "$2"
+''')
+            environment = {'PATH':os.environ['PATH'], 'LANG':'C',
+                           **{key:'synthetic-identity-token' for key in re.findall(r'\$\{(WHALEDECK_[A-Z_]+):\?', functions)},
+                           **{key:'http://panel.example.test:8080' for key in ['WHALEDECK_PANEL_INTERNAL_ORIGIN','WHALEDECK_PANEL_EXTERNAL_ORIGIN']},
+                           'WHALEDECK_ALLOWED_HOSTS':'panel.example.test', 'WHALEDECK_AUTHENTIK_URL':'http://panel.example.test:8081',
+                           'WHALEDECK_GITLAB_URL':'http://panel.example.test:8082',
+                           'WHALEDECK_API_CPU_LIMIT':'1.5', 'WHALEDECK_API_MEMORY_LIMIT':'1g'}
+            result = subprocess.run(['bash',str(script),str(source),str(database)],env=environment,capture_output=True,text=True,timeout=15)
+            self.assertEqual(0,result.returncode,result.stderr)
+            private = source / '.env'; before = private.read_bytes(), private.stat().st_ino, private.stat().st_mtime_ns
+            self.assertEqual(0o600, private.stat().st_mode & 0o777)
+            self.assertNotIn('synthetic-database-token',result.stdout + result.stderr)
+            configured, _ = M.core_limits(source, environment={})
+            self.assertEqual({'cpuLimit':'1.5','memoryLimitBytes':1024**3},configured['api'])
+            self.assertEqual(defaults()['gateway'],configured['gateway'])
+            result = subprocess.run(['bash',str(script),str(source),str(database)],
+                                    env=dict(environment,WHALEDECK_API_MEMORY_LIMIT='8g'),capture_output=True,text=True,timeout=15)
+            self.assertEqual(0,result.returncode,result.stderr)
+            self.assertEqual(before,(private.read_bytes(),private.stat().st_ino,private.stat().st_mtime_ns))
 
 
 if __name__=='__main__':unittest.main()

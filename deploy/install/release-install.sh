@@ -158,7 +158,7 @@ validate_host_requirements() {
   local options=() report
   [[ ${dependencies_only:-false} == false ]] || options+=(--dependencies-only)
   report=$(python3 -B -I "$installer_root/deploy/install/validate-host.py" \
-    --database-repository "$database_dir" "${options[@]}") ||
+    --database-repository "$database_dir" --source-repository "$source_dir" "${options[@]}") ||
     fail 'Host prerequisites failed. Check Linux amd64/AVX, local Docker and the configured per-container CPU limits before retrying.'
   log "Read-only host prerequisites: $report"
 }

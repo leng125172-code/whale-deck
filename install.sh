@@ -447,12 +447,19 @@ write_runtime_environment() {
   : "${WHALEDECK_AUTHENTIK_API_TOKEN:?WHALEDECK_AUTHENTIK_API_TOKEN is required}"
   : "${WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID:?WHALEDECK_AUTHENTIK_ADMIN_GROUP_ID is required}"
 
-  local temporary
+  local temporary setting
   temporary=$(mktemp "$source_dir/.env.install.XXXXXX")
   {
     printf 'WHALEDECK_GATEWAY_UPSTREAM_PORT=18080\nAUTHENTIK_UPSTREAM_PORT=18081\n'
     printf 'WHALEDECK_AGENT_GID=%s\n' "$agent_gid"
     printf 'WHALEDECK_RUNTIME_UID=%s\n' "${WHALEDECK_RUNTIME_UID:-1654}"
+    # Explicit core limits have already passed the read-only host preflight.
+    # Persist them only when creating a fresh private file; replay retains it.
+    for setting in WHALEDECK_GATEWAY_CPU_LIMIT WHALEDECK_GATEWAY_MEMORY_LIMIT \
+      WHALEDECK_API_CPU_LIMIT WHALEDECK_API_MEMORY_LIMIT \
+      WHALEDECK_WORKER_CPU_LIMIT WHALEDECK_WORKER_MEMORY_LIMIT; do
+      if [[ -v $setting ]]; then write_secret_setting "$setting" "${!setting}"; fi
+    done
     printf 'WHALEDECK_DB_NAME=whaledeck\nWHALEDECK_DB_USER=whaledeck\nWHALEDECK_VALKEY_USER=whaledeck\n'
     write_secret_setting WHALEDECK_DB_PASSWORD "$database_password"
     write_secret_setting WHALEDECK_VALKEY_PASSWORD "$valkey_password"
