@@ -146,20 +146,27 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         {
             var slug = item.Id.StartsWith("application:", StringComparison.Ordinal) ? item.Id["application:".Length..] : item.Name;
             var installation = await db.ApplicationInstallations.SingleOrDefaultAsync(value => value.CatalogAppId == slug, cancellationToken);
+            var manifestDisplayName = item.Attributes.GetValueOrDefault("displayName");
+            var manifestTemplateId = item.Attributes.GetValueOrDefault("templateId");
+            var manifestTemplateVersion = item.Attributes.GetValueOrDefault("templateVersion");
             if (installation is null)
             {
                 installation = new ApplicationInstallation
                 {
                     CatalogAppId = slug,
-                    TemplateId = "managed-compose",
-                    TemplateVersion = "1",
+                    TemplateId = !string.IsNullOrWhiteSpace(manifestTemplateId) ? manifestTemplateId : "managed-compose",
+                    TemplateVersion = !string.IsNullOrWhiteSpace(manifestTemplateVersion) ? manifestTemplateVersion : "1",
                     DisplayName = item.Name,
                     InstalledVersion = item.Version,
                     InstalledBySubject = "system:discovery"
                 };
                 db.ApplicationInstallations.Add(installation);
             }
-            installation.DisplayName = item.Name;
+            // Old manifests expose the slug as their resource name. It must not replace a saved user name.
+            if (!string.IsNullOrWhiteSpace(manifestDisplayName)) installation.DisplayName = manifestDisplayName;
+            else if (string.IsNullOrWhiteSpace(installation.DisplayName)) installation.DisplayName = item.Name;
+            if (!string.IsNullOrWhiteSpace(manifestTemplateId)) installation.TemplateId = manifestTemplateId;
+            if (!string.IsNullOrWhiteSpace(manifestTemplateVersion)) installation.TemplateVersion = manifestTemplateVersion;
             installation.InstalledVersion = item.Version;
             installation.DesiredVersion = item.Attributes.GetValueOrDefault("desiredImage", item.Version);
             installation.State = item.State;
@@ -922,6 +929,18 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                 InstalledBySubject = job.ActorSubject
             };
             db.ApplicationInstallations.Add(installation);
+        }
+
+        // Discovery can create the record before installation completion is projected.
+        // Only a successful install supplies authoritative intent for that existing record.
+        if (action == "install" && state == "Succeeded")
+        {
+            if (parameters.TryGetValue("displayName", out var displayName) && !string.IsNullOrWhiteSpace(displayName))
+                installation.DisplayName = displayName;
+            if (parameters.TryGetValue("templateId", out var templateId) && !string.IsNullOrWhiteSpace(templateId))
+                installation.TemplateId = templateId;
+            if (parameters.TryGetValue("templateVersion", out var templateVersion) && !string.IsNullOrWhiteSpace(templateVersion))
+                installation.TemplateVersion = templateVersion;
         }
 
         var terminal = state is "Succeeded" or "Failed" or "Canceled";

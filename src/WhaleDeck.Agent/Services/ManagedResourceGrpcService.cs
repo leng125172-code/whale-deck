@@ -150,14 +150,16 @@ public sealed class ManagedResourceGrpcService(
                 var snapshot = new ResourceSnapshot
                 {
                     ResourceId = $"application:{slug}",
-                    DisplayName = slug,
+                    DisplayName = manifest.RootElement.TryGetProperty("displayName", out var displayName) &&
+                        displayName.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(displayName.GetString())
+                            ? displayName.GetString()! : slug,
                     ResourceType = "ComposeApplication",
                     State = state,
                     Version = members.FirstOrDefault()?.Image ?? image,
                     ProtectedResource = protectedResource
                 };
                 snapshot.Attributes["composeProject"] = project;
-                foreach (var key in new[] { "bundledApplicationId", "templateId", "templateVersion" })
+                foreach (var key in new[] { "bundledApplicationId", "templateId", "templateVersion", "displayName" })
                     if (manifest.RootElement.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String)
                         snapshot.Attributes[key] = field.GetString() ?? "";
                 snapshot.Attributes["ports"] = string.Join(", ", members.SelectMany(item => DockerGrpcService.BuildContainerSummary(item, registry).Ports).Distinct(StringComparer.Ordinal).Take(32));

@@ -277,14 +277,16 @@ public sealed partial class ManagedActionExecutor(
                 AtomicWrite(Path.Combine(staging, "manifest.json"), JsonSerializer.Serialize(new
                 {
                     slug,
+                    displayName = parameters.TryGetValue("displayName", out var displayName) && !string.IsNullOrWhiteSpace(displayName)
+                        ? displayName : slug,
                     image,
                     autoUpdate,
                     versionPolicy,
                     maintenanceWindow,
                     dependencies,
                     bundledApplicationId = bundled?.Id,
-                    templateId = bundled?.TemplateId,
-                    templateVersion = bundled?.Version,
+                    templateId = bundled?.TemplateId ?? parameters.GetValueOrDefault("templateId"),
+                    templateVersion = bundled?.Version ?? parameters.GetValueOrDefault("templateVersion"),
                     installedAtUtc = DateTimeOffset.UtcNow
                 }, IndentedJson));
                 AtomicWrite(Path.Combine(staging, ".env"), parameters.TryGetValue("environment", out var environment) ? NormalizeEnvironment(environment) : string.Empty, UnixFileMode.UserRead | UnixFileMode.UserWrite);

@@ -131,6 +131,7 @@ public sealed class BundledApplicationLifecycleTests
     public void StructuredRuntimeEditStillPreservesTheBundledIdentityAndData()
     {
         var model = Model(); var manifest = Manifest(); var before = model.ToJsonString();
+        manifest["displayName"] = "采购团队";
         var registry = new ResourceRegistry(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Agent:ResourceRegistryFile"] = "missing-bundled-test-registry.json" }).Build());
         var result = ApplicationConfigurationPatch.Build(model, "", manifest, JsonNode.Parse("""
@@ -140,6 +141,7 @@ public sealed class BundledApplicationLifecycleTests
         Assert.Equal(0.5, result.Model["services"]!["app"]!["cpus"]!.GetValue<double>());
         Assert.Equal(BundledApplications.Purchase.Image, result.Model["services"]!["app"]!["image"]!.ToString());
         Assert.False(result.Manifest["autoUpdate"]!.GetValue<bool>());
+        Assert.Equal("采购团队", result.Manifest["displayName"]!.GetValue<string>());
         BundledApplicationInstall.ValidateInstalledModel(result.Model, Slug, BundledApplications.Purchase);
     }
 }
