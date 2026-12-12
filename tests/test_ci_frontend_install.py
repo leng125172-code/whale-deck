@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import sys
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'deploy/ci/install-frontend-dependencies.sh'
 
@@ -70,6 +71,57 @@ exit 23
             with self.subTest(mode=mode):
                 result, count, sleeps = self.execute(mode)
                 self.assertEqual((status, 1, []), (result.returncode, count, sleeps))
+
+
+class BrowserAptPreparationTests(unittest.TestCase):
+    script = SCRIPT.with_name('prepare-browser-apt.sh')
+
+    def execute(self, mode='success', *, hosted=True):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder=Path(temporary); state=folder/'calls'; keyring=folder/'keyring'; keyring.touch()
+            text=self.script.read_text().replace('source /etc/os-release','ID=ubuntu\nVERSION_ID=26.04')
+            text=text.replace('[[ -r /usr/share/keyrings/ubuntu-archive-keyring.gpg ]]','[[ -r '+str(keyring)+' ]]')
+            script=folder/'prepare.sh';script.write_text(text)
+            sudo=folder/'sudo';sudo.write_text('#!'+sys.executable+'''\nimport json,os,sys
+from pathlib import Path
+args=sys.argv[1:];value=dict(args=args)
+if args[:2]==['-n','install'] and '--' in args:value['contents']=Path(args[args.index('--')+1]).read_text()
+with Path(os.environ['QA_CALLS']).open('a') as stream:stream.write(json.dumps(value)+'\\n')
+if args[:2]==['-n','apt-get'] and os.environ['QA_MODE']=='update-failure':sys.exit(100)
+''');sudo.chmod(0o700)
+            for name,body in [('dpkg','printf "amd64\\n"'),('apt-cache','if [ "$QA_MODE" = missing ]; then printf "Candidate: (none)\\n"; else printf "Candidate: 1\\n"; fi')]:
+                p=folder/name;p.write_text('#!/bin/sh\n'+body+'\n');p.chmod(0o700)
+            env={**os.environ,'PATH':str(folder)+os.pathsep+os.environ['PATH'],'QA_CALLS':str(state),'QA_MODE':mode,
+                 'GITHUB_ACTIONS':'true' if hosted else 'false','RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'Linux'}
+            result=subprocess.run(['bash',str(script)],capture_output=True,text=True,env=env,timeout=10)
+            calls=[json.loads(line) for line in state.read_text().splitlines()] if state.exists() else []
+            return result,calls
+
+    def test_sources_are_signed_official_and_followup_apt_keeps_the_same_selection(self):
+        result,calls=self.execute();self.assertEqual(0,result.returncode,result.stderr)
+        self.assertEqual(4,len(calls));source,configuration=calls[1],calls[2]
+        self.assertEqual('/etc/apt/whaledeck-ci-browser.sources.d/ubuntu.sources',source['args'][-1])
+        self.assertIn('Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',source['contents'])
+        self.assertEqual(2,source['contents'].count('Signed-By:'))
+        self.assertNotIn('trusted=yes',source['contents']);self.assertNotIn('microsoft',source['contents'])
+        self.assertIn('Dir::Etc::sourcelist "/dev/null";',configuration['contents'])
+        self.assertIn('Dir::Etc::sourceparts "/etc/apt/whaledeck-ci-browser.sources.d";',configuration['contents'])
+        self.assertEqual('/etc/apt/apt.conf.d/99zz-whaledeck-ci-browser-sources',configuration['args'][-1])
+        self.assertIn('APT::Update::Error-Mode=any',calls[3]['args'])
+        self.assertEqual('update',calls[3]['args'][-1])
+
+    def test_guard_rejects_workstation_before_any_privileged_command(self):
+        result,calls=self.execute(hosted=False);self.assertEqual(64,result.returncode);self.assertEqual([],calls)
+
+    def test_update_failure_remains_failure_and_missing_fonts_remain_failure(self):
+        for mode,status in [('update-failure',100),('missing',1)]:
+            result,calls=self.execute(mode);self.assertEqual(status,result.returncode,result.stderr)
+            self.assertEqual(4,len(calls));self.assertEqual(1,sum(c['args'][:2]==['-n','apt-get'] for c in calls))
+
+    def test_print_modes_do_not_run_privileged_commands(self):
+        for flag,expected in [('--print-sources','Signed-By:'),('--print-configuration','Dir::Etc::sourceparts')]:
+            result=subprocess.run(['bash',str(self.script),flag],capture_output=True,text=True,env={'PATH':os.environ['PATH']},timeout=5)
+            self.assertEqual(0,result.returncode,result.stderr);self.assertIn(expected,result.stdout)
 
 
 if __name__ == '__main__': unittest.main()

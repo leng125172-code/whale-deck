@@ -21,7 +21,18 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 SOURCES
 }
 
+configuration() {
+  cat <<'CONFIGURATION'
+// This disposable browser runner needs only signed Ubuntu dependencies.
+// Preserve every original source file; subsequent Playwright apt commands
+// use the same isolated official-source selection automatically.
+Dir::Etc::sourcelist "/dev/null";
+Dir::Etc::sourceparts "/etc/apt/whaledeck-ci-browser.sources.d";
+CONFIGURATION
+}
+
 if [[ ${1:-} == --print-sources && $# == 1 ]]; then sources; exit 0; fi
+if [[ ${1:-} == --print-configuration && $# == 1 ]]; then configuration; exit 0; fi
 if (( $# != 0 )) || [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted || ${RUNNER_OS:-} != Linux ]]; then
   printf 'Browser APT preparation is restricted to disposable GitHub-hosted Linux runners.\n' >&2
   exit 64
@@ -45,15 +56,19 @@ available() {
   done
 }
 
+# An unrelated preinstalled Microsoft source can fail with403 before any
+# browser test. Browser packages do not require it. Keep original source files
+# intact and use this signed selection for both this update and Playwright's
+# later apt-get update/install in this same disposable job.
+browser_sources=$(mktemp)
+browser_configuration=$(mktemp)
+trap 'rm -f -- "$browser_sources" "$browser_configuration"' EXIT
+sources > "$browser_sources"
+configuration > "$browser_configuration"
+sudo -n install -d -o root -g root -m 0755 /etc/apt/whaledeck-ci-browser.sources.d
+sudo -n install -o root -g root -m 0644 -- "$browser_sources" /etc/apt/whaledeck-ci-browser.sources.d/ubuntu.sources
+sudo -n install -o root -g root -m 0644 -- "$browser_configuration" /etc/apt/apt.conf.d/99zz-whaledeck-ci-browser-sources
 sudo -n apt-get "${apt_options[@]}" update
-if ! available; then
-  printf 'Ubuntu 26.04 browser font candidates are missing; adding signed official main/universe sources for this runner.\n'
-  browser_sources=$(mktemp)
-  trap 'rm -f -- "$browser_sources"' EXIT
-  sources > "$browser_sources"
-  sudo -n install -o root -g root -m 0644 -- "$browser_sources" /etc/apt/sources.list.d/whaledeck-ci-ubuntu26.sources
-  sudo -n apt-get "${apt_options[@]}" update
-fi
 apt-cache policy "${fonts[@]}"
 if ! available; then
   printf 'Required browser font candidates are still missing; browser tests cannot proceed.\n' >&2

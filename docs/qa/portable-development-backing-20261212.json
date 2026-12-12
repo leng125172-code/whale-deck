@@ -589,7 +589,41 @@
     },
     "correction": "initialize and fsync new private filesystem root and verify quota before starting readonly mounted checker; no identity or sandbox relaxation; exact inner/outer UUID device dependencies and per-role readiness gates",
     "ci": {
-      "state": "pending exact followup commit; do not reuse56778d26 main or Root results"
+      "revision": "bbc9b0bc6faf92a308b72a2f91417e760dbcbc59",
+      "root": {
+        "run": 48901503863,
+        "headSha": "bbc9b0bc6faf92a308b72a2f91417e760dbcbc59",
+        "attempt": 1,
+        "conclusion": "success",
+        "job": 150393436479,
+        "suiteCounts": [
+          17,
+          26,
+          22,
+          14,
+          19,
+          12,
+          15,
+          9,
+          10,
+          5,
+          12,
+          12
+        ],
+        "total": 173,
+        "zeroSkipped": true,
+        "rawSha256": "7dbce259b61ff00e786dcd868e4dc8ffb5c1a10f64f9bf1eee3f0bdea9b5e362"
+      },
+      "main": {
+        "run": 48901503860,
+        "attempt": 1,
+        "state": "in_progress with observed first failure; no wholeCI pass",
+        "failedJob": 150394107443,
+        "failedName": "frontend-browser (2/6)",
+        "rawSha256": "2dfa0295638ee779273cc80eb274b818927b27167124d19cdfbceac435c5bedb",
+        "failure": "APT update exit100: preinstalled Microsoft Ubuntu26 resolute InRelease403; browser shard not started",
+        "allRawLogsAndTerminal": "pending exact original observer"
+      }
     },
     "wholeReleaseAndPhysicalAcceptance": false
   }

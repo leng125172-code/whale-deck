@@ -46,3 +46,11 @@
 390/1440专项2/2通过；整个生产构建聊天文件57/57通过（6.9分钟），一个worker、原60秒每项预算。639产品源码/配置/产物保持，完整748映射仅本测试是预期变化，冻结后摘要保持；lint通过。实际全量远端1235仍须在修正源码上重验。全文件日志SHA256 `e78ac22bf7348b09a7acbdfd2bf2a1cfa85833d3dccbc38254a94d0187cfa46b`，专项日志 `a80bfddad9f6882196ea1595be163cd1853da619825aafdd830bfdf57f5acd4d`，原失败分片日志 `efa339d73a618cc7647232eb392d47eb4e9e2a899049902fd350bca62c90a01f`。
 
 仓库位置代码[8208941e / 48768348090](https://github.com/leng125172-code/whale-deck/actions/runs/48768348090)已独立确认首次13/13、六原始1235及6332单测/1266集成+58专用跳过通过，不把80f失败改写为成功，也不转记后续Unix身份代码的CI通过。
+
+## bbc9b0bc首次CI的预装APT源403
+
+2026-12-12，`bbc9b0bc6faf92a308b72a2f91417e760dbcbc59`的主CI[48901503860](https://github.com/leng125172-code/whale-deck/actions/runs/48901503860)首次尝试中，浏览器2/6作业150394107443在`prepare-browser-apt.sh`的apt-get update退出100；预装的微软Ubuntu26.04/resolute源InRelease返回403，该分片尚未进入浏览器。原始作业日志SHA256为`2dfa0295638ee779273cc80eb274b818927b27167124d19cdfbceac435c5bedb`，不把它记作浏览器通过，也不重新运行该尝试。其他分片及总终态分别追踪。该提交的独立Root CI[48901503863](https://github.com/leng125172-code/whale-deck/actions/runs/48901503863)首次173项零跳过及两布局真实原生重启另有准确证据，不合并为全CI成功。
+
+修正仅面向已经通过GitHub-hosted/Linux/Ubuntu26.04/amd64守卫的临时浏览器来宾：保留原源文件，用独立APT配置选择签名Ubuntu官方main/universe等源；Playwright后续apt-get自动使用同一选择，不再依赖无关的预装微软源。Ubuntu签名密钥、严格更新错误、超时和候选字体检查保留；更新失败和缺字体仍失败。产品安装器及宿主源不使用这个脚本。
+
+本机实际Bash流程以替代sudo/apt边界验证生成配置、后续APT选择、工作站拒绝、更新失败和缺字体拒绝，完整前端CI控制套件19项通过；这不是实际APT下载或浏览器回归证据。新提交须跑自己的首次完整六分片和全部主CI，原1235用例、超时、零额外浏览器重试及聚合门禁保持，未将原失败转为成功。
