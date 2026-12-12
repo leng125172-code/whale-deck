@@ -34,7 +34,7 @@ public sealed class ManagedResourcePlannerTests : IDisposable
         var response = planner.Create(Request("applications", "install", string.Empty,
             new Dictionary<string, string> { ["slug"] = "demo", ["image"] = "alpine:3.22" }));
 
-        Assert.Contains("applications:install:whaledeck.apps", response.Changes);
+        Assert.Contains("安装应用：whaledeck.apps", response.Changes);
     }
 
     [Theory]

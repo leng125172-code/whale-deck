@@ -30,7 +30,9 @@ public sealed class ManagedResourcePlanner(ResourceRegistry registry, PlanStore 
 
         var response = plans.Create(requestedResourceId, action, parameters);
         response.Changes.Clear();
-        response.Changes.Add($"{area}:{action}:{normalizedResourceId}");
+        response.Changes.Add(area == "applications"
+            ? $"{ApplicationPlanText.Action(action)}应用：{normalizedResourceId}"
+            : $"{area}:{action}:{normalizedResourceId}");
         if (IsDestructive(action) && !string.Equals(resource.ProtectionLevel, "Managed", StringComparison.Ordinal))
             response.Warnings.Add($"The action changes protected resource {normalizedResourceId} and requires explicit confirmation.");
         return response;

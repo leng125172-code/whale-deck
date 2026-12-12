@@ -7,6 +7,7 @@ import { ApiError, apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 import { authSession } from '@/services/authSession'
+import { applicationState } from '@/services/applicationState'
 
 const resources = ref<ManagedResource[]>([])
 const route = useRoute()
@@ -34,13 +35,6 @@ const labels: Record<string, string> = {
   restart: '重启',
   pull: '拉取镜像',
   redeploy: '重部署',
-}
-const stateLabels: Record<string, string> = {
-  Running: '运行中',
-  Stopped: '已停止',
-  Missing: '尚未创建',
-  Partial: '部分运行',
-  Restarting: '重启中',
 }
 let generation = 0
 watch(
@@ -189,12 +183,15 @@ onBeforeUnmount(() => {
       <article v-for="item in visibleResources" :key="item.id" class="panel compose-project">
         <header class="compose-project__heading">
           <h2>{{ item.name }}</h2>
-          <el-tag :type="item.state === 'Running' ? 'success' : 'info'" effect="plain">{{
-            stateLabels[item.state] || item.state
+          <el-tag :type="applicationState(item.state).type" effect="plain">{{
+            applicationState(item.state).label
           }}</el-tag>
           <el-tag v-if="item.isProtected" type="warning">受保护</el-tag>
           <el-tag v-else-if="!actionsFor(item).length" type="info">只读</el-tag>
         </header>
+        <p v-if="item.state.toLowerCase() === 'restarting'" role="status">
+          容器正在自动重试，服务尚未就绪。请查看任务和关联容器日志，检查配置后再提交修复。
+        </p>
         <dl>
           <dt>服务</dt>
           <dd>

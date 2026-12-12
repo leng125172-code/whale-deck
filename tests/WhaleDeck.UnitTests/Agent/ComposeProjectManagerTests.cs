@@ -36,10 +36,10 @@ public sealed class ComposeProjectManagerTests : IDisposable
         var desired = new Dictionary<string, string> { ["web"] = hash, ["db"] = hash, ["new"] = hash };
         var members = new[] { Container("web", hash), Container("db", new string('b', 64)), Container("old", hash) };
         var changes = ComposeProjectManager.DescribeDifferences(desired, members);
-        Assert.Contains("web: Unchanged; affected containers: 1", changes);
-        Assert.Contains("db: ConfigurationChanged; affected containers: 1", changes);
-        Assert.Contains("new: Missing; affected containers: 0", changes);
-        Assert.Contains("old: Orphaned; retained (no automatic deletion)", changes);
+        Assert.Contains("web：配置一致；受影响容器：1", changes);
+        Assert.Contains("db：配置已变化；受影响容器：1", changes);
+        Assert.Contains("new：尚未创建；受影响容器：0", changes);
+        Assert.Contains("old：孤立服务，保留且不自动删除", changes);
         Assert.DoesNotContain(hash, string.Join('\n', changes));
     }
 

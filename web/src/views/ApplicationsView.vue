@@ -6,6 +6,7 @@ import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import { enqueueOperation, planOperation, stageSecret } from '@/services/operations'
 import { authSession } from '@/services/authSession'
+import { applicationState } from '@/services/applicationState'
 import ApplicationConfigurationEditor from '@/components/applications/ApplicationConfigurationEditor.vue'
 import ApplicationBackups from '@/components/applications/ApplicationBackups.vue'
 import type {
@@ -103,19 +104,6 @@ function hasUpgrade(item: ManagedResource) {
 }
 function isRunning(item: ManagedResource) {
   return item.state.toLowerCase() === 'running'
-}
-function stateLabel(item: ManagedResource) {
-  return (
-    (
-      {
-        running: '已启动',
-        stopped: '已停止',
-        exited: '已停止',
-        restarting: '重启中',
-        degraded: '异常',
-      } as Record<string, string>
-    )[item.state.toLowerCase()] || item.state
-  )
 }
 function catalogFor(item: ManagedResource) {
   const record = installationFor(item)
@@ -354,7 +342,8 @@ async function lifecycle(
       const plan = await planOperation('applications', action, '', parameters)
       planHash = plan.planHash
       await ElMessageBox.confirm(
-        [...plan.changes, ...plan.warnings].join('\n') || `${action} ${slug}，卸载默认保留数据卷。`,
+        [...plan.changes, ...plan.warnings].join('\n') ||
+          `${action === 'update' ? '更新' : action === 'reinstall' ? '重装' : '卸载'} ${slug}，保留数据卷。`,
         '应用操作确认',
         { type: action === 'uninstall' ? 'error' : 'warning' },
       )
@@ -495,14 +484,17 @@ watch(
           <div class="installed-row__content">
             <div class="installed-row__title">
               <strong>{{ installationFor(item)?.displayName || item.name }}</strong>
-              <el-tag size="small" :type="isRunning(item) ? 'success' : 'info'">{{
-                stateLabel(item)
+              <el-tag size="small" :type="applicationState(item.state).type">{{
+                applicationState(item.state).label
               }}</el-tag>
               <el-tag v-if="!isManaged(item)" size="small" type="warning" effect="plain">{{
                 item.isProtected ? '受保护' : '未注册 · 只读'
               }}</el-tag>
             </div>
             <p v-if="catalogFor(item)?.description">{{ catalogFor(item)?.description }}</p>
+            <p v-if="item.state.toLowerCase() === 'restarting'" role="status">
+              容器正在自动重试，应用尚未就绪。请查看任务和关联容器日志，检查配置后再提交修复。
+            </p>
             <small class="installed-row__image" :title="item.version"
               >镜像 / 版本：{{
                 installationFor(item)?.installedVersion || item.version || '未提供'

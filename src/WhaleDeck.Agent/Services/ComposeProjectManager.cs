@@ -189,13 +189,13 @@ public sealed partial class ComposeProjectManager(ResourceRegistry registry, Doc
         foreach (var (service, hash) in desired.OrderBy(item => item.Key, StringComparer.Ordinal))
         {
             var instances = containers.Where(item => Label(item, "com.docker.compose.service") == service).ToArray();
-            var state = instances.Length == 0 ? "Missing" : instances.All(item => Label(item, "com.docker.compose.config-hash") == hash)
-                ? "Unchanged" : "ConfigurationChanged";
-            changes.Add($"{service}: {state}; affected containers: {instances.Length}");
+            var state = instances.Length == 0 ? "尚未创建" : instances.All(item => Label(item, "com.docker.compose.config-hash") == hash)
+                ? "配置一致" : "配置已变化";
+            changes.Add($"{service}：{state}；受影响容器：{instances.Length}");
         }
         foreach (var service in containers.Select(item => Label(item, "com.docker.compose.service", "unknown"))
                      .Distinct(StringComparer.Ordinal).Where(service => !desired.ContainsKey(service)).Order(StringComparer.Ordinal))
-            changes.Add($"{service}: Orphaned; retained (no automatic deletion)");
+            changes.Add($"{service}：孤立服务，保留且不自动删除");
         return changes.ToArray();
     }
 

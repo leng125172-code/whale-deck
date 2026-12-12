@@ -34,9 +34,9 @@ public sealed class ManagedResourceGrpcService(
             _ = registry.Require(ManagedResourcePlanner.NormalizeResourceId("Compose", "install", request.Resource.ResourceId), "install");
             await docker.ValidateBundledApplicationAsync(bundled, request.Parameters["slug"], context.CancellationToken);
             var plan = planner.Create(request);
-            plan.Changes.Add($"Install bundled {bundled.Name} {bundled.Version}; exact local image; no pull or build");
-            plan.Changes.Add($"Retained application volume: {BundledApplicationInstall.VolumeName(request.Parameters["slug"])} -> {bundled.DataTarget}");
-            plan.Warnings.Add("An initial installation failure retains its configuration and data for explicit repair. Uninstall does not remove this data unless volume deletion is explicitly selected.");
+            plan.Changes.Add($"安装随包应用 {bundled.Name} {bundled.Version}；使用本机固定镜像，不拉取或构建镜像");
+            plan.Changes.Add($"保留应用数据卷：{BundledApplicationInstall.VolumeName(request.Parameters["slug"])} → {bundled.DataTarget}");
+            plan.Warnings.Add("首次安装失败会保留配置和数据，请显式修复。卸载默认保留数据，只有明确选择删除数据卷时才会删除。");
             return plan;
         }
         if (request.Resource.ResourceType == "applications" && request.Action is "backup" or "verify-backup" or "cleanup-backups")
@@ -55,8 +55,8 @@ public sealed class ManagedResourceGrpcService(
                 ManagedResourcePlanner.SanitizeParameters(request.Parameters), candidate.Fingerprint);
             configurationPlan.Changes.Clear();
             configurationPlan.Changes.AddRange(candidate.Candidate.Changes);
-            configurationPlan.Changes.Add(candidate.Candidate.ApplyImmediately ? "Save configuration and redeploy services" : "Save configuration only; running services are unchanged");
-            configurationPlan.Warnings.Add("Existing secrets are not displayed. Data is retained; failed dev edits are repaired by a new confirmed edit, not automatic rollback.");
+            configurationPlan.Changes.Add(candidate.Candidate.ApplyImmediately ? "保存配置并重部署服务" : "仅保存配置，运行中的服务保持不变");
+            configurationPlan.Warnings.Add("已有凭据不予显示，数据保持。修改失败后请重新确认配置并修复，不会自动回滚。");
             return configurationPlan;
         }
         if (request.Resource.ResourceType == "applications" && request.Action != "install")
@@ -65,18 +65,18 @@ public sealed class ManagedResourceGrpcService(
             var lifecyclePlan = plans.Create(request.Resource.ResourceId, request.Action,
                 ManagedResourcePlanner.SanitizeParameters(request.Parameters), lifecyclePreview.Fingerprint);
             lifecyclePlan.Changes.Clear();
-            lifecyclePlan.Changes.Add($"{request.Action}: {lifecyclePreview.Project}; current configuration and members bound");
+            lifecyclePlan.Changes.Add($"{ApplicationPlanText.Action(request.Action)}应用：{lifecyclePreview.Project}；已核对当前配置及关联容器");
             lifecyclePlan.Changes.AddRange(lifecyclePreview.Changes);
-            if (request.Action == "uninstall") lifecyclePlan.Warnings.Add("Bind data and configuration are retained; named volumes are removed only when explicitly requested.");
+            if (request.Action == "uninstall") lifecyclePlan.Warnings.Add("绑定目录中的数据和配置保持；只有明确选择删除数据卷时才会删除命名卷。");
             return lifecyclePlan;
         }
         if (request.Resource.ResourceType != "compose-projects") return planner.Create(request);
         var preview = await composeProjects.PreviewAsync(request, context.CancellationToken);
         var response = plans.Create(request.Resource.ResourceId, request.Action, request.Parameters, preview.Fingerprint);
         response.Changes.Clear();
-        response.Changes.Add($"{request.Action}: {preview.Project}; source: compose.yml; environment: .env (redacted)");
+        response.Changes.Add($"{ApplicationPlanText.Action(request.Action)}项目：{preview.Project}；配置来源：compose.yml；环境来源：.env（内容已隐藏）");
         response.Changes.AddRange(preview.Changes);
-        response.Warnings.Add("Existing volumes, configuration and orphan services are retained. Pull does not restart services; redeploy does not pull images.");
+        response.Warnings.Add("保留已有数据卷、配置及孤立服务。拉取镜像不会重启服务，重部署不会拉取镜像。");
         return response;
     }
 
@@ -363,8 +363,8 @@ public sealed class ManagedResourceGrpcService(
                 BundledApplicationInstall.ValidateManualLifecycle(request.Parameters);
                 await docker.ValidateBundledApplicationAsync(bundled, request.Parameters["slug"], cancellationToken, requireExistingVolume: true);
                 return preview with { Changes = [.. preview.Changes,
-                    $"Reapply installed bundled {bundled.Name} {bundled.Version}; exact local image; no pull or build",
-                    "Retain current configuration and data volume; a failed start requires explicit repair"] };
+                    $"重新应用已安装的随包版本 {bundled.Name} {bundled.Version}；使用本机固定镜像，不拉取或构建镜像",
+                    "保留当前配置和数据卷；启动失败时请显式修复"] };
             }
         }
         return preview;

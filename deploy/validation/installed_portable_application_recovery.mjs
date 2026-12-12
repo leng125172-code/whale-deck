@@ -52,6 +52,12 @@ export async function verifyPortableApplicationRecovery({ page, read, expect, gu
   assert.equal(failed.persistentSyntheticDataRetained, true)
   await page.reload()
   await expect(row).toBeVisible()
+  const failureStateLabel = await row.locator('.installed-row__title .el-tag').first().innerText()
+  assert.ok(['自动重启，未就绪', '已停止', '尚未创建', '部分运行', '异常'].includes(failureStateLabel))
+  if (failureStateLabel === '自动重启，未就绪') {
+    await expect(row.locator('.el-tag').filter({ hasText: failureStateLabel })).toHaveClass(/el-tag--warning/)
+    await expect(row.getByRole('status')).toContainText('应用尚未就绪')
+  }
   await row.screenshot({ path: lab + '/portable-ui-failed-application.png', animations: 'disabled' })
   await configure(true)
   const after = JSON.parse(guest('purchase-business'))
@@ -63,6 +69,7 @@ export async function verifyPortableApplicationRecovery({ page, read, expect, gu
   await expect(row.getByText('已启动', { exact: true })).toBeVisible()
   await row.screenshot({ path: lab + '/portable-ui-repaired-application.png', animations: 'disabled' })
   return { failureRecoveryProven: true, actualFailedJobRetained: true,
+    failureStateLabel, automaticRestartNotReportedReady: failureStateLabel === '自动重启，未就绪',
     explicitUiRepairSucceeded: true, noAutomaticRollback: true,
     savedListAndXlsxPreserved: true, jobs, failure: failed, ...after }
 }

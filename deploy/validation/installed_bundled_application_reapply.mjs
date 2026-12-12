@@ -16,11 +16,13 @@ export async function verifyBundledApplicationReapply({ page, read, expect, gues
     const planResponse = await planned
     assert.equal(planResponse.status(), 200)
     const plan = await planResponse.json()
-    assert.equal(plan.changes.some(item => item.includes('Reapply installed bundled') && item.includes('no pull or build')), true)
-    assert.equal(plan.changes.some(item => item.includes('Retain current configuration and data volume')), true)
+    assert.equal(plan.changes.some(item => item.includes('重新应用已安装的随包版本') && item.includes('不拉取或构建镜像')), true)
+    assert.equal(plan.changes.some(item => item.includes('保留当前配置和数据卷')), true)
     const confirm = page.getByRole('dialog', { name: '应用操作确认', exact: true })
     await expect(confirm).toBeVisible()
-    await expect(confirm).toContainText('Reapply installed bundled')
+    await expect(confirm).toContainText('重新应用已安装的随包版本')
+    await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeVisible()
+    await expect(confirm.getByRole('button', { name: '确定', exact: true })).toBeVisible()
     await confirm.screenshot({ path: lab + '/bundled-ui-' + action + '-confirm.png', animations: 'disabled' })
     const queued = page.waitForResponse(response => response.request().method() === 'POST' &&
       new URL(response.url()).pathname === '/api/v1/applications/' + action)

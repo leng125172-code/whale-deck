@@ -98,7 +98,7 @@ public static class ApplicationConfigurationPatch
                         else service.Remove("network_mode");
                         break;
                 }
-                changes.Add($"Service {name}: {field} override changed (values redacted)");
+                changes.Add($"服务 {name}：{field} 覆盖已修改（具体值已隐藏）");
             }
         }
         if (input.ContainsKey("environment") && input["environment"] is not JsonObject) throw Invalid();
@@ -111,7 +111,7 @@ public static class ApplicationConfigurationPatch
             foreach (var service in services.Select(item => item.Value?.AsObject() ?? throw Invalid()))
                 if (service["environment"] is JsonObject inline)
                     foreach (var key in modified) inline.Remove(key);
-            changes.Add("Project environment overrides changed for all services (values redacted)");
+            changes.Add("已修改所有服务的项目环境覆盖（具体值已隐藏）");
         }
         if (input["autoUpdate"] is { } enabled)
         {
@@ -124,7 +124,7 @@ public static class ApplicationConfigurationPatch
                 labels["autoupdate"] = enabledValue ? "true" : "false";
                 labels["io.whaledeck.autoupdate"] = enabledValue ? "true" : "false";
             }
-            changes.Add("Application automatic-update policy changed");
+            changes.Add("已修改应用自动更新策略");
         }
         foreach (var field in new[] { "versionPolicy", "maintenanceWindow" })
             if (input[field] is { } setting)
@@ -134,7 +134,7 @@ public static class ApplicationConfigurationPatch
                 if (field == "maintenanceWindow") ManagedActionExecutor.ValidateMaintenanceWindow(value);
                 if (field == "versionPolicy") ManagedActionExecutor.ValidateVersionPolicy(value);
                 nextManifest[field] = value;
-                changes.Add("Application " + field + " changed");
+                changes.Add(field == "versionPolicy" ? "已修改应用版本约束" : "已修改应用维护窗口");
             }
         if (input["dependencies"] is { } dependencies)
         {
@@ -143,7 +143,7 @@ public static class ApplicationConfigurationPatch
             if (values.Contains(slug, StringComparer.Ordinal)) throw Invalid();
             if (values.Distinct(StringComparer.Ordinal).Count() != values.Length) throw Invalid();
             nextManifest["dependencies"] = new JsonArray(values.Select(item => (JsonNode?)JsonValue.Create(item)).ToArray());
-            changes.Add("Application dependencies changed");
+            changes.Add("已修改应用依赖关系");
         }
         ValidateSafety(model, directory, slug);
         if (nextManifest["templateId"]?.ToString().StartsWith("bundled-", StringComparison.Ordinal) == true)
