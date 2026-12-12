@@ -82,6 +82,16 @@ database storage boot helper is refused. Historical targets without a declaratio
 remain eligible only without a storage registration or installed storage guard.
 These checks read only the compatibility requirement; the database component
 retains responsibility for filesystem, directory, credential and mount validation.
+Registered layouts additionally require `serviceMountNamespaceVersions: [1]`:
+this reader capability covers the exact directory-FD attestation inside strict
+Agent service mount namespaces. The private storage schema stays at version1.
+A historical declaration of only `storageLayoutVersions: [1]` cannot satisfy
+this requirement. Both immutable-source and checksummed-release checks enforce
+it before checkout changes, upgrade intent, package/service installation, or
+explicit recovery. The explicit fresh-layout preflight uses
+`--require-database-layout` and enforces the same capability before registration.
+An unregistered historical install retains its existing eligibility. Emitting a
+release contract does not inspect or modify the build host's registration.
 See the [database compatibility evidence](../../docs/qa/PORTABLE_DATABASE_LAYOUT_COMPATIBILITY.md)
 and the remaining complete-storage integration work before treating a custom
 database layout as a supported whole installation.

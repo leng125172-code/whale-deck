@@ -213,7 +213,167 @@
     "wholeMatrix": 80
   },
   "ci": {
-    "state": "pending exact source commit; earlierc0Root173 is not181 gate for this component"
+    "revision": "aa40bd1eda67efa2935911763b47ede90a122ff1",
+    "root": {
+      "run": 48908965954,
+      "headSha": "aa40bd1eda67efa2935911763b47ede90a122ff1",
+      "attempt": 1,
+      "conclusion": "success",
+      "job": 150419100589,
+      "suiteCounts": [
+        17,
+        26,
+        22,
+        14,
+        19,
+        12,
+        8,
+        15,
+        9,
+        10,
+        5,
+        12,
+        12
+      ],
+      "total": 181,
+      "zeroSkipped": true,
+      "rawSha256": "383721111b6077b1f90022d809c2b17abcb2efb03fef27d6e0f746faf6d4538d"
+    },
+    "main": {
+      "run": 48908965952,
+      "headSha": "aa40bd1eda67efa2935911763b47ede90a122ff1",
+      "attempt": 1,
+      "jobs": 13,
+      "conclusion": "success",
+      "browser": [
+        {
+          "name": "frontend-browser (4/6)",
+          "passed": 232,
+          "sha256": "639f74a662c7d0ab2dedab4fa4d7d44b29b27f58df9c49f172bca78238688634"
+        },
+        {
+          "name": "frontend-browser (2/6)",
+          "passed": 203,
+          "sha256": "e3c63ca8323d05d68b39890ef6a03dbb562399eeb49390f74c5d8a38149f6cd2"
+        },
+        {
+          "name": "frontend-browser (3/6)",
+          "passed": 205,
+          "sha256": "79a3898dfc93a82f80410dac4ef7c8b60ab5a9831685c1485b51ddd26d6d3a48"
+        },
+        {
+          "name": "frontend-browser (6/6)",
+          "passed": 186,
+          "sha256": "6ef042eb8e639f85635dc50e8e2ab0253f8df65aa2c0e36cd9cbbf2202990125"
+        },
+        {
+          "name": "frontend-browser (1/6)",
+          "passed": 212,
+          "sha256": "7a5cd8498796517c896b3ab24f24dabffe299042b8bde1eeacf8e3aa494d6b3d"
+        },
+        {
+          "name": "frontend-browser (5/6)",
+          "passed": 197,
+          "sha256": "e9df657e24f80edd083f15c5fb83c6cf2a47bf3e62119c4df36f51e3ebc388fa"
+        }
+      ],
+      "rawLogs": [
+        {
+          "job": 150419100978,
+          "name": "backend",
+          "bytes": 49209,
+          "sha256": "0b7c877fbafc2a8100687b57c725d60a182b8d7d72eb551c3ac1fa94dcaa32a2"
+        },
+        {
+          "job": 150419101288,
+          "name": "installer",
+          "bytes": 100037,
+          "sha256": "9e5059cc13f01e0eba39fa23102d42674d281d0e37b12ff124de7bbeac066a08"
+        },
+        {
+          "job": 150419101290,
+          "name": "frontend_checks",
+          "bytes": 202971,
+          "sha256": "a804a5e3701c235df5234914c297a3f32fb743f617568606d67d44d4a4bec0fa"
+        },
+        {
+          "job": 150419101383,
+          "name": "native-postgres",
+          "bytes": 514194,
+          "sha256": "d231503f7ef655d18253bcdd6feb640313ce358f71bffa8d78df6a02157f1899"
+        },
+        {
+          "job": 150419101415,
+          "name": "maintenance-socket-native",
+          "bytes": 18409,
+          "sha256": "aa65859371018aa202f87fd4d4e7374dc2cbe3ba536505f77b4bb1e996dd8704"
+        },
+        {
+          "job": 150419101459,
+          "name": "native-valkey",
+          "bytes": 26404,
+          "sha256": "b9f1d7040d7919fdb8cf175a930cabf0a5f1e9295ad1e089f24add9d97a59792"
+        },
+        {
+          "job": 150419894541,
+          "name": "frontend-browser (4/6)",
+          "bytes": 117334,
+          "sha256": "639f74a662c7d0ab2dedab4fa4d7d44b29b27f58df9c49f172bca78238688634"
+        },
+        {
+          "job": 150419894583,
+          "name": "frontend-browser (2/6)",
+          "bytes": 113026,
+          "sha256": "e3c63ca8323d05d68b39890ef6a03dbb562399eeb49390f74c5d8a38149f6cd2"
+        },
+        {
+          "job": 150419894616,
+          "name": "frontend-browser (3/6)",
+          "bytes": 114673,
+          "sha256": "79a3898dfc93a82f80410dac4ef7c8b60ab5a9831685c1485b51ddd26d6d3a48"
+        },
+        {
+          "job": 150419894652,
+          "name": "frontend-browser (6/6)",
+          "bytes": 112758,
+          "sha256": "6ef042eb8e639f85635dc50e8e2ab0253f8df65aa2c0e36cd9cbbf2202990125"
+        },
+        {
+          "job": 150419894656,
+          "name": "frontend-browser (1/6)",
+          "bytes": 115457,
+          "sha256": "7a5cd8498796517c896b3ab24f24dabffe299042b8bde1eeacf8e3aa494d6b3d"
+        },
+        {
+          "job": 150419894733,
+          "name": "frontend-browser (5/6)",
+          "bytes": 113603,
+          "sha256": "e9df657e24f80edd083f15c5fb83c6cf2a47bf3e62119c4df36f51e3ebc388fa"
+        },
+        {
+          "job": 150429149901,
+          "name": "frontend",
+          "bytes": 11011,
+          "sha256": "242b915e9251549655881adbd36d907be4400a7573f7ebf72714cb805b88d1d0"
+        }
+      ],
+      "backendSummaryLines": [
+        "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 22 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+        "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 38 s - WhaleDeck.UnitTests.dll (net10.0)"
+      ],
+      "backendLogSha256": "0b7c877fbafc2a8100687b57c725d60a182b8d7d72eb551c3ac1fa94dcaa32a2",
+      "installer": {
+        "job": 150419101288,
+        "logSha256": "9e5059cc13f01e0eba39fa23102d42674d281d0e37b12ff124de7bbeac066a08",
+        "confirmedSuiteCounts": [
+          219,
+          38,
+          585,
+          871
+        ]
+      },
+      "browserTotal": 1235
+    }
   },
   "remaining": [
     "actual installed .NETAgent/BFF/UI database job and diagnostic download",
@@ -222,5 +382,15 @@
     "actual protection topology and UI labels",
     "complete same-version online/noVNIC first/replay/reboot with procurement business",
     "physical workstation and all59/272ST/6PET/16/master"
-  ]
+  ],
+  "databaseNamespaceReader": {
+    "revision": "7c8aeb0122a9c1674622f4d0be54829cb8d62eae",
+    "branch": "codex/portable-storage",
+    "pushed": true,
+    "twoLayoutsRealSixEngineHardenedServiceAndRecoveryRebootPassed": true,
+    "sourceFilesVerified": 129,
+    "mediaFilesVerified": 157,
+    "rootNativeEach": 30,
+    "releaseIntegration": false
+  }
 }

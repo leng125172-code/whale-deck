@@ -269,6 +269,9 @@ class ReleaseVerification(unittest.TestCase):
     def test_optional_database_storage_contract_requires_database_revision_and_strict_versions(self):
         name = 'capabilities/database-storage-layout.json'
         for value, valid in [({'schemaVersion': 1, 'storageLayoutVersions': [1], 'databaseRevision': 'b' * 40}, True),
+                             ({'schemaVersion': 1, 'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [1], 'databaseRevision': 'b' * 40}, True),
+                             ({'schemaVersion': 1, 'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [True], 'databaseRevision': 'b' * 40}, False),
+                             ({'schemaVersion': 1, 'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [], 'databaseRevision': 'b' * 40}, False),
                              ({'schemaVersion': 1, 'storageLayoutVersions': [True], 'databaseRevision': 'b' * 40}, False),
                              ({'schemaVersion': 1, 'storageLayoutVersions': [1], 'databaseRevision': 'a' * 40}, False),
                              ({'schemaVersion': 1, 'storageLayoutVersions': [1], 'sourceRevision': 'b' * 40}, False)]:
@@ -282,7 +285,7 @@ class ReleaseVerification(unittest.TestCase):
         repository = self.archive.parent / 'database-source'; repository.mkdir()
         subprocess.run(['git', '-C', str(repository), 'init', '-q', '-b', 'main'], check=True)
         descriptor = repository / 'bootstrap/storage-layout-support.json'; descriptor.parent.mkdir()
-        descriptor.write_text(json.dumps({'schemaVersion': 1, 'storageLayoutVersions': [1]}))
+        descriptor.write_text(json.dumps({'schemaVersion': 1, 'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [1]}))
         subprocess.run(['git', '-C', str(repository), 'add', '.'], check=True)
         subprocess.run(['git', '-C', str(repository), '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid', 'commit', '-qm', 'database contract'], check=True)
         revision = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
@@ -300,7 +303,7 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         with tarfile.open(self.archive) as archive:
             value = json.load(archive.extractfile('capabilities/database-storage-layout.json'))
-            self.assertEqual({'schemaVersion': 1, 'storageLayoutVersions': [1], 'databaseRevision': revision}, value)
+            self.assertEqual({'schemaVersion': 1, 'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [1], 'databaseRevision': revision}, value)
         self.assertFalse((staging / 'capabilities').exists())
         self.assertEqual(0, self.cli(result.stdout.strip()).returncode)
         duplicate = staging / 'capabilities/database-storage-layout.json'; duplicate.parent.mkdir()

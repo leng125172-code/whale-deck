@@ -351,7 +351,7 @@ class DatabaseLayoutCompatibilityTests(unittest.TestCase):
     def setUp(self):
         LayoutCompatibilityTests.setUp(self)
         self.path = self.repo / M.DATABASE_SOURCE_CONTRACT; self.path.parent.mkdir(parents=True)
-        self.versions = {'schemaVersion': 1, 'storageLayoutVersions': [1]}
+        self.versions = {'schemaVersion': 1, 'storageLayoutVersions': [1], 'serviceMountNamespaceVersions': [1]}
         self.current = self.database_commit(self.versions)
         self.config = self.folder / 'database-policy/storage-layout.json'; self.config.parent.mkdir(mode=0o700)
         self.boot = self.folder / 'database-boot-helper.py'
@@ -381,6 +381,24 @@ class DatabaseLayoutCompatibilityTests(unittest.TestCase):
             M.require_database_compatible(2, self.versions)
         self.config.unlink(); self.boot.write_text('not executed')
         with self.assertRaisesRegex(M.Rejected, 'MISSING'): M.database_layout_version()
+
+    def test_service_namespace_capability_is_separate_from_unchanged_private_data_schema(self):
+        old = {'schemaVersion': 1, 'storageLayoutVersions': [1]}
+        M.require_database_compatible(None, old)  # Unregistered historical install.
+        for version, required in [(None, True), (1, False)]:
+            for declaration in [old, {**old, 'serviceMountNamespaceVersions': [2]}]:
+                with self.subTest(version=version, declaration=declaration):
+                    with self.assertRaisesRegex(M.Rejected, 'SERVICE_MOUNT_NAMESPACE_UNSUPPORTED'):
+                        M.require_database_compatible(version, declaration, required=required)
+            M.require_database_compatible(version, self.versions, required=required)
+        for versions in [True, [True], [], [1, 1], [0], [33], list(range(1, 10)), '1']:
+            with self.subTest(versions=versions), self.assertRaises(M.Rejected):
+                M.contract(json.dumps({**old, 'serviceMountNamespaceVersions': versions}).encode(), database=True)
+        with self.assertRaises(M.Rejected):
+            M.contract(b'{"schemaVersion":1,"storageLayoutVersions":[1],"serviceMountNamespaceVersions":[1],"serviceMountNamespaceVersions":[1]}', database=True)
+        with self.assertRaises(M.Rejected):
+            M.contract(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1],
+                                   'serviceMountNamespaceVersions': [1]}).encode())
 
     def test_database_registration_is_bounded_readonly_and_rejects_unsafe_metadata(self):
         self.registered(); before = (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns)
@@ -424,7 +442,9 @@ class DatabaseLayoutCompatibilityTests(unittest.TestCase):
         destination = self.folder / 'database-checkout'
         subprocess.run(['git', 'clone', '-q', str(self.repo), str(destination)], check=True, capture_output=True)
         subprocess.run(['git', '-C', str(destination), 'reset', '--hard', self.legacy], check=True, capture_output=True)
-        incompatible = self.database_commit({'schemaVersion': 1, 'storageLayoutVersions': [2]})
+        # Same private schema as the candidate, but the old reader cannot run
+        # inside strict services. Reject before checkout/index/private writes.
+        incompatible = self.database_commit({'schemaVersion': 1, 'storageLayoutVersions': [1]})
         text = (ROOT / 'install.sh').read_text(); function = text[text.index('clone_or_update() {'):text.index('\ndeploy_dependencies() {')]
         script = self.folder / 'database-source-check.sh'
         script.write_text('''set -Eeuo pipefail
@@ -448,6 +468,12 @@ log() { :; }
         self.assertEqual(self.current, subprocess.check_output(['git', '-C', str(destination), 'rev-parse', 'HEAD'], text=True).strip())
 
     def test_registered_database_release_rejects_before_ledger_and_package_service_writes(self):
+        self.release_preflight('upgrade')
+
+    def test_registered_database_recovery_rejects_old_reader_before_recovery_writes(self):
+        self.release_preflight('recover')
+
+    def release_preflight(self, mode):
         installer = self.fixture_installer(); self.registered()
         release = self.folder / 'release'; (release / 'capabilities').mkdir(parents=True)
         (release / M.RELEASE_CONTRACT).write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1], 'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1], 'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3, 4], 'sourceRevision': self.current}))
@@ -460,6 +486,7 @@ log() { :; }
 source "$1"
 installer_root=$2; release_directory=$3; release_source_revision=$4; release_database_revision=$4
 managed_data_root=/srv/managed/data; recover_release=false; upgrade_release=true
+if [[ $5 == recover ]]; then recover_release=true; upgrade_release=false; fi
 validate_release_storage() { :; }
 stage_install_release() { :; }
 resolve_instance_addresses() { :; }
@@ -467,20 +494,26 @@ log() { :; }
 fail() { echo "$1" >&2; exit 2; }
 begin_release_upgrade() { touch "$release_directory/ledger-write"; }
 install_release_packages() { touch "$release_directory/service-write"; }
+recover_previous_release() { touch "$release_directory/recovery-write"; }
 ''' + text[begin:end] + '\n')
-        argv = ['bash', str(script), str(ROOT / 'deploy/install/release-install.sh'), str(installer), str(release), self.current]
+        argv = ['bash', str(script), str(ROOT / 'deploy/install/release-install.sh'), str(installer), str(release), self.current, mode]
         before = (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns)
         descriptor = release / M.DATABASE_RELEASE_CONTRACT
         for value in [None, {**self.versions, 'databaseRevision': self.legacy},
+                      {'schemaVersion': 1, 'storageLayoutVersions': [1], 'databaseRevision': self.current},
+                      {**self.versions, 'serviceMountNamespaceVersions': [2], 'databaseRevision': self.current},
                       {'schemaVersion': 1, 'storageLayoutVersions': [2], 'databaseRevision': self.current}]:
             if value is not None: descriptor.write_text(json.dumps(value)); descriptor.chmod(0o600)
             refused = subprocess.run(argv, capture_output=True, text=True, timeout=10)
             self.assertEqual(2, refused.returncode, refused.stderr)
             self.assertFalse((release / 'ledger-write').exists()); self.assertFalse((release / 'service-write').exists())
+            self.assertFalse((release / 'recovery-write').exists())
             self.assertEqual(before, (self.config.read_bytes(), self.config.stat().st_ino, self.config.stat().st_mtime_ns))
         descriptor.write_text(json.dumps({**self.versions, 'databaseRevision': self.current})); descriptor.chmod(0o600)
         passed = subprocess.run(argv, capture_output=True, text=True, timeout=10)
         self.assertEqual(0, passed.returncode, passed.stderr)
-        self.assertTrue((release / 'ledger-write').exists()); self.assertTrue((release / 'service-write').exists())
+        self.assertEqual(mode == 'upgrade', (release / 'ledger-write').exists())
+        self.assertEqual(mode == 'upgrade', (release / 'service-write').exists())
+        self.assertEqual(mode == 'recover', (release / 'recovery-write').exists())
 
 if __name__ == '__main__': unittest.main()

@@ -51,9 +51,10 @@ def contract(raw, *, revision=None, database=False):
     versions_key = 'storageLayoutVersions' if database else 'managedDataLayoutVersions'
     revision_key = 'databaseRevision' if database else 'sourceRevision'
     fields = {'schemaVersion', versions_key} | ({revision_key} if revision is not None else set())
-    optional = {'fileBackupLayoutVersions', 'applicationBackupLayoutVersions', 'runtimeImageCacheLayoutVersions',
-                'developmentStorageLayoutVersions'}
-    allowed = set() if database else optional
+    optional = ({'serviceMountNamespaceVersions'} if database else
+                {'fileBackupLayoutVersions', 'applicationBackupLayoutVersions', 'runtimeImageCacheLayoutVersions',
+                 'developmentStorageLayoutVersions'})
+    allowed = optional
     if isinstance(value, dict): extra = set(value) - fields
     else: extra = {'invalid'}
     if (not isinstance(value, dict) or not fields <= set(value) or not extra <= allowed or type(value['schemaVersion']) is not int
@@ -220,6 +221,11 @@ def require_database_compatible(version, declaration, *, required=False):
     expected = 1 if version is None else version
     if declaration is None or expected not in declaration['storageLayoutVersions']:
         raise Rejected('DATABASE_LAYOUT_UNSUPPORTED')
+    # Registration requires the reader used by strict Agent services, even at
+    # legacy paths and before any backup runs. The private data schema remains1;
+    # it does not distinguish older readers that cannot attest service binds.
+    if 1 not in declaration.get('serviceMountNamespaceVersions', []):
+        raise Rejected('DATABASE_SERVICE_MOUNT_NAMESPACE_UNSUPPORTED')
 
 
 def main():

@@ -985,13 +985,172 @@
         }
       },
       "retainedUbuntuSourceRepair": {
-        "state": "new exact commit/first CI pending",
+        "revision": "c0ebe2ddde12644a8b68076582c0618f3f2c0274",
         "localFrontendControl": 25,
+        "main": {
+          "run": 48907224700,
+          "headSha": "c0ebe2ddde12644a8b68076582c0618f3f2c0274",
+          "attempt": 1,
+          "jobs": 13,
+          "conclusion": "success",
+          "browser": [
+            {
+              "name": "frontend-browser (5/6)",
+              "passed": 197,
+              "sha256": "58be2f7adc2afc651368110ff14c606313bcde89825fdb4ecf5bc7544303da78"
+            },
+            {
+              "name": "frontend-browser (4/6)",
+              "passed": 232,
+              "sha256": "2c5146a25cfedee01eecf446a64a7ec1aae72a628fef773eae8feff0db0e6d6d"
+            },
+            {
+              "name": "frontend-browser (2/6)",
+              "passed": 203,
+              "sha256": "046acc0e2b949e8f3eb018337c717f6502ac8be60ac10db4fbb92c291de66e09"
+            },
+            {
+              "name": "frontend-browser (3/6)",
+              "passed": 205,
+              "sha256": "110706d081ed4850a4c76bccfcba988babf713726bf0ab342a6547a1dfd843db"
+            },
+            {
+              "name": "frontend-browser (6/6)",
+              "passed": 186,
+              "sha256": "b50257b3ca32eaaec34fb5cb11260e93999cacd8315a34c9e99cd1b8641285d6"
+            },
+            {
+              "name": "frontend-browser (1/6)",
+              "passed": 212,
+              "sha256": "533a40dd9fde1c496b86bcc4e0adf8ca6292b707c1f5251eec575a8e40ea5af7"
+            }
+          ],
+          "rawLogs": [
+            {
+              "job": 150413167143,
+              "name": "maintenance-socket-native",
+              "bytes": 18409,
+              "sha256": "8620334ad176a6aa465b2d5c7457874602cf9048d807ea35ecec15498a7a3e9c"
+            },
+            {
+              "job": 150413167402,
+              "name": "native-postgres",
+              "bytes": 514072,
+              "sha256": "f899adc4b4e96f86fe91c4c7d0a3528ef9c2870852e8a1c36898fe5b42f9ffc4"
+            },
+            {
+              "job": 150413167406,
+              "name": "installer",
+              "bytes": 100029,
+              "sha256": "bc0222f5548cf031878a8debd65a907f39586741ff0b387bae9df6b93dfb46a7"
+            },
+            {
+              "job": 150413167452,
+              "name": "frontend_checks",
+              "bytes": 201583,
+              "sha256": "c6e9f5e84ea32a58526d5b2ba73ec703e9fcf50baf49f46df10d6171c5b1f42b"
+            },
+            {
+              "job": 150413167533,
+              "name": "backend",
+              "bytes": 49208,
+              "sha256": "6527115d6d434c5ee9b7badbbdf41376c1a195fbec9fe3f0da9574e70373856b"
+            },
+            {
+              "job": 150413167581,
+              "name": "native-valkey",
+              "bytes": 26411,
+              "sha256": "aa47dfe3e127c62a05f478da219cb48c0c4948b5df0eaa1b39006d1be49b1967"
+            },
+            {
+              "job": 150413758194,
+              "name": "frontend-browser (5/6)",
+              "bytes": 113599,
+              "sha256": "58be2f7adc2afc651368110ff14c606313bcde89825fdb4ecf5bc7544303da78"
+            },
+            {
+              "job": 150413758205,
+              "name": "frontend-browser (4/6)",
+              "bytes": 117171,
+              "sha256": "2c5146a25cfedee01eecf446a64a7ec1aae72a628fef773eae8feff0db0e6d6d"
+            },
+            {
+              "job": 150413758218,
+              "name": "frontend-browser (2/6)",
+              "bytes": 112864,
+              "sha256": "046acc0e2b949e8f3eb018337c717f6502ac8be60ac10db4fbb92c291de66e09"
+            },
+            {
+              "job": 150413758238,
+              "name": "frontend-browser (3/6)",
+              "bytes": 114670,
+              "sha256": "110706d081ed4850a4c76bccfcba988babf713726bf0ab342a6547a1dfd843db"
+            },
+            {
+              "job": 150413758239,
+              "name": "frontend-browser (6/6)",
+              "bytes": 112340,
+              "sha256": "b50257b3ca32eaaec34fb5cb11260e93999cacd8315a34c9e99cd1b8641285d6"
+            },
+            {
+              "job": 150413758474,
+              "name": "frontend-browser (1/6)",
+              "bytes": 115518,
+              "sha256": "533a40dd9fde1c496b86bcc4e0adf8ca6292b707c1f5251eec575a8e40ea5af7"
+            },
+            {
+              "job": 150423503247,
+              "name": "frontend",
+              "bytes": 11002,
+              "sha256": "1ff721b98994a5bdd996335a04c1960425b881a09749d685202ff2b37f01a49c"
+            }
+          ],
+          "installer": {
+            "job": 150413167406,
+            "logSha256": "bc0222f5548cf031878a8debd65a907f39586741ff0b387bae9df6b93dfb46a7",
+            "confirmedSuiteCounts": [
+              211,
+              38,
+              585,
+              871
+            ]
+          },
+          "backendSummaryLines": [
+            "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 21 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+            "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 29 s - WhaleDeck.UnitTests.dll (net10.0)"
+          ],
+          "backendLogSha256": "6527115d6d434c5ee9b7badbbdf41376c1a195fbec9fe3f0da9574e70373856b",
+          "browserTotal": 1235
+        },
+        "root": {
+          "run": 48907224617,
+          "headSha": "c0ebe2ddde12644a8b68076582c0618f3f2c0274",
+          "attempt": 1,
+          "conclusion": "success",
+          "job": 150413166807,
+          "suiteCounts": [
+            17,
+            26,
+            22,
+            14,
+            19,
+            12,
+            15,
+            9,
+            10,
+            5,
+            12,
+            12
+          ],
+          "total": 173,
+          "zeroSkipped": true,
+          "rawSha256": "c3efb2138a0558b9afef88b66c68d4b5fd7041dd33df34822dcb248fa2bc9074"
+        },
         "preservesOriginalUbuntuArchitectureAndTargets": true,
         "preservesOriginalSourceFiles": true,
-        "onlyOfficialSignedUbuntuSources": true,
         "aptDowngradeRefusalPreserved": true,
-        "wholeBrowserPass": false
+        "wholeBrowserPass": true,
+        "notApplicableToLaterAaCommit": true
       }
     },
     "wholeReleaseAndPhysicalAcceptance": false

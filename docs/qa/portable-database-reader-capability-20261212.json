@@ -1,0 +1,62 @@
+{
+  "scope": "Immutable database reader capability and pre-write source/release/recovery compatibility; not a complete generic installation",
+  "schemaVersion": 1,
+  "database": {
+    "databaseRevision": "858b265b78452d3dea6f5ba82feaa35a18013525",
+    "previousRevision": "7c8aeb0122a9c1674622f4d0be54829cb8d62eae",
+    "helperSha256": "a9ec373d681f5293c3730fe7ddee4e03c36cd3f5a6de23e24a99958975660246",
+    "scope": "read-only actual immutable Git contracts, emitted declaration and release preflight; not a complete install",
+    "result": "pass",
+    "oldSameSchemaReaderRefused": true,
+    "registeredAndExplicitFreshChecked": true,
+    "unregisteredHistoricalStillEligible": true,
+    "emittedDeclaration": {
+      "databaseRevision": "858b265b78452d3dea6f5ba82feaa35a18013525",
+      "schemaVersion": 1,
+      "serviceMountNamespaceVersions": [
+        1
+      ],
+      "storageLayoutVersions": [
+        1
+      ]
+    },
+    "emittedSha256": "3790ef32e3b28ec7ce892fa3056ba4ff7e38a275b2a0febd58d9115901fd5859"
+  },
+  "tests": [
+    {
+      "suite": "platform",
+      "returncode": 0,
+      "log": "database-namespace-capability-platform.log",
+      "sha256": "63b3fce02a8f5e2958512e36f6358a93352b60ed789ddfb542d740119ede1db0",
+      "tail": "tem_namespace_and_exact_directory_object_are_attested_without_writes (test_platform_storage_paths.StoragePathsTests.test_same_filesystem_namespace_and_exact_directory_object_are_attested_without_writes) ... ok\ntest_uuid_foreign_duplicate_and_unsafe_device_metadata_are_refused (test_platform_storage_paths.StoragePathsTests.test_uuid_foreign_duplicate_and_unsafe_device_metadata_are_refused) ... ok\n\n----------------------------------------------------------------------\nRan 221 tests in 27.174s\n\nOK\n"
+    },
+    {
+      "suite": "release",
+      "returncode": 0,
+      "log": "database-namespace-capability-release.log",
+      "sha256": "2790184fb990199dce38b41b0fa035452e76e1d6aaa308416216e2b0a323ecf7",
+      "tail": "ndard_tar_padding_can_span_the_last_record_block) ... ok\ntest_trailing_content_is_refused_even_with_an_exact_archive_checksum (test_install_release.ReleaseVerification.test_trailing_content_is_refused_even_with_an_exact_archive_checksum) ... ok\ntest_upgrade_history_is_bound_to_the_target_revision (test_install_release.ReleaseVerification.test_upgrade_history_is_bound_to_the_target_revision) ... ok\n\n----------------------------------------------------------------------\nRan 38 tests in 5.238s\n\nOK\n"
+    },
+    {
+      "suite": "database",
+      "returncode": 0,
+      "log": "database-namespace-capability-database.log",
+      "sha256": "c49255a411d0a4716bb05356228b56897db93900941113c16ef425dc7639ab0e",
+      "tail": "ancestor_discovery) ... ok\ntest_uuid_duplicate_usage_and_foreign_uuid_are_refused (test_storage_service_namespace.StorageServiceNamespaceTests.test_uuid_duplicate_usage_and_foreign_uuid_are_refused) ... ok\ntest_wrong_device_and_unsupported_filesystem_are_refused (test_storage_service_namespace.StorageServiceNamespaceTests.test_wrong_device_and_unsupported_filesystem_are_refused) ... ok\n\n----------------------------------------------------------------------\nRan 30 tests in 1.363s\n\nOK (skipped=2)\n"
+    }
+  ],
+  "sourceSha256": {
+    "deploy/host/whaledeck-layout-compatibility.py": "a9ec373d681f5293c3730fe7ddee4e03c36cd3f5a6de23e24a99958975660246",
+    "tests/test_platform_layout_compatibility.py": "32711e408ebd2202a88d09b63c14854607db6abc2cf1390983d2373ef69fc317",
+    "tests/test_install_release.py": "c9ae01015056452a4b31560e49768d51e5c32d0a985a1b1c812b0ad079f4cb0d",
+    "database-platform/bootstrap/storage-layout-support.json": "9a0d2175a1de7cd9a1b5f0982f04ead7af4e168c0eabc2aa87ac03364648b986"
+  },
+  "nativeEvidenceUnchanged": "7c8aeb0 two accepted no-VNIC labs; metadata followup858b265 not rerun as complete native install",
+  "remaining": [
+    "unified installer selection and readonly planning before credentials/services",
+    "release database dependency binding and full source/release install",
+    "actual .NET Agent/BFF/UI and application business",
+    "same-version clean online and no-VNIC offline first/replay/reboot",
+    "physical host and complete goal/master"
+  ]
+}
