@@ -102,7 +102,8 @@ public sealed record ApplicationImageMetadataDto(
     IReadOnlyCollection<string> Volumes,
     IReadOnlyCollection<string> Entrypoint,
     IReadOnlyCollection<string> Command,
-    IReadOnlyDictionary<string, string> Labels);
+    IReadOnlyDictionary<string, string> Labels,
+    string OperatingSystem = "", string Architecture = "", bool NativePlatform = false);
 
 public sealed record DockerSettingsDto(
     string SettingsJson,
@@ -249,7 +250,10 @@ public sealed record CatalogApplicationDto(
     string Version,
     string? IconUrl,
     bool Installed,
-    string? State);
+    string? State,
+    string Source = "xuanyuan", string TemplateId = "xuanyuan", string TemplateVersion = "1",
+    bool Available = true, string? UnavailableReason = null, string? DefaultPorts = null,
+    string? PersistentDataTarget = null);
 
 public sealed record CatalogResultDto(
     IReadOnlyCollection<CatalogApplicationDto> Applications,

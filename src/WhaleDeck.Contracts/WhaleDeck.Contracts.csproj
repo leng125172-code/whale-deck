@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <Protobuf Include="Protos\agent.proto" GrpcServices="Both" />
+    <EmbeddedResource Include="Applications\purchase-list-generator.json" />
   </ItemGroup>
 </Project>

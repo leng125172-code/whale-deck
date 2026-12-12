@@ -276,7 +276,8 @@ public sealed partial class AgentGateway : IAgentGateway, IManagementQuery, IHos
             Headers("/whaledeck.agent.v1.DockerService/InspectImage"),
             cancellationToken: cancellationToken);
         return new ApplicationImageMetadataDto(response.Image, response.ImageId, response.Environment, response.ExposedPorts,
-            response.Volumes, response.Entrypoint, response.Command, response.Labels);
+            response.Volumes, response.Entrypoint, response.Command, response.Labels,
+            response.OperatingSystem, response.Architecture, response.NativePlatform);
     }
 
     public async Task<PlanDto> PlanAsync(string area, string action, string? resourceId, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)

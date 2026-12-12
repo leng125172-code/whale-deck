@@ -1,0 +1,13 @@
+{
+  "id": "purchase-list-generator",
+  "name": "采购单生成器",
+  "description": "创建采购清单并导出 XLSX；默认使用保留的独立数据卷。",
+  "templateId": "bundled-purchase-list-generator",
+  "version": "1",
+  "image": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+  "sourceSnapshotSha256": "78a212fb5d14b73478fcc753c9986ab33bac5b44b5016085f424fe587d8f08fc",
+  "operatingSystem": "linux",
+  "architecture": "amd64",
+  "defaultPorts": "127.0.0.1:18766:18766/tcp",
+  "dataTarget": "/var/lib/purchase-list-generator"
+}

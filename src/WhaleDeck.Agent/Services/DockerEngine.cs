@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using WhaleDeck.Contracts.Agent.V1;
+using WhaleDeck.Contracts.Applications;
 
 namespace WhaleDeck.Agent.Services;
 
@@ -113,6 +114,34 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
     {
         var response = await _client.Volumes.ListAsync(cancellationToken: cancellationToken);
         return response.Volumes ?? [];
+    }
+
+    internal async Task ValidateBundledApplicationAsync(BundledApplicationDefinition definition, string slug,
+        CancellationToken cancellationToken)
+    {
+        var image = await InspectImageAsync(definition.Image, false, cancellationToken);
+        if (image.ID != definition.Image || image.Os != definition.OperatingSystem ||
+            image.Architecture != definition.Architecture || !NativeImagePlatform.Matches(image.Os, image.Architecture) ||
+            image.Config?.User != "1000:1000")
+            throw new InvalidOperationException("The bundled application requires its exact local Linux amd64 image and non-root user.");
+        var existing = (await ListVolumesAsync(cancellationToken)).SingleOrDefault(
+            item => item.Name == BundledApplicationInstall.VolumeName(slug));
+        if (existing is not null) BundledApplicationInstall.ValidateVolume(existing, slug);
+    }
+
+    internal async Task EnsureBundledApplicationVolumeAsync(string slug, CancellationToken cancellationToken)
+    {
+        var volume = await _client.Volumes.CreateAsync(new VolumesCreateParameters
+        {
+            Name = BundledApplicationInstall.VolumeName(slug), Driver = "local",
+            Labels = new Dictionary<string, string>
+            {
+                ["com.docker.compose.project"] = "whaledeck-app-" + slug,
+                ["com.docker.compose.volume"] = "data"
+            }
+        }, cancellationToken);
+        // Docker may return an already-existing volume. Never trust the name alone.
+        BundledApplicationInstall.ValidateVolume(volume, slug);
     }
 
     public async Task<PlanResponse> PlanAsync(

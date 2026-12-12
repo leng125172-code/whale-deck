@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { Box } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import { enqueueOperation, planOperation, stageSecret } from '@/services/operations'
 import { authSession } from '@/services/authSession'
@@ -41,6 +41,8 @@ const detailLoading = ref(false)
 const stale = ref(false)
 const loading = ref(false)
 const installVisible = ref(false)
+const selectedCatalog = ref<CatalogApplication | null>(null)
+const bundledInstall = computed(() => selectedCatalog.value?.source === 'bundled')
 const submitting = ref(false)
 const inspectingImage = ref(false)
 const imageMetadata = ref<ApplicationImageMetadata | null>(null)
@@ -116,7 +118,12 @@ function stateLabel(item: ManagedResource) {
   )
 }
 function catalogFor(item: ManagedResource) {
-  return catalog.value.find((entry) => entry.id === installationFor(item)?.catalogAppId)
+  const record = installationFor(item)
+  return catalog.value.find(
+    (entry) =>
+      entry.id === record?.catalogAppId ||
+      (entry.source === 'bundled' && entry.templateId === record?.templateId),
+  )
 }
 function relatedContainers(item: ManagedResource) {
   return router.push({
@@ -167,11 +174,16 @@ async function load() {
 }
 
 function openInstall(item?: CatalogApplication) {
+  if (item?.available === false) {
+    ElMessage.error(item.unavailableReason || '此应用当前不可安装。')
+    return
+  }
+  selectedCatalog.value = item ?? null
   Object.assign(form, {
     slug: item?.id || '',
     displayName: item?.name || '',
     image: item?.image || '',
-    ports: '',
+    ports: item?.defaultPorts || '',
     environment: '',
     autoupdate: false,
     versionRange: '*',
@@ -191,10 +203,14 @@ async function inspectImage() {
       {
         method: 'POST',
         signal: AbortSignal.timeout(180_000),
-        body: JSON.stringify({ image: form.image.trim(), pullIfMissing: true }),
+        body: JSON.stringify({ image: form.image.trim(), pullIfMissing: !bundledInstall.value }),
       },
     )
-    if (!form.environment.trim() && imageMetadata.value.environment.length) {
+    if (
+      !bundledInstall.value &&
+      !form.environment.trim() &&
+      imageMetadata.value.environment.length
+    ) {
       form.environment = imageMetadata.value.environment.join('\n')
     }
     ElMessage.success('已读取 OCI 镜像声明')
@@ -209,13 +225,13 @@ async function install() {
     const parameters: Record<string, string> = { slug: form.slug.trim(), image: form.image.trim() }
     parameters.catalogAppId = form.slug.trim()
     parameters.templateId = itemTemplateId()
-    parameters.templateVersion = '1'
+    parameters.templateVersion = selectedCatalog.value?.templateVersion || '1'
     parameters.displayName = form.displayName.trim() || form.slug.trim()
     parameters.autoupdate = String(form.autoupdate)
     parameters.versionRange = form.versionRange.trim() || '*'
     parameters.maintenanceWindow = form.maintenanceWindow.trim()
     if (form.dependencies.trim()) parameters.dependencies = form.dependencies.trim()
-    if (form.ports.trim()) parameters.ports = form.ports.trim()
+    if (bundledInstall.value || form.ports.trim()) parameters.ports = form.ports.trim()
     if (form.environment.trim()) {
       const ticket = await stageSecret(form.environment)
       parameters.inputTicket = ticket.token
@@ -236,6 +252,7 @@ async function install() {
       plan.planHash,
     )
     installVisible.value = false
+    selectedCatalog.value = null
     ElMessage.success(`安装任务已提交：${job.id}`)
   } finally {
     submitting.value = false
@@ -243,7 +260,7 @@ async function install() {
 }
 
 function itemTemplateId() {
-  return catalog.value.some((item) => item.id === form.slug.trim()) ? 'xuanyuan' : 'custom-oci'
+  return selectedCatalog.value?.templateId || (selectedCatalog.value ? 'xuanyuan' : 'custom-oci')
 }
 
 function installationFor(item: ManagedResource) {
@@ -306,6 +323,7 @@ function clearPrivateData() {
   detailVisible.value = false
   detailLoading.value = false
   installVisible.value = false
+  selectedCatalog.value = null
   imageMetadata.value = null
   form.environment = ''
   configurationVisible.value = false
@@ -391,7 +409,7 @@ watch(
       <div>
         <span class="panel__eyebrow">APPLICATIONS</span>
         <h1>应用管理</h1>
-        <p>安装模板来自轩辕热门目录；应用写入独立目录并受 Whale Deck 管理。</p>
+        <p>从随包应用、热门目录或自定义镜像安装；应用写入独立目录并受 Whale Deck 管理。</p>
       </div>
       <div class="page-heading__actions">
         <el-button :loading="loading" @click="load">刷新</el-button
@@ -422,8 +440,8 @@ watch(
     <section v-if="activeTab === 'catalog'" class="panel app-section">
       <div class="panel__header">
         <div>
-          <span class="panel__eyebrow">XUANYUAN</span>
-          <h2>热门应用</h2>
+          <span class="panel__eyebrow">APPLICATION CATALOG</span>
+          <h2>随包与热门应用</h2>
         </div>
       </div>
       <div class="catalog-grid">
@@ -435,12 +453,19 @@ watch(
           </div>
           <div>
             <strong>{{ item.name }}</strong>
+            <el-tag v-if="item.source === 'bundled'" size="small" type="info">随包应用</el-tag>
             <p>{{ item.description }}</p>
-            <small>{{ item.version }} · {{ item.image }}</small>
+            <p v-if="item.available === false" role="status">{{ item.unavailableReason }}</p>
+            <small v-if="item.source === 'bundled'">随包版本 {{ item.version }} · 本机部署</small>
+            <small v-else>{{ item.version }} · {{ item.image }}</small>
           </div>
-          <el-button type="primary" plain :disabled="item.installed" @click="openInstall(item)">{{
-            item.installed ? '已安装' : '安装'
-          }}</el-button>
+          <el-button
+            type="primary"
+            plain
+            :disabled="item.installed || item.available === false"
+            @click="openInstall(item)"
+            >{{ item.installed ? '已安装' : '安装' }}</el-button
+          >
         </article>
       </div>
     </section>
@@ -554,13 +579,19 @@ watch(
 
     <ApplicationBackups v-model="backupsVisible" :resource-id="backupsResourceId" />
     <el-dialog v-model="installVisible" title="安装应用" width="min(640px, calc(100vw - 32px))">
+      <el-alert v-if="bundledInstall" type="info" :closable="false" show-icon>
+        <template #title>随包版本使用固定镜像，自动创建独立数据卷。</template>
+        数据目录：{{
+          selectedCatalog?.persistentDataTarget
+        }}。默认仅本机访问，可通过网站反向代理发布；修改或卸载应用时保留数据卷，除非明确选择删除。
+      </el-alert>
       <el-form label-position="top"
         ><el-form-item label="应用标识"
           ><el-input v-model="form.slug" placeholder="my-app" /></el-form-item
         ><el-form-item label="显示名称"
           ><el-input v-model="form.displayName" placeholder="My App" /></el-form-item
-        ><el-form-item label="OCI 镜像"
-          ><el-input v-model="form.image"
+        ><el-form-item v-if="!bundledInstall" label="OCI 镜像"
+          ><el-input v-model="form.image" :readonly="bundledInstall"
             ><template #append
               ><el-button :loading="inspectingImage" @click="inspectImage"
                 >分析镜像</el-button
@@ -597,8 +628,8 @@ watch(
           /><small class="form-tip"
             >内容经一次性 Secret 传输，不写入任务或审计。</small
           ></el-form-item
-        ><el-form-item label="自动更新"
-          ><el-switch v-model="form.autoupdate" /><small class="form-tip"
+        ><el-form-item v-if="!bundledInstall" label="自动更新"
+          ><el-switch v-model="form.autoupdate" :disabled="bundledInstall" /><small class="form-tip"
             >只有启用后写入 autoupdate 标签，计划任务才允许更新此应用。</small
           ></el-form-item
         ><template v-if="form.autoupdate"

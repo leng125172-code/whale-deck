@@ -43,6 +43,7 @@ PURCHASE_ROOT = 'applications/purchase-list-generator/'
 PURCHASE_METADATA = PURCHASE_ROOT + 'metadata.json'
 PURCHASE_SOURCE = PURCHASE_ROOT + 'source.tar'
 PURCHASE_IMAGE = 'images/purchase-list-generator.tar'
+BUNDLED_PURCHASE_DEFINITION = 'src/WhaleDeck.Contracts/Applications/purchase-list-generator.json'
 PURCHASE_FILES = frozenset((PURCHASE_METADATA, PURCHASE_SOURCE, PURCHASE_IMAGE,
     *(PURCHASE_ROOT + name for name in ('compose.yml', 'prepare.py', 'README.md', 'THIRD-PARTY-NOTICES.txt'))))
 PURCHASE_SOURCE_ROOTS = frozenset(('Dockerfile', 'requirements.container.txt', 'app.py', 'workbook.py', 'bom_sheets.py'))
@@ -176,6 +177,45 @@ def check_purchase_source(data):
     if not PURCHASE_SOURCE_ROOTS <= files.keys():
         raise InvalidRelease('Purchase runtime source is incomplete')
     return files
+
+
+def check_purchase_definition(repository, revision, metadata):
+    """New builds bind the shipped payload to the compiled catalog at the exact source revision.
+
+    Older revisions have no compiled bundled catalog and remain verifiable.
+    This is a creation gate; archive readers retain the version-one format.
+    """
+    try:
+        if not REVISION.fullmatch(revision):
+            raise ValueError('Invalid source revision')
+        git = layout_tools().git
+        row = git(repository, 'ls-tree', revision, '--', BUNDLED_PURCHASE_DEFINITION)
+        if row.returncode:
+            raise ValueError('Cannot read bundled application identity')
+        if not row.stdout:
+            return
+        match = re.fullmatch(rb'100644 blob ([a-f0-9]{40})\t' + re.escape(BUNDLED_PURCHASE_DEFINITION.encode()) + rb'\n', row.stdout)
+        if match is None:
+            raise ValueError('Bundled application identity must be a regular source file')
+        oid = match[1].decode()
+        size = git(repository, 'cat-file', '-s', oid)
+        if size.returncode or not re.fullmatch(rb'[0-9]{1,5}\n', size.stdout) or not 0 < int(size.stdout) <= 4096:
+            raise ValueError('Invalid bundled application definition size')
+        blob = git(repository, 'cat-file', 'blob', oid)
+        if blob.returncode or len(blob.stdout) != int(size.stdout):
+            raise ValueError('Cannot read bundled application identity')
+        definition = json.loads(blob.stdout.decode('utf-8'), object_pairs_hook=unique_object)
+        payload = json.loads(metadata.decode('utf-8'), object_pairs_hook=unique_object)
+        if (not isinstance(definition, dict) or not isinstance(payload, dict)
+                or definition.get('id') != 'purchase-list-generator'
+                or definition.get('templateId') != 'bundled-purchase-list-generator'
+                or definition.get('image') != payload.get('imageId')
+                or definition.get('sourceSnapshotSha256') != payload.get('sourceSnapshotSha256')
+                or definition.get('operatingSystem') != 'linux' or definition.get('architecture') != 'amd64'
+                or payload.get('platform') != 'linux/amd64'):
+            raise ValueError('Bundled application identity mismatch')
+    except (ValueError, UnicodeError, OSError, RecursionError, subprocess.SubprocessError, InvalidRelease):
+        raise InvalidRelease('Purchase payload does not match the exact source bundled catalog') from None
 
 
 def check_runtime_lock(data, archives):
@@ -410,6 +450,10 @@ def create_release(staging, destination, platform, source, database, purchase=No
             purchase_root = os.open(purchase, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         def selected_root(name):
             return purchase_root if purchase_root is not None and name in PURCHASE_FILES else root
+
+        if PURCHASE_METADATA in names and source_repository is not None:
+            with payload_file(selected_root(PURCHASE_METADATA), PURCHASE_METADATA) as data:
+                check_purchase_definition(source_repository, source, data.read(1024 * 1024 + 1))
 
         files, versions = {}, {}
         for name in sorted(names):

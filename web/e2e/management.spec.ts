@@ -210,3 +210,142 @@ for (const width of [1440, 320]) {
     })
   }
 }
+
+const bundledPurchase = {
+  id: 'purchase-list-generator',
+  name: '采购单生成器',
+  description: '创建采购清单并导出 XLSX；默认使用保留的独立数据卷。',
+  image: 'sha256:' + '1'.repeat(64),
+  version: '1',
+  installed: false,
+  source: 'bundled',
+  templateId: 'bundled-purchase-list-generator',
+  templateVersion: '1',
+  available: true,
+  defaultPorts: '127.0.0.1:18766:18766/tcp',
+  persistentDataTarget: '/var/lib/purchase-list-generator',
+}
+
+for (const width of [1440, 390]) {
+  for (const available of [true, false]) {
+    test(`${width}px bundled procurement: ${available ? 'controlled install' : 'missing image refusal'}`, async ({
+      page,
+    }) => {
+      const errors: string[] = []
+      const writes: { path: string; body: Record<string, unknown> }[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      await page.setViewportSize({ width, height: 1000 })
+      await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' })
+      await page.addInitScript(() =>
+        sessionStorage.setItem('whaledeck-preview-authenticated', 'true'),
+      )
+      await page.route('**/api/v1/**', async (route) => {
+        const request = route.request()
+        const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+        if (request.method() === 'POST') {
+          writes.push({ path, body: request.postDataJSON() })
+          if (path === 'applications/install/plan')
+            return route.fulfill({
+              json: {
+                planHash: 'fixed-plan',
+                changes: ['创建独立应用数据卷'],
+                warnings: ['失败后保留数据以供修复'],
+                expiresAtUtc: new Date(Date.now() + 60_000).toISOString(),
+              },
+            })
+          if (path === 'applications/install')
+            return route.fulfill({ status: 202, json: { id: 'bundled-install-job' } })
+          return route.fulfill({ status: 500, json: { title: 'Unexpected mutation' } })
+        }
+        return route.fulfill({
+          json:
+            platformSessionResponse(request.url()) ??
+            (path === 'applications/popular'
+              ? {
+                  applications: [
+                    {
+                      ...bundledPurchase,
+                      available,
+                      unavailableReason: available
+                        ? null
+                        : '本机缺少随包镜像，请完成同版本的完整安装。',
+                    },
+                  ],
+                  isStale: true,
+                }
+              : (fixtures[path] ?? [])),
+        })
+      })
+      await page.goto('/applications')
+      await page.locator('.app-toolbar .el-radio-button').filter({ hasText: '热门目录' }).click()
+      const card = page.locator('.catalog-card').filter({ hasText: '采购单生成器' })
+      await expect(card.getByText('随包应用', { exact: true })).toBeVisible()
+      await expect(card).not.toContainText(bundledPurchase.image)
+      const install = card.getByRole('button', { name: '安装', exact: true })
+      if (available) {
+        await install.click()
+        const dialog = page.getByRole('dialog', { name: '安装应用', exact: true })
+        await expect(dialog.getByText('随包版本使用固定镜像，自动创建独立数据卷。')).toBeVisible()
+        await expect(dialog.getByText('OCI 镜像', { exact: true })).toHaveCount(0)
+        await expect(dialog.getByText('自动更新', { exact: true })).toHaveCount(0)
+        const field = (label: string) =>
+          dialog
+            .locator('.el-form-item')
+            .filter({ has: page.locator('.el-form-item__label', { hasText: label }) })
+            .getByRole('textbox')
+        await field('应用标识').fill('purchase-team')
+        await expect(field('端口映射')).toHaveValue(bundledPurchase.defaultPorts)
+        await page.screenshot({
+          path: `test-results/bundled-purchase-${width}-install.png`,
+          scale: 'css',
+        })
+        await dialog.getByRole('button', { name: '预检并安装', exact: true }).click()
+        await expect(page.getByText('创建独立应用数据卷')).toBeVisible()
+        expect(writes.map((write) => write.path)).toEqual(['applications/install/plan'])
+        await page
+          .locator('.el-message-box')
+          .getByRole('button', { name: '安装', exact: true })
+          .click()
+        await expect(page.getByText('安装任务已提交：bundled-install-job')).toBeVisible()
+        await expect(dialog).not.toBeVisible()
+        expect(writes.map((write) => write.path)).toEqual([
+          'applications/install/plan',
+          'applications/install',
+        ])
+        expect(writes[0]!.body.parameters).toEqual(
+          expect.objectContaining({
+            slug: 'purchase-team',
+            catalogAppId: 'purchase-team',
+            image: bundledPurchase.image,
+            templateId: bundledPurchase.templateId,
+            templateVersion: '1',
+            ports: bundledPurchase.defaultPorts,
+            autoupdate: 'false',
+          }),
+        )
+        expect(writes[1]!.body).toEqual(
+          expect.objectContaining({
+            parameters: writes[0]!.body.parameters,
+            confirmed: true,
+            planHash: 'fixed-plan',
+          }),
+        )
+      } else {
+        await expect(card.getByRole('status')).toContainText('本机缺少随包镜像')
+        await expect(install).toBeDisabled()
+        await expect(page.getByRole('dialog', { name: '安装应用', exact: true })).toHaveCount(0)
+        await page.screenshot({
+          path: `test-results/bundled-purchase-${width}-unavailable.png`,
+          scale: 'css',
+        })
+        expect(writes).toEqual([])
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(1)
+      expect(errors).toEqual([])
+    })
+  }
+}

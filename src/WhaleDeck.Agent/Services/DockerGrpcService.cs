@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Net;
+using Docker.DotNet;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using WhaleDeck.Contracts.Agent.V1;
@@ -17,8 +19,18 @@ public sealed class DockerGrpcService(
 
     public override async Task<ImageMetadataResponse> InspectImage(ImageMetadataRequest request, ServerCallContext context)
     {
-        var metadata = await docker.InspectImageAsync(request.Image, request.PullIfMissing, context.CancellationToken);
-        var response = new ImageMetadataResponse { Image = request.Image, ImageId = metadata.ID ?? string.Empty };
+        Docker.DotNet.Models.ImageInspectResponse metadata;
+        try { metadata = await docker.InspectImageAsync(request.Image, request.PullIfMissing, context.CancellationToken); }
+        catch (DockerApiException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            throw new RpcException(new Status(StatusCode.NotFound, "The requested image is not installed."));
+        }
+        var response = new ImageMetadataResponse
+        {
+            Image = request.Image, ImageId = metadata.ID ?? string.Empty,
+            OperatingSystem = metadata.Os ?? string.Empty, Architecture = metadata.Architecture ?? string.Empty,
+            NativePlatform = NativeImagePlatform.Matches(metadata.Os, metadata.Architecture)
+        };
         response.Environment.Add(metadata.Config?.Env ?? []);
         response.ExposedPorts.Add(metadata.Config?.ExposedPorts?.Keys ?? []);
         response.Volumes.Add(metadata.Config?.Volumes?.Keys ?? []);

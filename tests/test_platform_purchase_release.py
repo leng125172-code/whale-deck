@@ -89,6 +89,48 @@ class PurchaseReleaseContractTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(len(FILES) + 7, json.loads(result.stdout)["verifiedFiles"])
 
+    def test_packaging_binds_payload_to_committed_catalog_and_ignores_dirty_checkout(self):
+        repository = self.root / 'repository'; repository.mkdir()
+        subprocess.run(['git', '-C', str(repository), 'init', '-q', '-b', 'master'], check=True)
+        layout = repository / 'deploy/host/managed-layout.json'; layout.parent.mkdir(parents=True)
+        layout.write_text(json.dumps({'schemaVersion': 1, 'managedDataLayoutVersions': [1]}))
+        metadata_path = self.app / CONTRACT['PURCHASE_METADATA']
+        metadata = json.loads(metadata_path.read_bytes())
+        definition = dict(json.loads((ROOT / CONTRACT['BUNDLED_PURCHASE_DEFINITION']).read_bytes()),
+                          image=metadata['imageId'], sourceSnapshotSha256=metadata['sourceSnapshotSha256'])
+        descriptor = repository / CONTRACT['BUNDLED_PURCHASE_DEFINITION']; descriptor.parent.mkdir(parents=True)
+        descriptor.write_text(json.dumps(definition))
+        subprocess.run(['git', '-C', str(repository), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(repository), '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid',
+                        'commit', '-qm', 'compiled bundle identity'], check=True)
+        revision = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
+        bundle = self.core / 'repositories/whaledeck.bundle'
+        bundle.unlink()
+        subprocess.run(['git', '-C', str(repository), 'bundle', 'create', str(bundle), 'master'], check=True)
+        descriptor.write_text('dirty checkout must not become the build identity')
+        destination = self.root / 'bound-release.tar'
+        checksum = CONTRACT['create_release'](self.core, destination, manifest()['platform'], revision,
+                                               'b' * 40, self.app, repository)
+        self.assertEqual(revision, CONTRACT['verify'](destination, checksum)['source'])
+        for field, value in [('imageId', 'sha256:' + 'd' * 64), ('sourceSnapshotSha256', 'e' * 64),
+                             ('platform', 'linux/arm64')]:
+            metadata_path.write_text(json.dumps(dict(metadata, **{field: value})))
+            refused = self.root / ('refused-' + field + '.tar')
+            with self.subTest(field=field), self.assertRaisesRegex(CONTRACT['InvalidRelease'], 'exact source bundled catalog'):
+                CONTRACT['create_release'](self.core, refused, manifest()['platform'], revision,
+                                           'b' * 40, self.app, repository)
+            self.assertFalse(refused.exists())
+
+    def test_old_source_without_compiled_catalog_keeps_payload_compatibility(self):
+        repository = self.root / 'legacy'; repository.mkdir()
+        subprocess.run(['git', '-C', str(repository), 'init', '-q'], check=True)
+        (repository / 'README').write_text('old release')
+        subprocess.run(['git', '-C', str(repository), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(repository), '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid',
+                        'commit', '-qm', 'legacy'], check=True)
+        revision = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
+        CONTRACT['check_purchase_definition'](repository, revision, (self.app / CONTRACT['PURCHASE_METADATA']).read_bytes())
+
     def test_each_missing_file_and_unexpected_payload_file_is_rejected(self):
         original = purchase_payload()
         for missing in CONTRACT["PURCHASE_FILES"]:

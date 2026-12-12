@@ -253,7 +253,11 @@ public sealed partial class ManagedActionExecutor(
         var directory = ResolveChild(appsRoot, slug);
         if (action == "install")
         {
-            if (Directory.Exists(directory)) throw new InvalidOperationException("The application is already installed.");
+            var bundled = BundledApplicationInstall.Definition(parameters);
+            if (bundled is not null) await docker.ValidateBundledApplicationAsync(bundled, slug, cancellationToken);
+            if (Directory.Exists(directory) || bundled is not null &&
+                (File.Exists(directory) || new DirectoryInfo(directory).LinkTarget is not null))
+                throw new InvalidOperationException("The application is already installed or its name is occupied.");
             var image = Required(parameters.TryGetValue("image", out var imageValue) ? imageValue : null, "image");
             ValidateImage(image);
             var autoUpdate = parameters.TryGetValue("autoupdate", out var autoUpdateValue) &&
@@ -262,12 +266,15 @@ public sealed partial class ManagedActionExecutor(
             var maintenanceWindow = OptionalPolicy(parameters, "maintenanceWindow", "Sun@20:00-23:59");
             ValidateMaintenanceWindow(maintenanceWindow);
             var dependencies = ParseDependencies(parameters.TryGetValue("dependencies", out var configuredDependencies) ? configuredDependencies : null);
-            Directory.CreateDirectory(directory);
+            var staging = bundled is null ? directory : Path.Combine(appsRoot, ".wd-install-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging);
+            if (bundled is not null && OperatingSystem.IsLinux())
+                File.SetUnixFileMode(staging, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             try
             {
                 var compose = BuildApplicationCompose(slug, image, parameters);
-                AtomicWrite(Path.Combine(directory, "compose.yml"), compose);
-                AtomicWrite(Path.Combine(directory, "manifest.json"), JsonSerializer.Serialize(new
+                AtomicWrite(Path.Combine(staging, "compose.yml"), compose);
+                AtomicWrite(Path.Combine(staging, "manifest.json"), JsonSerializer.Serialize(new
                 {
                     slug,
                     image,
@@ -275,16 +282,31 @@ public sealed partial class ManagedActionExecutor(
                     versionPolicy,
                     maintenanceWindow,
                     dependencies,
+                    bundledApplicationId = bundled?.Id,
+                    templateId = bundled?.TemplateId,
+                    templateVersion = bundled?.Version,
                     installedAtUtc = DateTimeOffset.UtcNow
                 }, IndentedJson));
-                AtomicWrite(Path.Combine(directory, ".env"), parameters.TryGetValue("environment", out var environment) ? NormalizeEnvironment(environment) : string.Empty, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                AtomicWrite(Path.Combine(directory, ".env.example"), string.Empty);
-                AtomicWrite(Path.Combine(directory, "README.md"), $"# {slug}\n\nManaged by Whale Deck.\n");
-                await ComposeAsync(directory, ["up", "-d", "--remove-orphans"], cancellationToken);
+                AtomicWrite(Path.Combine(staging, ".env"), parameters.TryGetValue("environment", out var environment) ? NormalizeEnvironment(environment) : string.Empty, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                AtomicWrite(Path.Combine(staging, ".env.example"), string.Empty);
+                AtomicWrite(Path.Combine(staging, "README.md"), $"# {slug}\n\nManaged by Whale Deck.\n");
+                if (bundled is not null)
+                {
+                    await docker.EnsureBundledApplicationVolumeAsync(slug, cancellationToken);
+                    Directory.Move(staging, directory);
+                }
+                await ComposeAsync(directory, bundled is null ? ["up", "-d", "--remove-orphans"] :
+                    ["up", "-d", "--pull", "never", "--no-build"], cancellationToken);
                 await EnsureApplicationHealthyAsync(slug, cancellationToken);
             }
             catch
             {
+                if (bundled is not null)
+                {
+                    if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+                    // Published configuration, containers and data remain for an explicit confirmed repair.
+                    throw;
+                }
                 try { await ComposeAsync(directory, ["down", "--remove-orphans"], CancellationToken.None); }
                 catch { /* best-effort cleanup before removing the failed installation directory */ }
                 if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
@@ -629,10 +651,12 @@ public sealed partial class ManagedActionExecutor(
 
     private static string BuildApplicationCompose(string slug, string image, IReadOnlyDictionary<string, string> parameters)
     {
+        var bundled = BundledApplicationInstall.Definition(parameters);
         var autoUpdate = parameters.TryGetValue("autoupdate", out var autoUpdateValue) &&
             bool.TryParse(autoUpdateValue, out var parsedAutoUpdate) && parsedAutoUpdate;
         var builder = new StringBuilder($"name: {Json("whaledeck-app-" + slug)}\nservices:\n  app:\n    image: {Json(image)}\n    container_name: {Json("whaledeck-app-" + slug)}\n    restart: unless-stopped\n    init: true\n    labels:\n      io.whaledeck.resource-id: {Json("application." + slug)}\n      io.whaledeck.protected: \"false\"\n      io.whaledeck.autoupdate: {Json(autoUpdate ? "true" : "false")}\n      autoupdate: {Json(autoUpdate ? "true" : "false")}\n    security_opt:\n      - no-new-privileges:true\n    cap_drop:\n      - ALL\n    logging:\n      driver: local\n      options:\n        max-size: 10m\n        max-file: \"5\"\n        compress: \"true\"\n");
-        if (parameters.TryGetValue("ports", out var ports) && !string.IsNullOrWhiteSpace(ports))
+        var ports = parameters.GetValueOrDefault("ports", bundled?.DefaultPorts ?? "");
+        if (!string.IsNullOrWhiteSpace(ports))
         {
             builder.Append("    ports:\n");
             foreach (var port in ports.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
@@ -642,6 +666,16 @@ public sealed partial class ManagedActionExecutor(
             }
         }
         builder.Append("    env_file:\n      - .env\n");
+        if (bundled is not null)
+        {
+            builder.Append("    user: \"1000:1000\"\n    read_only: true\n    tmpfs:\n      - /tmp:size=16m,mode=1777,nosuid,nodev\n    cpus: 1\n    mem_limit: 384m\n    pids_limit: 64\n    pull_policy: never\n");
+            builder.Append("    volumes:\n      - type: volume\n        source: data\n        target: ")
+                .Append(Json(bundled.DataTarget)).Append("\n        read_only: false\n");
+            var health = "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18766/healthz', timeout=2).close()";
+            builder.Append("    healthcheck:\n      test: ").Append(JsonSerializer.Serialize(new[] { "CMD", "python", "-c", health }))
+                .Append("\n      interval: 10s\n      timeout: 3s\n      retries: 5\n      start_period: 5s\n");
+            builder.Append("volumes:\n  data:\n    name: ").Append(Json(BundledApplicationInstall.VolumeName(slug))).Append('\n');
+        }
         return builder.ToString();
     }
 

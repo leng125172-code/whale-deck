@@ -28,6 +28,17 @@ public sealed class ManagedResourceGrpcService(
 
     public override async Task<PlanResponse> PlanAction(RegisteredActionRequest request, ServerCallContext context)
     {
+        if (request.Resource.ResourceType == "applications" && request.Action == "install" &&
+            BundledApplicationInstall.Definition(request.Parameters) is { } bundled)
+        {
+            _ = registry.Require(ManagedResourcePlanner.NormalizeResourceId("Compose", "install", request.Resource.ResourceId), "install");
+            await docker.ValidateBundledApplicationAsync(bundled, request.Parameters["slug"], context.CancellationToken);
+            var plan = planner.Create(request);
+            plan.Changes.Add($"Install bundled {bundled.Name} {bundled.Version}; exact local image; no pull or build");
+            plan.Changes.Add($"Retained application volume: {BundledApplicationInstall.VolumeName(request.Parameters["slug"])} -> {bundled.DataTarget}");
+            plan.Warnings.Add("An initial installation failure retains its configuration and data for explicit repair. Uninstall does not remove this data unless volume deletion is explicitly selected.");
+            return plan;
+        }
         if (request.Resource.ResourceType == "applications" && request.Action is "backup" or "verify-backup" or "cleanup-backups")
         {
             var backupPreview = await applicationBackups.PreviewAsync(request, context.CancellationToken);
@@ -146,6 +157,9 @@ public sealed class ManagedResourceGrpcService(
                     ProtectedResource = protectedResource
                 };
                 snapshot.Attributes["composeProject"] = project;
+                foreach (var key in new[] { "bundledApplicationId", "templateId", "templateVersion" })
+                    if (manifest.RootElement.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String)
+                        snapshot.Attributes[key] = field.GetString() ?? "";
                 snapshot.Attributes["ports"] = string.Join(", ", members.SelectMany(item => DockerGrpcService.BuildContainerSummary(item, registry).Ports).Distinct(StringComparer.Ordinal).Take(32));
                 snapshot.Attributes["containerCount"] = members.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 snapshot.Attributes["autoUpdate"] = manifest.RootElement.TryGetProperty("autoUpdate", out var autoUpdate) && autoUpdate.GetBoolean() ? "true" : "false";

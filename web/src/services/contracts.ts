@@ -252,6 +252,13 @@ export interface CatalogApplication {
   iconUrl: string | null
   installed: boolean
   state: string | null
+  source?: string
+  templateId?: string
+  templateVersion?: string
+  available?: boolean
+  unavailableReason?: string | null
+  defaultPorts?: string | null
+  persistentDataTarget?: string | null
 }
 
 export interface ApplicationImageMetadata {
@@ -263,6 +270,9 @@ export interface ApplicationImageMetadata {
   entrypoint: string[]
   command: string[]
   labels: Record<string, string>
+  operatingSystem?: string
+  architecture?: string
+  nativePlatform?: boolean
 }
 
 export interface ApplicationConfigurationMount {

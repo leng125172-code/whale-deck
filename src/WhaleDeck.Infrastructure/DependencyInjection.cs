@@ -308,7 +308,9 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException("Authoritative privileged identity is unavailable."));
         services.AddScoped<IIdentityManager>(provider => provider.GetRequiredService<IIdentityDirectory>() as IIdentityManager
             ?? throw new InvalidOperationException("The identity directory does not support management operations."));
-        services.AddScoped<ICatalogProvider, XuanyuanCatalogProvider>();
+        services.AddScoped<XuanyuanCatalogProvider>();
+        services.AddScoped<ICatalogProvider>(provider => new BundledCatalogProvider(
+            provider.GetRequiredService<XuanyuanCatalogProvider>(), provider.GetRequiredService<IAgentGateway>()));
         services.AddSingleton<AgentGateway>();
         services.AddSingleton<IWorkspaceStorageGateway>(provider => provider.GetRequiredService<AgentGateway>());
         services.AddSingleton<IWorkspaceLifecycleGateway>(provider => provider.GetRequiredService<AgentGateway>());
