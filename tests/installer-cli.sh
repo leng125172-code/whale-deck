@@ -11,6 +11,11 @@ dependencies=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --dep
 [[ $dependencies == *'6. Prepare private settings'* && $dependencies != *'7.'* ]]
 prepare=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --prepare-only)
 [[ $prepare == *'4. Optionally merge'* && $prepare != *'5.'* ]]
+compact=$(PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --resource-profile compact)
+[[ $compact == *'Resource profile: compact; existing private settings must agree.'* ]]
+if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --resource-profile unknown >/dev/null 2>&1; then
+  echo 'FAIL: unknown resource profile accepted' >&2; exit 1
+fi
 if PATH=/nonexistent "$bash_path" "$root/install.sh" --dry-run --install-root / >/dev/null 2>&1; then
   echo 'FAIL: broad root directory accepted' >&2; exit 1
 fi

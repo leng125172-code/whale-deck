@@ -165,6 +165,7 @@ managed_data_root=/srv/managed/data; recover_release=false; upgrade_release=true
 validate_release_storage() { :; }
 stage_install_release() { :; }
 validate_host_requirements() { :; } # Hardware admission has its own real guard suite.
+check_resource_support() { :; } # Resource profile admission has its own real boundary suite.
 resolve_instance_addresses() { :; }
 log() { :; }
 fail() { echo "$1" >&2; exit 2; }
@@ -199,6 +200,7 @@ install_release_packages() { touch "$release_directory/service-write"; }
         script.write_text('''set -Eeuo pipefail
 source "$1"
 installer_root=$2; managed_data_root=/srv/managed/data
+check_resource_support() { :; } # Resource profile admission has its own real boundary suite.
 as_owner() { "$@"; }
 canonical_repository() { printf '%s' "$1"; }
 fail() { echo "$1" >&2; exit 2; }
@@ -472,6 +474,7 @@ source "$1"
 installer_root=$2
 export GIT_OPTIONAL_LOCKS=0
 validate_host_requirements() { :; } # This harness isolates immutable layout admission.
+check_resource_support() { :; } # Resource profile admission has its own real boundary suite.
 as_owner() { "$@"; }
 canonical_repository() { printf '%s' "$1"; }
 fail() { echo "$1" >&2; exit 2; }
@@ -511,6 +514,7 @@ if [[ $5 == recover ]]; then recover_release=true; upgrade_release=false; fi
 validate_release_storage() { :; }
 stage_install_release() { :; }
 validate_host_requirements() { :; } # Hardware admission has its own real guard suite.
+check_resource_support() { :; } # Resource profile admission has its own real boundary suite.
 resolve_instance_addresses() { :; }
 log() { :; }
 fail() { echo "$1" >&2; exit 2; }

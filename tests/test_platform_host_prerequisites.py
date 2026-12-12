@@ -263,11 +263,13 @@ write_runtime_environment "$1" "$2"
                            **{key:'http://panel.example.test:8080' for key in ['WHALEDECK_PANEL_INTERNAL_ORIGIN','WHALEDECK_PANEL_EXTERNAL_ORIGIN']},
                            'WHALEDECK_ALLOWED_HOSTS':'panel.example.test', 'WHALEDECK_AUTHENTIK_URL':'http://panel.example.test:8081',
                            'WHALEDECK_GITLAB_URL':'http://panel.example.test:8082',
+                           'WHALEDECK_RESOURCE_PROFILE':'compact',
                            'WHALEDECK_API_CPU_LIMIT':'1.5', 'WHALEDECK_API_MEMORY_LIMIT':'1g'}
             result = subprocess.run(['bash',str(script),str(source),str(database)],env=environment,capture_output=True,text=True,timeout=15)
             self.assertEqual(0,result.returncode,result.stderr)
             private = source / '.env'; before = private.read_bytes(), private.stat().st_ino, private.stat().st_mtime_ns
             self.assertEqual(0o600, private.stat().st_mode & 0o777)
+            self.assertIn("WHALEDECK_RESOURCE_PROFILE='compact'\n",private.read_text())
             self.assertNotIn('synthetic-database-token',result.stdout + result.stderr)
             configured, _ = M.core_limits(source, environment={})
             self.assertEqual({'cpuLimit':'1.5','memoryLimitBytes':1024**3},configured['api'])

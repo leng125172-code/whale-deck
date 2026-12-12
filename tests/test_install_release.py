@@ -94,14 +94,15 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(len(FILES), json.loads(result.stdout)['verifiedFiles'])
 
-    def test_portable_installer_with_both_capabilities_leaves_no_bytecode_or_temporary_tree(self):
+    def test_portable_installer_with_three_capabilities_leaves_no_bytecode_or_temporary_tree(self):
         payload = dict(FILES); metadata = manifest()
         values = {'capabilities/managed-layout.json': {'schemaVersion': 1, 'managedDataLayoutVersions': [1],
                    'fileBackupLayoutVersions': [1, 2], 'applicationBackupLayoutVersions': [1],
                    'runtimeImageCacheLayoutVersions': [1], 'developmentStorageLayoutVersions': [1, 2, 3, 4],
                    'sourceRevision': 'a' * 40},
                   'capabilities/database-storage-layout.json': {'schemaVersion': 1, 'storageLayoutVersions': [1],
-                   'serviceMountNamespaceVersions': [1], 'databaseRevision': 'b' * 40}}
+                   'serviceMountNamespaceVersions': [1], 'databaseRevision': 'b' * 40},
+                  'capabilities/resource-profiles.json': self.resource_contract()}
         for name, value in values.items():
             payload[name] = json.dumps(value).encode()
             metadata['files'][name] = {'bytes': len(payload[name]), 'sha256': hashlib.sha256(payload[name]).hexdigest()}
@@ -119,6 +120,30 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(len(payload), json.loads(result.stdout)['verifiedFiles'])
         self.assertEqual([], list(root.iterdir()))
+
+    def resource_contract(self):
+        data = json.loads((ROOT / 'deploy/install/resource-profiles.json').read_text())
+        return {'schemaVersion':1,'resourceProfileVersions':[1], 'sourceRevision':'a'*40, 'databaseRevision':'b'*40,
+                'databaseContractSha256':hashlib.sha256(json.dumps(data['databaseFiles'],sort_keys=True,separators=(',',':')).encode()).hexdigest()}
+
+    def test_resource_contract_is_checked_after_valid_hash_before_any_archive_extraction(self):
+        for change in [{'sourceRevision':'c'*40},{'databaseRevision':'c'*40},{'databaseContractSha256':'d'*64},
+                       {'resourceProfileVersions':[True]},{'schemaVersion':True},{'extra':1}]:
+            with self.subTest(change=change):
+                name = 'capabilities/resource-profiles.json'; payload = dict(FILES); metadata = manifest()
+                payload[name] = json.dumps(self.resource_contract() | change).encode()
+                metadata['files'][name] = {'bytes':len(payload[name]),'sha256':hashlib.sha256(payload[name]).hexdigest()}
+                result = self.cli(self.write_archive(metadata,payload=payload.items()))
+                self.assertNotEqual(0,result.returncode)
+                self.assertIn('Invalid release resource contract',result.stderr)
+
+    def test_oversized_resource_contract_refuses_before_loading_the_reader(self):
+        name = 'capabilities/resource-profiles.json'; payload = dict(FILES); metadata = manifest()
+        payload[name] = b' ' * 4097
+        metadata['files'][name] = {'bytes':len(payload[name]),'sha256':hashlib.sha256(payload[name]).hexdigest()}
+        result = self.cli(self.write_archive(metadata,payload=payload.items()))
+        self.assertNotEqual(0,result.returncode)
+        self.assertIn('Resource contract exceeds the size limit',result.stderr)
 
     def test_missing_and_duplicate_members_are_refused(self):
         incomplete = [(name, value) for name, value in FILES.items() if name != 'images/containers.tar']

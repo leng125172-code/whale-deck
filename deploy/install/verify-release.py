@@ -38,6 +38,7 @@ RELEASE_IMAGE_LOCK = 'images/dependencies.lock'
 RUNTIME_LOCK = 'runtimes/references.lock'
 LAYOUT_CONTRACT = 'capabilities/managed-layout.json'
 DATABASE_LAYOUT_CONTRACT = 'capabilities/database-storage-layout.json'
+RESOURCE_CONTRACT = 'capabilities/resource-profiles.json'
 RUNTIME_REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]{2,199}@sha256:[0-9a-f]{64}\Z')
 PURCHASE_ROOT = 'applications/purchase-list-generator/'
 PURCHASE_METADATA = PURCHASE_ROOT + 'metadata.json'
@@ -81,7 +82,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT) or
+            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT, RESOURCE_CONTRACT) or
              HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
@@ -278,6 +279,13 @@ def layout_tools():
     return module
 
 
+def resource_tools():
+    path = Path(__file__).with_name('resource-plan.py')
+    specification = importlib.util.spec_from_file_location('installer_resource_plan', path)
+    module = importlib.util.module_from_spec(specification); specification.loader.exec_module(module)
+    return module
+
+
 def check_payload(stream, staging=None, platform=None):
     with tarfile.open(fileobj=stream, mode='r|') as archive:
         entry = archive.next()
@@ -322,6 +330,11 @@ def check_payload(stream, staging=None, platform=None):
                     database_layout = name == DATABASE_LAYOUT_CONTRACT
                     try: layout_tools().contract(initial, revision=manifest['database' if database_layout else 'source'], database=database_layout)
                     except (ValueError, TypeError, KeyError): raise InvalidRelease('Invalid release layout contract') from None
+                if name == RESOURCE_CONTRACT:
+                    if entry.size > 4096: raise InvalidRelease('Resource contract exceeds the size limit')
+                    initial = data.read()
+                    try: resource_tools().contract(initial, manifest['source'], manifest['database'])
+                    except (ValueError, TypeError, KeyError, OSError): raise InvalidRelease('Invalid release resource contract') from None
                 if name == PURCHASE_METADATA:
                     purchase_metadata = data.read()
                     initial = purchase_metadata
@@ -416,6 +429,15 @@ def create_release(staging, destination, platform, source, database, purchase=No
 
     generated = {}
     if source_repository is not None:
+        try:
+            declaration = resource_tools().declaration(source_repository, source, database_repository, database)
+        except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError):
+            raise InvalidRelease('Cannot verify the resource profile declaration') from None
+        if declaration is not None:
+            if RESOURCE_CONTRACT in names: raise InvalidRelease('Supply exactly one resource profile contract source')
+            generated[RESOURCE_CONTRACT] = json.dumps(declaration, sort_keys=True).encode()
+            names.add(RESOURCE_CONTRACT)
+    if source_repository is not None:
         if LAYOUT_CONTRACT in names: raise InvalidRelease('Supply exactly one layout contract source')
         try:
             declaration = layout_tools().source_contract(source_repository, source)
@@ -468,6 +490,11 @@ def create_release(staging, destination, platform, source, database, purchase=No
                     database_layout = name == DATABASE_LAYOUT_CONTRACT
                     try: layout_tools().contract(data.read(4097), revision=database if database_layout else source, database=database_layout)
                     except (ValueError, TypeError, KeyError): raise InvalidRelease('Invalid release layout contract') from None
+                    data.seek(0)
+                if name == RESOURCE_CONTRACT:
+                    if version[2] > 4096: raise InvalidRelease('Resource contract exceeds the size limit')
+                    try: resource_tools().contract(data.read(4097), source, database)
+                    except (ValueError, TypeError, KeyError, OSError): raise InvalidRelease('Invalid release resource contract') from None
                     data.seek(0)
                 files[name] = {'bytes': version[2], 'sha256': digest(data)}
                 if file_version(data) != version:

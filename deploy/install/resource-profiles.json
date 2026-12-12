@@ -1,0 +1,116 @@
+{
+  "databaseFiles": {
+    ".env.example": "5e7c0bece0945cb3a059bed9c06627eaddc22229d7bf5aad4c1f49df2eb94bc1",
+    "authentik/.env.example": "34d94f3e4e101fa85103744b178821c2aca48d2cb5d3f97d55e01e75ee639f86",
+    "authentik/scripts/common.sh": "940df45e48d595b2f1a403f696f1a5a4bdfe469bd7f671a52c522ae622ddfeb4",
+    "authentik/scripts/provision.sh": "189011679cab9645f53f8bde1ce5abeb6e555e42018ec21d740fa8f16fa08f79",
+    "authentik/scripts/start.sh": "c5f30243c310e757633cf81a1ff901fb622b3296cb1409c96a11e70235d85bbb",
+    "bootstrap/generate-env.sh": "d48797815e51f6d2395e934e5eab677f1fcf91410bbc14a8b339dceddc2936d5",
+    "bootstrap/install-dependencies.sh": "a1b3efd2fe509eb599853ce3ebc34557151e68d36fcbcfc80d9dd08beb59140e",
+    "bootstrap/resource-profile.py": "c31f38ff4bfa21f50357ceeca515b3a5bbf494ff75e95595215d2b3d1b38fce0",
+    "bootstrap/resource-tuning.py": "93e21ef40bf80225a79aee660e00a407ae7834ecea847d6f358c9268e4235f17",
+    "bootstrap/storage-layout.py": "2b6cae4dab6f44e7c2d4bb7c037df79540f4c800d50c2bee55f0fb89370ef5a9",
+    "mariaDb/compose.yml": "1f0f59e17b0dcc037b6c93fc06ca4ff32aabc370b780f8ade3f25be13886f165",
+    "mariaDb/config/50-server.cnf": "70661a649a126d75dcb12446ef2594d988f36cadb279dea521407453f7ca05cc",
+    "mariaDb/scripts/start.sh": "73de4023d2e16bd8a82df7dd66a671245443ebbbc1ff4012ec6b2c47a6a57428",
+    "mongoDb/compose.yml": "8362c007bfae211808f94157b9c220e5f80639e1f867febb76d5f50331b05a25",
+    "mongoDb/scripts/start.sh": "76c46d0334450c43338f965faa4da032366f2c1e30a21e32545a046f4069475a",
+    "postgres/compose.yml": "fb56933faf5261007c1b194961d7e9c03bb996ad1058ea9c3285e40780cd1e58",
+    "postgres/scripts/start.sh": "c5d9e34150268acf0be212b1771bcdd425c837240d53438bdb5c02c1d07531c2",
+    "scripts/common.sh": "940217161e7f61f9b279c3cb90becf43a88e77219f495b614943f80030b92529",
+    "scripts/storage.sh": "5e1e4a31f018ac512f28062f0aae5ad9a7bb7c82f821fcc86e109dab5db2a733",
+    "sqlServer/compose.yml": "c9485d61bd8ee1692e41511b21750087059178f2dfe8c9aaa14dcfd2c2cc4371",
+    "sqlServer/scripts/start.sh": "9053eeb678b7549016a612156d65864a6a81debe590dfa995a5d403aaff58cbd",
+    "valkey/compose.yml": "716ad62e261c50515f80dedb2941fac14dbba1bb6f14582f06f1bfa317eb4e76",
+    "valkey/scripts/start.sh": "78e2a6e65b77642f5ca65969bec0770979ac752ac93047147dceaf300f35ba76",
+    "valkey72/compose.yml": "5945f005804804a6d8990ac15aa7d892d248e0c9bdda3e0a0711c507900995ca",
+    "valkey72/scripts/start.sh": "322a18acd6884832ac85def9148d8f21241af6ccfa342a4355d3457920e345bc"
+  },
+  "legacyMariaBuffer": "8G",
+  "profiles": {
+    "compact": {
+      "core": {
+        "WHALEDECK_API_CPU_LIMIT": "2",
+        "WHALEDECK_API_MEMORY_LIMIT": "1g",
+        "WHALEDECK_GATEWAY_CPU_LIMIT": "1",
+        "WHALEDECK_GATEWAY_MEMORY_LIMIT": "128m",
+        "WHALEDECK_WORKER_CPU_LIMIT": "1",
+        "WHALEDECK_WORKER_MEMORY_LIMIT": "768m"
+      },
+      "database": {
+        "MARIADB_CPU_LIMIT": "2",
+        "MARIADB_INNODB_BUFFER_POOL_SIZE": "256M",
+        "MARIADB_MEMORY_LIMIT": "1g",
+        "MONGODB_CPU_LIMIT": "2",
+        "MONGODB_MEMORY_LIMIT": "1g",
+        "MONGODB_WIREDTIGER_CACHE_SIZE_GB": "0.25",
+        "MSSQL_CPU_LIMIT": "2",
+        "MSSQL_MEMORY_LIMIT": "3g",
+        "MSSQL_MEMORY_LIMIT_MB": "2048",
+        "POSTGRES_CPU_LIMIT": "2",
+        "POSTGRES_EFFECTIVE_CACHE_SIZE": "1GB",
+        "POSTGRES_MAINTENANCE_WORK_MEM": "64MB",
+        "POSTGRES_MAX_CONNECTIONS": "100",
+        "POSTGRES_MEMORY_LIMIT": "1536m",
+        "POSTGRES_SHARED_BUFFERS": "256MB",
+        "VALKEY72_CPU_LIMIT": "2",
+        "VALKEY72_MAXMEMORY": "96mb",
+        "VALKEY72_MEMORY_LIMIT": "384m",
+        "VALKEY_CPU_LIMIT": "2",
+        "VALKEY_MAXMEMORY": "128mb",
+        "VALKEY_MEMORY_LIMIT": "512m"
+      },
+      "identity": {
+        "AUTHENTIK_SERVER_CPU_LIMIT": "2",
+        "AUTHENTIK_SERVER_MEMORY_LIMIT": "1536m",
+        "AUTHENTIK_WORKER_CPU_LIMIT": "2",
+        "AUTHENTIK_WORKER_MEMORY_LIMIT": "1536m"
+      }
+    },
+    "legacy": {
+      "core": {
+        "WHALEDECK_API_CPU_LIMIT": "2",
+        "WHALEDECK_API_MEMORY_LIMIT": "2g",
+        "WHALEDECK_GATEWAY_CPU_LIMIT": "1",
+        "WHALEDECK_GATEWAY_MEMORY_LIMIT": "512m",
+        "WHALEDECK_WORKER_CPU_LIMIT": "1",
+        "WHALEDECK_WORKER_MEMORY_LIMIT": "1g"
+      },
+      "database": {
+        "MARIADB_CPU_LIMIT": "6",
+        "MARIADB_MEMORY_LIMIT": "16g",
+        "MONGODB_CPU_LIMIT": "6",
+        "MONGODB_MEMORY_LIMIT": "16g",
+        "MONGODB_WIREDTIGER_CACHE_SIZE_GB": "8",
+        "MSSQL_CPU_LIMIT": "8",
+        "MSSQL_MEMORY_LIMIT": "28g",
+        "MSSQL_MEMORY_LIMIT_MB": "24576",
+        "POSTGRES_CPU_LIMIT": "8",
+        "POSTGRES_EFFECTIVE_CACHE_SIZE": "24GB",
+        "POSTGRES_MAINTENANCE_WORK_MEM": "1GB",
+        "POSTGRES_MAX_CONNECTIONS": "200",
+        "POSTGRES_MEMORY_LIMIT": "32g",
+        "POSTGRES_SHARED_BUFFERS": "8GB",
+        "VALKEY72_CPU_LIMIT": "2",
+        "VALKEY72_MAXMEMORY": "2gb",
+        "VALKEY72_MEMORY_LIMIT": "4g",
+        "VALKEY_CPU_LIMIT": "4",
+        "VALKEY_MAXMEMORY": "4gb",
+        "VALKEY_MEMORY_LIMIT": "6g"
+      },
+      "identity": {
+        "AUTHENTIK_SERVER_CPU_LIMIT": "2",
+        "AUTHENTIK_SERVER_MEMORY_LIMIT": "2g",
+        "AUTHENTIK_WORKER_CPU_LIMIT": "2",
+        "AUTHENTIK_WORKER_MEMORY_LIMIT": "2g"
+      }
+    }
+  },
+  "reader": {
+    "sha256": "93e21ef40bf80225a79aee660e00a407ae7834ecea847d6f358c9268e4235f17",
+    "sourcePath": "bootstrap/resource-tuning.py"
+  },
+  "repository": "https://github.com/leng125172-code/database-platform",
+  "revision": "dd2c5051a389a2dafd657f30e6e8d71a15cb3ae6",
+  "schemaVersion": 1
+}

@@ -32,6 +32,7 @@ runtime_root="${WHALEDECK_RUNTIME_ROOT:-}"
 backup_root="${WHALEDECK_BACKUP_ROOT:-}"
 storage_mode="${WHALEDECK_STORAGE_MODE:-}"
 initialize_existing_storage=false
+resource_profile="${WHALEDECK_INSTALL_RESOURCE_PROFILE:-}"
 
 usage() {
   cat <<'EOF'
@@ -41,6 +42,7 @@ Usage: sudo ./install.sh [options]
   --non-interactive        Never prompt; required values come from environment.
   --prepare-only           Stop after package and Docker preparation.
   --dependencies-only      Stop after database-platform is healthy.
+  --resource-profile NAME  Fresh resource template: legacy or compact; retain installed settings.
   --dry-run                Print stages without network, root access or changes.
   --verify-release FILE    Verify a prebuilt release without installing it.
   --online URL            Download the prebuilt release over HTTPS and install it.
@@ -69,6 +71,7 @@ while (($#)); do
     --non-interactive) non_interactive=true ;;
     --prepare-only) prepare_only=true ;;
     --dependencies-only) dependencies_only=true ;;
+    --resource-profile) resource_profile=${2:?missing value}; shift ;;
     --dry-run) dry_run=true ;;
     --verify-release) verify_release=${2:?missing value}; shift ;;
     --online) online_release=${2:?missing value}; shift ;;
@@ -99,6 +102,9 @@ done
 [[ -z $storage_mode || $storage_mode == local-retention || $storage_mode == separate-filesystems ]] || {
   echo 'Storage mode must be local-retention or separate-filesystems.' >&2; exit 2;
 }
+[[ -z $resource_profile || $resource_profile == legacy || $resource_profile == compact ]] || {
+  echo 'Resource profile must be legacy or compact.' >&2; exit 2;
+}
 for storage_path in "$runtime_root" "$backup_root"; do
   if [[ -n $storage_path ]]; then
     [[ $storage_path =~ ^/([A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+$ && $storage_path != */../* && $storage_path != */./* &&
@@ -118,7 +124,7 @@ if (( release_modes == 1 )) && [[ ! $release_sha256 =~ ^[a-f0-9]{64}$ ]]; then
   exit 2
 fi
 if [[ -n $verify_release ]]; then
-  [[ $prepare_only == false && $dependencies_only == false && $upgrade_release == false && $recover_release == false ]] || {
+  [[ $prepare_only == false && $dependencies_only == false && $upgrade_release == false && $recover_release == false && -z $resource_profile ]] || {
     echo 'Release verification does not take installation stage options.' >&2; exit 2;
   }
   if [[ $dry_run == true ]]; then
@@ -152,6 +158,7 @@ if [[ $upgrade_release == true || $recover_release == true ]]; then
 fi
 if [[ $dry_run == true ]]; then
   printf '%s\n' 'Read-only storage preflight: preserve registration/private paths, attest mounts and combine reserves on shared filesystems.'
+  if [[ -n $resource_profile ]]; then printf 'Resource profile: %s; existing private settings must agree.\n' "$resource_profile"; fi
   if [[ $release_mode == true ]]; then
     printf '%s\n' 'Acquire the installer lock and check the workstation storage.'
     if [[ -n $online_release ]]; then printf '%s\n' 'Download the HTTPS release archive.'; fi
@@ -453,6 +460,7 @@ write_runtime_environment() {
     printf 'WHALEDECK_GATEWAY_UPSTREAM_PORT=18080\nAUTHENTIK_UPSTREAM_PORT=18081\n'
     printf 'WHALEDECK_AGENT_GID=%s\n' "$agent_gid"
     printf 'WHALEDECK_RUNTIME_UID=%s\n' "${WHALEDECK_RUNTIME_UID:-1654}"
+    if [[ -n ${WHALEDECK_RESOURCE_PROFILE:-} ]]; then write_secret_setting WHALEDECK_RESOURCE_PROFILE "$WHALEDECK_RESOURCE_PROFILE"; fi
     # Explicit core limits have already passed the read-only host preflight.
     # Persist them only when creating a fresh private file; replay retains it.
     for setting in WHALEDECK_GATEWAY_CPU_LIMIT WHALEDECK_GATEWAY_MEMORY_LIMIT \

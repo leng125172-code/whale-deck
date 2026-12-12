@@ -148,13 +148,53 @@ check_release_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-release \
     --release-root "$release_directory" --revision "$release_database_revision" --require-database-layout >/dev/null ||
     fail 'The release does not declare support for the registered database storage layout.'
+  check_resource_support release-check --release-root "$release_directory" \
+    --revision "$release_source_revision" --database-revision "$release_database_revision"
   validate_host_requirements
+}
+
+resolve_install_resources() {
+  [[ ${prepare_only:-false} == false ]] || return 0
+  local options=() entries key value
+  [[ -z ${resource_profile:-} ]] || options+=(--profile "$resource_profile")
+  [[ ${dependencies_only:-false} == false ]] || options+=(--dependencies-only)
+  entries=$(python3 -B -I "$installer_root/deploy/install/resource-plan.py" environment \
+    --database-repository "$database_dir" --source-repository "$source_dir" "${options[@]}") ||
+    fail 'Resource planning failed. Retain installed profiles and fix invalid limits or conflicting selections before retrying.'
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      DATABASE_PLATFORM_INSTALL_RESOURCE_PROFILE|WHALEDECK_RESOURCE_PROFILE|\
+      MSSQL_CPU_LIMIT|MSSQL_MEMORY_LIMIT|MSSQL_MEMORY_LIMIT_MB|\
+      POSTGRES_CPU_LIMIT|POSTGRES_MEMORY_LIMIT|POSTGRES_SHARED_BUFFERS|POSTGRES_EFFECTIVE_CACHE_SIZE|POSTGRES_MAINTENANCE_WORK_MEM|POSTGRES_MAX_CONNECTIONS|\
+      MARIADB_CPU_LIMIT|MARIADB_MEMORY_LIMIT|MARIADB_INNODB_BUFFER_POOL_SIZE|\
+      MONGODB_CPU_LIMIT|MONGODB_MEMORY_LIMIT|MONGODB_WIREDTIGER_CACHE_SIZE_GB|\
+      VALKEY_CPU_LIMIT|VALKEY_MEMORY_LIMIT|VALKEY_MAXMEMORY|VALKEY72_CPU_LIMIT|VALKEY72_MEMORY_LIMIT|VALKEY72_MAXMEMORY|\
+      AUTHENTIK_SERVER_CPU_LIMIT|AUTHENTIK_SERVER_MEMORY_LIMIT|AUTHENTIK_WORKER_CPU_LIMIT|AUTHENTIK_WORKER_MEMORY_LIMIT|\
+      WHALEDECK_GATEWAY_CPU_LIMIT|WHALEDECK_GATEWAY_MEMORY_LIMIT|WHALEDECK_API_CPU_LIMIT|WHALEDECK_API_MEMORY_LIMIT|WHALEDECK_WORKER_CPU_LIMIT|WHALEDECK_WORKER_MEMORY_LIMIT)
+        [[ -n $value && $value != *$'\n'* ]] || fail 'Invalid resource planning response.'
+        export "$key=$value" ;;
+      *) fail 'Unexpected resource planning setting.' ;;
+    esac
+  done <<< "$entries"
+}
+
+check_resource_support() {
+  [[ ${prepare_only:-false} == false ]] || return 0
+  local operation=$1
+  shift
+  local options=()
+  [[ -z ${resource_profile:-} ]] || options+=(--profile "$resource_profile")
+  [[ ${dependencies_only:-false} == false ]] || options+=(--dependencies-only)
+  python3 -B -I "$installer_root/deploy/install/resource-plan.py" "$operation" \
+    --database-repository "$database_dir" --source-repository "$source_dir" "${options[@]}" "$@" >/dev/null ||
+    fail 'The selected release/source cannot preserve the chosen resource profile.'
 }
 
 validate_host_requirements() {
   # This remains read-only, before package/service or credential changes. A
   # preparation-only run installs tools, without claiming full-stack eligibility.
   [[ ${prepare_only:-false} == false ]] || return 0
+  resolve_install_resources
   local options=() report
   [[ ${dependencies_only:-false} == false ]] || options+=(--dependencies-only)
   report=$(python3 -B -I "$installer_root/deploy/install/validate-host.py" \
@@ -170,6 +210,7 @@ check_source_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" source \
     --repository "$selected" --revision "$selected_revision" --data-root "$managed_data_root" "${storage_options[@]}" >/dev/null ||
     fail 'The selected source does not declare support for this managed data layout.'
+  check_resource_support source-check --revision "$selected_revision"
 }
 
 check_database_source_layout() {
@@ -177,6 +218,7 @@ check_database_source_layout() {
   python3 -I "$installer_root/deploy/host/whaledeck-layout-compatibility.py" database-source \
     --repository "$selected" --revision "$selected_revision" --require-database-layout >/dev/null ||
     fail 'The selected database source does not declare support for the registered storage layout.'
+  check_resource_support database-check --revision "$selected_revision"
   validate_host_requirements
 }
 

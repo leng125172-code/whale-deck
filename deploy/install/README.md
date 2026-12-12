@@ -254,3 +254,43 @@ Existing private runtime addresses and credentials take precedence and are not r
 ### Bundled procurement catalog identity
 
 New source revisions embed the purchase application template identity in `src/WhaleDeck.Contracts/Applications/purchase-list-generator.json`. When creating a complete release, continue supplying `--source-repository` and the exact `--source` SHA. The packager reads the committed descriptor and rejects purchase payloads whose immutable image, source snapshot or platform differs. Dirty checkout changes cannot replace that identity. Earlier source revisions without this descriptor and the version-one seven-file payload reader retain compatibility. The catalog and native template require the exact local Linux amd64 image and create an owned retained data volume. Exact release 93591828 passed clean online and actual no-VNIC offline first installation, same-package replay and independent reboot. Its verified online installation snapshot separately passed real native-catalog UI installation with the automatic data volume, persisted lists/XLSX, expected failed configuration with explicit repair, and actual reboot followed by a new login. That UI guest used a restricted QA adapter. This establishes the recorded Ubuntu Server 26.04 amd64 QA configuration, not a minimum-resource or other-platform claim; the outer command-retirement discrepancy and original failures remain recorded. See [versioned acceptance evidence](../../docs/qa/BUNDLED_PURCHASE_CATALOG.md).
+
+
+## Fresh resource profiles
+
+`--resource-profile legacy|compact` and `WHALEDECK_INSTALL_RESOURCE_PROFILE` select
+one fresh-install template across source, online and offline installation. Empty
+selection retains an installed profile; a fresh instance defaults to `legacy`.
+The `compact` template is a candidate configuration awaiting complete smaller-host
+qualification. Parameter availability does not establish a host RAM minimum.
+
+The installer ships a read-only planner, the exact database resource reader and
+`resource-profiles.json`. The latter records the pinned database revision and 25
+production-file hashes. Selected database code is inspected through immutable Git
+objects, not imported or executed for early planning. New releases emit
+`capabilities/resource-profiles.json`, bound to both actual source revisions and
+the database contract digest. Compact installation refuses an absent, mismatched
+or old capability before release package installation, upgrade intent or service
+changes. The standalone installer carries the same reader and checks.
+
+Planning covers all six database/cache containers, both Authentik services and
+WhaleDeck gateway/API/Worker, including caches that must fit their respective
+container limits. It checks an uncreated checkout without creating directories,
+credentials or storage registration. Existing private files retain their values;
+a missing marker in an older file means `legacy`. A conflicting explicit profile,
+missing half of a private environment pair, contradictory component marker or
+unsafe private-file metadata is refused. New database/identity exports that their
+generators would not preserve are refused; core resource exports are saved in a
+fresh WhaleDeck private file. Replays do not silently convert profiles.
+
+```bash
+python3 -B -I deploy/install/resource-plan.py plan \
+  --database-repository /srv/whaledeck/database-platform \
+  --source-repository /srv/whaledeck/whale-deck --profile compact
+```
+
+Use the same flag with `--online` or `--offline` and the corresponding published
+archive checksum. Stock legacy limits and old archives remain separate from a
+compact qualification; an old release without resource capability cannot install
+or recover a compact instance. Exact package, first/replay/reboot, actual business
+and physical-workstation evidence are still required before promotion to master.
