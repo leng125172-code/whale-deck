@@ -3808,5 +3808,607 @@
       "portable-restart-backoff-fixture-tests.log": "5a9f4753d350697f6f02b4d971362adbdf0ce6b4027a74c58150860569a49ba0",
       "portable-restart-backoff-platform-tests.log": "b49eb161832b5ededf57a9f595bdf3954d76f8233f72d1b3c6f24a5f49228555"
     }
+  },
+  "same5adOfflineDiagnosticThreeStages": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/offline-bootstrap-live-trace.3egjzf8x",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "database": "92b4bde5230d7a7c9ce9291f787339550afb4b4d",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allSixStagesPassed": false,
+    "allOfflineThreeStagesPassed": true,
+    "allOfflineGuestProcessesEnded": true,
+    "originalOfflineFirstFailurePreserved": true,
+    "ordinaryVirtioRootOnly": true,
+    "noDesktop": true,
+    "qaResourcesNotMinimumClaim": true,
+    "scriptAndTlsFilesUnchanged": 21,
+    "modes": {
+      "offline": {
+        "firstReplayRebootPassed": true,
+        "oidcRequests": 18,
+        "maxOidcElapsedMs": 638,
+        "fiveComponentJsonRows": 15,
+        "gatewayRevisionAlsoCheckedByFrozenValidator": true,
+        "profilePurchaseAgentRootStorageChecks": 3,
+        "retainedPrivateMetadataAndDataHashes": 17,
+        "actualPostgresRowPreserved": true,
+        "bootIdChanged": true,
+        "bootIds": {
+          "first": "b61498fc-acf9-4b00-8dda-8dbe19095e84",
+          "rerun": "b61498fc-acf9-4b00-8dda-8dbe19095e84",
+          "reboot": "c4d604a3-81e0-48f1-8a3f-6fa665127c23"
+        },
+        "actualNoVirtualNicBothBoots": true
+      }
+    },
+    "logs": {
+      "full-offline-first.log": {
+        "bytes": 402008,
+        "sha256": "9897b5fd007b683c3f33bc6b93595bcdf22a627abc98b0f1958d5b976f71fd34"
+      },
+      "full-offline-second.log": {
+        "bytes": 126808,
+        "sha256": "5c8ca3e9a19a772f0699df5a8ded3bc2a04b5b42991661bbc0ec00cdcad29c84"
+      }
+    },
+    "physicalWorkstationPassed": false,
+    "masterPromoted": false,
+    "cleanBaseUnchanged": true,
+    "additionalReadonlyAclProbe": {
+      "source": "deploy/host/validate.sh",
+      "sourceFileSha256": "3f78adda1ad603b604f574ee50a31f0ffaf6966662002f97e46423108e5c3834",
+      "probeSha256": "e78db1b258b69de2d003764710224d7ae63d3c79916c16ae75f97dc52d6d9b10",
+      "scope": "Exact read-only ACL dependency heredoc committed in the product revision; additional probe, not a substitute for the installed host validator"
+    },
+    "retainedInstallerMedia": {
+      "full-offline-seed.iso": {
+        "bytes": 378880,
+        "sha256": "a56e18e953000ca64209eb56f6bb035a34dddbe150f05c3a07aa4761e6f61234"
+      },
+      "full-offline-media.raw": {
+        "bytes": 2533435392,
+        "sha256": "0439fd59213b3a9d01a03e1ecca9a03fe1c9354396b61e80d7c473bf37c0424a"
+      }
+    },
+    "mariaDbLiveTrace": {
+      "events": 57,
+      "allObservedRestartCountsZero": true,
+      "observedHealthy": true,
+      "noProductOrResourceChanges": true,
+      "originalFailureStillUnresolved": true
+    },
+    "diagnosticRepeatOfSameProduct": true,
+    "combinedOriginalMatrixReclassifiedAsSuccess": false
+  },
+  "applicationRecoveryMainCi479": {
+    "run": 48947926557,
+    "headSha": "479887dea740fc8ac29fb8286feb47c3e4067d49",
+    "attempt": 1,
+    "jobs": 13,
+    "conclusion": "success",
+    "browser": [
+      {
+        "name": "frontend-browser (6/6)",
+        "passed": 186,
+        "sha256": "7387f553ce1c6e874be439095a5d03ec4082b979f54c8cbe003e78ab8ef91b8e"
+      },
+      {
+        "name": "frontend-browser (4/6)",
+        "passed": 232,
+        "sha256": "c03274a3dd48eb521428b242bb56e18b04712009ab40e1456a528c0f2f94bccf"
+      },
+      {
+        "name": "frontend-browser (2/6)",
+        "passed": 203,
+        "sha256": "9113bbef74903cf3ac1b7feb96cde72a91125c5b1628ae3614539b9bb02d4b40"
+      },
+      {
+        "name": "frontend-browser (3/6)",
+        "passed": 205,
+        "sha256": "1daa4ed310c5333cb6c58c302968c4e0776fe2644d2aedef72b4fc5a7befd344"
+      },
+      {
+        "name": "frontend-browser (1/6)",
+        "passed": 212,
+        "sha256": "665bf59f4295ac9a05e9161bff05e9507bd36176c686c12f9760e3c3ff10e01c"
+      },
+      {
+        "name": "frontend-browser (5/6)",
+        "passed": 197,
+        "sha256": "93e10ab2d68235d15d91d1cea753b4112b2296a4f01905966a5b507c0595755a"
+      }
+    ],
+    "rawLogs": [
+      {
+        "job": 150548056837,
+        "name": "native-valkey",
+        "bytes": 26403,
+        "sha256": "1c4ee90fcd04f80fe5fa61f2fbe209e72c32ffce0c93ec3f3cd99659ae005e6a"
+      },
+      {
+        "job": 150548056957,
+        "name": "backend",
+        "bytes": 49209,
+        "sha256": "2047230b0407f64a860b5673f066e7e9ddf1ab69cc89e8717ace6ed79ac9f8f3"
+      },
+      {
+        "job": 150548056972,
+        "name": "frontend_checks",
+        "bytes": 202135,
+        "sha256": "21151450ff76bd0db9e18863678caf49d823a83374e7926ab7ab791db3165cda"
+      },
+      {
+        "job": 150548056996,
+        "name": "installer",
+        "bytes": 100073,
+        "sha256": "42b04174194be330d3aedefd78aa9c99e9bab73e84cec41fea2bb11241e92fa8"
+      },
+      {
+        "job": 150548057051,
+        "name": "native-postgres",
+        "bytes": 513862,
+        "sha256": "74372b13d2ce9a16cc05527c39ff4475bc9b7f5323804d778a2b4639144c78b8"
+      },
+      {
+        "job": 150548057107,
+        "name": "maintenance-socket-native",
+        "bytes": 18409,
+        "sha256": "9930e4cecf656523f13c102acf279582aaf39251efba7889f74b3fd71c52d11c"
+      },
+      {
+        "job": 150548653821,
+        "name": "frontend-browser (6/6)",
+        "bytes": 112343,
+        "sha256": "7387f553ce1c6e874be439095a5d03ec4082b979f54c8cbe003e78ab8ef91b8e"
+      },
+      {
+        "job": 150548653836,
+        "name": "frontend-browser (4/6)",
+        "bytes": 117261,
+        "sha256": "c03274a3dd48eb521428b242bb56e18b04712009ab40e1456a528c0f2f94bccf"
+      },
+      {
+        "job": 150548653841,
+        "name": "frontend-browser (2/6)",
+        "bytes": 112868,
+        "sha256": "9113bbef74903cf3ac1b7feb96cde72a91125c5b1628ae3614539b9bb02d4b40"
+      },
+      {
+        "job": 150548653852,
+        "name": "frontend-browser (3/6)",
+        "bytes": 114909,
+        "sha256": "1daa4ed310c5333cb6c58c302968c4e0776fe2644d2aedef72b4fc5a7befd344"
+      },
+      {
+        "job": 150548653875,
+        "name": "frontend-browser (1/6)",
+        "bytes": 115523,
+        "sha256": "665bf59f4295ac9a05e9161bff05e9507bd36176c686c12f9760e3c3ff10e01c"
+      },
+      {
+        "job": 150548653897,
+        "name": "frontend-browser (5/6)",
+        "bytes": 113604,
+        "sha256": "93e10ab2d68235d15d91d1cea753b4112b2296a4f01905966a5b507c0595755a"
+      },
+      {
+        "job": 150555265610,
+        "name": "frontend",
+        "bytes": 11005,
+        "sha256": "281dfb90ff83973c6b53570ceeb08a523c0c18776cc71534d32b42a4d9f33cc9"
+      }
+    ],
+    "backendSummaryLines": [
+      "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 15 s - WhaleDeck.IntegrationTests.dll (net10.0)",
+      "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 35 s - WhaleDeck.UnitTests.dll (net10.0)"
+    ],
+    "backendLogSha256": "2047230b0407f64a860b5673f066e7e9ddf1ab69cc89e8717ace6ed79ac9f8f3",
+    "installer": {
+      "job": 150548056996,
+      "logSha256": "42b04174194be330d3aedefd78aa9c99e9bab73e84cec41fea2bb11241e92fa8",
+      "confirmedSuiteCounts": [
+        253,
+        39,
+        585,
+        871
+      ]
+    },
+    "browserTotal": 1235
+  },
+  "restartBackoffRootCi5228": {
+    "run": 48950477913,
+    "headSha": "5228d95da4ce7b4c72d397ac0ebaa2af56d963e1",
+    "attempt": 1,
+    "conclusion": "success",
+    "job": 150556216138,
+    "suiteCounts": [
+      17,
+      29,
+      17,
+      22,
+      14,
+      19,
+      12,
+      8,
+      15,
+      9,
+      10,
+      5,
+      12,
+      12
+    ],
+    "total": 201,
+    "zeroSkipped": true,
+    "rawSha256": "b1f4c559c9f6eac3b51cd954b08ae17a0cfc1b401217b1deba4c2a6ccba689a4"
+  },
+  "applicationRecoveryPostbootLoginFailure5228": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/ui-recovery-reboot.ihf7ui1k",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "qaSource": "5228d95da4ce7b4c72d397ac0ebaa2af56d963e1",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 19,
+    "helpersMatchExactGit": 4,
+    "candidatePayloadFilesUnchanged": 7,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "ae864e940bf43f5a11dfac848edd29cda497c556596823f2b700b4cf825921f0",
+    "actualInitialUiTaskSucceeded": true,
+    "initialJob": {
+      "id": "d6bc0e60-e9b7-47a1-bd1c-241706d2f242",
+      "state": "Succeeded"
+    },
+    "persistentJobs": [
+      {
+        "id": "0beb5ba1-8b36-4ec1-851d-194c0013e3fc",
+        "state": "Succeeded"
+      },
+      {
+        "id": "02733a83-87d0-47ba-9938-b992247c7316",
+        "state": "Succeeded"
+      }
+    ],
+    "actualHttpHealthPassed": true,
+    "actualRegisteredDirectory": "/var/lib/whaledeck-data/apps/portable-host-proof",
+    "actualExplicitNamedVolume": "whaledeck-app-portable-host-proof-data",
+    "actualContainerRecreations": 2,
+    "savedListAndXlsxPreserved": true,
+    "clientErrors": 0,
+    "cleanupPassed": true,
+    "retainedSyntheticSqliteIntegrityAndForeignKeysPassed": true,
+    "normalGuestPoweroff": true,
+    "screenshots": {
+      "portable-ui-installed-card.png": "e17bb167c9a27f95018a26d2a35b4994ff9384ad5bb4f75c39a026ef5a8a564c",
+      "portable-ui-persistent-configuration.png": "62af373b1457a8a0dd2bf82b5fe9f154ae66d75c382f51327d51050c5e633d21",
+      "portable-ui-failed-application.png": "17fdc1f5cc418547a53a59662e38a08594c937d3faf0d900279567b9a3a2ce3f",
+      "portable-ui-repaired-application.png": "e17bb167c9a27f95018a26d2a35b4994ff9384ad5bb4f75c39a026ef5a8a564c"
+    },
+    "uiScreenshotVisualReviewPending": true,
+    "correctedApplicationCandidateSuppliedSeparately": false,
+    "completeReleaseWithNewImageProven": true,
+    "parentInstalledMode": "online",
+    "fullOnlineOfflineSixStagesProven": false,
+    "failureRecoveryProven": true,
+    "guestRebootPersistenceProven": false,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false,
+    "logs": {
+      "guest.log": {
+        "bytes": 231322,
+        "sha256": "09ca736c21fd7a3fc62d8ca5601802051966eb0e212ff32f050f2291d3ca0e28"
+      },
+      "browser-proof.log": {
+        "bytes": 340,
+        "sha256": "5adc91c32a9d8d850205906112a2028c9d7d8f72d1cd782d7fd2aed8ec9d87f7"
+      },
+      "portable-ui-receipt.json": {
+        "bytes": 1748,
+        "sha256": "894b142a2a296deeb9337c477e12e96dad59d5b9b469ec1c0d57d0ce94027afa"
+      },
+      "portable-ui-job-terminal.json": {
+        "bytes": 120,
+        "sha256": "c53990428748943d4c254a2b4ff83f9e97007fca08f3e72e5ad71414988a061d"
+      },
+      "portable-ui-persistence-receipt.json": {
+        "bytes": 2170,
+        "sha256": "77ae499ee3c7a7c357c9ddc016e0d1bd59d38d6b125814db97c7baef4be7db6f"
+      },
+      "portable-ui-persistence-before-recreate.json": {
+        "bytes": 721,
+        "sha256": "bd5fe0cd9c1d9682c721378186434b59cf99974e50cca76bffd8da9538357c26"
+      },
+      "portable-ui-persistence-jobs.json": {
+        "bytes": 171,
+        "sha256": "134460898e8491a01c67f2b1391c7215b048b1117fb94a8a1ccee064d6ee2e6e"
+      }
+    },
+    "wholeExitCode": 1,
+    "expectedFailedJobObserved": {
+      "id": "939a0469-e4a3-4bef-8e61-fe883f63c4e8",
+      "state": "Failed",
+      "repair": false,
+      "errorCode": "APPLICATION_CONFIGURATION_FAILED",
+      "phase": "Failed"
+    },
+    "failureProbeRefused": false,
+    "explicitUiRepairSucceeded": true,
+    "guestRebootActuallyExecuted": true,
+    "applicationBusinessAfterActualRebootPassed": true,
+    "postRebootLoginTimedOut": true,
+    "postRebootUiAcceptancePassed": false,
+    "originalFailurePreserved": true
+  },
+  "applicationRecoveryWithCoreReadinessPassed5228": {
+    "lab": "/data/GitRepos/.whaledeck-vm-qa/install.OICvIppH/ui-recovery-reboot.m92_9kfd",
+    "source": "5adad042de967aba9a7135749671092cf563a98b",
+    "qaSource": "5228d95da4ce7b4c72d397ac0ebaa2af56d963e1",
+    "imageId": "sha256:1f696b5b95447c3f98d88c9088ad491f594aaf77f4965469c1c908c7af2ff1e9",
+    "archiveSha256": "2880ec22b5192f6eeb17db6cf540ce8a02e3df9cc018ee87c87f82cc26535ed3",
+    "allThreeProcessesEnded": true,
+    "frozenDriverFilesUnchanged": 19,
+    "helpersMatchExactGit": 4,
+    "candidatePayloadFilesUnchanged": 7,
+    "parentDiskBytesAndMetadataUnchanged": true,
+    "parentSha256": "ae864e940bf43f5a11dfac848edd29cda497c556596823f2b700b4cf825921f0",
+    "actualInitialUiTaskSucceeded": true,
+    "initialJob": {
+      "id": "a5770860-44ef-46e3-848e-8c980f5ad4a0",
+      "state": "Succeeded"
+    },
+    "persistentJobs": [
+      {
+        "id": "e85890af-502b-404b-a0cf-4fc00a0dca8f",
+        "state": "Succeeded"
+      },
+      {
+        "id": "469738a4-a4e5-41b5-9ffb-f4bfb5b18a8a",
+        "state": "Succeeded"
+      }
+    ],
+    "actualHttpHealthPassed": true,
+    "actualRegisteredDirectory": "/var/lib/whaledeck-data/apps/portable-host-proof",
+    "actualExplicitNamedVolume": "whaledeck-app-portable-host-proof-data",
+    "actualContainerRecreations": 4,
+    "savedListAndXlsxPreserved": true,
+    "clientErrors": 0,
+    "cleanupPassed": true,
+    "retainedSyntheticSqliteIntegrityAndForeignKeysPassed": true,
+    "normalGuestPoweroff": true,
+    "screenshots": {
+      "portable-ui-installed-card.png": "e7f165476f19e872e73ce2e856e4a874fadb37a1b8e40b5b55afa5d5b895701f",
+      "portable-ui-persistent-configuration.png": "62af373b1457a8a0dd2bf82b5fe9f154ae66d75c382f51327d51050c5e633d21",
+      "portable-ui-failed-application.png": "f129262e88ffe0a434d1fa30c291e8e14d479f0952e944ee64b70c016dba8c86",
+      "portable-ui-repaired-application.png": "e7f165476f19e872e73ce2e856e4a874fadb37a1b8e40b5b55afa5d5b895701f",
+      "portable-ui-rebooted-application.png": "e7f165476f19e872e73ce2e856e4a874fadb37a1b8e40b5b55afa5d5b895701f"
+    },
+    "uiScreenshotVisualReviewPending": false,
+    "correctedApplicationCandidateSuppliedSeparately": false,
+    "completeReleaseWithNewImageProven": true,
+    "parentInstalledMode": "online",
+    "fullOnlineOfflineSixStagesProven": false,
+    "failureRecoveryProven": true,
+    "guestRebootPersistenceProven": true,
+    "physicalWorkstationDeployment": false,
+    "masterPromoted": false,
+    "logs": {
+      "guest.log": {
+        "bytes": 231767,
+        "sha256": "1958fbde956b294294cf1a5e12567017e6a39f6de381cdbcb15924c94cdf14e2"
+      },
+      "browser-proof.log": {
+        "bytes": 347,
+        "sha256": "591f95e21a0dfbb746ccea1220cd6b63d00a98af26fa2837c7510186aa046b15"
+      },
+      "portable-ui-receipt.json": {
+        "bytes": 1748,
+        "sha256": "900d4a74ac7432a7af7632f9519e5a64ec1be8011adcf418c128723e13e20319"
+      },
+      "portable-ui-job-terminal.json": {
+        "bytes": 120,
+        "sha256": "4ad99df27600aa6569aecdcdda7c179b56f10e1197de071605340a73c126448c"
+      },
+      "portable-ui-persistence-receipt.json": {
+        "bytes": 2170,
+        "sha256": "8453fdb3d06c8f2bc94417b7c9a11a3f455a24558f8666d632befe6e5b9ca421"
+      },
+      "portable-ui-persistence-before-recreate.json": {
+        "bytes": 721,
+        "sha256": "6e7386695a285422dcc6f1ea7ea0cdc93febfb8e41440992e3fdf119fc74c29a"
+      },
+      "portable-ui-persistence-jobs.json": {
+        "bytes": 171,
+        "sha256": "69e1dd80c1c3898bf8679fb8c812c453f9fa0e2e3b942e0e831bb2d3ded45ac0"
+      },
+      "portable-ui-recovery-receipt.json": {
+        "bytes": 2704,
+        "sha256": "95aee4f854601d851b426acb3ad65dc6efcc16b682622c73655492c1d91271dd"
+      },
+      "portable-ui-reboot-receipt.json": {
+        "bytes": 2014,
+        "sha256": "ebc1d71bd06d315d7b46fd84dca14b6017a503b04d360a0bbfcbfb7a71a7385a"
+      },
+      "portable-ui-recovery-jobs.json": {
+        "bytes": 334,
+        "sha256": "5dd7cf9cb82fbdb419243d811f49bd5efdc3912d503fc948364257d6588ed211"
+      },
+      "portable-ui-actual-reboot-readiness.json": {
+        "bytes": 313,
+        "sha256": "c023a5169ec4bb2e8dceea1846c8debe1ce36728199e8474f9c47f0d720b00fd"
+      }
+    },
+    "actualApplicationJobs": 5,
+    "expectedFailedJobs": 1,
+    "successfulJobs": 4,
+    "persistenceOnlyContainerRecreations": 2,
+    "recoveryJobs": [
+      {
+        "id": "ee2e3443-b89c-4981-9ad3-f2daa0cfc96a",
+        "state": "Failed",
+        "repair": false,
+        "errorCode": "APPLICATION_CONFIGURATION_FAILED",
+        "phase": "Failed"
+      },
+      {
+        "id": "ee96b9e4-9adb-4702-9cc6-16946ee51f16",
+        "state": "Succeeded",
+        "repair": true,
+        "errorCode": null,
+        "phase": "Completed"
+      }
+    ],
+    "actualFailedJobRetained": true,
+    "explicitUiRepairSucceeded": true,
+    "noAutomaticRollback": true,
+    "beforeGuestBootId": "b184c7c0-f079-40b7-a680-bae8b3c0c1de",
+    "afterGuestBootId": "97aed4b1-b22f-462a-be75-e778b621d1cc",
+    "automaticContainerRestartWithoutRedeploy": true,
+    "sameContainerIdAcrossGuestReboot": true,
+    "readOnlyCoreReadinessBeforeLoginPassed": true,
+    "hostServiceProbeUsesAggregateIsActive": true,
+    "bothHostUnitsIndividuallyQueried": false,
+    "postbootAuthenticatedApplicationConfigurationReadPassed": true,
+    "uiScreenshotsActuallyViewed": [
+      "portable-ui-installed-card.png",
+      "portable-ui-persistent-configuration.png",
+      "portable-ui-failed-application.png",
+      "portable-ui-repaired-application.png",
+      "portable-ui-rebooted-application.png"
+    ],
+    "visualReviewSummary": "Five images reviewed: initial running card, explicit writable named volume, restarting failed application, repaired running card and running card after actual guest reboot."
+  },
+  "restartBackoffMainCi5228": {
+    "run": 48950477893,
+    "headSha": "5228d95da4ce7b4c72d397ac0ebaa2af56d963e1",
+    "attempt": 1,
+    "jobs": 13,
+    "conclusion": "success",
+    "browser": [
+      {
+        "name": "frontend-browser (2/6)",
+        "passed": 203,
+        "sha256": "790aae24ec89544ece48788b8846465be29ef0a98429489b0f345281c7bb4688"
+      },
+      {
+        "name": "frontend-browser (6/6)",
+        "passed": 186,
+        "sha256": "4e14abcd1c1d8bf76e692dbac5bf83cd4178879984d53ceb42b0879bee46cba1"
+      },
+      {
+        "name": "frontend-browser (1/6)",
+        "passed": 212,
+        "sha256": "7a069812d3dcb1a60650ddaa464037b99d1099609f5de018e22717ef0d5e00fe"
+      },
+      {
+        "name": "frontend-browser (4/6)",
+        "passed": 232,
+        "sha256": "8e9727ecff8e3cee9f59cc04119d9bf20c1d98ab34e1388412b8101bebdf3f06"
+      },
+      {
+        "name": "frontend-browser (3/6)",
+        "passed": 205,
+        "sha256": "661cd4ec769bbd067c8d4017cd7c3caa4cdce43ba1725d784d99ee1629e4efb7"
+      },
+      {
+        "name": "frontend-browser (5/6)",
+        "passed": 197,
+        "sha256": "1ce025d20e34a36a121645728acf8d3bf09e63156ca629a3c8e2f0220a975f0a"
+      }
+    ],
+    "rawLogs": [
+      {
+        "job": 150556216066,
+        "name": "backend",
+        "bytes": 49210,
+        "sha256": "1184c4392277fda95991a159dee2c6bd05f71b108488d4dc0ce9fb20e52b1379"
+      },
+      {
+        "job": 150556216219,
+        "name": "native-valkey",
+        "bytes": 26409,
+        "sha256": "3aa00256da82bfac03cb13336ca8f9f02442bbf131fb9b89384f8b1f6087256c"
+      },
+      {
+        "job": 150556216279,
+        "name": "maintenance-socket-native",
+        "bytes": 18416,
+        "sha256": "bac4b1b23e60c24bfcbfb1e319706d5d4f35b50ffa16ea7bd6d4b70ca94aeef3"
+      },
+      {
+        "job": 150556216292,
+        "name": "installer",
+        "bytes": 100077,
+        "sha256": "808ba49e9bb9ac485c8849dbaa760837e43de96ce693d45e3c1f7d5e2bd4fcec"
+      },
+      {
+        "job": 150556216293,
+        "name": "native-postgres",
+        "bytes": 513939,
+        "sha256": "a20466198cef557af4e4e7f7b8fdd1b1abddc40a49c0a15941842c7cf89627e1"
+      },
+      {
+        "job": 150556216309,
+        "name": "frontend_checks",
+        "bytes": 201609,
+        "sha256": "a5b2a1d165119992d1590ea619b655bb2c4f6bdc1c5e00b29e0d25fcbdccd405"
+      },
+      {
+        "job": 150556592955,
+        "name": "frontend-browser (2/6)",
+        "bytes": 113285,
+        "sha256": "790aae24ec89544ece48788b8846465be29ef0a98429489b0f345281c7bb4688"
+      },
+      {
+        "job": 150556592956,
+        "name": "frontend-browser (6/6)",
+        "bytes": 112344,
+        "sha256": "4e14abcd1c1d8bf76e692dbac5bf83cd4178879984d53ceb42b0879bee46cba1"
+      },
+      {
+        "job": 150556592973,
+        "name": "frontend-browser (1/6)",
+        "bytes": 115522,
+        "sha256": "7a069812d3dcb1a60650ddaa464037b99d1099609f5de018e22717ef0d5e00fe"
+      },
+      {
+        "job": 150556592975,
+        "name": "frontend-browser (4/6)",
+        "bytes": 117253,
+        "sha256": "8e9727ecff8e3cee9f59cc04119d9bf20c1d98ab34e1388412b8101bebdf3f06"
+      },
+      {
+        "job": 150556592982,
+        "name": "frontend-browser (3/6)",
+        "bytes": 114910,
+        "sha256": "661cd4ec769bbd067c8d4017cd7c3caa4cdce43ba1725d784d99ee1629e4efb7"
+      },
+      {
+        "job": 150556593029,
+        "name": "frontend-browser (5/6)",
+        "bytes": 113672,
+        "sha256": "1ce025d20e34a36a121645728acf8d3bf09e63156ca629a3c8e2f0220a975f0a"
+      },
+      {
+        "job": 150563361964,
+        "name": "frontend",
+        "bytes": 11011,
+        "sha256": "9970ce77a1e2b5757a215533c64b3fcdab01fb2b0295111bffc111467b3d5a8b"
+      }
+    ],
+    "backendSummaryLines": [
+      "Passed!  - Failed:     0, Passed:  6340, Skipped:     0, Total:  6340, Duration: 1 m 37 s - WhaleDeck.UnitTests.dll (net10.0)",
+      "Passed!  - Failed:     0, Passed:  1266, Skipped:    58, Total:  1324, Duration: 1 m 43 s - WhaleDeck.IntegrationTests.dll (net10.0)"
+    ],
+    "backendLogSha256": "1184c4392277fda95991a159dee2c6bd05f71b108488d4dc0ce9fb20e52b1379",
+    "installer": {
+      "job": 150556216292,
+      "logSha256": "808ba49e9bb9ac485c8849dbaa760837e43de96ce693d45e3c1f7d5e2bd4fcec",
+      "confirmedSuiteCounts": [
+        254,
+        39,
+        585,
+        871
+      ]
+    },
+    "browserTotal": 1235
   }
 }
