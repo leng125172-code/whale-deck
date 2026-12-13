@@ -1,0 +1,45 @@
+name: website-runtime-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website-runtime-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Load the immutable Nginx fixture
+        run: docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+      - name: Verify actual configuration transactions and runtime restart
+        run: |
+          install -d -m 0700 "$HOME/whaledeck-site-qa"
+          site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          python3 deploy/validation/validate_site_publication_native.py --image "$site_image" --output-parent "$HOME/whaledeck-site-qa"
+      - name: Require the native scenario receipts and exact source
+        run: |
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          reports=list((Path.home()/'whaledeck-site-qa').glob('site-publication-native.*/result.json'))
+          assert len(reports)==1
+          result=json.loads(reports[0].read_text())
+          assert result['status']=='passed' and result['ownedContainerRemoved']
+          assert result['scenarioExitCode']==result['buildExitCode']==0
+          assert result['actualPidOneNginx'] and result['actualSameContainerProcessRestart']
+          for name,expected in result['sourceSha256'].items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected,name
+          scenarios=json.loads((reports[0].parent/'scenarios.json').read_text())
+          assert len(scenarios['requests'])==11 and len(scenarios['refusals'])==6
+          assert [row['Outcome'] for row in scenarios['receipts']]==['Applied']*4+['Restored','Unknown']
+          assert scenarios['observed']['HasUnresolvedIntent'] and scenarios['observed']['RuntimeMatch']=='Target'
+          assert scenarios['immutableStateAfterObservation']
+          PY

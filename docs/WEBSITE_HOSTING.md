@@ -11,6 +11,10 @@
 独立数据库所有者已实际执行正式迁移及综合事务测试，仍不注册公开发布入口。
 当前范围、两轮夹具失败及后续条件见[草稿持久化证据](qa/WEBSITE_DRAFT_PERSISTENCE.md)。
 
+固定运行实例的Agent配置事务已实现，并完成真实Nginx预检、加载、失败恢复及容器
+重启后Unknown栅栏组件验收；公开入口、宿主端口、Worker/Vue和安装注册继续。
+准确边界与保留失败见[原生发布组件](qa/WEBSITE_RUNTIME_PUBLICATION.md)。
+
 ## 当前实现范围
 
 `StaticSiteConfiguration`是Application层的完整路由快照校验器，不是数据库实体、

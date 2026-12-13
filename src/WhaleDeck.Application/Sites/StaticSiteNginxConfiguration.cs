@@ -9,9 +9,11 @@ namespace WhaleDeck.Application.Sites;
 /// </summary>
 public static class StaticSiteNginxConfiguration
 {
-    public static string Render(StaticSiteConfiguration configuration)
+    public static string Render(StaticSiteConfiguration configuration, string? generation = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        if (generation is not null && (generation.Length != 64 || generation.Any(c => !char.IsAsciiHexDigitLower(c))))
+            throw new ArgumentException("The site generation is invalid.", nameof(generation));
         var text = new StringBuilder("""
               map "" $site_id { default unmatched; }
               log_format site_json escape=json '{"site":"$site_id","status":$status,"bytes":$body_bytes_sent,"seconds":$request_time}';
@@ -36,6 +38,7 @@ public static class StaticSiteNginxConfiguration
                 firstListen = false;
                 text.AppendLine("    server_name _;");
                 text.AppendLine("    set $site_id unmatched;");
+                AppendGeneration(text, generation);
                 text.AppendLine("    return 404;");
                 text.AppendLine("  }");
             }
@@ -52,6 +55,7 @@ public static class StaticSiteNginxConfiguration
                 text.AppendLine("    disable_symlinks on;");
                 text.AppendLine("    absolute_redirect off;");
                 text.AppendLine("    add_header X-Content-Type-Options nosniff always;");
+                AppendGeneration(text, generation);
                 text.AppendLine("    if ($request_method !~ ^(GET|HEAD)$) { return 405; }");
                 text.AppendLine("    location ~ (^|/)\\. { return 404; }");
                 text.AppendLine("    location / { try_files $uri $uri/ =404; }");
@@ -59,6 +63,12 @@ public static class StaticSiteNginxConfiguration
             }
         }
         return text.ToString();
+    }
+
+    private static void AppendGeneration(StringBuilder text, string? generation)
+    {
+        if (generation is not null)
+            text.Append("    add_header X-WhaleDeck-Site-Generation ").Append(generation).AppendLine(" always;");
     }
 
     private static void AppendListen(StringBuilder text, SiteListener socket, bool isDefault, bool firstListen)
