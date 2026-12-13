@@ -8987,6 +8987,246 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCatalogState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("website_catalog_state", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_catalog_singleton", "id = 1 AND revision >= 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Revision = 0L
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftHostname", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("name")
+                        .UseCollation("C");
+
+                    b.HasKey("SiteId", "Name");
+
+                    b.HasIndex("Name");
+
+                    b.ToTable("website_draft_hostnames", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_draft_hostname", "length(name) BETWEEN 1 AND 253 AND name = lower(name)\nAND name !~ '[^a-z0-9.\\[\\]:-]'");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftListener", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("address")
+                        .UseCollation("C");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer")
+                        .HasColumnName("port");
+
+                    b.HasKey("SiteId", "Address", "Port");
+
+                    b.HasIndex("Address", "Port");
+
+                    b.ToTable("website_draft_listeners", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_draft_listener", "port BETWEEN 1 AND 65535 AND address ~ '^[0-9a-f:.]{2,45}$' AND family(address::inet) IN (4,6)");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("CatalogRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("catalog_revision");
+
+                    b.Property<string>("ContentRootId")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("content_root_id")
+                        .UseCollation("C");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTimeOffset?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("display_name");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<string>("OwnerSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerSubject", "CreatedAtUtc", "Id");
+
+                    b.ToTable("website_drafts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_draft_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(owner_subject)) > 0 AND content_root_id ~ '^[a-z0-9][a-z0-9._-]{0,95}$'");
+
+                            t.HasCheckConstraint("ck_website_draft_name", "length(btrim(display_name)) > 0 AND display_name !~ '[[:cntrl:]]'");
+
+                            t.HasCheckConstraint("ck_website_draft_state", "(updated_at_utc >= created_at_utc AND\n  ((state = 'Draft' AND deleted_at_utc IS NULL) OR\n   (state = 'DeletedDraft' AND deleted_at_utc = updated_at_utc))) IS TRUE");
+
+                            t.HasCheckConstraint("ck_website_draft_version", "version >= 1 AND catalog_revision >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("actor_subject")
+                        .UseCollation("C");
+
+                    b.Property<long>("CatalogRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("catalog_revision");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding");
+
+                    b.Property<long>("PreviousVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("previous_version");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<long>("SiteVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("site_version");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("snapshot_json");
+
+                    b.Property<string>("SnapshotSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("snapshot_sha256");
+
+                    b.Property<string>("TraceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("trace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogRevision")
+                        .IsUnique();
+
+                    b.HasIndex("ActorSubject", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("SiteId", "SiteVersion")
+                        .IsUnique();
+
+                    b.ToTable("website_draft_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_draft_revision_action", "site_version = previous_version + 1 AND catalog_revision >= 1 AND\n((action = 'Create' AND previous_version = 0) OR\n (action IN ('Replace','DeleteDraft') AND previous_version >= 1))");
+
+                            t.HasCheckConstraint("ck_website_draft_revision_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(actor_subject)) > 0 AND login_binding ~ '^[a-f0-9]{64}$'");
+
+                            t.HasCheckConstraint("ck_website_draft_revision_snapshot", "octet_length(snapshot_json) BETWEEN 1 AND 32768 AND jsonb_typeof(snapshot_json::jsonb) = 'object'\nAND request_sha256 ~ '^[a-f0-9]{64}$'\nAND snapshot_sha256 = encode(sha256(convert_to(snapshot_json,'UTF8')),'hex')");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceArchiveIntent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11754,6 +11994,42 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ChannelId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftHostname", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftListener", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.ManagedResource", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WebsiteDraftRecord", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftRevision", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
