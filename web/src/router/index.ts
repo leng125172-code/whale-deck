@@ -185,6 +185,12 @@ const router = createRouter({
           meta: { administratorOnly: true, title: '数据库平台' },
         },
         {
+          path: 'websites',
+          name: 'websites',
+          component: () => import('@/views/WebsitesView.vue'),
+          meta: { administratorOnly: true, title: '网站' },
+        },
+        {
           path: 'applications',
           name: 'applications',
           component: ApplicationsView,

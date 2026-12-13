@@ -77,6 +77,7 @@
     "e2e/recycle-job-results.spec.ts",
     "e2e/recycle-restore-job-results.spec.ts",
     "e2e/release-audits.spec.ts",
-    "e2e/telemetry.spec.ts"
+    "e2e/telemetry.spec.ts",
+    "e2e/websites.spec.ts"
   ]
 }

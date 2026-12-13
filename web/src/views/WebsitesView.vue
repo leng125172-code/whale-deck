@@ -1,0 +1,513 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
+import { authSession } from '@/services/authSession'
+import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
+import type { FileRoot } from '@/services/fileManagement'
+import { createWebsiteCenter } from '@/services/websiteCenter'
+import {
+  websiteListenerLabel,
+  websitePublicationLabel,
+  type WebsiteDraft,
+} from '@/services/websites'
+
+const router = useRouter()
+const center = createWebsiteCenter()
+const {
+  runtime,
+  runtimeError,
+  items,
+  nextAfter,
+  selected,
+  publication,
+  approval,
+  approvalDraft,
+  registration,
+  checked,
+  busy,
+  loading,
+  error,
+  traceId,
+  notice,
+  administrator,
+  canWrite,
+  expired,
+  canConfirm,
+  previewUncertain,
+} = center
+const editing = ref(false)
+const editor = reactive({
+  siteId: '',
+  displayName: '',
+  expectedVersion: 0,
+  hostnames: '',
+  isDefault: false,
+  listeners: [] as string[],
+})
+const saveNeedsQuery = ref(false)
+const contentError = ref('')
+const deleteConfirmed = ref(false)
+let contentGeneration = 0
+const contentBusy = ref(false)
+const contentPath = computed(() =>
+  selected.value ? `${selected.value.draft.siteId.replace(/-/g, '')}/public` : '',
+)
+const allocated = computed(() => runtime.value?.allocation ?? [])
+const editorValid = computed(
+  () =>
+    editor.displayName.trim().length > 0 &&
+    editor.displayName.length <= 96 &&
+    editor.listeners.length > 0 &&
+    editor.listeners.length <= 16 &&
+    (editor.isDefault || editor.hostnames.trim().length > 0) &&
+    editor.hostnames.split(/\s+/).filter(Boolean).length <= 32,
+)
+watch(
+  () => [
+    authSession.authenticated.value,
+    authSession.user.value?.subject,
+    authSession.user.value?.isAdministrator,
+    administrator.value,
+  ],
+  () => {
+    editing.value = false
+    editor.siteId = ''
+    editor.displayName = ''
+    editor.hostnames = ''
+    editor.listeners = []
+    saveNeedsQuery.value = false
+    deleteConfirmed.value = false
+    contentGeneration++
+    contentBusy.value = false
+    contentError.value = ''
+  },
+  { flush: 'sync' },
+)
+watch(selected, () => {
+  deleteConfirmed.value = false
+  contentError.value = ''
+  contentGeneration++
+  contentBusy.value = false
+})
+onBeforeUnmount(() => {
+  contentGeneration++
+})
+
+function edit(draft?: WebsiteDraft) {
+  if (!canWrite.value) return
+  editor.siteId = draft?.siteId ?? createIdempotencyKey()
+  editor.displayName = draft?.displayName ?? ''
+  editor.expectedVersion = draft?.version ?? 0
+  editor.hostnames = draft?.routing.hostnames.join('\n') ?? ''
+  editor.isDefault = draft?.routing.isDefault ?? false
+  editor.listeners =
+    draft?.routing.listeners.map(websiteListenerLabel) ??
+    allocated.value.slice(0, 1).map(websiteListenerLabel)
+  saveNeedsQuery.value = false
+  editing.value = true
+}
+async function save() {
+  if (!editorValid.value || saveNeedsQuery.value) return
+  const id = editor.siteId
+  const success = await center.save(id, {
+    displayName: editor.displayName,
+    expectedVersion: editor.expectedVersion,
+    hostnames: editor.hostnames.split(/\s+/).filter(Boolean),
+    isDefault: editor.isDefault,
+    listeners: allocated.value.filter((listener) =>
+      editor.listeners.includes(websiteListenerLabel(listener)),
+    ),
+  })
+  if (success) {
+    editing.value = false
+    await center.load()
+    await center.open(id)
+  } else if (administrator.value) saveNeedsQuery.value = true
+}
+async function querySaved() {
+  const id = editor.siteId
+  await center.open(id)
+  if (selected.value?.draft.siteId === id) editing.value = false
+}
+async function removeDraft() {
+  if (!deleteConfirmed.value) return
+  if (await center.deleteDraft()) await center.load()
+}
+async function openContent() {
+  if (!selected.value || !administrator.value || contentBusy.value) return
+  const current = ++contentGeneration
+  const subject = authSession.user.value?.subject
+  const rootId = selected.value.draft.contentRootId
+  contentBusy.value = true
+  contentError.value = ''
+  try {
+    const roots = await apiRequest<FileRoot[]>('files/roots')
+    if (
+      current !== contentGeneration ||
+      !administrator.value ||
+      authSession.user.value?.subject !== subject
+    )
+      return
+    if (!roots.some((root) => root.id === rootId && root.actions.includes('files-list'))) {
+      contentError.value = '本站内容目录尚未授权给文件管理，请先完成主机目录配置。'
+      return
+    }
+    // Open the authorized root, which exists independently of the optional site/public children.
+    // The existing file manager owns explicit mkdir/upload plans and overwrite confirmation.
+    rememberFileBrowserLocation(subject, { rootId, path: '' })
+    await router.push('/files')
+  } catch (reason) {
+    if (current !== contentGeneration) return
+    if (reason instanceof ApiError && [401, 403].includes(reason.status))
+      center.reportFailure(reason)
+    contentError.value =
+      reason instanceof ApiError && [401, 403].includes(reason.status)
+        ? '文件管理授权已失效，请重新核对登录状态。'
+        : '暂时无法核对文件管理目录，请稍后查询。'
+  } finally {
+    if (current === contentGeneration) contentBusy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="websites-page">
+    <header class="page-heading">
+      <div>
+        <span class="panel__eyebrow">WEBSITES</span>
+        <h1>网站</h1>
+        <p>管理本机静态网站的草稿、发布版本与任务。</p>
+      </div>
+      <div class="website-actions">
+        <el-button :disabled="busy || loading" @click="center.load()">刷新列表</el-button>
+        <el-button type="primary" :disabled="!canWrite || editing" @click="edit()"
+          >创建静态网站</el-button
+        >
+      </div>
+    </header>
+    <el-alert v-if="!administrator" title="需要当前管理员登录" type="warning" :closable="false" />
+    <el-alert
+      v-if="error"
+      :title="error"
+      :description="traceId ? '追踪号：' + traceId : undefined"
+      type="error"
+      show-icon
+      :closable="false"
+    />
+    <el-alert
+      v-if="runtimeError"
+      :title="runtimeError"
+      type="warning"
+      show-icon
+      :closable="false"
+    />
+    <el-alert
+      v-else-if="runtime && !runtime.enabled"
+      title="网站功能尚未启用"
+      description="请先完成主机网站运行环境配置；已保存的草稿和任务仍可查询。"
+      type="info"
+      :closable="false"
+    />
+    <el-alert v-if="notice" :title="notice" type="info" :closable="false" />
+    <el-alert
+      v-if="previewUncertain"
+      title="预览响应未核实，尚未发送发布确认"
+      description="恢复会使用原请求核对同一预览，不会发布网站。"
+      type="warning"
+      :closable="false"
+    >
+      <el-button :disabled="busy" @click="center.recoverPreview()">恢复同一预览</el-button>
+      <el-button :disabled="busy" @click="center.dismissPreview()">放弃未确认预览</el-button>
+    </el-alert>
+
+    <section class="panel" v-loading="loading" aria-label="网站列表">
+      <h2>我的网站</h2>
+      <el-empty v-if="!loading && !items.length" description="还没有保存的网站草稿" />
+      <el-table v-else :data="items" row-key="siteId">
+        <el-table-column prop="displayName" label="网站名称" min-width="160" />
+        <el-table-column label="域名" min-width="200"
+          ><template #default="{ row }">{{
+            row.routing.hostnames.join('、') || '默认站点'
+          }}</template></el-table-column
+        >
+        <el-table-column label="草稿版本" width="100"
+          ><template #default="{ row }">{{ row.version }}</template></el-table-column
+        >
+        <el-table-column label="操作" width="100"
+          ><template #default="{ row }"
+            ><el-button
+              :disabled="busy || loading || !!approval || previewUncertain || editing"
+              @click="center.open(row.siteId)"
+              >查看</el-button
+            ></template
+          ></el-table-column
+        >
+      </el-table>
+      <el-button v-if="nextAfter" :disabled="loading || busy" @click="center.load(true)"
+        >加载更多网站</el-button
+      >
+    </section>
+
+    <section v-if="editing && administrator" class="panel website-editor" aria-label="编辑网站草稿">
+      <h2>{{ editor.expectedVersion ? '编辑草稿' : '创建静态网站' }}</h2>
+      <p>
+        保存不会发布。域名支持国际化名称，由服务端统一规范化；每行一个，不填写协议、端口或路径。
+      </p>
+      <p v-if="saveNeedsQuery" role="status">
+        保存响应未核实。先查询原站点，核对已保存内容；本页不会自动重新提交。
+      </p>
+      <el-form label-position="top" @submit.prevent="save">
+        <el-form-item label="网站名称"
+          ><el-input v-model="editor.displayName" maxlength="96" :disabled="busy || saveNeedsQuery"
+        /></el-form-item>
+        <el-form-item label="监听地址"
+          ><el-checkbox-group v-model="editor.listeners" :disabled="busy || saveNeedsQuery"
+            ><el-checkbox
+              v-for="listener in allocated"
+              :key="websiteListenerLabel(listener)"
+              :value="websiteListenerLabel(listener)"
+              >{{ websiteListenerLabel(listener) }}</el-checkbox
+            ></el-checkbox-group
+          ></el-form-item
+        >
+        <el-form-item label="域名（最多 32 个）"
+          ><el-input
+            v-model="editor.hostnames"
+            type="textarea"
+            :rows="4"
+            :disabled="busy || saveNeedsQuery"
+        /></el-form-item>
+        <el-form-item
+          ><el-checkbox v-model="editor.isDefault" :disabled="busy || saveNeedsQuery"
+            >作为所选监听地址的默认站点</el-checkbox
+          ></el-form-item
+        >
+        <p>
+          站点编号：<code>{{ editor.siteId }}</code>
+        </p>
+        <div class="website-actions">
+          <el-button
+            type="primary"
+            native-type="submit"
+            :disabled="!canWrite || !editorValid || saveNeedsQuery"
+            >保存草稿</el-button
+          >
+          <el-button v-if="saveNeedsQuery" :disabled="busy || loading" @click="querySaved"
+            >查询原站点</el-button
+          >
+          <el-button :disabled="busy" @click="editing = false">关闭编辑</el-button>
+        </div>
+      </el-form>
+    </section>
+
+    <section v-if="selected && !editing" class="panel website-detail" aria-label="网站详情">
+      <div class="website-actions">
+        <h2>{{ selected.draft.displayName }}</h2>
+        <el-tag effect="plain">静态网站</el-tag>
+      </div>
+      <p v-if="selected.hostBusy" role="status">本机有尚未结算的发布任务，暂不能预览新发布。</p>
+      <div class="website-versions">
+        <article>
+          <h3>当前草稿 · v{{ selected.draft.version }}</h3>
+          <p>{{ selected.draft.routing.hostnames.join('、') || '默认站点' }}</p>
+          <p>{{ selected.draft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
+          <p>{{ selected.draft.routing.isDefault ? '默认站点' : '按域名匹配' }}</p>
+        </article>
+        <article>
+          <h3>最后确认的发布配置</h3>
+          <template v-if="selected.publishedDraft"
+            ><p>
+              {{ selected.publishedDraft.displayName }} · 草稿 v{{
+                selected.publishedDraft.version
+              }}
+            </p>
+            <p>{{ selected.publishedDraft.routing.hostnames.join('、') || '默认站点' }}</p>
+            <p>
+              {{ selected.publishedDraft.routing.listeners.map(websiteListenerLabel).join('、') }}
+            </p></template
+          >
+          <p v-else>未发布或已停用</p>
+          <p>
+            本站发布版本 {{ selected.publishedVersion }} · 主机发布版本 {{ selected.hostVersion }}
+          </p>
+        </article>
+      </div>
+      <p>发布记录表示已确认的配置，不代表网站此刻可访问。</p>
+      <div class="website-actions">
+        <el-button :disabled="!canWrite" @click="edit(selected.draft)">编辑草稿</el-button>
+        <el-button
+          type="primary"
+          :disabled="!canWrite || selected.hostBusy || selected.draft.state !== 'Draft'"
+          @click="center.prepare('Publish')"
+          >预览发布</el-button
+        >
+        <el-button
+          :disabled="!canWrite || selected.hostBusy || !selected.publishedDraft"
+          @click="center.prepare('Unpublish')"
+          >预览停用</el-button
+        >
+        <el-button
+          :disabled="busy || loading || !!approval || previewUncertain"
+          @click="center.open(selected.draft.siteId)"
+          >刷新详情</el-button
+        >
+      </div>
+      <h3>网站内容</h3>
+      <p>
+        内容根目录：<code>{{ selected.draft.contentRootId }}</code> · 相对目录：<code>{{
+          contentPath
+        }}</code>
+      </p>
+      <p>
+        在文件管理中逐级新建站点编号目录和 public 目录，再上传
+        index.html。目录创建和覆盖上传均需单独预览确认。
+      </p>
+      <el-button
+        :loading="contentBusy"
+        :disabled="busy || !!approval || previewUncertain"
+        @click="openContent"
+        >打开内容根目录</el-button
+      >
+      <p v-if="contentError" role="alert">{{ contentError }}</p>
+      <template v-if="!selected.publishedDraft && !selected.hostBusy">
+        <h3>删除未发布草稿</h3>
+        <el-checkbox v-model="deleteConfirmed" :disabled="!canWrite"
+          >仅删除草稿，保留内容文件和历史记录</el-checkbox
+        >
+        <el-button
+          type="danger"
+          plain
+          :disabled="!canWrite || !deleteConfirmed"
+          @click="removeDraft"
+          >删除草稿</el-button
+        >
+      </template>
+    </section>
+
+    <section v-if="approval && approvalDraft" class="panel website-approval" aria-label="发布确认">
+      <h2>
+        {{ approval.action === 'Publish' ? '确认发布' : '确认停用' }} ·
+        {{ approvalDraft.displayName }}
+      </h2>
+      <p>{{ approval.notice }}</p>
+      <p>
+        草稿 v{{ approval.draftVersion }} · 本站发布版本 {{ approval.publishedVersion }} ·
+        主机发布版本 {{ approval.hostVersion }}
+      </p>
+      <p>
+        域名：{{ approvalDraft.routing.hostnames.join('、') || '默认站点' }} ·
+        {{ approvalDraft.routing.isDefault ? '默认站点' : '按域名匹配' }}
+      </p>
+      <p>监听：{{ approvalDraft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
+      <p>
+        到期时间：{{ new Date(approval.expiresAtUtc).toLocaleString() }}
+        <strong v-if="expired">（已过期）</strong>
+      </p>
+      <p v-if="['Submitting', 'Uncertain', 'Ready'].includes(registration)" role="status">
+        原确认尚未结算，请查询原登记。“尚未登记”只表示查询当时的状态，不能据此重新发布；等待原登记完成或明确过期。本页保留原确认直到离开页面或退出登录。
+      </p>
+      <p v-if="registration === 'Registered'" role="status">
+        原发布任务已登记，下面的任务状态决定执行结果。
+      </p>
+      <p v-if="registration === 'Expired'" role="status">原计划已明确过期，不能再登记。</p>
+      <el-checkbox v-if="registration === 'Preview'" v-model="checked" :disabled="busy || expired"
+        >我已核对以上配置，确认在本机执行</el-checkbox
+      >
+      <div class="website-actions">
+        <el-button
+          v-if="registration === 'Preview'"
+          type="primary"
+          :disabled="!canConfirm"
+          :loading="busy"
+          @click="center.confirm()"
+          >确认执行</el-button
+        >
+        <el-button v-if="registration !== 'Preview'" :disabled="busy" @click="center.resolve()"
+          >查询原登记</el-button
+        >
+        <el-button
+          v-if="['Preview', 'Registered', 'Expired'].includes(registration)"
+          :disabled="busy"
+          @click="center.dismissPreview()"
+          >关闭预览</el-button
+        >
+      </div>
+    </section>
+
+    <section v-if="publication" class="panel website-publication" aria-label="发布任务">
+      <h2>
+        {{ publication.action === 'Publish' ? '网站发布' : '网站停用' }} ·
+        {{ websitePublicationLabel(publication.state) }}
+      </h2>
+      <p>
+        任务编号：<code>{{ publication.id }}</code>
+      </p>
+      <p v-if="publication.resultCode">结果代码：{{ publication.resultCode }}</p>
+      <p v-if="publication.state === 'Unknown'">
+        结果未知，发布锁保留。请核实原任务与主机状态，不能直接重试或清除发布锁。
+      </p>
+      <div class="website-actions">
+        <el-button :disabled="busy" @click="center.refreshPublication()">查询原任务</el-button
+        ><el-button
+          v-if="publication.state === 'Queued'"
+          :disabled="busy"
+          @click="center.cancelQueued()"
+          >取消尚未执行的任务</el-button
+        ><router-link to="/jobs">查看任务中心</router-link>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.websites-page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.website-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.website-actions h2 {
+  margin: 0;
+}
+.website-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.websites-page .panel {
+  min-width: 0;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.websites-page p {
+  color: var(--el-text-color-secondary);
+  line-height: 1.7;
+}
+.website-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.website-versions article {
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  padding: 16px;
+}
+.website-editor {
+  max-width: 960px;
+  width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 760px) {
+  .website-versions {
+    grid-template-columns: 1fr;
+  }
+  .websites-page .panel {
+    padding: 16px;
+  }
+}
+</style>

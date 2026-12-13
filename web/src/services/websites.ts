@@ -1,0 +1,152 @@
+import { apiRequest } from './apiClient'
+
+export interface WebsiteListener {
+  address: string
+  port: number
+}
+export interface WebsiteRouting {
+  id: string
+  listeners: WebsiteListener[]
+  hostnames: string[]
+  isDefault: boolean
+}
+export interface WebsiteDraft {
+  siteId: string
+  displayName: string
+  contentRootId: string
+  routing: WebsiteRouting
+  version: number
+  catalogRevision: number
+  state: string
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+export interface WebsitePublication {
+  id: string
+  siteId: string
+  action: string
+  state: string
+  version: number
+  expectedPublishedVersion: number
+  expectedHostVersion: number
+  resultCode: string | null
+  replayed: boolean
+}
+export interface WebsiteStatus {
+  draft: WebsiteDraft
+  publishedVersion: number
+  hostVersion: number
+  publishedDraft: WebsiteDraft | null
+  hostBusy: boolean
+  activePublication: WebsitePublication | null
+  latestPublication: WebsitePublication | null
+}
+export interface WebsiteRuntime {
+  enabled: boolean
+  allocation: WebsiteListener[]
+}
+export interface WebsitePage {
+  items: WebsiteDraft[]
+  nextAfter: string | null
+}
+export interface WebsiteChange {
+  displayName: string
+  listeners: WebsiteListener[]
+  hostnames: string[]
+  isDefault: boolean
+  expectedVersion: number
+}
+export interface WebsitePlanCommand {
+  draftVersion: number
+  publishedVersion: number
+  hostVersion: number
+  action: 'Publish' | 'Unpublish'
+}
+export interface WebsitePlan extends WebsitePlanCommand {
+  id: string
+  siteId: string
+  state: string
+  expiresAtUtc: string
+  confirmation: string
+  notice: string
+}
+export interface WebsiteRegistration {
+  state: string
+  publication: WebsitePublication | null
+}
+
+const path = (id: string) => `websites/${encodeURIComponent(id)}`
+function write<T>(url: string, key: string, body: unknown, method = 'POST') {
+  return apiRequest<T>(url, {
+    method,
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify(body),
+  })
+}
+export const websites = {
+  runtime: () => apiRequest<WebsiteRuntime>('websites/runtime'),
+  list: (after?: string) =>
+    apiRequest<WebsitePage>(
+      `websites?${new URLSearchParams({ take: '30', ...(after ? { after } : {}) })}`,
+    ),
+  get: (id: string) => apiRequest<WebsiteStatus>(path(id)),
+  save: (id: string, key: string, change: WebsiteChange) =>
+    write<{ draft: WebsiteDraft; revisionId: string; replayed: boolean }>(
+      `${path(id)}/draft`,
+      key,
+      change,
+      'PUT',
+    ),
+  deleteDraft: (id: string, key: string, expectedVersion: number) =>
+    write<{ draft: WebsiteDraft }>(`${path(id)}/draft/delete`, key, { expectedVersion }),
+  prepare: (id: string, key: string, command: WebsitePlanCommand) =>
+    write<WebsitePlan>(`${path(id)}/publication-plans`, key, command),
+  confirm: (plan: WebsitePlan) =>
+    write<WebsitePublication>(
+      `websites/publication-plans/${encodeURIComponent(plan.id)}/confirm`,
+      plan.id,
+      {
+        confirmation: plan.confirmation,
+        confirmed: true,
+      },
+    ),
+  resolve: (plan: WebsitePlan) =>
+    write<WebsiteRegistration>(
+      `websites/publication-plans/${encodeURIComponent(plan.id)}/resolve`,
+      plan.id,
+      {
+        confirmation: plan.confirmation,
+      },
+    ),
+  publication: (id: string) =>
+    apiRequest<WebsitePublication>(`websites/publications/${encodeURIComponent(id)}`),
+  cancel: (publication: WebsitePublication) =>
+    write<WebsitePublication>(
+      `websites/publications/${encodeURIComponent(publication.id)}/cancel`,
+      publication.id,
+      {
+        expectedVersion: publication.version,
+      },
+    ),
+}
+
+export function websiteListenerLabel(listener: WebsiteListener) {
+  return `${listener.address.includes(':') ? `[${listener.address}]` : listener.address}:${listener.port}`
+}
+export function websitePublicationLabel(state: string) {
+  return (
+    (
+      {
+        Queued: '等待执行',
+        Executing: '发布执行中',
+        Applied: '配置已发布',
+        Restored: '本次发布失败，原配置已恢复',
+        Unknown: '结果未知，需要核实',
+        Cancelled: '已取消',
+      } as Record<string, string>
+    )[state] || state
+  )
+}
+export function websitePublicationTerminal(state: string) {
+  return ['Applied', 'Restored', 'Unknown', 'Cancelled'].includes(state)
+}

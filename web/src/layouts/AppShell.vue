@@ -134,6 +134,7 @@ const navigationGroups = [
     label: '应用',
     items: [
       { index: '/applications', label: '应用管理', icon: Box, administratorOnly: true },
+      { index: '/websites', label: '网站', icon: Link, administratorOnly: true },
       { index: '/backups', label: '备份策略', icon: Document, administratorOnly: true },
       { index: '/identity/users', label: '身份用户', icon: UserFilled, administratorOnly: true },
       { index: '/identity/groups', label: '身份组', icon: UserFilled, administratorOnly: true },
