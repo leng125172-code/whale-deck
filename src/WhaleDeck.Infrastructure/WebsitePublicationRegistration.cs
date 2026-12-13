@@ -8,6 +8,15 @@ namespace WhaleDeck.Infrastructure;
 
 public static class WebsitePublicationRegistration
 {
+    public static IServiceCollection AddWebsiteManagement(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddWebsitePublicationExecution(configuration);
+        services.AddSingleton<IWebsitePublicationPlanProtector, WebsitePublicationPlanProtector>();
+        services.AddScoped<IWebsitePublicationStatusRepository, WebsitePublicationRepository>();
+        services.AddScoped<WebsiteManagement>();
+        return services;
+    }
+
     public static IServiceCollection AddWebsitePublicationExecution(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton(new WebsitePublicationWorkerPolicy(configuration.GetValue<bool>("Websites:Enabled")));

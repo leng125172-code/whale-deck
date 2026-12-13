@@ -55,6 +55,8 @@ public sealed class JobRetryService(IJobRepository jobs, IAgentGateway agent, Op
         Guid id, CancellationToken cancellationToken)
     {
         var source = await jobs.FindAsync(id, cancellationToken) ?? throw new KeyNotFoundException("Job was not found.");
+        if (WhaleDeck.Application.Sites.WebsiteJobs.UsesWebsiteWorkflow(source.JobType))
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_DEDICATED_PLAN_REQUIRED");
         if (source.JobType == WhaleDeck.Application.Development.WorkspaceRuns.JobType)
             throw new InvalidOperationException("WORKSPACE_RUN_DEDICATED_ENQUEUE_REQUIRED");
         if (ContainerRecycleArchiveRetirementJobResults.IsRetirement(source.JobType)) throw new InvalidOperationException("Archive retirement requires a new signed plan and explicit confirmation.");

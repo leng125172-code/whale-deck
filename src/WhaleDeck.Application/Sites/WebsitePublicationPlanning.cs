@@ -62,7 +62,7 @@ public sealed class WebsitePublicationPlanning(WebsiteAuthorization authorizatio
     {
         await authorization.RequireAdministratorAsync(actor, token);
         if (!confirmed) throw new ArgumentException("WEBSITE_PUBLICATION_EXPLICIT_CONFIRMATION_REQUIRED");
-        var claims = Owned(actor, confirmation);
+        var claims = Owned(protector, actor, confirmation);
         return await repository.ConfirmAsync(actor, claims, policy.Runtime, policy.ProtectedListeners,
             ct => authorization.RequireAdministratorAsync(actor, ct), token);
     }
@@ -70,10 +70,10 @@ public sealed class WebsitePublicationPlanning(WebsiteAuthorization authorizatio
     public async Task<WebsitePublicationRegistrationView> ResolveAsync(TerminalActor actor, string confirmation, CancellationToken token)
     {
         await authorization.RequireAdministratorAsync(actor, token);
-        return await repository.ResolveAsync(actor, Owned(actor, confirmation), ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        return await repository.ResolveAsync(actor, Owned(protector, actor, confirmation), ct => authorization.RequireAdministratorAsync(actor, ct), token);
     }
 
-    private WebsitePublicationPlanClaims Owned(TerminalActor actor, string confirmation)
+    internal static WebsitePublicationPlanClaims Owned(IWebsitePublicationPlanProtector protector, TerminalActor actor, string confirmation)
     {
         var claims = protector.Verify(confirmation);
         if (claims.ActorSubject != actor.Subject || claims.LoginBinding != actor.LoginBinding)

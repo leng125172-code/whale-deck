@@ -69,7 +69,16 @@ def main():
     paths += [str(path.relative_to(repo)) for path in (repo / 'src/WhaleDeck.Infrastructure/Persistence/Migrations').glob('*_WebsitePublicationPlans*.cs')]
     paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationExecution.cs',
         'tests/WhaleDeck.UnitTests/Application/WebsitePublicationDispatchTests.cs']
-    assert len(paths) == 46
+    paths += ['src/WhaleDeck.Application/Sites/WebsiteManagement.cs',
+        'src/WhaleDeck.Infrastructure/Persistence/WebsitePublicationRepository.Status.cs',
+        'src/WhaleDeck.Infrastructure/WebsitePublicationRegistration.cs', 'src/WhaleDeck.Api/Program.cs',
+        'src/WhaleDeck.Api/Middleware/TraceAndErrors.cs', 'src/WhaleDeck.Api/Controllers/WebsitesController.cs',
+        'src/WhaleDeck.Api/Sites/WebsiteInputs.cs', 'src/WhaleDeck.Api/Sites/WebsiteInputFilters.cs',
+        'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.cs', 'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.Fixture.cs',
+        'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.Backend.cs']
+    paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationJobDispatcher.cs', 'src/WhaleDeck.Application/Services/JobRetryService.cs',
+        'src/WhaleDeck.Infrastructure/Persistence/JobRepository.cs', 'tests/WhaleDeck.UnitTests/Application/JobRetryServiceTests.cs']
+    assert len(paths) == len(set(paths)) == 61
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='website-drafts-native.', dir=args.output_parent.resolve()))

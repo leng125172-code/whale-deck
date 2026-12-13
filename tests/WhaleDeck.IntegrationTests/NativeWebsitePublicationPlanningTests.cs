@@ -217,6 +217,103 @@ public sealed class NativeWebsitePublicationPlanningTests
             Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
         }
 
+        // Read the actual committed metadata, with production retries and a consistent snapshot.
+        WebsitePublicationStatus originalStatus;
+        await using (var db = new PlatformDbContext(options))
+        {
+            var status = await new WebsitePublicationRepository(db, clock).FindOwnedStatusAsync(actor, winner.SiteId, Auth, default);
+            Assert.NotNull(status); originalStatus = status;
+            Assert.False(status.HostBusy); Assert.NotNull(status.PublishedDraft); Assert.Equal(1, status.PublishedVersion);
+            Assert.Equal(1, status.HostVersion); Assert.Equal(winner.Id, status.LatestPublication!.Id);
+        }
+        await Draft(winner.SiteId, "Replace", originalStatus.Draft.Version, "edited-after-publication.example");
+        for (var index = 0; index < 3; index++) await Draft(Guid.NewGuid(), "Create", 0, $"page-{index}.example");
+        var peerActor = actor with { Subject = "peer-reader", LoginBinding = BffSessionValidation.Binding(new string('d', 64)) };
+        await Login(peerActor); var foreignStatusSite = Guid.NewGuid();
+        await using (var db = new PlatformDbContext(options))
+        {
+            await new WebsiteDraftRepository(db, clock).WriteAsync(WebsiteDraftWrite.Create(peerActor, Guid.NewGuid(), "Create", 0,
+                "peer site", runtime.ContentRootId, new(foreignStatusSite, runtime.Allocation, ["peer-page.example"])), [],
+                ct => authorization.RequireAdministratorAsync(peerActor, ct), default);
+        }
+        var pageIds = new List<Guid>(); Guid? after = null;
+        do
+        {
+            await using var db = new PlatformDbContext(options);
+            var page = await new WebsitePublicationRepository(db, clock).ListOwnedDraftsAsync(actor, after, 2, Auth, default);
+            Assert.InRange(page.Items.Count, 1, 2); pageIds.AddRange(page.Items.Select(item => item.SiteId)); after = page.NextAfter;
+            Assert.True(pageIds.Count <= 512);
+        } while (after is not null);
+        Assert.Equal(pageIds.Count, pageIds.Distinct().Count()); Assert.DoesNotContain(foreignStatusSite, pageIds);
+        await using (var db = new PlatformDbContext(options))
+        {
+            Assert.Equal(await db.WebsiteDrafts.CountAsync(row => row.OwnerSubject == actor.Subject && row.State == "Draft"), pageIds.Count);
+            var repository = new WebsitePublicationRepository(db, clock);
+            await Assert.ThrowsAsync<KeyNotFoundException>(() => repository.ListOwnedDraftsAsync(actor, foreignStatusSite, 2, Auth, default));
+            Assert.Null(await repository.FindOwnedStatusAsync(peerActor, winner.SiteId, ct => authorization.RequireAdministratorAsync(peerActor, ct), default));
+            var status = await repository.FindOwnedStatusAsync(actor, winner.SiteId, Auth, default); Assert.NotNull(status);
+            Assert.Equal(WebsiteDraftWrite.SerializeSnapshot(originalStatus.PublishedDraft!), WebsiteDraftWrite.SerializeSnapshot(status.PublishedDraft!));
+            Assert.Equal(originalStatus.PublishedVersion, status.PublishedVersion);
+            Assert.Equal(originalStatus.Draft.Version + 1, status.Draft.Version);
+            Assert.Equal("edited-after-publication.example", Assert.Single(status.Draft.Routing.Hostnames));
+            Assert.DoesNotContain("edited-after-publication.example", status.PublishedDraft!.Routing.Hostnames);
+            var newLogin = await repository.FindOwnedStatusAsync(otherLogin, winner.SiteId,
+                ct => authorization.RequireAdministratorAsync(otherLogin, ct), default);
+            Assert.NotNull(newLogin); Assert.Null(newLogin.LatestPublication); Assert.Null(newLogin.ActivePublication);
+            var host = await db.WebsitePublicationHosts.SingleAsync(); var hostVersion = host.Version;
+            host.Version += 100; // Caller-owned tracked edits must never be saved or detached by a read.
+            _ = await repository.FindOwnedStatusAsync(actor, winner.SiteId, Auth, default);
+            Assert.Equal(hostVersion, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).Version);
+            Assert.Equal(EntityState.Modified, db.Entry(host).State);
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            var checks = 0;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new WebsitePublicationRepository(db, clock)
+                .FindOwnedStatusAsync(actor, winner.SiteId, async ct =>
+                {
+                    if (++checks == 2) identity.Administrator = false;
+                    await Auth(ct);
+                }, default));
+            Assert.Equal(2, checks); Assert.Null(db.Database.CurrentTransaction);
+        }
+        identity.Administrator = true;
+        WebsitePublicationView pendingStatus;
+        await using (var db = new PlatformDbContext(options))
+        {
+            var current = (await new WebsitePublicationRepository(db, clock).FindOwnedStatusAsync(actor, winner.SiteId, Auth, default))!;
+            var prepared = await Service(db).PrepareAsync(actor, Guid.NewGuid(), winner.SiteId, current.Draft.Version,
+                current.PublishedVersion, current.HostVersion, "Publish", default);
+            pendingStatus = await Service(db).ConfirmAsync(actor, prepared.Confirmation, true, default);
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            var repository = new WebsitePublicationRepository(db, clock);
+            var owned = (await repository.FindOwnedStatusAsync(actor, winner.SiteId, Auth, default))!;
+            Assert.True(owned.HostBusy); Assert.Equal(pendingStatus.Id, owned.ActivePublication!.Id);
+            var otherSession = (await repository.FindOwnedStatusAsync(otherLogin, winner.SiteId,
+                ct => authorization.RequireAdministratorAsync(otherLogin, ct), default))!;
+            Assert.True(otherSession.HostBusy); Assert.Null(otherSession.ActivePublication); Assert.Null(otherSession.LatestPublication);
+            var peerStatus = (await repository.FindOwnedStatusAsync(peerActor, foreignStatusSite,
+                ct => authorization.RequireAdministratorAsync(peerActor, ct), default))!;
+            Assert.True(peerStatus.HostBusy); Assert.Null(peerStatus.ActivePublication); Assert.Null(peerStatus.LatestPublication);
+            Assert.Equal(pendingStatus.Id, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).ActiveIntentId);
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            var beforeJob = await db.OperationJobs.AsNoTracking().SingleAsync(row => row.Id == pendingStatus.Id);
+            var beforeOutbox = await db.OutboxMessages.CountAsync(); var beforeAudit = await db.AuditEvents.CountAsync();
+            var rejected = await Assert.ThrowsAsync<InvalidOperationException>(() => new JobRepository(db)
+                .RequestCancellationAsync(pendingStatus.Id, actor.Subject, default));
+            Assert.Equal("WEBSITE_PUBLICATION_DEDICATED_CANCEL_REQUIRED", rejected.Message);
+            Assert.False(db.ChangeTracker.HasChanges());
+            var afterJob = await db.OperationJobs.AsNoTracking().SingleAsync(row => row.Id == pendingStatus.Id);
+            Assert.Equal(beforeJob.Version, afterJob.Version); Assert.Null(afterJob.CancelRequestedAtUtc);
+            Assert.Equal(beforeOutbox, await db.OutboxMessages.CountAsync()); Assert.Equal(beforeAudit, await db.AuditEvents.CountAsync());
+            Assert.Equal(pendingStatus.Id, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).ActiveIntentId);
+        }
+        await Cancel(pendingStatus);
+
         WebsitePublicationPlanning Service(PlatformDbContext db, WebsitePublicationPolicy? current = null) =>
             new(authorization, new WebsitePublicationRepository(db, clock), protector, current ?? policy);
         Task Auth(CancellationToken ct) => authorization.RequireAdministratorAsync(actor, ct);

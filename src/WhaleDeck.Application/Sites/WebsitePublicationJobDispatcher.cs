@@ -14,6 +14,11 @@ public interface IWebsitePublicationPolicySource
 public sealed record WebsitePublicationWorkerPolicy(bool Enabled);
 public sealed record WebsitePublicationTick(Guid OperationId, string State);
 
+public static class WebsiteJobs
+{
+    public static bool UsesWebsiteWorkflow(string jobType) => jobType.StartsWith("websites.", StringComparison.Ordinal);
+}
+
 /// <summary>One local host's confirmed queue. In-flight jobs can only be inspected; they are never leased for Apply again.</summary>
 public sealed class WebsitePublicationJobDispatcher(WebsitePublicationWorkerPolicy workerPolicy, IWebsitePublicationWorkSource queue,
     WebsiteAuthorization authorization, IWebsitePublicationRepository repository, IWebsitePublicationGateway gateway,

@@ -79,6 +79,7 @@ services:
         required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      Websites__Enabled: "${WHALEDECK_WEBSITES_ENABLED:-false}"
       AllowedHosts: ${WHALEDECK_ALLOWED_HOSTS:-precision-7920-tower.local;Precision-7920-Tower;192.168.22.19;192.168.100.13;localhost;127.0.0.1}
       ConnectionStrings__WhaleDeck: Host=postgres;Port=5432;Database=${WHALEDECK_DB_NAME:-whaledeck};Username=${WHALEDECK_DB_USER:-whaledeck};Password=${WHALEDECK_DB_PASSWORD:?set WHALEDECK_DB_PASSWORD};Application Name=whaledeck
       Authentication__Oidc__Enabled: "true"
@@ -162,6 +163,7 @@ services:
         required: false
     environment:
       DOTNET_ENVIRONMENT: Production
+      Websites__Enabled: "${WHALEDECK_WEBSITES_ENABLED:-false}"
       ConnectionStrings__WhaleDeck: Host=postgres;Port=5432;Database=${WHALEDECK_DB_NAME:-whaledeck};Username=${WHALEDECK_DB_USER:-whaledeck};Password=${WHALEDECK_DB_PASSWORD:?set WHALEDECK_DB_PASSWORD};Application Name=whaledeck-worker
       Valkey__Endpoint: valkey:6379
       Valkey__User: ${WHALEDECK_VALKEY_USER:-whaledeck}

@@ -120,6 +120,8 @@ public sealed class JobRepository(PlatformDbContext dbContext) : IJobRepository
     {
         var job = await dbContext.OperationJobs.SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException("Job was not found.");
+        if (WhaleDeck.Application.Sites.WebsiteJobs.UsesWebsiteWorkflow(job.JobType))
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_DEDICATED_CANCEL_REQUIRED");
         if (job.State is "Succeeded" or "Failed" or "RolledBack" or "Canceled")
         {
             throw new InvalidOperationException("Completed jobs cannot be canceled.");

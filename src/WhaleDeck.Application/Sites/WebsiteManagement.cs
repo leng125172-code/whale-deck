@@ -1,0 +1,130 @@
+using WhaleDeck.Application.Models;
+
+namespace WhaleDeck.Application.Sites;
+
+public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation);
+public sealed record WebsiteDraftChange(string DisplayName, IReadOnlyList<SiteListener> Listeners,
+    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion);
+public sealed record WebsitePublicationStatus(WebsiteDraftSnapshot Draft, long PublishedVersion, long HostVersion,
+    WebsiteDraftSnapshot? PublishedDraft, bool HostBusy, WebsitePublicationView? ActivePublication, WebsitePublicationView? LatestPublication);
+public sealed record WebsiteDraftPage(IReadOnlyList<WebsiteDraftSnapshot> Items, Guid? NextAfter);
+
+public interface IWebsitePublicationStatusRepository
+{
+    Task<WebsiteDraftPage> ListOwnedDraftsAsync(TerminalActor actor, Guid? after, int take,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<WebsitePublicationStatus?> FindOwnedStatusAsync(TerminalActor actor, Guid siteId,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
+}
+
+/// <summary>BFF-owned website operations. Only confirmed metadata reaches the Worker; this service never calls Apply.</summary>
+public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, WebsiteAuthorization authorization,
+    IWebsiteDraftRepository drafts, IWebsitePublicationRepository publications, IWebsitePublicationPlanningRepository plans,
+    IWebsitePublicationStatusRepository statuses, IWebsitePublicationPlanProtector protector, IWebsitePublicationPolicySource policies)
+{
+    public async Task<WebsiteRuntimeView> RuntimeAsync(TerminalActor actor, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (!settings.Enabled) return new(false, []);
+        var policy = await Policy(actor, token);
+        return new(true, policy.Runtime.Allocation);
+    }
+
+    public async Task<WebsiteDraftPage> ListAsync(TerminalActor actor, Guid? after, int take, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (take is < 1 or > 100) throw new ArgumentException("WEBSITE_DRAFT_PAGE_INVALID");
+        var result = await statuses.ListOwnedDraftsAsync(actor, after, take, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        await authorization.RequireAdministratorAsync(actor, token);
+        return result;
+    }
+
+    public async Task<WebsiteDraftWriteResult> DeleteDraftAsync(TerminalActor actor, Guid key, Guid siteId, long version, CancellationToken token)
+    {
+        await Require(actor, token);
+        var current = await drafts.FindOwnedAsync(actor.Subject, siteId, token) ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
+        await Require(actor, token);
+        return await WriteAsync(actor, key, siteId, "DeleteDraft", new(current.DisplayName, current.Routing.Listeners,
+            current.Routing.Hostnames, current.Routing.IsDefault, version), token);
+    }
+
+    public async Task<WebsitePublicationStatus> GetAsync(TerminalActor actor, Guid siteId, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (siteId == Guid.Empty) throw new ArgumentException("WEBSITE_DRAFT_INPUT_INVALID");
+        var result = await statuses.FindOwnedStatusAsync(actor, siteId, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        await authorization.RequireAdministratorAsync(actor, token);
+        return result ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
+    }
+
+    public async Task<WebsiteDraftWriteResult> WriteAsync(TerminalActor actor, Guid key, Guid siteId, string action,
+        WebsiteDraftChange change, CancellationToken token)
+    {
+        await Require(actor, token);
+        ArgumentNullException.ThrowIfNull(change);
+        if (action == "Save") action = change.ExpectedVersion == 0 ? "Create" : "Replace";
+        if (action is not ("Create" or "Replace" or "DeleteDraft")) throw new ArgumentException("WEBSITE_DRAFT_INPUT_INVALID");
+        var policy = await Policy(actor, token);
+        var routing = new StaticSiteDefinition(siteId, change.Listeners, change.Hostnames, change.IsDefault);
+        var command = WebsiteDraftWrite.Create(actor, key, action, change.ExpectedVersion, change.DisplayName,
+            policy.Runtime.ContentRootId, routing);
+        _ = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([command.Routing], policy.ProtectedListeners), policy.Runtime.Allocation);
+        return await drafts.WriteAsync(command, policy.ProtectedListeners, ct => Require(actor, ct), token);
+    }
+
+    public async Task<WebsitePublicationPlanView> PrepareAsync(TerminalActor actor, Guid key, Guid siteId,
+        long draftVersion, long publishedVersion, long hostVersion, string action, CancellationToken token)
+    {
+        await Require(actor, token);
+        var policy = await Policy(actor, token);
+        return await new WebsitePublicationPlanning(authorization, plans, protector, policy)
+            .PrepareAsync(actor, key, siteId, draftVersion, publishedVersion, hostVersion, action, token);
+    }
+
+    public async Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, Guid planId, string confirmation, bool confirmed, CancellationToken token)
+    {
+        await Require(actor, token);
+        if (!confirmed) throw new ArgumentException("WEBSITE_PUBLICATION_EXPLICIT_CONFIRMATION_REQUIRED");
+        // Reject another subject/login or malformed approval before querying the Agent.
+        var claims = WebsitePublicationPlanning.Owned(protector, actor, confirmation);
+        if (claims.Id != planId) throw new ArgumentException("WEBSITE_PUBLICATION_PLAN_MISMATCH");
+        var policy = await Policy(actor, token);
+        return await new WebsitePublicationPlanning(authorization, plans, protector, policy).ConfirmAsync(actor, confirmation, true, token);
+    }
+
+    public async Task<WebsitePublicationRegistrationView> ResolveAsync(TerminalActor actor, Guid planId, string confirmation, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        var claims = WebsitePublicationPlanning.Owned(protector, actor, confirmation);
+        if (claims.Id != planId) throw new ArgumentException("WEBSITE_PUBLICATION_PLAN_MISMATCH");
+        return await plans.ResolveAsync(actor, claims, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+    }
+
+    public async Task<WebsitePublicationView> PublicationAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (id == Guid.Empty) throw new ArgumentException("WEBSITE_PUBLICATION_INPUT_INVALID");
+        var result = await publications.FindOwnedAsync(actor, id, token);
+        await authorization.RequireAdministratorAsync(actor, token);
+        return result ?? throw new KeyNotFoundException("WEBSITE_PUBLICATION_NOT_FOUND");
+    }
+
+    public async Task<WebsitePublicationView> CancelAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        return await publications.CancelQueuedAsync(actor, id, version, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+    }
+
+    private async Task<WebsitePublicationPolicy> Policy(TerminalActor actor, CancellationToken token)
+    {
+        // Every caller has authorized before this dependency; revalidate on return.
+        var policy = await policies.GetWebsitePublicationPolicyAsync(token);
+        await Require(actor, token);
+        return policy;
+    }
+    private async Task Require(TerminalActor actor, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (!settings.Enabled) throw new InvalidOperationException("WEBSITE_CENTER_DISABLED");
+    }
+}

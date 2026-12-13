@@ -73,6 +73,7 @@ try
         dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionDirectory));
     }
     builder.Services.AddAiProviderManagement(builder.Configuration);
+    builder.Services.AddWebsiteManagement(builder.Configuration);
     var ideSettings = builder.Configuration.GetSection(WorkspaceIdeSettings.Section).Get<WorkspaceIdeSettings>() ?? new();
     var ideRoutes = new WorkspaceIdeRoutes(ideSettings);
     if (ideRoutes.PanelOrigin is not null && builder.Configuration["AllowedHosts"] is { Length: > 0 } panelHosts)

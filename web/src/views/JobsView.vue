@@ -68,6 +68,7 @@ const recycleNotice = computed(
 const canCancel = computed(
   () =>
     selected.value &&
+    !selected.value.jobType.startsWith('websites.') &&
     !['development.workspace.run', 'development.workspace.lifecycle'].includes(
       selected.value.jobType,
     ) &&
@@ -124,6 +125,7 @@ const byteUpload = computed(
 const canRetry = computed(
   () =>
     selected.value &&
+    !selected.value.jobType.startsWith('websites.') &&
     !['development.workspace.run', 'development.workspace.lifecycle'].includes(
       selected.value.jobType,
     ) &&

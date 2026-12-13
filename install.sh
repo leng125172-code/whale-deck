@@ -438,6 +438,8 @@ write_runtime_environment() {
     log 'Using the existing Whale Deck .env without overwriting credentials.'
     return
   fi
+  local website_enabled=${WHALEDECK_WEBSITES_ENABLED:-false}
+  [[ $website_enabled == true || $website_enabled == false ]] || fail 'WHALEDECK_WEBSITES_ENABLED must be true or false.'
   local database_password valkey_password agent_gid
   database_password=$(read_env_value WHALEDECK_POSTGRES_PASSWORD "$database_dir/.env")
   valkey_password=$(read_env_value WHALEDECK_VALKEY_PASSWORD "$database_dir/.env")
@@ -460,6 +462,7 @@ write_runtime_environment() {
     printf 'WHALEDECK_GATEWAY_UPSTREAM_PORT=18080\nAUTHENTIK_UPSTREAM_PORT=18081\n'
     printf 'WHALEDECK_AGENT_GID=%s\n' "$agent_gid"
     printf 'WHALEDECK_RUNTIME_UID=%s\n' "${WHALEDECK_RUNTIME_UID:-1654}"
+    printf 'WHALEDECK_WEBSITES_ENABLED=%s\n' "$website_enabled"
     if [[ -n ${WHALEDECK_RESOURCE_PROFILE:-} ]]; then write_secret_setting WHALEDECK_RESOURCE_PROFILE "$WHALEDECK_RESOURCE_PROFILE"; fi
     # Explicit core limits have already passed the read-only host preflight.
     # Persist them only when creating a fresh private file; replay retains it.

@@ -211,6 +211,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_KEY_CONFLICT", "The submission key is already bound to another request."),
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
                 (StatusCodes.Status413PayloadTooLarge, "REQUEST_TOO_LARGE", "The request exceeds its size limit."),
+            InvalidOperationException { Message: "WEBSITE_CENTER_DISABLED" } =>
+                (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CENTER_DISABLED", "Website hosting is not enabled on this host."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),
             NotificationSnapshotUnavailableException => (StatusCodes.Status404NotFound, "NOTIFICATION_READ_SNAPSHOT_UNAVAILABLE", "The notification read snapshot is unavailable. Prepare a new snapshot."),
             KeyNotFoundException => (StatusCodes.Status404NotFound, "RESOURCE_NOT_FOUND", "The requested resource was not found."),

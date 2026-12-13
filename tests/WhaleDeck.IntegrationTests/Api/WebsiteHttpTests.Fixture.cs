@@ -1,0 +1,106 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using WhaleDeck.Api.Controllers;
+using WhaleDeck.Api.Middleware;
+using WhaleDeck.Api.Security;
+using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Infrastructure.Agent;
+using WhaleDeck.Infrastructure.Identity;
+
+namespace WhaleDeck.IntegrationTests.Api;
+
+public sealed partial class WebsiteHttpTests
+{
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private WebApplication _app = null!;
+        private ServerSideTicketStore _store = null!;
+        public Backend Backend { get; } = new();
+        public Directory Directory { get; } = new();
+        public string? LastLoginKey { get; private set; }
+        public static async Task<Fixture> Start(bool enabled = true)
+        {
+            var fixture = new Fixture(); var protection = new EphemeralDataProtectionProvider();
+            var sessions = new MemoryBffSessionStorage(TimeProvider.System);
+            fixture._store = new(sessions, protection, TimeProvider.System);
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+            builder.Logging.ClearProviders(); builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+            builder.Services.AddDataProtection();
+            builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+            {
+                options.Cookie.Name = "whaledeck.session"; options.SessionStore = fixture._store;
+                options.TicketDataFormat = new TicketDataFormat(protection.CreateProtector("website-http-fixture-cookie"));
+                options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
+                options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+            });
+            builder.Services.AddAuthorization(options => options.AddPolicy("Administrator", policy =>
+                policy.RequireAuthenticatedUser().RequireClaim("groups", "administrators")));
+            builder.Services.AddAntiforgery(options => options.HeaderName = "X-XSRF-TOKEN");
+            builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()))
+                .AddApplicationPart(typeof(WebsitesController).Assembly);
+            builder.Services.AddSingleton<TerminalCookieIdentity>();
+            fixture.Backend.Protector = new WebsitePublicationPlanProtector(protection);
+            builder.Services.AddSingleton(new WebsiteManagement(new(enabled), new(fixture.Directory, sessions, TimeProvider.System),
+                fixture.Backend, fixture.Backend, fixture.Backend, fixture.Backend, fixture.Backend.Protector, fixture.Backend));
+            fixture._app = builder.Build();
+            fixture._app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
+            fixture._app.UseAuthentication(); fixture._app.Use(SameOriginWriteProtection.InvokeAsync);
+            fixture._app.UseAuthorization(); fixture._app.UseAntiforgery(); fixture._app.MapControllers();
+            fixture._app.MapGet("/test/csrf", (HttpContext context, IAntiforgery csrf) => new CsrfToken(csrf.GetAndStoreTokens(context).RequestToken!));
+            await fixture._app.StartAsync();
+            return fixture;
+        }
+        // This controlled fixture creates tickets. It does not claim real Authentik login.
+        public async Task<HttpClient> Client(string subject = "owner", bool administrator = true)
+        {
+            var address = new Uri(Assert.Single(_app.Urls)); var cookies = new CookieContainer();
+            if (subject != "anonymous")
+            {
+                List<Claim> claims = [new("sub", subject), new(ClaimTypes.NameIdentifier, subject)];
+                if (administrator) claims.Add(new("groups", "administrators"));
+                var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, "Cookies")),
+                    new() { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(10) }, "Cookies");
+                var key = await _store.StoreAsync(ticket); LastLoginKey = key;
+                var format = _app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("Cookies").TicketDataFormat;
+                var reference = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([
+                    new Claim("Microsoft.AspNetCore.Authentication.Cookies-SessionId", key)], "Cookies")), new(), "Cookies");
+                cookies.Add(address, new Cookie("whaledeck.session", format.Protect(reference), "/"));
+            }
+            return new(new SocketsHttpHandler { UseProxy = false, UseCookies = true, CookieContainer = cookies, AllowAutoRedirect = false })
+                { BaseAddress = address };
+        }
+        public Task Logout() => _store.RemoveAsync(LastLoginKey!);
+        public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    }
+
+    private sealed class Directory : IPrivilegedIdentityDirectory
+    {
+        public bool Administrator { get; set; } = true;
+        public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken cancellationToken) =>
+            Task.FromResult(new CurrentUserDto(subject, name, [], Administrator && subject is "owner" or "peer", DateTimeOffset.UtcNow.AddMinutes(5)));
+    }
+    private sealed record CsrfToken(string Value);
+    private static async Task<string> Csrf(HttpClient client) => (await client.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Value;
+    private static HttpRequestMessage Write(HttpClient client, HttpMethod method, string path, string csrf, HttpContent content, Guid? key = null)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = content };
+        request.Headers.Add("Origin", client.BaseAddress!.GetLeftPart(UriPartial.Authority));
+        request.Headers.Add("X-XSRF-TOKEN", csrf);
+        request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString("D"));
+        return request;
+    }
+}

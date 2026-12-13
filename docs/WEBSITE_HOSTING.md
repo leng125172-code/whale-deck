@@ -148,3 +148,7 @@ Authorization及被拒绝路径均不得出现。实际读取`/proc/1/exe`核对
 正式 Linux Agent 的 root 策略读取、后台注册与私有 RPC 映射，以及独立生产入口强杀后
 只读恢复见[生产注册](qa/WEBSITE_PRODUCTION_REGISTRATION.md)。安装器登记私有状态并默认
 关闭，纯网站镜像单独进入共同发布载荷；公开启用、真实身份与同版完整安装验收继续。
+
+网站草稿、签名计划、明确确认与登记解析的 BFF/API 接入，以及一致状态、所有者分页和
+通用任务取消/重试隔离，见[BFF 发布接口](qa/WEBSITE_BFF_PUBLICATION_API.md)。元数据状态
+不替代实际 HTTP 可达性；Vue、真实身份和完整安装链继续验收。

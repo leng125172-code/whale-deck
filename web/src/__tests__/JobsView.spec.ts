@@ -79,6 +79,33 @@ afterEach(() => {
 })
 
 describe('Job retry', () => {
+  it.each([
+    ['websites.publish', 'Queued'],
+    ['websites.unpublish', 'Queued'],
+    ['websites.publish', 'Failed'],
+    ['websites.unpublish', 'Failed'],
+  ])(
+    '%s in %s requires the website workflow instead of generic cancellation or retry',
+    async (jobType, state) => {
+      const row = { ...source, jobType, state }
+      request.mockImplementation(async (path: string) =>
+        path.endsWith('/events') ? [] : path === 'jobs?take=100' ? [row] : row,
+      )
+      const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+      wrappers.push(wrapper)
+      await flushPromises()
+      await wrapper.get('.el-table__body tr').trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('button').some((button) => button.text() === '重新预检并重试')).toBe(
+        false,
+      )
+      expect(wrapper.findAll('button').some((button) => button.text() === '取消任务')).toBe(false)
+      expect(
+        request.mock.calls.some(([path]) => path.includes('/retry') || path.endsWith('/cancel')),
+      ).toBe(false)
+    },
+  )
+
   it('renders restore job facts and never falls back to raw private JSON', async () => {
     const result = restoreJobResult
     const row = {
