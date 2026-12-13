@@ -147,6 +147,90 @@ public sealed class StaticSitePublicationTests
         Assert.Throws<InvalidOperationException>(() => new SitePublicationFiles(fixture.Root).Exists("pending.json"));
     }
 
+    [Fact]
+    public async Task DiscardCreatesAPermanentReceiptWithoutPublishingAndFencesTheDelayedOriginalCall()
+    {
+        using var fixture = new Fixture(); var operation = Guid.NewGuid();
+        Assert.Equal("Unregistered", (await fixture.Engine.InspectOperationAsync(operation, Bootstrap, fixture.Plan, default)).State);
+        var before = File.ReadAllText(Path.Combine(fixture.Root, "state.json"));
+        var discarded = await fixture.Engine.DiscardUnstartedAsync(operation, Bootstrap, fixture.Plan, Allow, default);
+        Assert.Equal("Restored", discarded.Outcome); Assert.Equal("SITE_PUBLICATION_DISCARDED", discarded.FailureCode);
+        Assert.Equal(discarded, await fixture.Publish(operation));
+        Assert.Equal(discarded, (await fixture.Engine.InspectOperationAsync(operation, Bootstrap, fixture.Plan, default)).Receipt);
+        Assert.Equal(discarded, await fixture.Engine.DiscardUnstartedAsync(operation, Bootstrap, fixture.Plan, Allow, default));
+        Assert.Equal(0, fixture.Runtime.Reloads); Assert.Equal(before, File.ReadAllText(Path.Combine(fixture.Root, "state.json")));
+        Assert.False(File.Exists(Path.Combine(fixture.Root, "pending.json")));
+    }
+
+    [Fact]
+    public async Task UnknownCanOnlyBeSettledAsItsExactCurrentlyObservedOutcomeWithoutAnotherReload()
+    {
+        using var fixture = new Fixture(); fixture.Runtime.FailEveryReload = true; var operation = Guid.NewGuid();
+        await fixture.Publish(operation); var reloads = fixture.Runtime.Reloads;
+        var observation = await fixture.Engine.InspectOperationAsync(operation, Bootstrap, fixture.Plan, default);
+        Assert.Equal("Pending", observation.State); Assert.Equal("Previous", observation.RuntimeMatch); Assert.Null(observation.Receipt);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Engine.InspectOperationAsync(Guid.NewGuid(), Bootstrap, fixture.Plan, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan, "Applied", Allow, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Engine.DiscardUnstartedAsync(operation, Bootstrap, fixture.Plan, Allow, default));
+        var settled = await fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan, "Restored", Allow, default);
+        Assert.Equal("Restored", settled.Outcome); Assert.Equal(reloads, fixture.Runtime.Reloads);
+        Assert.Equal(settled, await fixture.Publish(operation));
+        Assert.Equal(settled, await fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan, "Restored", Allow, default));
+        Assert.False((await fixture.Engine.ObserveAsync(default)).HasUnresolvedIntent);
+    }
+
+    [Fact]
+    public async Task LateAuthorityLossKeepsPendingEvidenceAndDoesNotCreateADiscardReceipt()
+    {
+        using var fixture = new Fixture(); fixture.Runtime.FailEveryReload = true; var operation = Guid.NewGuid();
+        await fixture.Publish(operation); var before = File.ReadAllText(Path.Combine(fixture.Root, "pending.json")); var checks = 0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan,
+            "Restored", _ => ++checks == 2 ? throw new UnauthorizedAccessException() : Task.CompletedTask, default));
+        Assert.Equal(2, checks); Assert.Equal(before, File.ReadAllText(Path.Combine(fixture.Root, "pending.json")));
+        Assert.False(File.Exists(Path.Combine(fixture.Root, "receipts", operation.ToString("N") + ".json")));
+        using var idle = new Fixture(); checks = 0; var discarded = Guid.NewGuid();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => idle.Engine.DiscardUnstartedAsync(discarded, Bootstrap, idle.Plan,
+            _ => ++checks == 2 ? throw new UnauthorizedAccessException() : Task.CompletedTask, default));
+        Assert.Equal(2, checks); Assert.False(File.Exists(Path.Combine(idle.Root, "receipts", discarded.ToString("N") + ".json")));
+    }
+
+    [Fact]
+    public async Task AReceiptPersistedBeforeStateFailureIsNeverRewrittenOrReinterpretedDuringRecovery()
+    {
+        using var fixture = new Fixture(); var operation = Guid.NewGuid(); var statePath = Path.Combine(fixture.Root, "state.json");
+        var before = File.ReadAllText(statePath);
+        fixture.Runtime.OnVerify = generation =>
+        {
+            if (generation != fixture.Plan.Generation) return;
+            File.Delete(statePath); File.CreateSymbolicLink(statePath, "missing");
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Publish(operation)); fixture.Runtime.OnVerify = null;
+        var receiptPath = Path.Combine(fixture.Root, "receipts", operation.ToString("N") + ".json");
+        var receipt = File.ReadAllBytes(receiptPath); var modified = File.GetLastWriteTimeUtc(receiptPath);
+        // Fixture repairs the deliberately broken private state entry. Production recovery never follows that alias.
+        File.Delete(statePath); File.WriteAllText(statePath, before); File.SetUnixFileMode(statePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var inspected = await fixture.Engine.InspectOperationAsync(operation, Bootstrap, fixture.Plan, default);
+        Assert.Equal("PendingReceipt", inspected.State); Assert.Equal("Target", inspected.RuntimeMatch);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Engine.DiscardUnstartedAsync(operation, Bootstrap, fixture.Plan, Allow, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan, "Restored", Allow, default));
+        var settled = await fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan, "Applied", Allow, default);
+        Assert.Equal(inspected.Receipt, settled); Assert.Equal(receipt, File.ReadAllBytes(receiptPath)); Assert.Equal(modified, File.GetLastWriteTimeUtc(receiptPath));
+        Assert.Equal(1, fixture.Runtime.Reloads); Assert.False(File.Exists(Path.Combine(fixture.Root, "pending.json")));
+        Assert.Equal("Settled", (await fixture.Engine.InspectOperationAsync(operation, Bootstrap, fixture.Plan, default)).State);
+    }
+
+    [Fact]
+    public async Task SettledReceiptsRemainHistoricalAndCannotBeFlippedByDiscardOrAConflictingRecoveryDecision()
+    {
+        using var fixture = new Fixture(); var operation = Guid.NewGuid(); var first = await fixture.Publish(operation);
+        var second = Plan("next.example", fixture.Plan); await fixture.Engine.PublishAsync(Guid.NewGuid(), first.TargetGeneration, second, Allow, default);
+        var reloads = fixture.Runtime.Reloads;
+        Assert.Equal(first, await fixture.Engine.DiscardUnstartedAsync(operation, Bootstrap, fixture.Plan, Allow, default));
+        Assert.Equal(first, (await fixture.Engine.InspectOperationAsync(operation, Bootstrap, fixture.Plan, default)).Receipt);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Engine.ConfirmObservedAsync(operation, Bootstrap, fixture.Plan, "Restored", Allow, default));
+        Assert.Equal(second.Generation, (await fixture.Engine.ObserveAsync(default)).CurrentGeneration); Assert.Equal(reloads, fixture.Runtime.Reloads);
+    }
+
     private static Task Allow(CancellationToken token) { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }
     private static StaticSiteRuntimePlan Plan(string name, StaticSiteRuntimePlan? allocated = null) => StaticSiteRuntimePlan.Create(
         StaticSiteConfiguration.Create([new(Site, [new("127.0.0.1", 18080)], [name])], []), allocated);

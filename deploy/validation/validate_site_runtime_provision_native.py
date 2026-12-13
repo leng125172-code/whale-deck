@@ -103,7 +103,7 @@ def main():
         'tests/WhaleDeck.UnitTests/Agent/StaticSitePublicationTests.cs', 'tests/WhaleDeck.UnitTests/Agent/SiteRuntimeNetworkingTests.cs',
         'tests/WhaleDeck.UnitTests/Application/StaticSiteRuntimePlanTests.cs']
     paths += [str(path.relative_to(repo)) for path in sorted((repo / 'src/WhaleDeck.Agent/Sites').glob('*.cs'))]
-    assert len(paths) == 20
+    assert len(paths) == 21
     frozen = {name: sha(repo / name) for name in paths}; driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-runtime-provision-native.', dir=args.output_parent.resolve()))
     (lab / 'driver.py').write_bytes(Path(__file__).read_bytes())

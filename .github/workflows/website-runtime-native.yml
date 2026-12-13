@@ -42,6 +42,16 @@ jobs:
           assert [row['Outcome'] for row in scenarios['receipts']]==['Applied']*4+['Restored','Unknown']
           assert scenarios['observed']['HasUnresolvedIntent'] and scenarios['observed']['RuntimeMatch']=='Target'
           assert scenarios['immutableStateAfterObservation']
+          assert scenarios['explicitObservedRecoveryNoReload'] and scenarios['durableDiscardLateApplyFenced']
+          assert len(scenarios['recoveryRefusals'])==4
+          assert result['actualPublicationHelperKilled']['actualWaitExitCode']==-9
+          assert result['publicationRecoveryExitCode']==result['publicationReplayExitCode']==0
+          assert result['actualPublicationCrashFreshHelperRecoveryAndReplay']
+          assert result['actualRecoveryHttpChecks']==2 and result['actualOperationRecoveryRefusals']==4
+          assert result['permanentUnstartedDiscardPreventsDelayedApply']
+          lab=reports[0].parent
+          assert json.loads((lab/'publication-root-before-fresh-replay.json').read_text())==json.loads((lab/'publication-root-after-fresh-replay.json').read_text())
+          print('SITE_PUBLICATION_KILLED_AFTER_NATIVE_RELOAD_RECOVERED_WITHOUT_RELOAD_AND_DISCARD_FENCED')
           PY
       - name: Verify owned creation and actual IPv4 and IPv6 host publication
         run: |

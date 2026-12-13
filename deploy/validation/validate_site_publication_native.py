@@ -103,8 +103,9 @@ def main():
         'sourceSha256': frozen, 'driverSha256': driver_sha, 'hostPortsPublished': False,
         'installedWebsiteCenterAccepted': False, 'wholeGoalComplete': False}
     cid = None
+    crash_child = None
     try:
-        evidence['buildExitCode'] = child(['dotnet', 'build', str(project), '-c', 'Release'], lab, 'build')
+        evidence['buildExitCode'] = child(['dotnet', 'build', str(project), '-c', 'Release', '--disable-build-servers', '-m:1'], lab, 'build')
         initialization = run(['dotnet', str(probe), 'initialize', str(root)])
         (lab / 'initialize.log').write_bytes(initialization.stdout + initialization.stderr)
         evidence['initialization'] = json.loads(initialization.stdout)
@@ -141,6 +142,49 @@ def main():
         assert len(scenarios['requests']) == 11 and len(scenarios['refusals']) == 6
         assert scenarios['actualNativeSyntaxRefusal'] and scenarios['actualFailedReloadRestored']
         assert scenarios['lastSiteRemovedListenersClosed'] and scenarios['actualContainerStopStartUnknownFenced']
+        assert scenarios['explicitObservedRecoveryNoReload'] and scenarios['durableDiscardLateApplyFenced']
+        assert scenarios['recovered']['Outcome'] == 'Applied' and scenarios['discarded']['Outcome'] == 'Restored'
+        assert len(scenarios['recoveryRefusals']) == 4
+        crash_operation = str(uuid.uuid4())
+        marker = lab / 'publication-inflight.json'
+        crash_argv = ['dotnet', str(probe), 'crash-publication', str(root), cid, args.image, str(registry),
+            str(marker), crash_operation, scenarios['finalGeneration']]
+        with (lab / 'publication-crash.log').open('wb') as output:
+            crash_child = subprocess.Popen(crash_argv, stdout=output, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+            deadline = time.monotonic() + 60
+            while not marker.exists():
+                assert crash_child.poll() is None, 'Publication helper exited before its held durable-intent boundary.'
+                assert time.monotonic() < deadline and output.tell() < 8 * 1024**2, 'Publication crash boundary exceeded its bound.'
+                time.sleep(0.1)
+            held = json.loads(marker.read_text())
+            assert held == {'phase': 'after-durable-intent-and-native-reload', 'pid': crash_child.pid}
+            assert (root / 'pending.json').exists()
+            assert json.loads((root / 'state.json').read_text())['Generation'] == scenarios['finalGeneration']
+            live_configuration_sha = sha(root / 'current.conf')
+            os.killpg(crash_child.pid, signal.SIGKILL)
+            actual_exit = crash_child.wait(timeout=10)
+            assert actual_exit == -9
+        evidence['actualPublicationHelperKilled'] = {'pid': crash_child.pid, 'actualWaitExitCode': actual_exit, 'boundary': held['phase']}
+        evidence['publicationRecoveryExitCode'] = child(['dotnet', str(probe), 'recover-publication', str(root), cid, args.image,
+            str(registry), str(lab / 'publication-recovery.json'), crash_operation, scenarios['finalGeneration']], lab, 'publication-recovery', env=env)
+        recovered = json.loads((lab / 'publication-recovery.json').read_text())
+        assert recovered['inspected']['State'] == 'Pending' and recovered['inspected']['RuntimeMatch'] == 'Target'
+        assert recovered['confirmed']['OperationId'] == crash_operation and recovered['confirmed']['Outcome'] == 'Applied'
+        assert recovered['reloadCalls'] == 0 and recovered['nativeConfigurationSha256'] == live_configuration_sha
+        assert recovered['rootBeforeReplaySha256'] == recovered['rootAfterReplaySha256'] and len(recovered['requests']) == 1
+        root_after_recovery = {str(path.relative_to(root)): sha(path) for path in root.rglob('*') if path.is_file()}
+        (lab / 'publication-root-before-fresh-replay.json').write_text(json.dumps(root_after_recovery, indent=2) + '\n')
+        evidence['publicationReplayExitCode'] = child(['dotnet', str(probe), 'replay-recovery', str(root), cid, args.image,
+            str(registry), str(lab / 'publication-replay.json'), crash_operation, scenarios['finalGeneration']], lab, 'publication-replay', env=env)
+        replayed = json.loads((lab / 'publication-replay.json').read_text())
+        root_after_replay = {str(path.relative_to(root)): sha(path) for path in root.rglob('*') if path.is_file()}
+        (lab / 'publication-root-after-fresh-replay.json').write_text(json.dumps(root_after_replay, indent=2) + '\n')
+        assert replayed['inspected']['State'] == 'Settled' and replayed['confirmed'] == recovered['confirmed']
+        assert replayed['reloadCalls'] == 0 and root_after_replay == root_after_recovery
+        assert replayed['nativeConfigurationSha256'] == live_configuration_sha and len(replayed['requests']) == 1
+        evidence.update(actualPublicationCrashFreshHelperRecoveryAndReplay=True, actualOperationRecoveryRefusals=4,
+            actualRecoveryHttpChecks=2, permanentUnstartedDiscardPreventsDelayedApply=True,
+            immutableNativeConfigurationAcrossRecoverySha256=live_configuration_sha)
         after = json.loads(run(['docker', 'inspect', cid]).stdout)[0]
         (lab / 'container-after.json').write_text(json.dumps(after, indent=2) + '\n')
         assert before['Id'] == after['Id'] and before['State']['Pid'] != after['State']['Pid']
@@ -166,6 +210,9 @@ def main():
         evidence['sourceUnchanged'] = True
         evidence['status'] = 'passed'
     finally:
+        if crash_child is not None and crash_child.poll() is None:
+            os.killpg(crash_child.pid, signal.SIGKILL)
+            crash_child.wait(timeout=10)
         if cid:
             owned = run(['docker', 'inspect', cid], check=False)
             if owned.returncode == 0:

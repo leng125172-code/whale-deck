@@ -26,7 +26,7 @@ public interface IStaticSitePublicationRuntime
 /// Crashes with a persisted intent fence all further writes; observation never repeats root work.
 /// </summary>
 [SupportedOSPlatform("linux")]
-public sealed class StaticSitePublication
+public sealed partial class StaticSitePublication
 {
     private const string Bootstrap = "0000000000000000000000000000000000000000000000000000000000000000";
     private readonly SitePublicationFiles _files;

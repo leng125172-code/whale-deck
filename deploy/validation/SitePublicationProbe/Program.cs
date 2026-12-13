@@ -45,6 +45,32 @@ internal static class Probe
         var receipts = new List<SitePublicationReceipt>();
         var requests = new List<object>();
         var refusals = new List<string>();
+        if (args[0] is "crash-publication" or "recover-publication" or "replay-recovery")
+        {
+            var crashOperation = Guid.ParseExact(args[6], "D"); var previous = args[7];
+            var crashPlan = Plan("crash.example", first);
+            await native.CheckIdentityAsync(default);
+            if (args[0] == "crash-publication")
+            {
+                fault.HoldNextReloadMarker = args[5];
+                await engine.PublishAsync(crashOperation, previous, crashPlan, Allow, default);
+                throw new InvalidOperationException("QA publication helper should have been killed while held.");
+            }
+            var inspected = await engine.InspectOperationAsync(crashOperation, previous, crashPlan, default);
+            Require(args[0] == "recover-publication" ? inspected.State == "Pending" && inspected.RuntimeMatch == "Target" :
+                inspected.State == "Settled" && inspected.Receipt?.Outcome == "Applied", "fresh helper operation observation");
+            var confirmed = await engine.ConfirmObservedAsync(crashOperation, previous, crashPlan, "Applied", Allow, default);
+            var snapshot = StateHashes(root);
+            Require(confirmed == await engine.PublishAsync(crashOperation, previous, crashPlan, Allow, default), "delayed original apply is receipt-only");
+            Require(confirmed == await engine.ConfirmObservedAsync(crashOperation, previous, crashPlan, "Applied", Allow, default), "recovery replay");
+            Require(confirmed == await engine.DiscardUnstartedAsync(crashOperation, previous, crashPlan, Allow, default), "never discard applied receipt");
+            await Http("crash-recovered-target", 20000, "crash.example", 200, "synthetic-site-1\n", crashPlan.Generation);
+            Require(fault.Reloads == 0 && snapshot == StateHashes(root), "fresh helper recovery does not reload or rewrite receipt");
+            File.WriteAllText(args[5], JsonSerializer.Serialize(new { inspected, confirmed, requests, reloadCalls = fault.Reloads,
+                rootBeforeReplaySha256 = Hash(snapshot), rootAfterReplaySha256 = Hash(StateHashes(root)),
+                nativeConfigurationSha256 = Hash(File.ReadAllText(Path.Combine(root, "current.conf"))) }, JsonOptions));
+            return;
+        }
         await native.CheckIdentityAsync(default);
         var wrongImage = new DockerStaticSiteRuntime(runner, registry, "qa.site-host", cid, "sha256:" + new string('f', 64), first.TopologySha256,
             Environment.GetEnvironmentVariable("WHALEDECK_QA_SITE_USER")!);
@@ -120,9 +146,39 @@ internal static class Probe
         await Refuse("unknown-new-operation-fenced", () => restarted.PublishAsync(Guid.NewGuid(), stable.Generation, interrupted, Allow, default));
         Require(fault.Reloads == reloads && StateHashes(root) == stateBefore, "observation and refused retries do not mutate durable state");
         await Http("actual-runtime-restart-target-observed", 20000, "restart.example", 200, "synthetic-site-1\n", interrupted.Generation);
+        var recoveryRefusals = new List<string>();
+        var inspectedUnknown = await restarted.InspectOperationAsync(unknownOperation, stable.Generation, interrupted, default);
+        Require(inspectedUnknown.State == "Pending" && inspectedUnknown.RuntimeMatch == "Target", "operation-specific pending observation");
+        await RecoveryRefuse("wrong-operation", () => restarted.InspectOperationAsync(Guid.NewGuid(), stable.Generation, interrupted, default));
+        await RecoveryRefuse("conflicting-decision", () => restarted.ConfirmObservedAsync(unknownOperation, stable.Generation, interrupted, "Restored", Allow, default));
+        var authChecks = 0;
+        await RecoveryRefuse("late-authorization", () => restarted.ConfirmObservedAsync(unknownOperation, stable.Generation, interrupted, "Applied",
+            _ => ++authChecks == 2 ? throw new UnauthorizedAccessException() : Task.CompletedTask, default));
+        Require(authChecks == 2 && StateHashes(root) == stateBefore, "late recovery denial leaves exact pending bytes");
+        await RecoveryRefuse("discard-started", () => restarted.DiscardUnstartedAsync(unknownOperation, stable.Generation, interrupted, Allow, default));
+        var recovered = await restarted.ConfirmObservedAsync(unknownOperation, stable.Generation, interrupted, "Applied", Allow, default);
+        Require(recovered.Outcome == "Applied" && !File.Exists(Path.Combine(root, "pending.json")) && fault.Reloads == reloads,
+            "explicit target confirmation without another reload");
+        var recoveredHash = StateHashes(root);
+        Require(recovered == await restarted.ConfirmObservedAsync(unknownOperation, stable.Generation, interrupted, "Applied", Allow, default) &&
+            recoveredHash == StateHashes(root), "settled recovery replay keeps receipt bytes");
+        var discardedOperation = Guid.NewGuid(); var discardedPlan = Plan("never-applied.example", first);
+        var discarded = await restarted.DiscardUnstartedAsync(discardedOperation, interrupted.Generation, discardedPlan, Allow, default);
+        Require(discarded.Outcome == "Restored" && discarded.FailureCode == "SITE_PUBLICATION_DISCARDED" &&
+            discarded == await restarted.PublishAsync(discardedOperation, interrupted.Generation, discardedPlan, Allow, default) && fault.Reloads == reloads,
+            "durable unstarted discard fences the late apply");
+        Require((await restarted.InspectOperationAsync(discardedOperation, interrupted.Generation, discardedPlan, default)).State == "Settled", "discard permanent receipt");
+        async Task RecoveryRefuse(string name, Func<Task> action)
+        {
+            try { await action(); }
+            catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException) { recoveryRefusals.Add(name); return; }
+            throw new InvalidOperationException("Expected recovery refusal: " + name);
+        }
         var result = new { receipts, requests, refusals, reloadCalls = fault.Reloads, observed, immutableStateAfterObservation = true,
             actualNativeSyntaxRefusal = true, actualFailedReloadRestored = true, lastSiteRemovedListenersClosed = true,
-            actualContainerStopStartUnknownFenced = true, registeredPublicService = false, installedHostAccepted = false };
+            actualContainerStopStartUnknownFenced = true, recoveryRefusals, recovered, discarded, finalGeneration = interrupted.Generation,
+            explicitObservedRecoveryNoReload = fault.Reloads == reloads, durableDiscardLateApplyFenced = true,
+            registeredPublicService = false, installedHostAccepted = false };
         File.WriteAllText(args[5], JsonSerializer.Serialize(result, JsonOptions));
         Console.WriteLine("SITE_PUBLICATION_NATIVE_SCENARIOS_PASSED");
 
@@ -164,6 +220,7 @@ internal static class Probe
         internal int Reloads { get; private set; }
         internal bool CorruptNextReload { get; set; }
         internal bool StopNextReload { get; set; }
+        internal string? HoldNextReloadMarker { get; set; }
         public Task CheckIdentityAsync(CancellationToken token) => inner.CheckIdentityAsync(token);
         public Task ValidateAsync(string generation, CancellationToken token) => inner.ValidateAsync(generation, token);
         public Task VerifyAsync(string generation, IReadOnlyList<SiteRuntimeProbe> probes, CancellationToken token) => inner.VerifyAsync(generation, probes, token);
@@ -183,6 +240,13 @@ internal static class Probe
                 await runner.RunAsync("/usr/bin/docker", ["stop", "--time", "5", InstanceId], null, TimeSpan.FromSeconds(15), "QA_STOP", token);
             }
             await inner.ReloadAsync(token);
+            if (HoldNextReloadMarker is { } marker)
+            {
+                HoldNextReloadMarker = null;
+                File.WriteAllText(marker, JsonSerializer.Serialize(new { phase = "after-durable-intent-and-native-reload", pid = Environment.ProcessId }));
+                File.SetUnixFileMode(marker, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
         }
     }
 }

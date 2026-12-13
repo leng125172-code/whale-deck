@@ -131,3 +131,5 @@ Authorization及被拒绝路径均不得出现。实际读取`/proc/1/exe`核对
    工作站分项验收，再更新P3证据和最终master门禁。
 
 发布前的签名计划、明确确认与同锁提交未知解析见[确认组件](qa/WEBSITE_PUBLICATION_CONFIRMATION.md)。准备计划不发布监听；实际网站全链与页面仍待。
+
+逐操作持久回执、明确观测确认与未开始操作的永久拒绝见[恢复组件](qa/WEBSITE_PUBLICATION_RECOVERY.md)，含真实发布帮助进程强杀及新进程恢复证据；上层恢复工作流仍待。
