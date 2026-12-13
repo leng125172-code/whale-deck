@@ -10,8 +10,26 @@ public sealed partial class PlatformDbContext
     public DbSet<WebsitePublishedSite> WebsitePublishedSites => Set<WebsitePublishedSite>();
     public DbSet<WebsitePublicationEvent> WebsitePublicationEvents => Set<WebsitePublicationEvent>();
 
+    public DbSet<WebsitePublicationPlan> WebsitePublicationPlans => Set<WebsitePublicationPlan>();
+
     private static void ConfigureWebsitePublications(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<WebsitePublicationPlan>(entity =>
+        {
+            entity.ToTable("website_publication_plans", table =>
+            {
+                table.HasCheckConstraint("ck_website_publication_plan_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(actor_subject)) > 0 AND login_binding ~ '^[A-F0-9]{64}$' AND request_sha256 ~ '^[a-f0-9]{64}$'");
+                table.HasCheckConstraint("ck_website_publication_plan_json", "octet_length(plan_json) BETWEEN 2 AND 32768 AND jsonb_typeof(plan_json::jsonb) = 'object' AND plan_sha256 = encode(sha256(convert_to(plan_json,'UTF8')),'hex')");
+                table.HasCheckConstraint("ck_website_publication_plan_state", "(expires_at_utc = created_at_utc + interval '5 minutes' AND ((state = 'Ready' AND settled_at_utc IS NULL) OR (state = 'Registered' AND settled_at_utc >= created_at_utc AND settled_at_utc < expires_at_utc) OR (state = 'Expired' AND settled_at_utc >= expires_at_utc))) IS TRUE");
+            });
+            entity.HasKey(row => row.Id); entity.Property(row => row.Id).ValueGeneratedNever();
+            entity.Property(row => row.ActorSubject).HasMaxLength(256).UseCollation("C");
+            entity.Property(row => row.LoginBinding).HasMaxLength(64).UseCollation("C");
+            entity.Property(row => row.RequestSha256).HasMaxLength(64); entity.Property(row => row.PlanSha256).HasMaxLength(64);
+            entity.Property(row => row.State).HasMaxLength(16).IsConcurrencyToken(); entity.Property(row => row.PlanJson).HasColumnType("text");
+            entity.HasIndex(row => new { row.ActorSubject, row.IdempotencyKey }).IsUnique();
+            entity.HasOne<WebsiteDraftRecord>().WithMany().HasForeignKey(row => row.SiteId).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<WebsitePublicationHost>(entity =>
         {
             entity.ToTable("website_publication_host", table =>

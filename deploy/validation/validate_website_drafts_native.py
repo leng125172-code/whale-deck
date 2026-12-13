@@ -62,7 +62,12 @@ def main():
         'src/WhaleDeck.Infrastructure/Persistence/Migrations/WebsitePublicationSql.cs',
         'tests/WhaleDeck.IntegrationTests/NativeWebsitePublicationRepositoryTests.cs', 'tests/WhaleDeck.UnitTests/Application/WebsitePublicationTests.cs', 'tests/WhaleDeck.IntegrationTests/WebsitePublicationModelTests.cs']
     paths += [str(path.relative_to(repo)) for path in (repo / 'src/WhaleDeck.Infrastructure/Persistence/Migrations').glob('*_WebsitePublicationIntents*.cs')]
-    assert len(paths) == 35
+    paths += ['src/WhaleDeck.Domain/Entities/WebsitePublicationPlan.cs', 'src/WhaleDeck.Application/Sites/WebsitePublicationPlanning.cs',
+        'src/WhaleDeck.Infrastructure/Agent/WebsitePublicationPlanProtector.cs', 'src/WhaleDeck.Infrastructure/Persistence/WebsitePublicationRepository.Planning.cs',
+        'src/WhaleDeck.Infrastructure/Persistence/Migrations/WebsitePublicationPlanSql.cs', 'tests/WhaleDeck.IntegrationTests/NativeWebsitePublicationPlanningTests.cs',
+        'tests/WhaleDeck.IntegrationTests/WebsitePublicationPlanningTests.cs']
+    paths += [str(path.relative_to(repo)) for path in (repo / 'src/WhaleDeck.Infrastructure/Persistence/Migrations').glob('*_WebsitePublicationPlans*.cs')]
+    assert len(paths) == 44
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='website-drafts-native.', dir=args.output_parent.resolve()))
@@ -79,7 +84,8 @@ def main():
     database = 'wdv_sites_' + token[:16]
     upgrade_database = 'wdv_sites_' + token[16:]
     publication_database = 'wdv_sites_' + uuid.uuid4().hex[:16]
-    assert len({database, upgrade_database, publication_database}) == 3
+    planning_database = 'wdv_sites_' + uuid.uuid4().hex[:16]
+    assert len({database, upgrade_database, publication_database, planning_database}) == 4
     evidence = {'scope': 'website-draft-and-publication-metadata-only; root receipts are explicit fixtures', 'image': args.postgres_image,
         'sourceSha256': frozen, 'driverSha256': driver_sha, 'database': database,
         'publicSiteApiAccepted': False, 'sitePublicationAccepted': False, 'wholeGoalComplete': False}
@@ -121,13 +127,14 @@ def main():
         assert state['HostConfig']['ReadonlyRootfs'] and state['HostConfig']['Memory'] == 768 * 1024**2
         assert state['Config']['User'] == '999:999'
         evidence['actualPostgresPidOneExecutable'] = executable
-        sql = f'CREATE ROLE wd_site_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;\nCREATE DATABASE {database} OWNER wd_site_app;\nCREATE DATABASE {upgrade_database} OWNER wd_site_app;\nCREATE DATABASE {publication_database} OWNER wd_site_app;\n'
+        sql = f'CREATE ROLE wd_site_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;\nCREATE DATABASE {database} OWNER wd_site_app;\nCREATE DATABASE {upgrade_database} OWNER wd_site_app;\nCREATE DATABASE {publication_database} OWNER wd_site_app;\nCREATE DATABASE {planning_database} OWNER wd_site_app;\n'
         command(['docker', 'exec', '-i', cid, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-h', '/var/run/postgresql', '-U', 'postgres', '-d', 'postgres'], data=sql.encode())
         environment = dict(os.environ, WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION=f'Host={socket_dir};Database={database};Username=wd_site_app;Pooling=false',
             WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION=f'Host={socket_dir};Database={upgrade_database};Username=wd_site_app;Pooling=false',
-            WHALEDECK_NATIVE_SITE_PUBLICATION_CONNECTION=f'Host={socket_dir};Database={publication_database};Username=wd_site_app;Pooling=false')
+            WHALEDECK_NATIVE_SITE_PUBLICATION_CONNECTION=f'Host={socket_dir};Database={publication_database};Username=wd_site_app;Pooling=false',
+            WHALEDECK_NATIVE_SITE_PLANNING_CONNECTION=f'Host={socket_dir};Database={planning_database};Username=wd_site_app;Pooling=false')
         argv = ['dotnet', 'test', str(repo / 'tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj'),
-            '-c', 'Release', '--no-restore', '--disable-build-servers', '-m:1', '--filter', 'FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests',
+            '-c', 'Release', '--no-restore', '--disable-build-servers', '-m:1', '--filter', 'FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests',
             '--results-directory', str(lab / 'results'), '--logger', 'trx;LogFileName=website-drafts.trx', '--logger', 'console;verbosity=minimal']
         with (lab / 'test.log').open('wb') as output:
             child = subprocess.Popen(argv, cwd=repo, env=environment, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
@@ -144,18 +151,20 @@ def main():
         report = lab / 'results/website-drafts.trx'
         tree = ET.parse(report).getroot()
         counters = next(item for item in tree.iter() if item.tag.endswith('Counters')).attrib
-        assert counters['executed'] == counters['passed'] == counters['total'] == '3'
+        assert counters['executed'] == counters['passed'] == counters['total'] == '4'
         assert counters['failed'] == counters['notExecuted'] == '0'
         tests = [item for item in tree.iter() if item.tag.endswith('UnitTestResult')]
-        assert len(tests) == 3 and all(item.attrib['outcome'] == 'Passed' for item in tests)
+        assert len(tests) == 4 and all(item.attrib['outcome'] == 'Passed' for item in tests)
         assert {item.attrib['testName'].split('.')[-1] for item in tests} == {
             'DraftsPersistAtomicallyWithReplayIsolationConflictsAndImmutableHistory',
             'ActualBffSessionBindingUpgradesWithoutRewritingHistoryAndLateRevocationRollsBack',
-            'PublicationMetadataSeparatesFrozenDraftsAndRequiresExactReceiptsUnderHostFence'}
+            'PublicationMetadataSeparatesFrozenDraftsAndRequiresExactReceiptsUnderHostFence',
+            'SignedConfirmationAndExpiryResolutionSerializeRegistrationWithoutRenewalOrFalseAbsence'}
         evidence.update(nativePassed=True, actualApplicationOwnerAndFormalMigrationsPassed=True,
             actualTransactionsReplayConcurrentConflictsRollbackHistoryAndDownGuardPassed=True,
             actualBffBindingUpgradeHistoryPreservationAndAuthorizationRollbackPassed=True,
             actualPublicationMetadataAndSyntheticReceiptStateMachinePassed=True,
+            actualSignedConfirmationExpiryGateAndLateAuthorizationRollbackPassed=True,
             counters=counters, reportSha256=sha(report), testLogSha256=sha(lab / 'test.log'))
     except Exception as error:
         evidence['nativePassed'] = False

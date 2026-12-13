@@ -7,7 +7,7 @@ using WhaleDeck.Domain.Entities;
 namespace WhaleDeck.Infrastructure.Persistence;
 
 /// <summary>Single-host publication metadata. No listener, file write or Agent call happens here.</summary>
-public sealed class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock) : IWebsitePublicationRepository
+public sealed partial class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock) : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository
 {
     public Task<WebsitePublicationView> EnqueueAsync(WebsitePublicationCommand command, IReadOnlyList<SiteListener> protectedListeners,
         Func<CancellationToken, Task> authorize, CancellationToken token)
@@ -24,68 +24,85 @@ public sealed class WebsitePublicationRepository(PlatformDbContext db, TimeProvi
                     throw new InvalidOperationException("WEBSITE_PUBLICATION_IDEMPOTENCY_CONFLICT");
                 Validate(prior); return View(prior, true);
             }
-            var host = await db.WebsitePublicationHosts.SingleAsync(token);
-            if (host.ActiveIntentId is not null) throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_BUSY");
-            if (host.PublishedVersion != command.ExpectedHostVersion || host.PublishedVersion == long.MaxValue || host.Version == long.MaxValue)
-                throw Unavailable();
-            var runtime = command.Runtime;
-            if (host.RuntimeInstanceId is not null && (host.RuntimeInstanceId != runtime.InstanceId || host.HostResourceId != runtime.HostResourceId ||
-                host.ContentRootId != runtime.ContentRootId || host.TopologySha256 != runtime.TopologySha256))
-                throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
-            var draft = await db.WebsiteDrafts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == command.SiteId && row.OwnerSubject == command.ActorSubject, token);
-            if (draft is null || draft.State != "Draft" || draft.Version != command.DraftVersion || draft.ContentRootId != runtime.ContentRootId)
-                throw Unavailable();
-            var current = (await new WebsiteDraftRepository(db, clock).Snapshots([draft], token))[0];
-            var published = await db.WebsitePublishedSites.SingleOrDefaultAsync(row => row.SiteId == command.SiteId, token);
-            if ((published?.Version ?? 0) != command.ExpectedPublishedVersion || command.Action == "Unpublish" && published?.IsActive != true)
-                throw Unavailable();
-            var before = await Published(token);
-            var beforePlan = WebsitePublicationData.Plan(before, runtime.Allocation, reserved);
-            if (host.PublishedVersion == 0 ? host.Generation != WebsitePublicationData.Bootstrap || before.Length != 0 : host.Generation != beforePlan.Generation)
-                throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_INCONSISTENT");
-            var revision = command.Action == "Publish"
-                ? await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.SiteId == draft.Id && row.SiteVersion == current.Version, token)
-                : await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.Id == published!.DraftRevisionId, token);
-            var selected = new WebsitePublicationSite(revision.Id, WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256));
-            var target = before.Where(site => site.Draft.SiteId != command.SiteId).ToList();
-            if (command.Action == "Publish") target.Add(selected);
-            var plan = WebsitePublicationData.Plan(target, runtime.Allocation, reserved);
-            if (target.Any(site => site.Draft.ContentRootId != runtime.ContentRootId)) throw new InvalidOperationException("WEBSITE_PUBLICATION_ROOT_CHANGED");
-            if (command.Action == "Publish")
-            {
-                var drafts = await db.WebsiteDrafts.AsNoTracking().Where(row => row.State == "Draft").OrderBy(row => row.Id).Take(513).ToArrayAsync(token);
-                var snapshots = await new WebsiteDraftRepository(db, clock).Snapshots(drafts, token);
-                foreach (var peer in snapshots.Where(site => site.SiteId != command.SiteId))
-                    _ = StaticSiteConfiguration.Create([selected.Draft.Routing, peer.Routing], reserved);
-            }
-            var key = command.IdempotencyKey.ToString("D");
-            if (await db.OperationJobs.AnyAsync(row => row.ActorSubject == command.ActorSubject && row.IdempotencyKey == key, token))
-                throw new InvalidOperationException("WEBSITE_PUBLICATION_IDEMPOTENCY_CONFLICT");
-            var now = Now();
-            var beforeJson = WebsitePublicationData.Serialize(before); var targetJson = WebsitePublicationData.Serialize(target);
-            var intent = new WebsitePublicationIntent
-            {
-                Id = command.Id, SiteId = command.SiteId, DraftRevisionId = revision.Id, IdempotencyKey = command.IdempotencyKey,
-                ActorSubject = command.ActorSubject, LoginBinding = command.LoginBinding, TraceId = command.TraceId, Action = command.Action,
-                RequestSha256 = command.RequestSha256, HostResourceId = runtime.HostResourceId, ContentRootId = runtime.ContentRootId,
-                RuntimeInstanceId = runtime.InstanceId, TopologySha256 = runtime.TopologySha256, ExpectedHostVersion = command.ExpectedHostVersion,
-                ExpectedPublishedVersion = command.ExpectedPublishedVersion, PreviousGeneration = host.Generation, TargetGeneration = plan.Generation,
-                AllocationJson = JsonSerializer.Serialize(runtime.Allocation, WebsitePublicationData.Json), BeforeJson = beforeJson,
-                BeforeSha256 = WebsiteDraftWrite.Hash(beforeJson), TargetJson = targetJson, TargetSha256 = WebsiteDraftWrite.Hash(targetJson), CreatedAtUtc = now
-            };
-            db.WebsitePublicationIntents.Add(intent);
-            host.HostResourceId = runtime.HostResourceId; host.ContentRootId = runtime.ContentRootId;
-            host.RuntimeInstanceId = runtime.InstanceId; host.TopologySha256 = runtime.TopologySha256;
-            host.ActiveIntentId = intent.Id; host.Version++;
-            var job = new OperationJob { Id = intent.Id, JobType = "websites." + command.Action.ToLowerInvariant(), ActorSubject = intent.ActorSubject,
-                ResourceId = intent.SiteId, IdempotencyKey = key, Phase = "AwaitingWebsitePublication", CreatedAtUtc = now,
-                RequestJson = JsonSerializer.Serialize(new { siteId = intent.SiteId, action = intent.Action, targetDraftVersion = selected.Draft.Version }) };
-            db.OperationJobs.Add(job);
-            db.OutboxMessages.Add(new() { MessageType = "WebsitePublicationRequested", PayloadJson = JsonSerializer.Serialize(new { jobId = intent.Id }),
-                OccurredAtUtc = now, AvailableAtUtc = now });
-            Event(intent, job, "WEBSITE_PUBLICATION_QUEUED", now);
-            return View(intent, false);
+            if (await db.WebsitePublicationPlans.AnyAsync(row => row.Id == command.Id, token))
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_CONFIRMATION_REQUIRED");
+            var (host, intent) = await BuildIntent(command, reserved, token);
+            return Queue(command, host, intent);
         }, authorize, token);
+    }
+
+    private async Task<(WebsitePublicationHost Host, WebsitePublicationIntent Intent)> BuildIntent(WebsitePublicationCommand command,
+        IReadOnlyList<SiteListener> reserved, CancellationToken token)
+    {
+        var host = await db.WebsitePublicationHosts.SingleAsync(token);
+        if (host.ActiveIntentId is not null) throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_BUSY");
+        if (host.PublishedVersion != command.ExpectedHostVersion || host.PublishedVersion == long.MaxValue || host.Version == long.MaxValue)
+            throw Unavailable();
+        var runtime = command.Runtime;
+        if (host.RuntimeInstanceId is not null && (host.RuntimeInstanceId != runtime.InstanceId || host.HostResourceId != runtime.HostResourceId ||
+            host.ContentRootId != runtime.ContentRootId || host.TopologySha256 != runtime.TopologySha256))
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
+        var draft = await db.WebsiteDrafts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == command.SiteId && row.OwnerSubject == command.ActorSubject, token);
+        if (draft is null || draft.State != "Draft" || draft.Version != command.DraftVersion || draft.ContentRootId != runtime.ContentRootId)
+            throw Unavailable();
+        var current = (await new WebsiteDraftRepository(db, clock).Snapshots([draft], token))[0];
+        var published = await db.WebsitePublishedSites.SingleOrDefaultAsync(row => row.SiteId == command.SiteId, token);
+        if ((published?.Version ?? 0) != command.ExpectedPublishedVersion || command.Action == "Unpublish" && published?.IsActive != true)
+            throw Unavailable();
+        var before = await Published(token);
+        var beforePlan = WebsitePublicationData.Plan(before, runtime.Allocation, reserved);
+        if (host.PublishedVersion == 0 ? host.Generation != WebsitePublicationData.Bootstrap || before.Length != 0 : host.Generation != beforePlan.Generation)
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_INCONSISTENT");
+        var revision = command.Action == "Publish"
+            ? await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.SiteId == draft.Id && row.SiteVersion == current.Version, token)
+            : await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.Id == published!.DraftRevisionId, token);
+        var selected = new WebsitePublicationSite(revision.Id, WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256));
+        var target = before.Where(site => site.Draft.SiteId != command.SiteId).ToList();
+        if (command.Action == "Publish") target.Add(selected);
+        var plan = WebsitePublicationData.Plan(target, runtime.Allocation, reserved);
+        if (target.Any(site => site.Draft.ContentRootId != runtime.ContentRootId)) throw new InvalidOperationException("WEBSITE_PUBLICATION_ROOT_CHANGED");
+        if (command.Action == "Publish")
+        {
+            var drafts = await db.WebsiteDrafts.AsNoTracking().Where(row => row.State == "Draft").OrderBy(row => row.Id).Take(513).ToArrayAsync(token);
+            var snapshots = await new WebsiteDraftRepository(db, clock).Snapshots(drafts, token);
+            foreach (var peer in snapshots.Where(site => site.SiteId != command.SiteId))
+                _ = StaticSiteConfiguration.Create([selected.Draft.Routing, peer.Routing], reserved);
+        }
+        var key = command.IdempotencyKey.ToString("D");
+        if (await db.OperationJobs.AnyAsync(row => row.ActorSubject == command.ActorSubject && row.IdempotencyKey == key, token))
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_IDEMPOTENCY_CONFLICT");
+        var now = Now();
+        var beforeJson = WebsitePublicationData.Serialize(before); var targetJson = WebsitePublicationData.Serialize(target);
+        var intent = new WebsitePublicationIntent
+        {
+            Id = command.Id, SiteId = command.SiteId, DraftRevisionId = revision.Id, IdempotencyKey = command.IdempotencyKey,
+            ActorSubject = command.ActorSubject, LoginBinding = command.LoginBinding, TraceId = command.TraceId, Action = command.Action,
+            RequestSha256 = command.RequestSha256, HostResourceId = runtime.HostResourceId, ContentRootId = runtime.ContentRootId,
+            RuntimeInstanceId = runtime.InstanceId, TopologySha256 = runtime.TopologySha256, ExpectedHostVersion = command.ExpectedHostVersion,
+            ExpectedPublishedVersion = command.ExpectedPublishedVersion, PreviousGeneration = host.Generation, TargetGeneration = plan.Generation,
+            AllocationJson = JsonSerializer.Serialize(runtime.Allocation, WebsitePublicationData.Json), BeforeJson = beforeJson,
+            BeforeSha256 = WebsiteDraftWrite.Hash(beforeJson), TargetJson = targetJson, TargetSha256 = WebsiteDraftWrite.Hash(targetJson), CreatedAtUtc = now
+        };
+        return (host, intent);
+    }
+
+    private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent)
+    {
+        var runtime = command.Runtime; var key = command.IdempotencyKey.ToString("D"); var now = intent.CreatedAtUtc;
+        db.WebsitePublicationIntents.Add(intent);
+        host.HostResourceId = runtime.HostResourceId; host.ContentRootId = runtime.ContentRootId;
+        host.RuntimeInstanceId = runtime.InstanceId; host.TopologySha256 = runtime.TopologySha256;
+        host.ActiveIntentId = intent.Id; host.Version++;
+        var targetDraftVersion = command.Action == "Publish" ? command.DraftVersion :
+            WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256).Single(site => site.Draft.SiteId == command.SiteId).Draft.Version;
+        var job = new OperationJob { Id = intent.Id, JobType = "websites." + command.Action.ToLowerInvariant(), ActorSubject = intent.ActorSubject,
+            ResourceId = intent.SiteId, IdempotencyKey = key, Phase = "AwaitingWebsitePublication", CreatedAtUtc = now,
+            RequestJson = JsonSerializer.Serialize(new { siteId = intent.SiteId, action = intent.Action, targetDraftVersion }) };
+        db.OperationJobs.Add(job);
+        db.OutboxMessages.Add(new() { MessageType = "WebsitePublicationRequested", PayloadJson = JsonSerializer.Serialize(new { jobId = intent.Id }),
+            OccurredAtUtc = now, AvailableAtUtc = now });
+        Event(intent, job, "WEBSITE_PUBLICATION_QUEUED", now);
+        return View(intent, false);
     }
 
     public Task<WebsitePublicationLease> StartAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
@@ -246,7 +263,7 @@ public sealed class WebsitePublicationRepository(PlatformDbContext db, TimeProvi
     {
         ArgumentNullException.ThrowIfNull(authorize);
         if (db.ChangeTracker.HasChanges() || db.ChangeTracker.Entries().Any(entry => entry.Entity is WebsitePublicationHost or
-            WebsitePublicationIntent or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
+            WebsitePublicationIntent or WebsitePublicationPlan or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
             throw new InvalidOperationException("WEBSITE_PUBLICATION_CONTEXT_NOT_CLEAN");
         var prior = db.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
         await using var transaction = await db.Database.BeginTransactionAsync(token);

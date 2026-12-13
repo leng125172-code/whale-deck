@@ -167,10 +167,12 @@ public sealed class NativeWebsitePublicationRepositoryTests
             immutable = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(
                 "UPDATE website_publication_host SET version=version+1,published_version=published_version+1,generation=repeat('b',64) WHERE id=1"));
             Assert.Equal(PostgresErrorCodes.CheckViolation, immutable.SqlState);
-            var migrations = db.Database.GetMigrations().ToArray(); Assert.EndsWith("_WebsitePublicationIntents", migrations[^1], StringComparison.Ordinal);
-            var down = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
+            var migrations = db.Database.GetMigrations().ToArray();
+            var publicationIndex = Array.FindIndex(migrations, value => value.EndsWith("_WebsitePublicationIntents", StringComparison.Ordinal));
+            Assert.True(publicationIndex > 0);
+            var down = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[publicationIndex - 1]));
             Assert.Contains("website_publication_downgrade_requires_empty_history", down.MessageText);
-            Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+            Assert.Contains(migrations[publicationIndex], await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal(4, (await db.WebsitePublicationHosts.SingleAsync()).PublishedVersion);
         }
 

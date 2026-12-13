@@ -1,0 +1,239 @@
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Services;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Infrastructure.Agent;
+using WhaleDeck.Infrastructure.Identity;
+using WhaleDeck.Infrastructure.Persistence;
+
+namespace WhaleDeck.IntegrationTests;
+
+public sealed class WebsitePublicationPlanningPostgresFactAttribute : FactAttribute
+{
+    public WebsitePublicationPlanningPostgresFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_PLANNING_CONNECTION")))
+            Skip = "Requires a fourth dedicated application-owner PostgreSQL database; confirms metadata, not actual Agent publication.";
+    }
+}
+
+public sealed class NativeWebsitePublicationPlanningTests
+{
+    [WebsitePublicationPlanningPostgresFact]
+    public async Task SignedConfirmationAndExpiryResolutionSerializeRegistrationWithoutRenewalOrFalseAbsence()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_PLANNING_CONNECTION"));
+        if (connection.Database is null || !Regex.IsMatch(connection.Database, "^wdv_sites_[a-f0-9]{16}$") || connection.Username == "postgres")
+            throw new InvalidOperationException("Publication planning requires its dedicated non-superuser database.");
+        var options = new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connection.ConnectionString).Options;
+        await using (var native = new NpgsqlConnection(connection.ConnectionString))
+        {
+            await native.OpenAsync();
+            await using var query = new NpgsqlCommand("""
+                SELECT NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication) AND pg_get_userbyid(d.datdba)=current_user
+                FROM pg_roles r CROSS JOIN pg_database d WHERE r.rolname=current_user AND d.datname=current_database()
+                """, native);
+            Assert.True((bool)(await query.ExecuteScalarAsync())!);
+        }
+        await using (var db = new PlatformDbContext(options))
+        { await db.Database.MigrateAsync(); Assert.False(db.Database.HasPendingModelChanges()); }
+        var clock = new Clock(); var identity = new Directory(clock);
+        var sessions = new MemoryBffSessionStorage(clock); var authorization = new WebsiteAuthorization(identity, sessions, clock);
+        var actor = new TerminalActor("planner", null, [], BffSessionValidation.Binding(new string('a', 64)), "native-signed-plan", null);
+        var otherLogin = actor with { LoginBinding = BffSessionValidation.Binding(new string('b', 64)) };
+        await Login(actor); await Login(otherLogin);
+        var configuration = StaticSiteConfiguration.Create([new(Guid.NewGuid(), [new("127.0.0.1", 18080)], ["allocation.example"])], []);
+        var allocation = StaticSiteRuntimePlan.Create(configuration);
+        var runtime = WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new('f', 64), allocation.TopologySha256,
+            allocation.Bindings.Select(row => row.Host).ToArray());
+        var policy = new WebsitePublicationPolicy(runtime, []);
+        var dataProtection = new EphemeralDataProtectionProvider();
+        var protector = new WebsitePublicationPlanProtector(dataProtection);
+        var site = Guid.NewGuid(); await Draft(site, "Create", 0, "first.example");
+        var key = Guid.NewGuid(); var plan = await Prepare(site, 1, key);
+        var repeat = await Prepare(site, 1, key);
+        Assert.Equal(plan.Id, repeat.Id); Assert.Equal(plan.ExpiresAtUtc, repeat.ExpiresAtUtc);
+        Assert.Equal(protector.Verify(plan.Confirmation), new WebsitePublicationPlanProtector(dataProtection).Verify(repeat.Confirmation));
+        Assert.Equal("Ready", (await Resolve(plan)).State); await Counts(0, null);
+        await Assert.ThrowsAsync<ArgumentException>(() => Confirm(plan, false));
+        var corrupt = plan with { Confirmation = "x" + plan.Confirmation[1..] };
+        await Assert.ThrowsAsync<ArgumentException>(() => Confirm(corrupt));
+        await using (var db = new PlatformDbContext(options))
+        {
+            var service = Service(db);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ConfirmAsync(otherLogin, plan.Confirmation, true, default));
+        }
+        var applied = await Confirm(plan); Assert.Equal("Queued", applied.State);
+        Assert.Equal("Registered", (await Resolve(plan)).State);
+        Assert.Equal(plan.Id, (await Resolve(plan)).Publication!.Id);
+        clock.Advance(TimeSpan.FromMinutes(6)); // Replay resolves the existing job even after plan expiry.
+        Assert.True((await Confirm(plan)).Replayed); await Counts(1, plan.Id);
+        await Cancel(applied);
+
+        // A draft edit invalidates the reviewed plan; the old key never renews into a new plan.
+        var staleKey = Guid.NewGuid(); var stale = await Prepare(site, 1, staleKey);
+        await Draft(site, "Replace", 1, "second.example");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Confirm(stale));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Prepare(site, 2, staleKey));
+        var renewed = await Prepare(site, 2, Guid.NewGuid());
+        await using (var db = new PlatformDbContext(options))
+        {
+            var changedRuntime = WebsiteRuntimeBinding.Create(runtime.HostResourceId, runtime.ContentRootId, new('e', 64), runtime.TopologySha256, runtime.Allocation);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Service(db, new(changedRuntime, [])).ConfirmAsync(actor, renewed.Confirmation, true, default));
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => Service(db, new(runtime, runtime.Allocation)).ConfirmAsync(actor, renewed.Confirmation, true, default));
+        }
+        await Counts(1, null);
+
+        // Negative resolution waits for the same advisory gate as a delayed registration.
+        // The final authorization is deliberately held after SQL SaveChanges.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = DelayConfirm();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        clock.Advance(TimeSpan.FromMinutes(6));
+        var resolver = Resolve(renewed);
+        try { await RequireBlockedResolution(); }
+        finally { release.TrySetResult(); }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => delayed);
+        var expired = await resolver; Assert.Equal("Expired", expired.State); Assert.Null(expired.Publication);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Confirm(renewed));
+        Assert.Equal(renewed.ExpiresAtUtc, (await Prepare(site, 2, await KeyOf(renewed.Id))).ExpiresAtUtc);
+        await Counts(1, null);
+        await using (var db = new PlatformDbContext(options))
+        {
+            var oldCommand = (await db.WebsitePublicationPlans.AsNoTracking().SingleAsync(row => row.Id == renewed.Id));
+            var command = WebsitePublicationApproval.Read(oldCommand).Command(actor);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => new WebsitePublicationRepository(db, clock).EnqueueAsync(command, [], Auth, default));
+        }
+
+        // Late live authority loss rolls back plan transition, job, host fence and outbox together.
+        var revoked = await Prepare(site, 2, Guid.NewGuid());
+        await using (var db = new PlatformDbContext(options))
+        {
+            var checks = 0;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new WebsitePublicationRepository(db, clock).ConfirmAsync(actor,
+                protector.Verify(revoked.Confirmation), runtime, [], async ct =>
+                { if (++checks == 2) identity.Administrator = false; await Auth(ct); }, default));
+            Assert.Equal(2, checks);
+        }
+        identity.Administrator = true; await Counts(1, null); Assert.Equal("Ready", (await Resolve(revoked)).State);
+        await using (var db = new PlatformDbContext(options))
+        {
+            var checks = 0;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new WebsitePublicationRepository(db, clock).ConfirmAsync(actor,
+                protector.Verify(revoked.Confirmation), runtime, [], async ct =>
+                { if (++checks == 2) await sessions.RemoveAsync(actor.LoginBinding, null, ct); await Auth(ct); }, default));
+        }
+        await Login(actor); await Counts(1, null); Assert.Equal("Ready", (await Resolve(revoked)).State);
+        var claims = protector.Verify(revoked.Confirmation);
+        await using (var db = new PlatformDbContext(options))
+            await Assert.ThrowsAsync<ArgumentException>(() => new WebsitePublicationRepository(db, clock).ResolveAsync(actor,
+                claims with { PlanSha256 = new('0', 64) }, Auth, default));
+
+        // Two independently scoped confirmations compete for the single host slot; only one queues work.
+        var peerSite = Guid.NewGuid(); await Draft(peerSite, "Create", 0, "peer.example");
+        var peerPlan = await Prepare(peerSite, 1, Guid.NewGuid());
+        var raced = await Task.WhenAll(TryConfirm(revoked), TryConfirm(peerPlan));
+        var winner = Assert.Single(raced.OfType<WebsitePublicationView>()); await Counts(2, winner.Id);
+        var loser = winner.Id == revoked.Id ? peerPlan : revoked;
+        // Applied is an explicit metadata fixture here, never an actual Root receipt.
+        await using (var db = new PlatformDbContext(options))
+        {
+            var lease = await new WebsitePublicationRepository(db, clock).StartAsync(actor, winner.Id, winner.Version, Auth, default);
+            var receipt = new WebsitePublicationReceipt(lease.Intent.Id, lease.Intent.RuntimeInstanceId, lease.Intent.PreviousGeneration,
+                lease.Intent.TargetGeneration, lease.Intent.TopologySha256, "Applied");
+            await new WebsitePublicationRepository(db, clock).FinishAsync(actor, winner.Id, lease.Token, receipt, Auth, default);
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Confirm(loser));
+        await Counts(2, null);
+
+        await SqlRefuses("UPDATE website_publication_plans SET state='Ready',settled_at_utc=NULL WHERE id=@id", renewed.Id);
+        await SqlRefuses("DELETE FROM website_publication_plans WHERE id=@id", renewed.Id);
+        await SqlRefuses("UPDATE website_publication_plans SET expires_at_utc=expires_at_utc+interval '1 second' WHERE id=@id", renewed.Id);
+        await SqlRefuses("UPDATE website_publication_plans SET state='Registered',settled_at_utc=created_at_utc WHERE id=@id", loser.Id);
+        await using (var db = new PlatformDbContext(options))
+        {
+            var migrations = db.Database.GetMigrations().ToArray(); Assert.EndsWith("_WebsitePublicationPlans", migrations[^1], StringComparison.Ordinal);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
+            Assert.Equal("P0001", error.SqlState); Assert.Contains("website_publication_plan_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
+            Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+        }
+
+        WebsitePublicationPlanning Service(PlatformDbContext db, WebsitePublicationPolicy? current = null) =>
+            new(authorization, new WebsitePublicationRepository(db, clock), protector, current ?? policy);
+        Task Auth(CancellationToken ct) => authorization.RequireAdministratorAsync(actor, ct);
+        async Task Login(TerminalActor owner) => Assert.True(await sessions.CreateAsync(owner.LoginBinding, owner.Subject,
+            new byte[] { 1 }, clock.GetUtcNow().AddHours(1), default));
+        async Task Draft(Guid id, string action, long version, string name)
+        {
+            await using var db = new PlatformDbContext(options);
+            await new WebsiteDraftRepository(db, clock).WriteAsync(WebsiteDraftWrite.Create(actor, Guid.NewGuid(), action, version, "签名计划站点",
+                runtime.ContentRootId, new(id, runtime.Allocation, [name])), [], Auth, default);
+        }
+        async Task<WebsitePublicationPlanView> Prepare(Guid id, long version, Guid idempotency)
+        { await using var db = new PlatformDbContext(options); return await Service(db).PrepareAsync(actor, idempotency, id, version, 0, 0, "Publish", default); }
+        async Task<WebsitePublicationView> Confirm(WebsitePublicationPlanView approval, bool confirmed = true)
+        { await using var db = new PlatformDbContext(options); return await Service(db).ConfirmAsync(actor, approval.Confirmation, confirmed, default); }
+        async Task<WebsitePublicationRegistrationView> Resolve(WebsitePublicationPlanView approval)
+        { await using var db = new PlatformDbContext(options); return await Service(db).ResolveAsync(actor, approval.Confirmation, default); }
+        async Task<WebsitePublicationView?> TryConfirm(WebsitePublicationPlanView approval)
+        { try { return await Confirm(approval); } catch (InvalidOperationException error) when (error.Message == "WEBSITE_PUBLICATION_HOST_BUSY") { return null; } }
+        async Task Cancel(WebsitePublicationView view)
+        { await using var db = new PlatformDbContext(options); await new WebsitePublicationRepository(db, clock).CancelQueuedAsync(actor, view.Id, view.Version, Auth, default); }
+        async Task<Guid> KeyOf(Guid id)
+        { await using var db = new PlatformDbContext(options); return (await db.WebsitePublicationPlans.SingleAsync(row => row.Id == id)).IdempotencyKey; }
+        async Task<WebsitePublicationView> DelayConfirm()
+        {
+            await using var db = new PlatformDbContext(options); var checks = 0;
+            return await new WebsitePublicationRepository(db, clock).ConfirmAsync(actor, protector.Verify(renewed.Confirmation), runtime, [], async ct =>
+            { await Auth(ct); if (++checks == 2) { entered.SetResult(); await release.Task.WaitAsync(TimeSpan.FromSeconds(15), ct); } }, default);
+        }
+        async Task Counts(int jobs, Guid? active)
+        {
+            await using var db = new PlatformDbContext(options);
+            Assert.Equal(jobs, await db.OperationJobs.CountAsync()); Assert.Equal(jobs, await db.WebsitePublicationIntents.CountAsync());
+            Assert.Equal(jobs, await db.OutboxMessages.CountAsync(row => row.MessageType == "WebsitePublicationRequested"));
+            var host = await db.WebsitePublicationHosts.SingleAsync(); Assert.Equal(active, host.ActiveIntentId);
+            if (jobs == 0) { Assert.Equal(0, host.Version); Assert.Null(host.RuntimeInstanceId); }
+        }
+        async Task RequireBlockedResolution()
+        {
+            using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var native = new NpgsqlConnection(connection.ConnectionString); await native.OpenAsync(bound.Token);
+            await using var command = new NpgsqlCommand("""
+                SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+                  AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                  AND classid=0 AND objid=41307401 AND objsubid=1)
+                """, native);
+            while (!(bool)(await command.ExecuteScalarAsync(bound.Token))!) await Task.Delay(20, bound.Token);
+        }
+        async Task SqlRefuses(string text, Guid id)
+        {
+            await using var native = new NpgsqlConnection(connection.ConnectionString); await native.OpenAsync();
+            await using var command = new NpgsqlCommand(text, native); command.Parameters.AddWithValue("id", id);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync()); Assert.Equal("P0001", error.SqlState);
+        }
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => _now;
+        internal void Advance(TimeSpan span) => _now += span;
+    }
+    private sealed class Directory(Clock clock) : IPrivilegedIdentityDirectory
+    {
+        internal bool Administrator { get; set; } = true;
+        public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken token)
+        { token.ThrowIfCancellationRequested(); return Task.FromResult(new CurrentUserDto(subject, name, [], Administrator, clock.GetUtcNow().AddHours(1))); }
+    }
+}

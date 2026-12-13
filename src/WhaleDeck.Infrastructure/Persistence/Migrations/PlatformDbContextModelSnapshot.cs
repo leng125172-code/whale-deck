@@ -9529,6 +9529,87 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("actor_subject")
+                        .UseCollation("C");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding")
+                        .UseCollation("C");
+
+                    b.Property<string>("PlanJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("plan_json");
+
+                    b.Property<string>("PlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("plan_sha256");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<DateTimeOffset?>("SettledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at_utc");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("State")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SiteId");
+
+                    b.HasIndex("ActorSubject", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("website_publication_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_publication_plan_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(actor_subject)) > 0 AND login_binding ~ '^[A-F0-9]{64}$' AND request_sha256 ~ '^[a-f0-9]{64}$'");
+
+                            t.HasCheckConstraint("ck_website_publication_plan_json", "octet_length(plan_json) BETWEEN 2 AND 32768 AND jsonb_typeof(plan_json::jsonb) = 'object' AND plan_sha256 = encode(sha256(convert_to(plan_json,'UTF8')),'hex')");
+
+                            t.HasCheckConstraint("ck_website_publication_plan_state", "(expires_at_utc = created_at_utc + interval '5 minutes' AND ((state = 'Ready' AND settled_at_utc IS NULL) OR (state = 'Registered' AND settled_at_utc >= created_at_utc AND settled_at_utc < expires_at_utc) OR (state = 'Expired' AND settled_at_utc >= expires_at_utc))) IS TRUE");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublishedSite", b =>
                 {
                     b.Property<Guid>("SiteId")
@@ -12409,6 +12490,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationPlan", b =>
+                {
                     b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
                         .WithMany()
                         .HasForeignKey("SiteId")
