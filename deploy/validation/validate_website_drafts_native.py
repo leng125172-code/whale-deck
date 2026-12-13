@@ -51,8 +51,12 @@ def main():
         'src/WhaleDeck.Infrastructure/Persistence/Migrations/PlatformDbContextModelSnapshot.cs',
         'tests/WhaleDeck.IntegrationTests/NativeWebsiteDraftRepositoryTests.cs', 'tests/WhaleDeck.IntegrationTests/WebsiteDraftModelTests.cs',
         'tests/WhaleDeck.UnitTests/Application/WebsiteDraftWriteTests.cs', '.github/workflows/website-drafts-native.yml']
+    paths += ['src/WhaleDeck.Application/Sites/WebsiteAuthorization.cs', 'tests/WhaleDeck.UnitTests/Application/WebsiteAuthorizationTests.cs',
+        'tests/WhaleDeck.IntegrationTests/WebsiteDraftSessionBindingModelTests.cs',
+        'src/WhaleDeck.Application/Services/BffSessionValidation.cs', 'src/WhaleDeck.Infrastructure/Identity/MemoryBffSessionStorage.cs']
     paths += [str(path.relative_to(repo)) for path in (repo / 'src/WhaleDeck.Infrastructure/Persistence/Migrations').glob('*_WebsiteDraftCatalog*.cs')]
-    assert len(paths) == 16
+    paths += [str(path.relative_to(repo)) for path in (repo / 'src/WhaleDeck.Infrastructure/Persistence/Migrations').glob('*_WebsiteDraftSessionBindings*.cs')]
+    assert len(paths) == 23
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='website-drafts-native.', dir=args.output_parent.resolve()))
@@ -67,6 +71,8 @@ def main():
     socket_dir.chmod(0o777)  # The parent remains 0700; only this user's private mount is shared with the guest UID.
     token = uuid.uuid4().hex
     database = 'wdv_sites_' + token[:16]
+    upgrade_database = 'wdv_sites_' + token[16:]
+    assert database != upgrade_database
     evidence = {'scope': 'unpublished-website-draft-persistence-only', 'image': args.postgres_image,
         'sourceSha256': frozen, 'driverSha256': driver_sha, 'database': database,
         'publicSiteApiAccepted': False, 'sitePublicationAccepted': False, 'wholeGoalComplete': False}
@@ -108,9 +114,10 @@ def main():
         assert state['HostConfig']['ReadonlyRootfs'] and state['HostConfig']['Memory'] == 768 * 1024**2
         assert state['Config']['User'] == '999:999'
         evidence['actualPostgresPidOneExecutable'] = executable
-        sql = f'CREATE ROLE wd_site_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;\nCREATE DATABASE {database} OWNER wd_site_app;\n'
+        sql = f'CREATE ROLE wd_site_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;\nCREATE DATABASE {database} OWNER wd_site_app;\nCREATE DATABASE {upgrade_database} OWNER wd_site_app;\n'
         command(['docker', 'exec', '-i', cid, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-h', '/var/run/postgresql', '-U', 'postgres', '-d', 'postgres'], data=sql.encode())
-        environment = dict(os.environ, WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION=f'Host={socket_dir};Database={database};Username=wd_site_app;Pooling=false')
+        environment = dict(os.environ, WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION=f'Host={socket_dir};Database={database};Username=wd_site_app;Pooling=false',
+            WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION=f'Host={socket_dir};Database={upgrade_database};Username=wd_site_app;Pooling=false')
         argv = ['dotnet', 'test', str(repo / 'tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj'),
             '-c', 'Release', '--no-restore', '--filter', 'FullyQualifiedName~NativeWebsiteDraftRepositoryTests',
             '--results-directory', str(lab / 'results'), '--logger', 'trx;LogFileName=website-drafts.trx', '--logger', 'console;verbosity=minimal']
@@ -129,12 +136,16 @@ def main():
         report = lab / 'results/website-drafts.trx'
         tree = ET.parse(report).getroot()
         counters = next(item for item in tree.iter() if item.tag.endswith('Counters')).attrib
-        assert counters['executed'] == counters['passed'] == counters['total'] == '1'
+        assert counters['executed'] == counters['passed'] == counters['total'] == '2'
         assert counters['failed'] == counters['notExecuted'] == '0'
-        test = next(item for item in tree.iter() if item.tag.endswith('UnitTestResult'))
-        assert test.attrib['outcome'] == 'Passed' and test.attrib['testName'].endswith('DraftsPersistAtomicallyWithReplayIsolationConflictsAndImmutableHistory')
+        tests = [item for item in tree.iter() if item.tag.endswith('UnitTestResult')]
+        assert len(tests) == 2 and all(item.attrib['outcome'] == 'Passed' for item in tests)
+        assert {item.attrib['testName'].split('.')[-1] for item in tests} == {
+            'DraftsPersistAtomicallyWithReplayIsolationConflictsAndImmutableHistory',
+            'ActualBffSessionBindingUpgradesWithoutRewritingHistoryAndLateRevocationRollsBack'}
         evidence.update(nativePassed=True, actualApplicationOwnerAndFormalMigrationsPassed=True,
             actualTransactionsReplayConcurrentConflictsRollbackHistoryAndDownGuardPassed=True,
+            actualBffBindingUpgradeHistoryPreservationAndAuthorizationRollbackPassed=True,
             counters=counters, reportSha256=sha(report), testLogSha256=sha(lab / 'test.log'))
     except Exception as error:
         evidence['nativePassed'] = False

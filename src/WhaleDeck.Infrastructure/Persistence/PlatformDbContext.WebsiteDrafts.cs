@@ -73,7 +73,7 @@ public sealed partial class PlatformDbContext
         {
             entity.ToTable("website_draft_revisions", table =>
             {
-                table.HasCheckConstraint("ck_website_draft_revision_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(actor_subject)) > 0 AND login_binding ~ '^[a-f0-9]{64}$'");
+                table.HasCheckConstraint("ck_website_draft_revision_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(actor_subject)) > 0 AND login_binding ~ '^[a-fA-F0-9]{64}$'");
                 table.HasCheckConstraint("ck_website_draft_revision_action", """
                     site_version = previous_version + 1 AND catalog_revision >= 1 AND
                     ((action = 'Create' AND previous_version = 0) OR

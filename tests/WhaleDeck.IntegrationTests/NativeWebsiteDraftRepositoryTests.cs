@@ -5,8 +5,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Sites;
+using WhaleDeck.Application.Services;
+using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Domain.Entities;
 using WhaleDeck.Infrastructure.Persistence;
+using WhaleDeck.Infrastructure.Identity;
 
 namespace WhaleDeck.IntegrationTests;
 
@@ -16,6 +19,15 @@ public sealed class WebsiteDraftPostgresFactAttribute : FactAttribute
     {
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION")))
             Skip = "Requires a dedicated application-owned website draft PostgreSQL database; not a mocked pass.";
+    }
+}
+
+public sealed class WebsiteDraftUpgradePostgresFactAttribute : FactAttribute
+{
+    public WebsiteDraftUpgradePostgresFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION")))
+            Skip = "Requires a separate application-owned database for actual website session-binding upgrade validation.";
     }
 }
 
@@ -161,9 +173,9 @@ public sealed class NativeWebsiteDraftRepositoryTests
         await using (var db = new PlatformDbContext(options))
         {
             var migrations = db.Database.GetMigrations().ToArray();
-            Assert.EndsWith("_WebsiteDraftCatalog", migrations[^1], StringComparison.Ordinal);
+            Assert.EndsWith("_WebsiteDraftSessionBindings", migrations[^1], StringComparison.Ordinal);
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
-            Assert.Contains("website_draft_downgrade_requires_empty_tables", error.MessageText);
+            Assert.Contains("website_draft_session_binding_downgrade_requires_empty_history", error.MessageText);
             Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
         }
         await AssertCatalog(6, 4, 6);
@@ -171,7 +183,8 @@ public sealed class NativeWebsiteDraftRepositoryTests
         async Task<WebsiteDraftWriteResult> Save(WebsiteDraftWrite command, IReadOnlyList<SiteListener>? protectedListeners = null)
         {
             await using var db = new PlatformDbContext(options);
-            return await new WebsiteDraftRepository(db, TimeProvider.System).WriteAsync(command, protectedListeners ?? [], default);
+            // This test exercises persistence only. The dedicated BFF integration below supplies real session checks.
+            return await new WebsiteDraftRepository(db, TimeProvider.System).WriteAsync(command, protectedListeners ?? [], static _ => Task.CompletedTask, default);
         }
         async Task<WebsiteDraftWriteResult?> Attempt(WebsiteDraftWrite command)
         {
@@ -186,6 +199,120 @@ public sealed class NativeWebsiteDraftRepositoryTests
             Assert.Equal(revisions, await db.WebsiteDraftRevisions.CountAsync());
             Assert.Equal(sites, await db.ManagedResources.CountAsync(row => row.Source == "WebsiteDraft"));
             Assert.Equal(0, await db.OperationJobs.CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync());
+        }
+    }
+
+    [WebsiteDraftUpgradePostgresFact]
+    public async Task ActualBffSessionBindingUpgradesWithoutRewritingHistoryAndLateRevocationRollsBack()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION"));
+        if (connection.Database is null || !Regex.IsMatch(connection.Database, "^wdv_sites_[a-f0-9]{16}$") || connection.Username == "postgres")
+            throw new InvalidOperationException("Website session upgrade requires its separate application-owned database.");
+        var options = new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connection.ConnectionString).Options;
+        await using (var native = new NpgsqlConnection(connection.ConnectionString))
+        {
+            await native.OpenAsync();
+            await using var role = new NpgsqlCommand("""
+                SELECT NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication)
+                    AND pg_get_userbyid(d.datdba) = current_user
+                FROM pg_roles r CROSS JOIN pg_database d WHERE r.rolname = current_user AND d.datname = current_database()
+                """, native);
+            Assert.True((bool)(await role.ExecuteScalarAsync())!);
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            var old = Assert.Single(db.Database.GetMigrations(), name => name.EndsWith("_WebsiteDraftCatalog", StringComparison.Ordinal));
+            await db.GetService<IMigrator>().MigrateAsync(old);
+            Assert.Empty(await db.WebsiteDrafts.ToArrayAsync());
+        }
+        var legacy = Write(Actor("owner"), Guid.NewGuid(), "Create", 0, "旧会话原件", "legacy.example");
+        WebsiteDraftWriteResult original;
+        await using (var db = new PlatformDbContext(options))
+            original = await new WebsiteDraftRepository(db, TimeProvider.System).WriteAsync(legacy, [], static _ => Task.CompletedTask, default);
+        string before;
+        await using (var native = new NpgsqlConnection(connection.ConnectionString))
+        {
+            await native.OpenAsync();
+            await using var query = new NpgsqlCommand("SELECT to_jsonb(r)::text FROM website_draft_revisions r WHERE id = $1", native);
+            query.Parameters.AddWithValue(original.RevisionId); before = (string)(await query.ExecuteScalarAsync())!;
+        }
+        await using (var db = new PlatformDbContext(options)) await db.Database.MigrateAsync();
+        await using (var native = new NpgsqlConnection(connection.ConnectionString))
+        {
+            await native.OpenAsync();
+            await using var query = new NpgsqlCommand("SELECT to_jsonb(r)::text FROM website_draft_revisions r WHERE id = $1", native);
+            query.Parameters.AddWithValue(original.RevisionId); Assert.Equal(before, (string)(await query.ExecuteScalarAsync())!);
+        }
+        var actor = Actor("owner") with { LoginBinding = BffSessionValidation.Binding(new string('c', 64)) };
+        Assert.True(BffSessionValidation.ValidBinding(actor.LoginBinding));
+        var sessions = new MemoryBffSessionStorage(TimeProvider.System);
+        Assert.True(await sessions.CreateAsync(actor.LoginBinding, actor.Subject, new byte[] { 1 }, DateTimeOffset.UtcNow.AddHours(1), default));
+        var directory = new CurrentWebsiteIdentity();
+        var authorization = new WebsiteAuthorization(directory, sessions, TimeProvider.System);
+        var create = Write(actor, Guid.NewGuid(), "Create", 0, "真实BFF绑定", "session.example", 18120);
+        var current = await Save(create, token => authorization.RequireAdministratorAsync(actor, token));
+        await using (var db = new PlatformDbContext(options))
+        {
+            Assert.Equal(actor.LoginBinding, (await db.WebsiteDraftRevisions.SingleAsync(row => row.Id == current.RevisionId)).LoginBinding);
+            Same(original.Draft, (await new WebsiteDraftRepository(db, TimeProvider.System).FindRevisionOwnedAsync("owner", original.Draft.SiteId, 1, default))!);
+        }
+        var replay = await Save(create, token => authorization.RequireAdministratorAsync(actor, token));
+        Assert.True(replay.Replayed); Assert.Equal(current.RevisionId, replay.RevisionId);
+        var checks = 0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Save(Write(actor, current.Draft.SiteId, "Replace", 1,
+            "退出后不能提交", "session.example", 18120), async token =>
+        {
+            if (++checks == 2) await sessions.RemoveAsync(actor.LoginBinding, null, token);
+            await authorization.RequireAdministratorAsync(actor, token);
+        }));
+        Assert.Equal(2, checks);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Save(create, token => authorization.RequireAdministratorAsync(actor, token)));
+        Assert.True(await sessions.CreateAsync(actor.LoginBinding, actor.Subject, new byte[] { 1 }, DateTimeOffset.UtcNow.AddHours(1), default));
+        checks = 0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Save(Write(actor, current.Draft.SiteId, "Replace", 1,
+            "撤权后不能提交", "session.example", 18120), async token =>
+        {
+            if (++checks == 2) directory.Administrator = false;
+            await authorization.RequireAdministratorAsync(actor, token);
+        }));
+        Assert.Equal(2, checks);
+        directory.Administrator = true;
+        using (var canceled = new CancellationTokenSource())
+        {
+            checks = 0;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Save(Write(actor, current.Draft.SiteId, "Replace", 1,
+                "取消后不能提交", "session.example", 18120), async token =>
+            {
+                if (++checks == 2) canceled.Cancel();
+                await authorization.RequireAdministratorAsync(actor, token);
+            }, canceled.Token));
+            Assert.Equal(2, checks);
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            Same(current.Draft, (await new WebsiteDraftRepository(db, TimeProvider.System).FindOwnedAsync("owner", current.Draft.SiteId, default))!);
+            Assert.Equal(current.Draft.DisplayName, (await db.ManagedResources.SingleAsync(row => row.Id == current.Draft.SiteId)).DisplayName);
+            Assert.Equal(2, await db.WebsiteDraftRevisions.CountAsync()); Assert.Equal(2, (await db.WebsiteCatalogStates.SingleAsync()).Revision);
+            Assert.Equal(0, await db.OperationJobs.CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync());
+            var migrations = db.Database.GetMigrations().ToArray();
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
+            Assert.Contains("website_draft_session_binding_downgrade_requires_empty_history", error.MessageText);
+            Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+        }
+        async Task<WebsiteDraftWriteResult> Save(WebsiteDraftWrite command, Func<CancellationToken, Task> revalidate, CancellationToken token = default)
+        {
+            await using var db = new PlatformDbContext(options);
+            return await new WebsiteDraftRepository(db, TimeProvider.System).WriteAsync(command, [], revalidate, token);
+        }
+    }
+
+    private sealed class CurrentWebsiteIdentity : IPrivilegedIdentityDirectory
+    {
+        public bool Administrator { get; set; } = true;
+        public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new CurrentUserDto(subject, name, [], Administrator, DateTimeOffset.UtcNow.AddHours(1)));
         }
     }
 

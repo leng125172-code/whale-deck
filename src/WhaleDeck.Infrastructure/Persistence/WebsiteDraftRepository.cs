@@ -9,10 +9,12 @@ namespace WhaleDeck.Infrastructure.Persistence;
 public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider clock) : IWebsiteDraftRepository
 {
     public async Task<WebsiteDraftWriteResult> WriteAsync(WebsiteDraftWrite command,
-        IReadOnlyList<SiteListener> protectedListeners, CancellationToken cancellationToken)
+        IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> revalidateAuthorization,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(protectedListeners);
+        ArgumentNullException.ThrowIfNull(revalidateAuthorization);
         // Own only this unit of work: do not accidentally commit changes staged by another service.
         if (db.ChangeTracker.HasChanges()) throw new InvalidOperationException("WEBSITE_DRAFT_CONTEXT_NOT_CLEAN");
         var callerEntries = db.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -20,6 +22,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
         try
         {
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(41307401)", cancellationToken);
+            await revalidateAuthorization(cancellationToken);
             var prior = await db.WebsiteDraftRevisions.AsNoTracking().SingleOrDefaultAsync(row =>
                 row.ActorSubject == command.ActorSubject && row.IdempotencyKey == command.IdempotencyKey, cancellationToken);
             if (prior is not null)
@@ -27,6 +30,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                 if (prior.RequestSha256 != command.RequestSha256 || prior.LoginBinding != command.LoginBinding)
                     throw new InvalidOperationException("WEBSITE_DRAFT_IDEMPOTENCY_CONFLICT");
                 var original = WebsiteDraftWrite.ReadSnapshot(prior.SnapshotJson, prior.SnapshotSha256);
+                await revalidateAuthorization(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return new(original, prior.Id, true);
             }
@@ -108,6 +112,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                 .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Revision, catalogRevision), cancellationToken);
             if (epochChanged != 1) throw Unavailable();
             await db.SaveChangesAsync(cancellationToken);
+            await revalidateAuthorization(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new(snapshot, revision.Id, false);
         }

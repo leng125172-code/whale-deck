@@ -42,7 +42,7 @@ public sealed class WebsiteDraftWrite
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(routing);
         if (!Text(actor.Subject, 256) || !Text(actor.TraceId, 128) ||
-            actor.LoginBinding is not { Length: 64 } || actor.LoginBinding.Any(c => !char.IsAsciiHexDigitLower(c)) ||
+            actor.LoginBinding is not { Length: 64 } || actor.LoginBinding.Any(c => !char.IsAsciiHexDigit(c)) ||
             idempotencyKey == Guid.Empty || action is not ("Create" or "Replace" or "DeleteDraft") ||
             expectedVersion < 0 || expectedVersion == long.MaxValue ||
             (action == "Create") != (expectedVersion == 0) || !Text(displayName, 96) ||

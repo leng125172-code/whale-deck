@@ -1,5 +1,6 @@
 using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Sites;
+using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.UnitTests.Application;
 
@@ -9,6 +10,17 @@ public sealed class WebsiteDraftWriteTests
     private static readonly Guid Key = Guid.Parse("22222222-2222-4222-8222-222222222222");
     private static TerminalActor Actor => new("owner", null, [], new string('a', 64), "trace-1", null);
     private static StaticSiteDefinition Routing => new(SiteId, [new("0.0.0.0", 18080)], ["example.com"]);
+
+    [Fact]
+    public void ActualBffBindingIsAcceptedWithoutChangingItsCase()
+    {
+        var binding = BffSessionValidation.Binding(new string('c', 64));
+        Assert.True(BffSessionValidation.ValidBinding(binding));
+        Assert.NotEqual(binding.ToLowerInvariant(), binding);
+        var command = WebsiteDraftWrite.Create(Actor with { LoginBinding = binding }, Key, "Create", 0,
+            "实际BFF会话草稿", "whaledeck.files.sites", Routing);
+        Assert.Equal(binding, command.LoginBinding);
+    }
 
     [Theory]
     [InlineData("", "whaledeck.files.sites")]
@@ -38,7 +50,7 @@ public sealed class WebsiteDraftWriteTests
     {
         foreach (var actor in new[] { Actor with { Subject = "" }, Actor with { Subject = " owner" },
                      Actor with { Subject = new string('a', 257) }, Actor with { LoginBinding = "session" },
-                     Actor with { LoginBinding = new string('A', 64) }, Actor with { TraceId = "trace\0" } })
+                     Actor with { LoginBinding = new string('G', 64) }, Actor with { TraceId = "trace\0" } })
             Assert.Throws<ArgumentException>(() => WebsiteDraftWrite.Create(actor, Key, "Create", 0, "站点", "whaledeck.files.sites", Routing));
         Assert.Throws<ArgumentException>(() => WebsiteDraftWrite.Create(Actor, Guid.Empty, "Create", 0, "站点", "whaledeck.files.sites", Routing));
     }
@@ -69,6 +81,17 @@ public sealed class WebsiteDraftWriteTests
         Assert.Equal("127.0.0.1", Assert.Single(write.Routing.Listeners).Address);
         Assert.Equal(hash, write.RequestSha256);
         Assert.Throws<NotSupportedException>(() => ((IList<SiteListener>)write.Routing.Listeners)[0] = new("0.0.0.0", 80));
+    }
+
+    [Fact]
+    public void BindingCaseIsOpaqueAndNotNormalizedForLegacyReplays()
+    {
+        var lower = WebsiteDraftWrite.Create(Actor, Key, "Create", 0, "站点", "whaledeck.files.sites", Routing);
+        var upper = WebsiteDraftWrite.Create(Actor with { LoginBinding = Actor.LoginBinding.ToUpperInvariant() }, Key,
+            "Create", 0, "站点", "whaledeck.files.sites", Routing);
+        Assert.NotEqual(lower.RequestSha256, upper.RequestSha256);
+        Assert.Equal(new string('a', 64), lower.LoginBinding);
+        Assert.Equal(new string('A', 64), upper.LoginBinding);
     }
 
     [Fact]
