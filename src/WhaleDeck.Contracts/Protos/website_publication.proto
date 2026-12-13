@@ -1,0 +1,66 @@
+syntax = "proto3";
+option csharp_namespace = "WhaleDeck.Contracts.Agent.V1";
+package whaledeck.agent.v1;
+
+// Private fixed-runtime transport. No request selects host paths, images, users or port allocation.
+message WebsitePublicationRequest {
+  uint32 schema_version = 1;
+  string operation_id = 2;
+  string idempotency_key = 3;
+  string site_id = 4;
+  string draft_revision_id = 5;
+  string lease_token = 6;
+  string actor_subject = 7;
+  string login_binding = 8;
+  string action = 9;
+  int64 draft_version = 10;
+  int64 expected_published_version = 11;
+  int64 expected_host_version = 12;
+  string host_resource_id = 13;
+  string content_root_id = 14;
+  string runtime_instance_id = 15;
+  string topology_sha256 = 16;
+  string previous_generation = 17;
+  string target_generation = 18;
+  string request_sha256 = 19;
+  string before_json = 20;
+  string before_sha256 = 21;
+  string target_json = 22;
+  string target_sha256 = 23;
+}
+message WebsitePublicationRpcReceipt {
+  string operation_id = 1;
+  string runtime_instance_id = 2;
+  string previous_generation = 3;
+  string target_generation = 4;
+  string topology_sha256 = 5;
+  string outcome = 6;
+}
+message WebsitePublicationApplyReply {
+  string request_body_sha256 = 1;
+  WebsitePublicationRpcReceipt receipt = 2;
+}
+message WebsitePublicationInspectReply {
+  string request_body_sha256 = 1;
+  string state = 2;
+  bool has_unresolved_intent = 3;
+  string runtime_match = 4;
+  WebsitePublicationRpcReceipt receipt = 5;
+}
+message WebsitePublicationBindingQuery { uint32 schema_version = 1; }
+message WebsitePublicationListener { string address = 1; int32 port = 2; }
+message WebsitePublicationBindingReply {
+  string request_body_sha256 = 1;
+  string host_resource_id = 2;
+  string content_root_id = 3;
+  string runtime_instance_id = 4;
+  string topology_sha256 = 5;
+  repeated WebsitePublicationListener allocation = 6;
+  repeated WebsitePublicationListener protected_listeners = 7;
+}
+// Registered only when installed runtime, protected listeners and content policy are valid.
+service WebsitePublicationService {
+  rpc GetBinding(WebsitePublicationBindingQuery) returns (WebsitePublicationBindingReply);
+  rpc Apply(WebsitePublicationRequest) returns (WebsitePublicationApplyReply);
+  rpc Inspect(WebsitePublicationRequest) returns (WebsitePublicationInspectReply);
+}

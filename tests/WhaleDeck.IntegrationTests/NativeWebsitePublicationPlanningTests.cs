@@ -31,7 +31,8 @@ public sealed class NativeWebsitePublicationPlanningTests
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_PLANNING_CONNECTION"));
         if (connection.Database is null || !Regex.IsMatch(connection.Database, "^wdv_sites_[a-f0-9]{16}$") || connection.Username == "postgres")
             throw new InvalidOperationException("Publication planning requires its dedicated non-superuser database.");
-        var options = new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connection.ConnectionString).Options;
+        var options = new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connection.ConnectionString,
+            npgsql => npgsql.EnableRetryOnFailure(3)).Options;
         await using (var native = new NpgsqlConnection(connection.ConnectionString))
         {
             await native.OpenAsync();

@@ -8,7 +8,19 @@ namespace WhaleDeck.Infrastructure.Persistence;
 /// <summary>Unpublished-site persistence only. No filesystem, network listener or deployment RPC is invoked.</summary>
 public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider clock) : IWebsiteDraftRepository
 {
-    public async Task<WebsiteDraftWriteResult> WriteAsync(WebsiteDraftWrite command,
+    public Task<WebsiteDraftWriteResult> WriteAsync(WebsiteDraftWrite command,
+        IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> revalidateAuthorization,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(protectedListeners);
+        ArgumentNullException.ThrowIfNull(revalidateAuthorization);
+        var reserved = protectedListeners.Take(129).ToArray();
+        _ = StaticSiteConfiguration.Create([], reserved);
+        return db.Database.CreateExecutionStrategy().ExecuteAsync<WebsiteDraftWriteResult>(
+            _ => WriteOnceAsync(command, reserved, revalidateAuthorization, cancellationToken), cancellationToken);
+    }
+
+    private async Task<WebsiteDraftWriteResult> WriteOnceAsync(WebsiteDraftWrite command,
         IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> revalidateAuthorization,
         CancellationToken cancellationToken)
     {
@@ -134,23 +146,29 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
     public async Task<WebsiteDraftSnapshot?> FindOwnedAsync(string subject, Guid siteId, CancellationToken cancellationToken)
     {
         Subject(subject);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
-        var row = await db.WebsiteDrafts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == siteId && row.OwnerSubject == subject, cancellationToken);
-        var result = row is null ? null : (await Snapshots([row], cancellationToken))[0];
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<WebsiteDraftSnapshot?>(async _ =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+            var row = await db.WebsiteDrafts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == siteId && row.OwnerSubject == subject, cancellationToken);
+            var result = row is null ? null : (await Snapshots([row], cancellationToken))[0];
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<WebsiteDraftSnapshot>> ListOwnedAsync(string subject, int take, CancellationToken cancellationToken)
     {
         Subject(subject);
         if (take is < 1 or > 100) throw new ArgumentException("WEBSITE_DRAFT_PAGE_INVALID");
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
-        var rows = await db.WebsiteDrafts.AsNoTracking().Where(row => row.OwnerSubject == subject && row.State == "Draft")
-            .OrderBy(row => row.CreatedAtUtc).ThenBy(row => row.Id).Take(take).ToArrayAsync(cancellationToken);
-        var result = await Snapshots(rows, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IReadOnlyList<WebsiteDraftSnapshot>>(async _ =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+            var rows = await db.WebsiteDrafts.AsNoTracking().Where(row => row.OwnerSubject == subject && row.State == "Draft")
+                .OrderBy(row => row.CreatedAtUtc).ThenBy(row => row.Id).Take(take).ToArrayAsync(cancellationToken);
+            var result = await Snapshots(rows, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }, cancellationToken);
     }
 
     public async Task<WebsiteDraftSnapshot?> FindRevisionOwnedAsync(string subject, Guid siteId, long version, CancellationToken cancellationToken)

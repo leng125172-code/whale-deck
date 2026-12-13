@@ -31,11 +31,14 @@ public interface IWebsitePublicationPlanningRepository
 public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners)
 {
     public WebsiteRuntimeBinding Runtime { get; } = runtime ?? throw new ArgumentNullException(nameof(runtime));
-    public IReadOnlyList<SiteListener> ProtectedListeners { get; } = CopyProtected(protectedListeners);
-    private static System.Collections.ObjectModel.ReadOnlyCollection<SiteListener> CopyProtected(IReadOnlyList<SiteListener> listeners)
+    public IReadOnlyList<SiteListener> ProtectedListeners { get; } = CopyProtected(runtime, protectedListeners);
+    private static System.Collections.ObjectModel.ReadOnlyCollection<SiteListener> CopyProtected(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> listeners)
     {
         _ = StaticSiteConfiguration.Create([], listeners);
-        return Array.AsReadOnly(listeners.Select(StaticSiteConfiguration.NormalizeListener).ToArray());
+        var frozen = listeners.Select(StaticSiteConfiguration.NormalizeListener).ToArray();
+        if (runtime.Allocation.Any(listener => frozen.Any(protectedListener => StaticSiteConfiguration.Overlaps(listener, protectedListener))))
+            throw new ArgumentException("WEBSITE_PUBLICATION_PROTECTED_ALLOCATION");
+        return Array.AsReadOnly(frozen);
     }
 }
 

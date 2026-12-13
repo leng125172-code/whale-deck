@@ -73,7 +73,7 @@ public sealed record WebsitePublicationReceipt(Guid OperationId, string RuntimeI
     string TargetGeneration, string TopologySha256, string Outcome);
 public sealed record WebsitePublicationView(Guid Id, Guid SiteId, string Action, string State, long Version,
     long ExpectedPublishedVersion, long ExpectedHostVersion, string? ResultCode, bool Replayed);
-public sealed record WebsitePublicationLease(WebsitePublicationIntent Intent, Guid Token);
+public sealed record WebsitePublicationLease(WebsitePublicationIntent Intent, Guid Token, long? ApprovedDraftVersion = null);
 
 /// <summary>Bounded canonical manifests and fixed receipt validation; contains no actual Agent calls.</summary>
 public static class WebsitePublicationData

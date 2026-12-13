@@ -5,9 +5,9 @@ using WhaleDeck.Contracts.Agent.V1;
 
 namespace WhaleDeck.Agent.Services;
 
-public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentServiceBase
+public sealed class AgentGrpcService(DockerEngine docker, WebsitePublicationRpcHost? sites = null) : AgentService.AgentServiceBase
 {
-    public override Task<CapabilitiesResponse> GetCapabilities(Empty request, ServerCallContext context)
+    public override async Task<CapabilitiesResponse> GetCapabilities(Empty request, ServerCallContext context)
     {
         var response = new CapabilitiesResponse
         {
@@ -106,7 +106,12 @@ public sealed class AgentGrpcService(DockerEngine docker) : AgentService.AgentSe
             "database.registered", "backup.registered", "compose.registered", "compose.projects", "managed.plan",
             "systemd.registered", "config-repository.registered", "maintenance.registered"
         ]);
-        return Task.FromResult(response);
+        if (OperatingSystem.IsLinux() && sites is not null && await sites.IsReadyAsync(context.CancellationToken))
+        {
+            response.ProtocolMinor = WebsitePublicationBinding.ProtocolMinor;
+            response.Capabilities.Add(WebsitePublicationBinding.Capability);
+        }
+        return response;
     }
 
     public override async Task<HealthResponse> GetHealth(Empty request, ServerCallContext context) =>

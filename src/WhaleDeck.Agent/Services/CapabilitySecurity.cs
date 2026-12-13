@@ -22,6 +22,7 @@ public sealed class CapabilityValidator(IConfiguration configuration)
             method.StartsWith(DevelopmentLifecycleBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentArchiveBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(ReleaseAuditScanBinding.Service, StringComparison.Ordinal) ||
+            method.StartsWith(WebsitePublicationBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentRetirementBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentRunnerBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentGitBinding.Service, StringComparison.Ordinal) ||
@@ -108,6 +109,14 @@ public sealed class CapabilityValidator(IConfiguration configuration)
     public bool ValidateReleaseAuditScan(string? token, string method, ReleaseAuditScanRequest request) =>
         ReleaseAuditScanBinding.IsMethod(method) && ReleaseAuditScanBinding.IsValid(request) &&
         ValidateContentBound(token, method, ReleaseAuditScanBinding.Hash(request), ReleaseAuditScanBinding.Payload);
+
+    public bool ValidateWebsitePublication(string? token, string method, WebsitePublicationRequest request) =>
+        method is WebsitePublicationBinding.Apply or WebsitePublicationBinding.Inspect && WebsitePublicationBinding.IsValid(request) &&
+        ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
+
+    public bool ValidateWebsitePublicationBinding(string? token, string method, WebsitePublicationBindingQuery request) =>
+        method == WebsitePublicationBinding.GetBinding && WebsitePublicationBinding.IsValid(request) &&
+        ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
 
     public bool ValidateDevelopmentRunner(string? token, string method, WorkspaceRunRequest request) =>
         method is DevelopmentRunnerBinding.Start or DevelopmentRunnerBinding.Observe or
@@ -255,6 +264,21 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
         ServerCallContext context,
         UnaryServerMethod<TRequest, TResponse> continuation)
     {
+        if (context.Method.StartsWith(WebsitePublicationBinding.Service, StringComparison.Ordinal))
+        {
+            var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
+            if (tokens.Length != 1) throw Denied();
+            IMessage? publication = request switch
+            {
+                WebsitePublicationRequest command when validator.ValidateWebsitePublication(tokens[0].Value, context.Method, command) => command,
+                WebsitePublicationBindingQuery query when validator.ValidateWebsitePublicationBinding(tokens[0].Value, context.Method, query) => query,
+                _ => null
+            };
+            if (publication is null) throw Denied();
+            context.UserState[typeof(WebsitePublicationCapabilityGrant)] = new WebsitePublicationCapabilityGrant(context.Method,
+                WebsitePublicationBinding.Hash(publication), long.Parse(tokens[0].Value.Split('.')[0], System.Globalization.CultureInfo.InvariantCulture));
+            return continuation(request, context);
+        }
         if (context.Method is DevelopmentSourceBinding.ReadDiff or DevelopmentSourceBinding.ReadTextDiff or
             DevelopmentSourceBinding.PreviewMerge or DevelopmentSourceBinding.PublishMerge)
         {

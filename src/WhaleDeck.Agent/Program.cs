@@ -27,7 +27,7 @@ builder.WebHost.ConfigureKestrel(options =>
     options.ListenUnixSocket(socketPath, listen => listen.Protocols = HttpProtocols.Http2);
 });
 
-builder.Services.AddGrpc(options =>
+var grpc = builder.Services.AddGrpc(options =>
 {
     options.Interceptors.Add<CapabilityInterceptor>();
     options.Interceptors.Add<AgentErrorInterceptor>();
@@ -48,6 +48,11 @@ builder.Services.AddGrpc(options =>
         options.MaxReceiveMessageSize = DevelopmentArchiveBinding.MaximumRequestBytes;
         options.MaxSendMessageSize = DevelopmentArchiveBinding.MaximumReceiptBytes;
     });
+if (OperatingSystem.IsLinux()) grpc.AddServiceOptions<WebsitePublicationGrpcService>(options =>
+{
+    options.MaxReceiveMessageSize = WebsitePublicationBinding.MaximumRequestBytes;
+    options.MaxSendMessageSize = WebsitePublicationBinding.MaximumReplyBytes;
+});
 builder.Services.AddSingleton<CapabilityValidator>();
 builder.Services.AddSingleton<PeerCredentialPolicy>();
 builder.Services.AddSingleton<DockerEngine>();

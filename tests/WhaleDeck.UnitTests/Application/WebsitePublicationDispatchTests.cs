@@ -76,6 +76,34 @@ public sealed class WebsitePublicationDispatchTests
             Assert.Throws<ArgumentException>(() => dispatch.RequireReceipt(changed));
     }
 
+    [Fact]
+    public void UnpublishRetainsTheApprovedCurrentDraftVersionIndependentlyOfThePublishedRevision()
+    {
+        var (lease, policy) = Fixture(); var row = lease.Intent;
+        var command = WebsitePublicationCommand.Create(Actor, row.IdempotencyKey, row.SiteId, 5, 1, 1, "Unpublish", policy.Runtime);
+        var json = JsonSerializer.SerializeToNode(row, WebsitePublicationData.Json)!.AsObject();
+        json["id"] = command.Id; json["requestSha256"] = command.RequestSha256; json["action"] = "Unpublish";
+        json["expectedHostVersion"] = 1; json["expectedPublishedVersion"] = 1;
+        json["beforeJson"] = row.TargetJson; json["beforeSha256"] = row.TargetSha256; json["previousGeneration"] = row.TargetGeneration;
+        json["targetJson"] = "[]"; json["targetSha256"] = WebsiteDraftWrite.Hash("[]");
+        json["targetGeneration"] = WebsitePublicationData.Plan([], policy.Runtime.Allocation, []).Generation;
+        var unpublish = json.Deserialize<WebsitePublicationIntent>(WebsitePublicationData.Json)!;
+        Assert.Throws<ArgumentException>(() => WebsitePublicationDispatch.Create(Actor, new(unpublish, lease.Token), policy));
+        var dispatch = WebsitePublicationDispatch.Create(Actor, new(unpublish, lease.Token, 5), policy);
+        Assert.Equal(5, dispatch.DraftVersion); Assert.Empty(dispatch.Plan.HostConfiguration.Sites);
+        Assert.Throws<ArgumentException>(() => WebsitePublicationDispatch.Create(Actor, new(unpublish, lease.Token, 4), policy));
+    }
+
+    [Fact]
+    public void FullRuntimeAllocationRemainsBoundedAndProtectedEvenWhenSocketsHaveNoPublishedSites()
+    {
+        var listeners = Enumerable.Range(0, 128).Select(index => new SiteListener("127.0.0.1", 18000 + index)).ToArray();
+        var plan = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), listeners);
+        var runtime = WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new('f', 64), plan.TopologySha256, listeners);
+        Assert.Equal(128, new WebsitePublicationPolicy(runtime, []).Runtime.Allocation.Count);
+        Assert.Throws<ArgumentException>(() => new WebsitePublicationPolicy(runtime, [listeners[^1]]));
+    }
+
     private static (WebsitePublicationLease Lease, WebsitePublicationPolicy Policy) Fixture()
     {
         var site = new WebsitePublicationSite(Guid.NewGuid(), new(Site, "发布夹具", "whaledeck.files.sites",

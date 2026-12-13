@@ -1,0 +1,72 @@
+name: website-worker-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website-worker-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Load immutable actual runtime and database fixtures
+        run: |
+          docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+          docker pull postgres:18.6-trixie@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+      - name: Execute actual SQL Worker private UDS host and SQL recovery
+        run: |
+          install -d -m 0700 "$HOME/whaledeck-worker-qa"
+          site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          pg_image=$(docker image inspect --format '{{.Id}}' postgres:18.6-trixie@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336)
+          python3 deploy/validation/validate_website_worker_native.py --image "$site_image" --postgres-image "$pg_image" --output-parent "$HOME/whaledeck-worker-qa"
+      - name: Require real BackgroundService transport failure and permanent receipt reconciliation
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          reports=list((Path.home()/'whaledeck-worker-qa').glob('website-worker-native.*/result.json'))
+          assert len(reports)==1
+          lab=reports[0].parent; result=json.loads(reports[0].read_text())
+          assert result['status']=='passed' and result['sourceUnchanged']
+          assert result['buildExitCode']==result['workerExitCode']==0
+          assert result['actualOwnerRoleAndFormalMigrations'] and result['actualBackgroundWorkerRootAndSql']
+          assert result['installedOrAuthentikOrPublicUiAccepted'] is False and result['wholeGoalComplete'] is False
+          for name,digest in result['sourceSha256'].items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,name
+              assert hashlib.sha256((lab/'sources'/name).read_bytes()).hexdigest()==digest,name
+          scenarios=json.loads((lab/'worker-scenarios.json').read_text())
+          assert hashlib.sha256((lab/'worker-scenarios.json').read_bytes()).hexdigest()==result['scenariosSha256']
+          for key in ['actualOwnerRoleAndFormalMigrations','productionRetryPolicyEnabled','actualBackgroundWorkerAndPrivateUdsRootNginxSql',
+                      'rawUnconfirmedIntentIgnored','disabledAndCurrentAdminAndBffRefusedBeforeApply','actualConnectionAbortedAfterHostReceipt',
+                      'executingSqlFenceRetainedOnLostResponse','freshWorkerOnlyInspectedPermanentReceipt','rootBytesKeptOnReconcile']:
+              assert scenarios[key],key
+          assert scenarios['actualApplyCalls']==2 and scenarios['actualHttpChecks']==3
+          assert result['exactPostgresRemoved'] and result['privateSocketParentRemoved']
+          assert result['removedRuntimeContainers']==[result['ownedRuntimeContainerId']] and result['removedNetworkId']==result['ownedNetworkId']
+          for cid in [result['postgresContainerId'],result['ownedRuntimeContainerId']]:
+              check=subprocess.run(['docker','inspect',cid],capture_output=True,timeout=15)
+              assert check.returncode==1 and b'no such object' in check.stderr.lower()
+          check=subprocess.run(['docker','network','inspect',result['ownedNetworkId']],capture_output=True,timeout=15)
+          assert check.returncode==1 and b'not found' in check.stderr.lower()
+          assert (lab/'runtime, worker/run-nginx.sh').read_bytes()==Path('deploy/sites/run-nginx.sh').read_bytes()
+          print('ACTUAL_WEBSITE_SQL_WORKER_PRIVATE_UDS_ROOT_HTTP3_SOCKET_ABORT_AND_READONLY_RECONCILIATION_VERIFIED')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: website-worker-native-failure
+          path: |
+            ~/whaledeck-worker-qa/**/result.json
+            ~/whaledeck-worker-qa/**/build.log
+            ~/whaledeck-worker-qa/**/worker.log
+            ~/whaledeck-worker-qa/**/worker-exit.json
+            ~/whaledeck-worker-qa/**/postgres.log
+          retention-days: 7

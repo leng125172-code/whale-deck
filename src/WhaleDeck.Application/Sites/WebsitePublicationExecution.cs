@@ -7,6 +7,13 @@ public sealed class WebsitePublicationDispatch
 {
     public Guid OperationId { get; }
     public Guid LeaseToken { get; }
+    public Guid IdempotencyKey { get; }
+    public Guid SiteId { get; }
+    public Guid DraftRevisionId { get; }
+    public string Action { get; }
+    public long DraftVersion { get; }
+    public long ExpectedPublishedVersion { get; }
+    public long ExpectedHostVersion { get; }
     public string ActorSubject { get; }
     public string LoginBinding { get; }
     public string RequestSha256 { get; }
@@ -15,14 +22,19 @@ public sealed class WebsitePublicationDispatch
     public string TargetGeneration { get; }
     public string TargetJson { get; }
     public string TargetSha256 { get; }
+    public string BeforeJson { get; }
+    public string BeforeSha256 { get; }
     public StaticSiteRuntimePlan Plan { get; }
 
-    private WebsitePublicationDispatch(WebsitePublicationLease lease, WebsitePublicationPolicy policy, StaticSiteRuntimePlan plan)
+    private WebsitePublicationDispatch(WebsitePublicationLease lease, WebsitePublicationPolicy policy, StaticSiteRuntimePlan plan, long draftVersion)
     {
         var row = lease.Intent;
         OperationId = row.Id; LeaseToken = lease.Token; ActorSubject = row.ActorSubject; LoginBinding = row.LoginBinding;
         RequestSha256 = row.RequestSha256; Runtime = policy.Runtime; PreviousGeneration = row.PreviousGeneration;
         TargetGeneration = row.TargetGeneration; TargetJson = row.TargetJson; TargetSha256 = row.TargetSha256; Plan = plan;
+        IdempotencyKey = row.IdempotencyKey; SiteId = row.SiteId; DraftRevisionId = row.DraftRevisionId; Action = row.Action;
+        DraftVersion = draftVersion; ExpectedPublishedVersion = row.ExpectedPublishedVersion; ExpectedHostVersion = row.ExpectedHostVersion;
+        BeforeJson = row.BeforeJson; BeforeSha256 = row.BeforeSha256;
     }
 
     public static WebsitePublicationDispatch Create(TerminalActor actor, WebsitePublicationLease lease, WebsitePublicationPolicy policy)
@@ -52,7 +64,12 @@ public sealed class WebsitePublicationDispatch
         if (plan.Generation != row.TargetGeneration || plan.TopologySha256 != runtime.TopologySha256 ||
             (row.ExpectedHostVersion == 0 ? before.Length != 0 || row.PreviousGeneration != WebsitePublicationData.Bootstrap :
                 previous.Generation != row.PreviousGeneration)) throw WebsitePublicationData.Invalid();
-        return new(lease, policy, plan);
+        var draftVersion = lease.ApprovedDraftVersion ?? (row.Action == "Publish" ? selected.Draft.Version : throw WebsitePublicationData.Invalid());
+        var command = WebsitePublicationCommand.Create(actor, row.IdempotencyKey, row.SiteId, draftVersion,
+            row.ExpectedPublishedVersion, row.ExpectedHostVersion, row.Action, runtime);
+        if (command.Id != row.Id || command.RequestSha256 != row.RequestSha256 ||
+            row.Action == "Publish" && draftVersion != selected.Draft.Version) throw WebsitePublicationData.Invalid();
+        return new(lease, policy, plan, draftVersion);
     }
 
     public void RequireReceipt(WebsitePublicationReceipt receipt)

@@ -27,6 +27,11 @@
 查询、未决日志不解锁和实际停止容器拒绝历史查询；数据库与真实主机分别验收，
 跨进程私有传输、Worker及安装注册继续。见[确认任务执行证据](qa/WEBSITE_CONFIRMED_DISPATCH.md)。
 
+后续私有RPC、运行绑定查询和专用Worker已完成受控真实SQL→后台循环→UDS→主机
+Nginx→SQL验证，包含主机收据后的实际连接中断及新Worker只读恢复。生产安装映射、
+独立服务/共享会话/Authentik、公开BFF/Vue与Cookie/核心网络仍须完成；
+见[私有RPC与Worker证据](qa/WEBSITE_PRIVATE_RPC_WORKER.md)。
+
 ## 当前实现范围
 
 `StaticSiteConfiguration`是Application层的完整路由快照校验器，不是数据库实体、

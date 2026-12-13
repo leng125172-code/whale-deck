@@ -47,6 +47,13 @@ internal sealed class SitePublicationFiles
 
     internal void EnsureContentDirectory() => EnsureDirectory("content");
 
+    internal void RequireDispatchCapacity()
+    {
+        EnsureDirectory("dispatches");
+        if (Directory.EnumerateFiles(Resolve("dispatches")).Take(4096).Count() >= 4096)
+            throw new InvalidOperationException("SITE_PUBLICATION_RETENTION_REQUIRED");
+    }
+
     internal string Read(string relative, int maximumBytes = 65536)
     {
         var path = Resolve(relative);

@@ -62,8 +62,18 @@ internal static class ProvisionProbe
         var metadataOwner = uint.Parse(user.Split(':')[0], CultureInfo.InvariantCulture);
         using var registeredContent = RegisteredSiteContent.Open(Path.Combine(lab, "file-roots.json"), Path.Combine(lab, "managed-paths.json"), metadataOwner);
         SiteRuntimeProvisioning Manager(string id) => new(runner, registry, "qa.site-" + id, image, user,
-            id is "main" or "crash" ? registeredContent : null);
+            id is "main" or "crash" or "worker" ? registeredContent : null);
         string Root(string id) => registry.Require("qa.site-" + id, "site-publish").Path!;
+        if (mode == "worker")
+        {
+            var workerManager = Manager("worker"); var workerAllocation = Plan(port, "worker-allocation.example");
+            var workerReceipt = await workerManager.CreateAsync(operation, workerAllocation, [], Allow, default);
+            Require(workerReceipt.Outcome == "Ready", "actual Worker runtime created");
+            File.WriteAllText(Path.Combine(lab, "worker-runtime-receipt.json"), JsonSerializer.Serialize(workerReceipt, JsonOptions));
+            var workerHost = await WebsitePublicationRpcHost.OpenAsync(workerManager, workerAllocation, [], default);
+            await NativeWebsiteWorkerProbe.RunAsync(workerHost, lab, user, Root("worker"), port, First);
+            return;
+        }
         if (mode is "hold" or "recover")
         {
             var manager = Manager("crash"); var plan = Plan(port, "one.example");
@@ -71,8 +81,30 @@ internal static class ProvisionProbe
             Require(crashReceipt.Outcome == "Ready", "crash fixture ready");
             var observed = await manager.ObserveAsync(plan, default);
             Require(observed.Outcome == "Ready" && !observed.HasUnresolvedIntent, "crash fixture observed");
-            File.WriteAllText(Path.Combine(lab, mode == "hold" ? "hold-ready.json" : "recovered.json"), JsonSerializer.Serialize(new { receipt = crashReceipt, observed }, JsonOptions));
-            if (mode == "hold") await Task.Delay(Timeout.InfiniteTimeSpan);
+            var host = await WebsitePublicationRpcHost.OpenAsync(manager, plan, [], default);
+            var crashEndpoint = await manager.OpenRegisteredPublicationAsync(plan, [], (_, ct) => Allow(ct), default);
+            var one = StaticSiteRuntimePlan.Create(StaticSiteConfiguration.Create([plan.HostConfiguration.Sites.Single(site => site.Id == First)], []), plan);
+            var empty = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), crashEndpoint.Binding.Allocation);
+            var crashDispatch = Dispatch(empty, one, crashEndpoint.Binding, 1, operation, operation);
+            await using var crashRpc = await RegisteredWebsiteRpcProbe.OpenAsync(host, lab, user, mode == "hold" ? "h" : "r", holdReply: mode == "hold" ? async reply =>
+            {
+                Require(reply.Receipt.Outcome == "Applied", "actual private RPC host applied before withheld reply");
+                File.WriteAllText(Path.Combine(lab, "hold-ready.json"), JsonSerializer.Serialize(new { receipt = crashReceipt, observed,
+                    publication = WhaleDeck.Infrastructure.Agent.WebsitePublicationWire.Receipt(reply.Receipt), bodySha256 = reply.RequestBodySha256,
+                    actualRpcReplyWithheldAfterPermanentReceipt = true }, JsonOptions));
+                await Task.Delay(Timeout.InfiniteTimeSpan);
+            } : null);
+            if (mode == "hold") { _ = await crashRpc.Gateway.ApplyAsync(crashDispatch, default); throw new InvalidOperationException("Held RPC reply unexpectedly returned"); }
+            var recovered = await crashRpc.Gateway.InspectAsync(crashDispatch, default);
+            Require(recovered.State == "Settled" && recovered.Receipt?.Outcome == "Applied", "fresh private RPC reads permanent publication receipt");
+            using var original = JsonDocument.Parse(File.ReadAllText(Path.Combine(lab, "hold-ready.json")));
+            Require(original.RootElement.GetProperty("publication").Deserialize<WebsitePublicationReceipt>() == recovered.Receipt &&
+                original.RootElement.GetProperty("bodySha256").GetString() == WhaleDeck.Contracts.WebsitePublicationBinding.Hash(
+                    WhaleDeck.Infrastructure.Agent.WebsitePublicationWire.Request(crashDispatch)),
+                "fresh private RPC retains exact publication receipt");
+            File.WriteAllText(Path.Combine(lab, "recovered.json"), JsonSerializer.Serialize(new { receipt = crashReceipt, observed,
+                publication = recovered.Receipt, bodySha256 = WhaleDeck.Contracts.WebsitePublicationBinding.Hash(
+                    WhaleDeck.Infrastructure.Agent.WebsitePublicationWire.Request(crashDispatch)), actualFreshRpcReceiptAfterServerKill = true }, JsonOptions));
             return;
         }
         var requests = new List<object>(); var refusals = new List<string>(); var receipts = new List<SiteRuntimeProvisionReceipt>();
@@ -118,12 +150,18 @@ internal static class ProvisionProbe
         var second = Plan(port, "updated.example", allocation);
         var endpoint = await main.OpenRegisteredPublicationAsync(allocation, [], (_, ct) => Allow(ct), default);
         var dispatch = Dispatch(allocation, second, endpoint.Binding, 2);
-        var secondReceipt = await endpoint.ApplyAsync(dispatch, default);
+        var rpcHost = await WebsitePublicationRpcHost.OpenAsync(main, allocation, [], default);
+        await using var rpc = await RegisteredWebsiteRpcProbe.OpenAsync(rpcHost, lab, user, "m");
+        var secondReceipt = await rpc.Gateway.ApplyAsync(dispatch, default);
         Require(secondReceipt.Outcome == "Applied", "registered host endpoint applies immutable dispatch");
         var dispatchStable = Hashes(root);
-        var settled = await endpoint.InspectAsync(dispatch, default);
+        var settled = await rpc.Gateway.InspectAsync(dispatch, default);
         Require(settled.State == "Settled" && !settled.HasUnresolvedIntent && settled.Receipt == secondReceipt && dispatchStable == Hashes(root),
             "registered endpoint reads exact receipt without writes");
+        var rpcRefusals = await rpc.CheckGuardsAsync(dispatch);
+        Require(dispatchStable == Hashes(root), "private RPC refusals do not change permanent state");
+        await using (var deniedPeer = await RegisteredWebsiteRpcProbe.OpenAsync(rpcHost, lab, user, "d", denyPeer: true))
+            await deniedPeer.RequirePeerDeniedAsync(dispatch);
         var dispatchRefusals = new List<string>();
         await DispatchRefuse("private-content-fallback", () => guard.OpenRegisteredPublicationAsync(allocation, [], (_, ct) => Allow(ct), default));
         var otherRuntime = WebsiteRuntimeBinding.Create(endpoint.Binding.HostResourceId, endpoint.Binding.ContentRootId,
@@ -258,7 +296,8 @@ internal static class ProvisionProbe
         File.WriteAllText(Path.Combine(lab, "scenarios.json"), JsonSerializer.Serialize(new { receipts, requests, refusals,
             exactReplayPreservedBytes = true, actualProcessRestartSameContainer = true,
             actualDockerBindFailureUnknownFenced = true, actualAuthorizationAfterNetworkStopsContainerCreation = true,
-            contentRefusals, dispatchRefusals, registeredDispatchAppliedAndReadOnlyReceiptInspected = true,
+            contentRefusals, dispatchRefusals, rpcRefusals, actualPrivateUdsAndKernelPeerPolicy = true,
+            registeredDispatchAppliedAndReadOnlyReceiptInspected = true,
             unregisteredDispatchRemainsInconclusive = true, registeredExternalContentUsed = true, actualMountedDirectorySwapRefused = true,
             notInstalledAgentService = true, notPublicWebsiteCenter = true }, JsonOptions));
         Console.WriteLine("SITE_RUNTIME_PROVISION_NATIVE_SCENARIOS_PASSED");
@@ -321,20 +360,21 @@ internal static class ProvisionProbe
     }
 
     // Canonical metadata fixture for the real host endpoint; no SQL/BFF/RPC deployment is claimed.
-    private static WebsitePublicationDispatch Dispatch(StaticSiteRuntimePlan previous, StaticSiteRuntimePlan target, WebsiteRuntimeBinding binding, int version)
+    private static WebsitePublicationDispatch Dispatch(StaticSiteRuntimePlan previous, StaticSiteRuntimePlan target, WebsiteRuntimeBinding binding, int version,
+        Guid? key = null, Guid? leaseToken = null)
     {
         var actor = new TerminalActor("qa-registered-publisher", null, [], new('A', 64), "native-registered-dispatch", null);
-        var beforeSites = Sites(previous, version - 1); var targetSites = Sites(target, version);
+        var beforeSites = version == 1 ? [] : Sites(previous, version - 1); var targetSites = Sites(target, version);
         var before = WebsitePublicationData.Serialize(beforeSites); var next = WebsitePublicationData.Serialize(targetSites);
-        var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), First, version, version - 1, version - 1, "Publish", binding);
-        var lease = Guid.NewGuid();
+        var command = WebsitePublicationCommand.Create(actor, key ?? Guid.NewGuid(), First, version, version - 1, version - 1, "Publish", binding);
+        var lease = leaseToken ?? Guid.NewGuid();
         var row = new WebsitePublicationIntent
         {
             Id = command.Id, SiteId = First, DraftRevisionId = targetSites.Single(site => site.Draft.SiteId == First).DraftRevisionId,
             IdempotencyKey = command.IdempotencyKey, ActorSubject = actor.Subject, LoginBinding = actor.LoginBinding, TraceId = actor.TraceId,
             Action = "Publish", RequestSha256 = command.RequestSha256, HostResourceId = binding.HostResourceId, ContentRootId = binding.ContentRootId,
             RuntimeInstanceId = binding.InstanceId, TopologySha256 = binding.TopologySha256, ExpectedHostVersion = version - 1,
-            ExpectedPublishedVersion = version - 1, PreviousGeneration = previous.Generation, TargetGeneration = target.Generation,
+            ExpectedPublishedVersion = version - 1, PreviousGeneration = version == 1 ? Bootstrap : previous.Generation, TargetGeneration = target.Generation,
             AllocationJson = JsonSerializer.Serialize(binding.Allocation, WebsitePublicationData.Json), BeforeJson = before,
             BeforeSha256 = Hash(before), TargetJson = next, TargetSha256 = Hash(next), State = "Executing", LeaseToken = lease,
             CreatedAtUtc = DateTimeOffset.UnixEpoch, RootStartedAtUtc = DateTimeOffset.UnixEpoch

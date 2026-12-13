@@ -171,7 +171,13 @@ def main():
     paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationExecution.cs',
         'src/WhaleDeck.Application/Sites/WebsitePublicationModels.cs', 'src/WhaleDeck.Application/Sites/WebsiteDraftModels.cs',
         'src/WhaleDeck.Application/Sites/WebsitePublicationPlanning.cs', 'src/WhaleDeck.Domain/Entities/WebsitePublications.cs']
-    assert len(paths) == 29
+    paths += ['deploy/validation/SiteRuntimeProvisionProbe/RegisteredWebsiteRpcProbe.cs',
+        'src/WhaleDeck.Agent/Services/WebsitePublicationGrpcService.cs', 'src/WhaleDeck.Agent/Services/CapabilitySecurity.cs',
+        'src/WhaleDeck.Agent/Services/AgentGrpcService.cs', 'src/WhaleDeck.Agent/Services/PeerCredentialGuard.cs',
+        'src/WhaleDeck.Contracts/Protos/website_publication.proto', 'src/WhaleDeck.Contracts/WebsitePublicationBinding.cs',
+        'src/WhaleDeck.Contracts/WhaleDeck.Contracts.csproj', 'src/WhaleDeck.Infrastructure/Agent/AgentGateway.WebsitePublication.cs',
+        'src/WhaleDeck.Infrastructure/Agent/AgentGateway.cs', 'tests/WhaleDeck.UnitTests/Agent/WebsitePublicationRpcBindingTests.cs']
+    assert len(paths) == 40 and len(set(paths)) == 40
     frozen = {name: sha(repo / name) for name in paths}; driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-runtime-provision-native.', dir=args.output_parent.resolve()))
     (lab / 'driver.py').write_bytes(Path(__file__).read_bytes())
@@ -211,6 +217,8 @@ def main():
         assert len(scenarios['contentRefusals']) == 7
         assert set(scenarios['dispatchRefusals']) == {'private-content-fallback', 'different-runtime', 'late-current-authority', 'stopped-runtime-inspection'}
         assert scenarios['registeredDispatchAppliedAndReadOnlyReceiptInspected'] and scenarios['unregisteredDispatchRemainsInconclusive']
+        assert scenarios['actualPrivateUdsAndKernelPeerPolicy'] and len(scenarios['rpcRefusals']) == 11
+        assert len(set(scenarios['rpcRefusals'])) == 11
         content_before_crash = snapshot(sites_root)
         metadata_before_crash = {name: sha(lab / name) for name in ['managed-paths.json', 'file-roots.json']}
         # Kill the actual native helper after durable Ready, before it can reply to a caller.
@@ -237,7 +245,13 @@ def main():
         original = json.loads((lab / 'hold-ready.json').read_text()); recovered = json.loads((lab / 'recovered.json').read_text())
         after = snapshot(crash_root)
         (lab / 'crash-root-after.json').write_text(json.dumps(after, indent=2) + '\n')
-        assert original == recovered and after == before
+        common = {'receipt', 'observed', 'publication', 'bodySha256'}
+        assert set(original) == common | {'actualRpcReplyWithheldAfterPermanentReceipt'}
+        assert set(recovered) == common | {'actualFreshRpcReceiptAfterServerKill'}
+        assert all(original[key] == recovered[key] for key in common) and after == before
+        assert original['actualRpcReplyWithheldAfterPermanentReceipt'] and recovered['actualFreshRpcReceiptAfterServerKill']
+        assert original['publication']['Outcome'] == 'Applied'
+        evidence['actualRpcResponseWithheldThenServerKilledAndFreshReadOnlyReceipt'] = True
         assert snapshot(sites_root) == content_before_crash
         assert metadata_before_crash == {name: sha(lab / name) for name in metadata_before_crash}
         evidence['actualProcessCrashReplaySameReceiptAndBytes'] = True

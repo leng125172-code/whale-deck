@@ -116,7 +116,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
         Transaction(async () =>
         {
             var intent = await Owned(actor, id, token); Validate(intent);
-            if (confirmed) await RequireRegistered(intent, token);
+            var approval = confirmed ? await RequireRegistered(intent, token) : null;
             var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
             if (intent.State != "Queued" || intent.Version != version || job.State != "Queued" || job.CancelRequestedAtUtc is not null) throw Unavailable();
             var host = await Host(intent, token); var now = Now();
@@ -126,21 +126,21 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             job.State = "Running"; job.Phase = "ApplyingWebsitePublication"; job.StartedAtUtc = now; job.AgentOperationId = id; job.Version++;
             Event(intent, job, "WEBSITE_PUBLICATION_EXECUTING", now);
             _ = host;
-            return new WebsitePublicationLease(intent, intent.LeaseToken.Value);
+            return new WebsitePublicationLease(intent, intent.LeaseToken.Value, approval?.DraftVersion);
         }, authorize, token);
 
     public Task<WebsitePublicationLease> ReadConfirmedExecutionAsync(TerminalActor actor, Guid id,
         Func<CancellationToken, Task> authorize, CancellationToken token) => Transaction(async () =>
         {
             var intent = await Owned(actor, id, token); Validate(intent);
-            await RequireRegistered(intent, token);
+            var approval = await RequireRegistered(intent, token);
             if (intent.State is not ("Executing" or "Unknown") || intent.LeaseToken is null || intent.LeaseToken == Guid.Empty ||
                 intent.RootStartedAtUtc is null) throw Unavailable();
             _ = await Host(intent, token);
-            return new WebsitePublicationLease(intent, intent.LeaseToken.Value);
+            return new WebsitePublicationLease(intent, intent.LeaseToken.Value, approval.DraftVersion);
         }, authorize, token);
 
-    private async Task RequireRegistered(WebsitePublicationIntent intent, CancellationToken token)
+    private async Task<WebsitePublicationApproval> RequireRegistered(WebsitePublicationIntent intent, CancellationToken token)
     {
         var row = await db.WebsitePublicationPlans.AsNoTracking().SingleOrDefaultAsync(plan => plan.Id == intent.Id, token);
         if (row is null || row.State != "Registered" || row.SettledAtUtc is null || row.SettledAtUtc < row.CreatedAtUtc ||
@@ -157,6 +157,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             runtime.HostResourceId != command.Runtime.HostResourceId || runtime.ContentRootId != command.Runtime.ContentRootId ||
             runtime.InstanceId != command.Runtime.InstanceId || runtime.TopologySha256 != command.Runtime.TopologySha256 ||
             !runtime.Allocation.SequenceEqual(command.Runtime.Allocation)) throw WebsitePublicationData.Invalid();
+        return approval;
     }
 
     public Task<WebsitePublicationView> FinishAsync(TerminalActor actor, Guid id, Guid leaseToken, WebsitePublicationReceipt receipt,
@@ -297,7 +298,10 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     private Task<int> CompleteOutbox(Guid id, DateTimeOffset now, CancellationToken token) => db.Database.ExecuteSqlInterpolatedAsync(
         $"UPDATE outbox_messages SET processed_at_utc={now} WHERE message_type='WebsitePublicationRequested' AND payload_json->>'jobId'={id.ToString("D")}", token);
 
-    private async Task<T> Transaction<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token)
+    private Task<T> Transaction<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<T>(_ => TransactionOnce(action, authorize, token), token);
+
+    private async Task<T> TransactionOnce<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(authorize);
         if (db.ChangeTracker.HasChanges() || db.ChangeTracker.Entries().Any(entry => entry.Entity is WebsitePublicationHost or

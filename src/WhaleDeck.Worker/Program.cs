@@ -20,6 +20,8 @@ builder.Services.AddSerilog((services, configuration) => configuration
     .Enrich.FromLogContext()
     .WriteTo.Console(new JsonFormatter()));
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddWebsitePublicationExecution(builder.Configuration);
+builder.Services.AddHostedService<WebsitePublicationWorker>();
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddHostedService<HostMetricIngestionWorker>();
 builder.Services.AddHostedService<MonitoringAlertWorker>();

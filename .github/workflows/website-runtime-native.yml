@@ -97,5 +97,12 @@ jobs:
           assert set(scenarios['dispatchRefusals'])=={'private-content-fallback','different-runtime','late-current-authority','stopped-runtime-inspection'}
           assert scenarios['registeredDispatchAppliedAndReadOnlyReceiptInspected'] and scenarios['unregisteredDispatchRemainsInconclusive']
           print('REGISTERED_WEBSITE_DISPATCH_REAL_APPLY_READONLY_RECEIPT_AND4_REFUSALS_VERIFIED')
+          assert scenarios['actualPrivateUdsAndKernelPeerPolicy'] and len(scenarios['rpcRefusals'])==len(set(scenarios['rpcRefusals']))==11
+          assert result['actualRpcResponseWithheldThenServerKilledAndFreshReadOnlyReceipt']
+          held=json.loads((lab/'hold-ready.json').read_text()); recovered=json.loads((lab/'recovered.json').read_text())
+          assert held['actualRpcReplyWithheldAfterPermanentReceipt'] and recovered['actualFreshRpcReceiptAfterServerKill']
+          for field in ['receipt','observed','publication','bodySha256']:
+              assert held[field]==recovered[field]
+          print('PRIVATE_WEBSITE_RPC11_GUARDS_KERNEL_PEER_ACTUAL_SERVER_KILL_AND_FRESH_RECEIPT_VERIFIED')
           print('OWNED_SITE_RUNTIME_HOST10_REFUSALS7_KILLED_HELPER_REPLAY_AND_SOURCE_VERIFIED')
           PYCODE

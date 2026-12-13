@@ -12,18 +12,59 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
 {
     private readonly StaticSitePublication _publication;
     private readonly DockerStaticSiteRuntime _runtime;
+    private readonly SitePublicationFiles _files;
     private readonly RegisteredSiteContent _content;
     private readonly string _user;
     private readonly WebsitePublicationPolicy _policy;
     private readonly Func<WebsitePublicationDispatch, CancellationToken, Task> _authorize;
     public WebsiteRuntimeBinding Binding => _policy.Runtime;
+    internal WebsitePublicationPolicy Policy => _policy;
 
     internal RegisteredWebsitePublicationGateway(string root, DockerStaticSiteRuntime runtime, RegisteredSiteContent content,
         string user, WebsitePublicationPolicy policy, Func<WebsitePublicationDispatch, CancellationToken, Task> authorize)
     {
         _content = content; _user = user; _policy = policy; _authorize = authorize; _runtime = runtime;
         _publication = new(root, runtime);
+        _files = new(root);
     }
+
+    internal async Task<bool> BindRequestAsync(WebsitePublicationDispatch dispatch, string bodySha256, bool reserve, CancellationToken token)
+    {
+        RequireBinding(dispatch);
+        if (bodySha256.Length != 64 || bodySha256.Any(c => !char.IsAsciiDigit(c) && c is not (>= 'A' and <= 'F')))
+            throw WebsitePublicationData.Invalid();
+        await SitePublicationFiles.ProcessGate.WaitAsync(token);
+        try
+        {
+            using var locked = _files.Lock();
+            await Authorize(dispatch, token);
+            var path = "dispatches/" + dispatch.OperationId.ToString("N") + ".json";
+            var binding = new DispatchBinding(1, dispatch.OperationId, dispatch.ActorSubject, dispatch.LoginBinding, dispatch.RequestSha256, bodySha256);
+            if (_files.Exists(path))
+            {
+                if (_files.ReadJson<DispatchBinding>(path) != binding) throw new InvalidOperationException("WEBSITE_PUBLICATION_REQUEST_REBOUND");
+                return true;
+            }
+            if (!reserve) return false;
+            if (_files.Exists("pending.json") || _files.Exists("receipts/" + dispatch.OperationId.ToString("N") + ".json"))
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_REQUEST_BINDING_MISSING");
+            _files.RequireDispatchCapacity();
+            token.ThrowIfCancellationRequested();
+            _files.WriteJson(path, binding);
+            return true;
+        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
+    }
+
+    internal async Task CheckReadyAsync(CancellationToken token)
+    {
+        _content.RequireReadable(_user);
+        await _runtime.CheckIdentityAsync(token);
+        _content.RequireReadable(_user);
+    }
+
+    private sealed record DispatchBinding(int SchemaVersion, Guid OperationId, string ActorSubject, string LoginBinding,
+        string RequestSha256, string BodySha256);
 
     public async Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
     {

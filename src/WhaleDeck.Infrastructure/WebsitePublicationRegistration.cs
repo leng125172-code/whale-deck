@@ -1,0 +1,23 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Infrastructure.Agent;
+using WhaleDeck.Infrastructure.Persistence;
+
+namespace WhaleDeck.Infrastructure;
+
+public static class WebsitePublicationRegistration
+{
+    public static IServiceCollection AddWebsitePublicationExecution(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton(new WebsitePublicationWorkerPolicy(configuration.GetValue<bool>("Websites:Enabled")));
+        services.AddScoped<IWebsitePublicationRepository, WebsitePublicationRepository>();
+        services.AddScoped<IWebsitePublicationPlanningRepository, WebsitePublicationRepository>();
+        services.AddScoped<IWebsiteDraftRepository, WebsiteDraftRepository>();
+        services.AddScoped<IWebsitePublicationWorkSource, WebsitePublicationWorkSource>();
+        services.AddScoped<WebsiteAuthorization>(); services.AddScoped<WebsitePublicationJobDispatcher>();
+        services.AddSingleton<IWebsitePublicationGateway>(provider => provider.GetRequiredService<AgentGateway>());
+        services.AddSingleton<IWebsitePublicationPolicySource>(provider => provider.GetRequiredService<AgentGateway>());
+        return services;
+    }
+}
