@@ -8,8 +8,8 @@ namespace WhaleDeck.Agent.Sites;
 
 /// <summary>
 /// Executes only fixed nginx/BusyBox commands in an exact registered container. This first
-/// component intentionally requires network=none and no published ports. Installation and
-/// externally reachable host networking are separate, unregistered lifecycle work.
+/// component accepts either a networkless fixture or an exact, owned ingress bridge allocation.
+/// Public registration and application authorization are separate lifecycle work.
 /// </summary>
 [SupportedOSPlatform("linux")]
 public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
@@ -19,12 +19,13 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
     private readonly string _imageId;
     private readonly string _root;
     private readonly string _user;
+    private readonly SiteRuntimeBridge? _bridge;
     private string[]? _approvedEnvironment;
     public string InstanceId { get; }
     public string TopologySha256 { get; }
 
     public DockerStaticSiteRuntime(BoundedProcessRunner runner, ResourceRegistry registry, string resourceId,
-        string containerId, string approvedImageId, string topologySha256, string runtimeUser)
+        string containerId, string approvedImageId, string topologySha256, string runtimeUser, SiteRuntimeBridge? bridge = null)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(registry);
@@ -45,6 +46,8 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
         _root = new SitePublicationFiles(_resource.Path).Root;
         _imageId = approvedImageId;
         _user = runtimeUser;
+        if (bridge is not null && bridge.TopologySha256 != topologySha256) throw Unsafe();
+        _bridge = bridge;
         InstanceId = containerId;
         TopologySha256 = topologySha256;
     }
@@ -79,10 +82,8 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
                 !StringArray(config.GetProperty("Entrypoint")).SequenceEqual(new[] { "/bin/sh" }) ||
                 !StringArray(config.GetProperty("Cmd")).SequenceEqual(new[] { "/runtime/run-nginx.sh", "--managed-runtime" }) ||
                 !host.GetProperty("ReadonlyRootfs").GetBoolean() || host.GetProperty("Privileged").GetBoolean() ||
-                host.GetProperty("NetworkMode").GetString() != "none" ||
                 host.GetProperty("PidMode").GetString() is not ("" or null) ||
                 host.GetProperty("IpcMode").GetString() != "private" ||
-                host.GetProperty("PortBindings").EnumerateObject().Any() ||
                 !StringArray(host.GetProperty("CapDrop")).Contains("ALL", StringComparer.Ordinal) ||
                 host.GetProperty("CapAdd").ValueKind == JsonValueKind.Array && host.GetProperty("CapAdd").GetArrayLength() != 0 ||
                 StringArray(host.GetProperty("SecurityOpt")) is not ["no-new-privileges"] and not ["no-new-privileges=true"] ||
@@ -94,6 +95,11 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
                 host.GetProperty("PidsLimit").GetInt64() is <= 0 or > 128 ||
                 mounts.Length != 2 || !Mount(mounts, "/runtime", _root) ||
                 !Mount(mounts, "/srv/whaledeck/sites", Path.Combine(_root, "content"))) throw Unsafe();
+            if (_bridge is null)
+            {
+                if (host.GetProperty("NetworkMode").GetString() != "none" || host.GetProperty("PortBindings").EnumerateObject().Any()) throw Unsafe();
+            }
+            else await CheckBridgeAsync(item, cancellationToken);
             var logging = host.GetProperty("LogConfig");
             var options = logging.GetProperty("Config");
             if (logging.GetProperty("Type").GetString() != "local" ||
@@ -109,6 +115,34 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
         }
         var process = await CommandAsync(["exec", InstanceId, "/bin/busybox", "readlink", "/proc/1/exe"], null, cancellationToken);
         if (process.StandardOutput.Trim() != "/usr/sbin/nginx") throw Unsafe();
+    }
+
+    private async Task CheckBridgeAsync(JsonElement container, CancellationToken token)
+    {
+        var bridge = _bridge ?? throw Unsafe();
+        var host = container.GetProperty("HostConfig");
+        if (host.GetProperty("NetworkMode").GetString() != bridge.NetworkId || !bridge.MatchesPorts(host.GetProperty("PortBindings")) ||
+            !bridge.MatchesPorts(container.GetProperty("NetworkSettings").GetProperty("Ports"), ignoreUnpublished: true) ||
+            container.GetProperty("Config").GetProperty("Labels").GetProperty("io.whaledeck.site-host.provision").GetString() != bridge.OperationId.ToString("N") ||
+            host.GetProperty("RestartPolicy").GetProperty("Name").GetString() != "unless-stopped") throw Unsafe();
+        var networks = container.GetProperty("NetworkSettings").GetProperty("Networks").EnumerateObject().ToArray();
+        if (networks.Length != 1 || networks[0].Name != _resource.ExternalId + "-network" ||
+            networks[0].Value.GetProperty("NetworkID").GetString() != bridge.NetworkId) throw Unsafe();
+        var result = await CommandAsync(["network", "inspect", bridge.NetworkId], null, token);
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        var network = document.RootElement.EnumerateArray().Single();
+        var labels = network.GetProperty("Labels");
+        if (network.GetProperty("Id").GetString() != bridge.NetworkId || network.GetProperty("Name").GetString() != _resource.ExternalId + "-network" ||
+            network.GetProperty("Driver").GetString() != "bridge" || network.GetProperty("Internal").GetBoolean() ||
+            network.GetProperty("Attachable").GetBoolean() || network.GetProperty("Ingress").GetBoolean() ||
+            !SiteRuntimeBridge.HasOnlyOwnedEndpoint(network.GetProperty("Containers"), InstanceId) ||
+            labels.GetProperty("io.whaledeck.protected").GetString() != "true" ||
+            labels.GetProperty("io.whaledeck.site-host.resource").GetString() != _resource.Id ||
+            labels.GetProperty("io.whaledeck.site-host.provision").GetString() != bridge.OperationId.ToString("N") ||
+            network.GetProperty("Options").GetProperty("com.docker.network.bridge.enable_icc").GetString() != "false" ||
+            network.GetProperty("Options").GetProperty("com.docker.network.bridge.host_binding_ipv4").GetString() != "127.0.0.1" ||
+            network.GetProperty("Options").GetProperty("com.docker.network.bridge.gateway_mode_ipv4").GetString() != "nat" ||
+            new SitePublicationFiles(_root).Read("run-nginx.sh", 16384) != SiteRuntimeProvisioning.EmbeddedBridgeScript()) throw Unsafe();
     }
 
     public async Task ValidateAsync(string generation, CancellationToken cancellationToken)
@@ -152,6 +186,7 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             }
             if (!matched) throw new InvalidOperationException("SITE_RUNTIME_GENERATION_UNCONFIRMED");
         }
+        if (_bridge is not null) await SiteHostHttpProbe.VerifyAsync(_bridge, generation, probes, deadline.Token);
     }
 
     private async Task<ProcessResult> CommandAsync(string[] arguments, string? input, CancellationToken token)

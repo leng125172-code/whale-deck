@@ -10,13 +10,15 @@ public sealed record SitePortBinding(SiteListener Host, int ContainerPort);
 public sealed class StaticSiteRuntimePlan
 {
     public IReadOnlyList<SitePortBinding> Bindings { get; }
+    public StaticSiteConfiguration HostConfiguration { get; }
     public StaticSiteConfiguration ContainerConfiguration { get; }
     public string TopologySha256 { get; }
     public string Generation { get; }
     public string Include { get; }
 
-    private StaticSiteRuntimePlan(SitePortBinding[] bindings, StaticSiteConfiguration configuration)
+    private StaticSiteRuntimePlan(SitePortBinding[] bindings, StaticSiteConfiguration configuration, StaticSiteConfiguration hostConfiguration)
     {
+        HostConfiguration = hostConfiguration;
         Bindings = Array.AsReadOnly(bindings);
         ContainerConfiguration = configuration;
         TopologySha256 = Hash(string.Join('\n', bindings.Select(binding =>
@@ -40,7 +42,7 @@ public sealed class StaticSiteRuntimePlan
         var configuration = StaticSiteConfiguration.Create(hostConfiguration.Sites.Select(site =>
             new StaticSiteDefinition(site.Id, site.Listeners.Select(socket =>
                 new SiteListener("0.0.0.0", ports[socket])).ToArray(), site.Hostnames, site.IsDefault)).ToArray(), []);
-        return new(bindings, configuration);
+        return new(bindings, configuration, hostConfiguration);
     }
 
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

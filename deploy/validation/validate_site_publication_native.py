@@ -76,6 +76,7 @@ def main():
         'deploy/validation/SitePublicationProbe/Program.cs', 'deploy/validation/SitePublicationProbe/SitePublicationProbe.csproj',
         'tests/WhaleDeck.UnitTests/Application/StaticSiteRuntimePlanTests.cs',
         'tests/WhaleDeck.UnitTests/Agent/StaticSitePublicationTests.cs']
+    paths += [str(path.relative_to(repo)) for path in sorted((repo / 'src/WhaleDeck.Agent/Sites').glob('*.cs')) if str(path.relative_to(repo)) not in paths]
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-publication-native.', dir=args.output_parent.resolve()))

@@ -15,6 +15,10 @@
 重启后Unknown栅栏组件验收；公开入口、宿主端口、Worker/Vue和安装注册继续。
 准确边界与保留失败见[原生发布组件](qa/WEBSITE_RUNTIME_PUBLICATION.md)。
 
+受控实例创建与真实回环宿主端口组件也已验收，覆盖IPv4/IPv6、同端口多IP、部分
+创建Unknown及实际帮助进程强杀重放；安装注册、LAN、Cookie与公开链继续。
+见[运行实例与宿主端口](qa/WEBSITE_RUNTIME_PROVISIONING.md)。
+
 ## 当前实现范围
 
 `StaticSiteConfiguration`是Application层的完整路由快照校验器，不是数据库实体、

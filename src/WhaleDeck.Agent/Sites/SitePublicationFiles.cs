@@ -9,10 +9,12 @@ namespace WhaleDeck.Agent.Sites;
 [SupportedOSPlatform("linux")]
 internal sealed class SitePublicationFiles
 {
+    internal static readonly SemaphoreSlim ProcessGate = new(1, 1);
     private const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private readonly string _root;
     internal string Root => _root;
+    internal static uint EffectiveUserId => GetUid();
 
     internal SitePublicationFiles(string registeredRoot)
     {
@@ -42,6 +44,8 @@ internal sealed class SitePublicationFiles
     }
 
     internal bool Exists(string relative) => File.Exists(Resolve(relative));
+
+    internal void EnsureContentDirectory() => EnsureDirectory("content");
 
     internal string Read(string relative, int maximumBytes = 65536)
     {

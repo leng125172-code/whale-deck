@@ -80,6 +80,20 @@ public sealed class StaticSitePublicationTests
     }
 
     [Fact]
+    public async Task RuntimeFailureKeepsOnlyAFixedDiagnosticCodeInTheDurableReceipt()
+    {
+        using var fixture = new Fixture();
+        fixture.Runtime.FailNextReload = true;
+        fixture.Runtime.FailureMessage = "synthetic-cookie=private; http://synthetic-private-url/path";
+        var receipt = await fixture.Publish(Guid.NewGuid());
+        Assert.Equal("Restored", receipt.Outcome);
+        Assert.Equal("SITE_PUBLICATION_RUNTIME_FAILED", receipt.FailureCode);
+        var saved = File.ReadAllText(Path.Combine(fixture.Root, "receipts", receipt.OperationId.ToString("N") + ".json"));
+        Assert.DoesNotContain("synthetic-cookie", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-private-url", saved, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ReceiptPersistenceFailureDoesNotRestoreOrRewriteAnAppliedResult()
     {
         using var fixture = new Fixture();
@@ -165,6 +179,7 @@ public sealed class StaticSitePublicationTests
         internal bool RejectValidation { get; set; }
         internal bool FailNextReload { get; set; }
         internal bool FailEveryReload { get; set; }
+        internal string? FailureMessage { get; set; }
         internal Action<string>? OnVerify { get; set; }
         public Task CheckIdentityAsync(CancellationToken cancellationToken) => Allow(cancellationToken);
         public Task ValidateAsync(string generation, CancellationToken cancellationToken) =>
@@ -172,7 +187,7 @@ public sealed class StaticSitePublicationTests
         public Task ReloadAsync(CancellationToken cancellationToken)
         {
             Reloads++;
-            if (FailEveryReload || FailNextReload) { FailNextReload = false; throw new InvalidOperationException(); }
+            if (FailEveryReload || FailNextReload) { FailNextReload = false; throw new InvalidOperationException(FailureMessage); }
             Loaded = File.ReadAllText(Path.Combine(root, "current.conf")).Split("X-WhaleDeck-Site-Generation ")[1].Split(' ')[0];
             return Allow(cancellationToken);
         }

@@ -43,3 +43,33 @@ jobs:
           assert scenarios['observed']['HasUnresolvedIntent'] and scenarios['observed']['RuntimeMatch']=='Target'
           assert scenarios['immutableStateAfterObservation']
           PY
+      - name: Verify owned creation and actual IPv4 and IPv6 host publication
+        run: |
+          site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          python3 deploy/validation/validate_site_runtime_provision_native.py --image "$site_image" --output-parent "$HOME/whaledeck-site-qa"
+      - name: Require actual host requests and killed-helper replay evidence
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib,json
+          from pathlib import Path
+          reports=list((Path.home()/'whaledeck-site-qa').glob('site-runtime-provision-native.*/result.json'))
+          assert len(reports)==1
+          result=json.loads(reports[0].read_text())
+          assert result['status']=='passed' and result['actualLoopbackIpv4Ipv6SamePortHttp']==10
+          assert result['actualRefusals']==7 and result['actualKilledNativeHelper']['actualWaitExitCode']==-9
+          assert result['actualProcessCrashReplaySameReceiptAndBytes']
+          assert result['buildExitCode']==result['exerciseExitCode']==result['recoverExitCode']==0
+          assert len(result['removedExactContainers'])==3 and len(result['removedExactNetworks'])==4
+          for name,expected in result['sourceSha256'].items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected,name
+          scenarios=json.loads((reports[0].parent/'scenarios.json').read_text())
+          assert [row['Outcome'] for row in scenarios['receipts']]==['Ready','Unknown','Unknown']
+          assert len(scenarios['requests'])==10 and len(scenarios['refusals'])==7
+          assert scenarios['actualDockerBindFailureUnknownFenced']
+          assert scenarios['actualAuthorizationAfterNetworkStopsContainerCreation']
+          lab=reports[0].parent
+          assert json.loads((lab/'crash-root-before.json').read_text())==json.loads((lab/'crash-root-after.json').read_text())
+          restarted=json.loads((lab/'main-process-restart.json').read_text())
+          assert restarted['before'].split('|')[0]!=restarted['after'].split('|')[0]
+          print('OWNED_SITE_RUNTIME_HOST10_REFUSALS7_KILLED_HELPER_REPLAY_AND_SOURCE_VERIFIED')
+          PYCODE

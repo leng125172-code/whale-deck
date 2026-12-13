@@ -7,7 +7,7 @@ namespace WhaleDeck.Agent.Sites;
 
 public sealed record SiteRuntimeProbe(int Port, string Host);
 public sealed record SitePublicationReceipt(Guid OperationId, string InstanceId, string PreviousGeneration,
-    string TargetGeneration, string TopologySha256, string Outcome);
+    string TargetGeneration, string TopologySha256, string Outcome, string? FailureCode = null);
 public sealed record SitePublicationObservation(string CurrentGeneration, bool HasUnresolvedIntent, string RuntimeMatch);
 
 /// <summary>Only an installed, identity-bound runtime may implement this interface.</summary>
@@ -29,7 +29,6 @@ public interface IStaticSitePublicationRuntime
 public sealed class StaticSitePublication
 {
     private const string Bootstrap = "0000000000000000000000000000000000000000000000000000000000000000";
-    private static readonly SemaphoreSlim ProcessGate = new(1, 1);
     private readonly SitePublicationFiles _files;
     private readonly IStaticSitePublicationRuntime _runtime;
 
@@ -41,19 +40,25 @@ public sealed class StaticSitePublication
             throw new ArgumentException("The site runtime identity is invalid.", nameof(runtime));
         _files = new(registeredRoot);
         _runtime = runtime;
-        using var locked = _files.Lock();
-        var binding = new SiteBinding(runtime.InstanceId, runtime.TopologySha256);
-        if (_files.Exists("binding.json"))
+        SitePublicationFiles.ProcessGate.Wait();
+        try
         {
-            if (_files.ReadJson<SiteBinding>("binding.json") != binding)
-                throw new InvalidOperationException("SITE_PUBLICATION_INSTANCE_CHANGED");
+            using var locked = _files.Lock();
+            if (_files.Exists("runtime-intent.json")) throw new InvalidOperationException("SITE_RUNTIME_UNRESOLVED");
+            var binding = new SiteBinding(runtime.InstanceId, runtime.TopologySha256);
+            if (_files.Exists("binding.json"))
+            {
+                if (_files.ReadJson<SiteBinding>("binding.json") != binding)
+                    throw new InvalidOperationException("SITE_PUBLICATION_INSTANCE_CHANGED");
+            }
+            else
+            {
+                if (_files.ReadJson<SiteManifest>("state.json").Generation != Bootstrap || _files.Exists("pending.json"))
+                    throw new InvalidOperationException("SITE_PUBLICATION_BINDING_MISSING");
+                _files.WriteJson("binding.json", binding);
+            }
         }
-        else
-        {
-            if (_files.ReadJson<SiteManifest>("state.json").Generation != Bootstrap || _files.Exists("pending.json"))
-                throw new InvalidOperationException("SITE_PUBLICATION_BINDING_MISSING");
-            _files.WriteJson("binding.json", binding);
-        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
     }
 
     /// <summary>Installation-only initialization, before the owned runtime is started.</summary>
@@ -61,7 +66,17 @@ public sealed class StaticSitePublication
     {
         SitePublicationFiles.RequireGeneration(topologySha256);
         var files = new SitePublicationFiles(registeredRoot);
-        using var locked = files.Lock();
+        SitePublicationFiles.ProcessGate.Wait();
+        try
+        {
+            using var locked = files.Lock();
+            InitializeLocked(files, topologySha256);
+        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
+    }
+
+    internal static void InitializeLocked(SitePublicationFiles files, string topologySha256)
+    {
         if (files.Exists("state.json") || files.Exists("current.conf") || files.Exists("pending.json"))
             throw new InvalidOperationException("SITE_PUBLICATION_ALREADY_INITIALIZED");
         files.EnsureGeneration(Bootstrap);
@@ -80,12 +95,13 @@ public sealed class StaticSitePublication
         ArgumentNullException.ThrowIfNull(revalidateAuthorization);
         SitePublicationFiles.RequireGeneration(expectedGeneration);
         if (operationId == Guid.Empty) throw new ArgumentException("The publication operation is invalid.", nameof(operationId));
-        await ProcessGate.WaitAsync(cancellationToken);
+        await SitePublicationFiles.ProcessGate.WaitAsync(cancellationToken);
         try
         {
             using var locked = _files.Lock();
             await revalidateAuthorization(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            if (_files.Exists("runtime-intent.json")) throw new InvalidOperationException("SITE_RUNTIME_UNRESOLVED");
             if (_files.Exists("pending.json")) throw new InvalidOperationException("SITE_PUBLICATION_UNRESOLVED");
             if (plan.TopologySha256 != _runtime.TopologySha256) throw new InvalidOperationException("SITE_PUBLICATION_TOPOLOGY_CHANGED");
             var receiptPath = "receipts/" + operationId.ToString("N") + ".json";
@@ -120,11 +136,13 @@ public sealed class StaticSitePublication
             }
             catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException)
             {
+                intent = intent with { FailureCode = FailureCode(error, cancellationToken) };
                 // This bounded restoration is scoped to this exact configuration transaction.
                 // No caller cancellation can interrupt it halfway, and no dev package is rolled back.
                 using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 try
                 {
+                    _files.WriteJson("pending.json", intent);
                     CheckManifest(previous);
                     await _runtime.CheckIdentityAsync(recovery.Token);
                     if (_files.Read("current.conf") != MainConfiguration(target.Generation)) throw new InvalidOperationException();
@@ -143,12 +161,12 @@ public sealed class StaticSitePublication
             // never be mistaken for a reload failure, or rewrite an already-issued receipt.
             return Finish(intent, outcome);
         }
-        finally { ProcessGate.Release(); }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
     }
 
     public async Task<SitePublicationObservation> ObserveAsync(CancellationToken cancellationToken)
     {
-        await ProcessGate.WaitAsync(cancellationToken);
+        await SitePublicationFiles.ProcessGate.WaitAsync(cancellationToken);
         try
         {
             using var locked = _files.Lock();
@@ -168,7 +186,7 @@ public sealed class StaticSitePublication
             var current = ReadCurrent();
             return new(current.Generation, false, await MatchesAsync(current, cancellationToken) ? "Current" : "Unknown");
         }
-        finally { ProcessGate.Release(); }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
     }
 
     private async Task<bool> MatchesAsync(SiteManifest manifest, CancellationToken token)
@@ -212,7 +230,16 @@ public sealed class StaticSitePublication
     }
 
     private static SitePublicationReceipt Receipt(SiteIntent intent, string outcome) =>
-        new(intent.OperationId, intent.InstanceId, intent.Previous.Generation, intent.Target.Generation, intent.Target.TopologySha256, outcome);
+        new(intent.OperationId, intent.InstanceId, intent.Previous.Generation, intent.Target.Generation, intent.Target.TopologySha256, outcome, intent.FailureCode);
+
+    private static string FailureCode(Exception error, CancellationToken token) => error switch
+    {
+        OperationCanceledException => token.IsCancellationRequested ? "SITE_PUBLICATION_CANCELLED" : "SITE_RUNTIME_READINESS_TIMEOUT",
+        InvalidOperationException { Message: "SITE_RUNTIME_HOST_HTTP_UNAVAILABLE" } => "SITE_RUNTIME_HOST_HTTP_UNAVAILABLE",
+        InvalidOperationException { Message: "SITE_RUNTIME_HOST_HTTP_UNCONFIRMED" } => "SITE_RUNTIME_HOST_HTTP_UNCONFIRMED",
+        InvalidOperationException { Message: "SITE_RUNTIME_IDENTITY_UNSAFE" } => "SITE_RUNTIME_IDENTITY_UNSAFE",
+        _ => "SITE_PUBLICATION_RUNTIME_FAILED"
+    };
 
     private static SiteRuntimeProbe[] Probes(StaticSiteRuntimePlan plan) => plan.ContainerConfiguration.Sites
         .SelectMany(site => site.Listeners.Select(socket => new SiteRuntimeProbe(socket.Port,
@@ -245,5 +272,5 @@ public sealed class StaticSitePublication
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     private sealed record SiteBinding(string InstanceId, string TopologySha256);
     private sealed record SiteManifest(string Generation, string TopologySha256, string IncludeSha256, SiteRuntimeProbe[] Probes);
-    private sealed record SiteIntent(Guid OperationId, string InstanceId, SiteManifest Previous, SiteManifest Target);
+    private sealed record SiteIntent(Guid OperationId, string InstanceId, SiteManifest Previous, SiteManifest Target, string? FailureCode = null);
 }
