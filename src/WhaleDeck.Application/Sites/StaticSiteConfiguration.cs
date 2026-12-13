@@ -58,7 +58,7 @@ public sealed class StaticSiteConfiguration
         return new(normalized.OrderBy(site => site.Id).ToArray());
     }
 
-    private static SiteListener NormalizeListener(SiteListener value)
+    internal static SiteListener NormalizeListener(SiteListener value)
     {
         if (value is null || value.Port is < 1 or > 65535 || string.IsNullOrEmpty(value.Address) ||
             value.Address.Length > 45 || value.Address.Contains('%', StringComparison.Ordinal) ||
@@ -90,7 +90,7 @@ public sealed class StaticSiteConfiguration
         return ascii;
     }
 
-    private static bool Overlaps(SiteListener left, SiteListener right)
+    internal static bool Overlaps(SiteListener left, SiteListener right)
     {
         if (left.Port != right.Port) return false;
         var first = IPAddress.Parse(left.Address);

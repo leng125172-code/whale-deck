@@ -36,6 +36,27 @@ public sealed class StaticSiteRuntimePlan
         if (sockets.Length > 128 || hostConfiguration.Sites.Sum(site => site.Listeners.Count) > 256)
             throw new ArgumentException("The site runtime listener budget was exceeded.");
         var bindings = allocatedRuntime?.Bindings.ToArray() ?? sockets.Select((socket, index) => new SitePortBinding(socket, 20000 + index)).ToArray();
+        return CreateBound(hostConfiguration, bindings);
+    }
+
+    public static StaticSiteRuntimePlan CreateAllocated(StaticSiteConfiguration hostConfiguration, IReadOnlyList<SiteListener> allocatedListeners)
+    {
+        ArgumentNullException.ThrowIfNull(hostConfiguration);
+        ArgumentNullException.ThrowIfNull(allocatedListeners);
+        if (allocatedListeners.Count > 128) throw new ArgumentException("The site allocation budget was exceeded.");
+        var sockets = allocatedListeners.Select(StaticSiteConfiguration.NormalizeListener)
+            .OrderBy(socket => socket.Address, StringComparer.Ordinal).ThenBy(socket => socket.Port).ToArray();
+        if (sockets.Distinct().Count() != sockets.Length || sockets.Any(socket =>
+            sockets.Any(other => other != socket && StaticSiteConfiguration.Overlaps(socket, other))))
+            throw new ArgumentException("The site allocation is conflicting.");
+        return CreateBound(hostConfiguration, sockets.Select((socket, index) => new SitePortBinding(socket, 20000 + index)).ToArray());
+    }
+
+    private static StaticSiteRuntimePlan CreateBound(StaticSiteConfiguration hostConfiguration, SitePortBinding[] bindings)
+    {
+        var sockets = hostConfiguration.Sites.SelectMany(site => site.Listeners).Distinct().ToArray();
+        if (sockets.Length > 128 || hostConfiguration.Sites.Sum(site => site.Listeners.Count) > 256)
+            throw new ArgumentException("The site runtime listener budget was exceeded.");
         var ports = bindings.ToDictionary(binding => binding.Host, binding => binding.ContainerPort);
         if (sockets.Any(socket => !ports.ContainsKey(socket)))
             throw new ArgumentException("The site runtime topology must be replaced before adding this listener.");

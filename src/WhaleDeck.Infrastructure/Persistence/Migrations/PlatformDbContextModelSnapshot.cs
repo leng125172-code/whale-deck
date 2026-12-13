@@ -9227,6 +9227,351 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationEvent", b =>
+                {
+                    b.Property<Guid>("IntentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("intent_id");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("EvidenceSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("evidence_sha256");
+
+                    b.Property<string>("MessageCode")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("message_code");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("IntentId", "Sequence");
+
+                    b.ToTable("website_publication_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_publication_event", "sequence >= 0 AND request_sha256 ~ '^[a-f0-9]{64}$' AND (evidence_sha256 IS NULL OR evidence_sha256 ~ '^[a-f0-9]{64}$')");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationHost", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActiveIntentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("active_intent_id");
+
+                    b.Property<string>("ContentRootId")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("content_root_id");
+
+                    b.Property<string>("Generation")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("generation");
+
+                    b.Property<string>("HostResourceId")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("host_resource_id");
+
+                    b.Property<long>("PublishedVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("published_version");
+
+                    b.Property<string>("RuntimeInstanceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("runtime_instance_id");
+
+                    b.Property<string>("TopologySha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("topology_sha256");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActiveIntentId");
+
+                    b.ToTable("website_publication_host", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_publication_host", "id = 1 AND version >= 0 AND published_version >= 0 AND generation ~ '^[a-f0-9]{64}$'");
+
+                            t.HasCheckConstraint("ck_website_publication_host_runtime", "((host_resource_id IS NULL AND content_root_id IS NULL AND runtime_instance_id IS NULL AND topology_sha256 IS NULL AND active_intent_id IS NULL AND published_version = 0)\nOR (host_resource_id ~ '^[a-z0-9][a-z0-9._-]{0,95}$' AND content_root_id ~ '^[a-z0-9][a-z0-9._-]{0,95}$'\n  AND runtime_instance_id ~ '^[a-f0-9]{64}$' AND topology_sha256 ~ '^[a-f0-9]{64}$')) IS TRUE");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Generation = "0000000000000000000000000000000000000000000000000000000000000000",
+                            PublishedVersion = 0L,
+                            Version = 0L
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("actor_subject")
+                        .UseCollation("C");
+
+                    b.Property<string>("AllocationJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("allocation_json");
+
+                    b.Property<string>("BeforeJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("before_json");
+
+                    b.Property<string>("BeforeSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("before_sha256");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at_utc");
+
+                    b.Property<string>("ContentRootId")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("content_root_id")
+                        .UseCollation("C");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("DraftRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_revision_id");
+
+                    b.Property<string>("EvidenceJson")
+                        .HasColumnType("text")
+                        .HasColumnName("evidence_json");
+
+                    b.Property<string>("EvidenceSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("evidence_sha256");
+
+                    b.Property<long>("ExpectedHostVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("expected_host_version");
+
+                    b.Property<long>("ExpectedPublishedVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("expected_published_version");
+
+                    b.Property<string>("HostResourceId")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("host_resource_id")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_expires_at_utc");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding")
+                        .UseCollation("C");
+
+                    b.Property<string>("PreviousGeneration")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("previous_generation");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<string>("ResultCode")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("result_code");
+
+                    b.Property<DateTimeOffset?>("RootStartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("root_started_at_utc");
+
+                    b.Property<string>("RuntimeInstanceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("runtime_instance_id");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("TargetGeneration")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("target_generation");
+
+                    b.Property<string>("TargetJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("target_json");
+
+                    b.Property<string>("TargetSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("target_sha256");
+
+                    b.Property<string>("TopologySha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("topology_sha256");
+
+                    b.Property<string>("TraceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("trace_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DraftRevisionId");
+
+                    b.HasIndex("SiteId");
+
+                    b.HasIndex("ActorSubject", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("State", "CreatedAtUtc");
+
+                    b.ToTable("website_publication_intents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_publication_evidence", "((evidence_json IS NULL AND evidence_sha256 IS NULL AND state IN ('Queued','Executing','Cancelled')) OR\n(octet_length(evidence_json) BETWEEN 2 AND 16384 AND jsonb_typeof(evidence_json::jsonb) = 'object'\n  AND evidence_sha256 = encode(sha256(convert_to(evidence_json,'UTF8')),'hex') AND state IN ('Unknown','Applied','Restored'))) IS TRUE");
+
+                            t.HasCheckConstraint("ck_website_publication_intent_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid\nAND length(btrim(actor_subject)) > 0 AND login_binding ~ '^[A-F0-9]{64}$' AND length(trace_id) > 0\nAND host_resource_id ~ '^[a-z0-9][a-z0-9._-]{0,95}$' AND content_root_id ~ '^[a-z0-9][a-z0-9._-]{0,95}$'\nAND runtime_instance_id ~ '^[a-f0-9]{64}$' AND topology_sha256 ~ '^[a-f0-9]{64}$'\nAND expected_host_version >= 0 AND expected_published_version >= 0 AND action IN ('Publish','Unpublish')");
+
+                            t.HasCheckConstraint("ck_website_publication_intent_snapshots", "request_sha256 ~ '^[a-f0-9]{64}$' AND previous_generation ~ '^[a-f0-9]{64}$' AND target_generation ~ '^[a-f0-9]{64}$'\nAND octet_length(before_json) BETWEEN 2 AND 4194304 AND jsonb_typeof(before_json::jsonb) = 'array'\nAND octet_length(target_json) BETWEEN 2 AND 4194304 AND jsonb_typeof(target_json::jsonb) = 'array'\nAND before_sha256 = encode(sha256(convert_to(before_json,'UTF8')),'hex')\nAND target_sha256 = encode(sha256(convert_to(target_json,'UTF8')),'hex')\nAND octet_length(allocation_json) BETWEEN 2 AND 16384 AND jsonb_typeof(allocation_json::jsonb) = 'array'");
+
+                            t.HasCheckConstraint("ck_website_publication_intent_state", "(version >= 0 AND\n  ((state = 'Queued' AND root_started_at_utc IS NULL AND completed_at_utc IS NULL AND lease_token IS NULL AND lease_expires_at_utc IS NULL)\n   OR (state IN ('Executing','Unknown') AND root_started_at_utc >= created_at_utc AND completed_at_utc IS NULL AND lease_token IS NOT NULL AND lease_expires_at_utc > root_started_at_utc)\n   OR (state IN ('Applied','Restored') AND root_started_at_utc >= created_at_utc AND completed_at_utc >= root_started_at_utc AND lease_token IS NOT NULL)\n   OR (state = 'Cancelled' AND root_started_at_utc IS NULL AND completed_at_utc >= created_at_utc AND lease_token IS NULL))) IS TRUE");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublishedSite", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<Guid>("DraftRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_revision_id");
+
+                    b.Property<long>("HostPublishedVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("host_published_version");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("LastIntentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_intent_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("SiteId");
+
+                    b.HasIndex("DraftRevisionId");
+
+                    b.HasIndex("LastIntentId");
+
+                    b.ToTable("website_published_sites", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_published_site", "version >= 1 AND host_published_version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceArchiveIntent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12029,6 +12374,65 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
                         .WithMany()
                         .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationEvent", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsitePublicationIntent", null)
+                        .WithMany()
+                        .HasForeignKey("IntentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationHost", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsitePublicationIntent", null)
+                        .WithMany()
+                        .HasForeignKey("ActiveIntentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationIntent", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRevision", null)
+                        .WithMany()
+                        .HasForeignKey("DraftRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.OperationJob", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WebsitePublicationIntent", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublishedSite", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRevision", null)
+                        .WithMany()
+                        .HasForeignKey("DraftRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsitePublicationIntent", null)
+                        .WithMany()
+                        .HasForeignKey("LastIntentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WebsitePublishedSite", "SiteId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

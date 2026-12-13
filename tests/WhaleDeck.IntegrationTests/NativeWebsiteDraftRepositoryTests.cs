@@ -173,10 +173,11 @@ public sealed class NativeWebsiteDraftRepositoryTests
         await using (var db = new PlatformDbContext(options))
         {
             var migrations = db.Database.GetMigrations().ToArray();
-            Assert.EndsWith("_WebsiteDraftSessionBindings", migrations[^1], StringComparison.Ordinal);
-            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
+            var bindingIndex = Array.FindIndex(migrations, migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal));
+            Assert.True(bindingIndex > 0);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[Array.FindIndex(migrations, migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal)) - 1]));
             Assert.Contains("website_draft_session_binding_downgrade_requires_empty_history", error.MessageText);
-            Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+            Assert.Contains(migrations.Single(migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal)), await db.Database.GetAppliedMigrationsAsync());
         }
         await AssertCatalog(6, 4, 6);
 
@@ -227,8 +228,30 @@ public sealed class NativeWebsiteDraftRepositoryTests
         }
         var legacy = Write(Actor("owner"), Guid.NewGuid(), "Create", 0, "旧会话原件", "legacy.example");
         WebsiteDraftWriteResult original;
+        // Seed the historical schema directly. Current repositories require all current
+        // migrations; no production fallback or silently optional publication tables.
         await using (var db = new PlatformDbContext(options))
-            original = await new WebsiteDraftRepository(db, TimeProvider.System).WriteAsync(legacy, [], static _ => Task.CompletedTask, default);
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var ticks = DateTimeOffset.UtcNow.UtcTicks;
+            var now = new DateTimeOffset(ticks - ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
+            var snapshot = new WebsiteDraftSnapshot(legacy.Routing.Id, legacy.DisplayName, legacy.ContentRootId,
+                legacy.Routing, 1, 1, "Draft", now, now);
+            var text = WebsiteDraftWrite.SerializeSnapshot(snapshot);
+            var revisionId = Guid.NewGuid();
+            db.ManagedResources.Add(new ManagedResource { Id = snapshot.SiteId, ResourceType = "Website", ExternalId = "site:" + snapshot.SiteId.ToString("N"),
+                DisplayName = snapshot.DisplayName, ProtectionLevel = "Managed", Source = "WebsiteDraft", LastSeenAtUtc = now, Version = 1 });
+            db.WebsiteDrafts.Add(new WebsiteDraftRecord { Id = snapshot.SiteId, OwnerSubject = legacy.ActorSubject, ContentRootId = snapshot.ContentRootId,
+                DisplayName = snapshot.DisplayName, IsDefault = snapshot.Routing.IsDefault, Version = 1, CatalogRevision = 1, CreatedAtUtc = now, UpdatedAtUtc = now });
+            db.WebsiteDraftListeners.AddRange(snapshot.Routing.Listeners.Select(value => new WebsiteDraftListener { SiteId = snapshot.SiteId, Address = value.Address, Port = value.Port }));
+            db.WebsiteDraftHostnames.AddRange(snapshot.Routing.Hostnames.Select(value => new WebsiteDraftHostname { SiteId = snapshot.SiteId, Name = value }));
+            db.WebsiteDraftRevisions.Add(new WebsiteDraftRevision { Id = revisionId, SiteId = snapshot.SiteId, IdempotencyKey = legacy.IdempotencyKey,
+                ActorSubject = legacy.ActorSubject, LoginBinding = legacy.LoginBinding, TraceId = legacy.TraceId, Action = "Create", PreviousVersion = 0,
+                SiteVersion = 1, CatalogRevision = 1, RequestSha256 = legacy.RequestSha256, SnapshotJson = text, SnapshotSha256 = WebsiteDraftWrite.Hash(text), CreatedAtUtc = now });
+            await db.Database.ExecuteSqlRawAsync("UPDATE website_catalog_state SET revision = 1 WHERE id = 1");
+            await db.SaveChangesAsync(); await transaction.CommitAsync();
+            original = new(snapshot, revisionId, false);
+        }
         string before;
         await using (var native = new NpgsqlConnection(connection.ConnectionString))
         {
@@ -295,9 +318,9 @@ public sealed class NativeWebsiteDraftRepositoryTests
             Assert.Equal(2, await db.WebsiteDraftRevisions.CountAsync()); Assert.Equal(2, (await db.WebsiteCatalogStates.SingleAsync()).Revision);
             Assert.Equal(0, await db.OperationJobs.CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync());
             var migrations = db.Database.GetMigrations().ToArray();
-            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[Array.FindIndex(migrations, migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal)) - 1]));
             Assert.Contains("website_draft_session_binding_downgrade_requires_empty_history", error.MessageText);
-            Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+            Assert.Contains(migrations.Single(migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal)), await db.Database.GetAppliedMigrationsAsync());
         }
         async Task<WebsiteDraftWriteResult> Save(WebsiteDraftWrite command, Func<CancellationToken, Task> revalidate, CancellationToken token = default)
         {

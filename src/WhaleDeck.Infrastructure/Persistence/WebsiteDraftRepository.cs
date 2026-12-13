@@ -46,6 +46,11 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                      existing.Version != command.ExpectedVersion || existing.ContentRootId != command.ContentRootId)
                 throw Unavailable();
 
+            var publication = new WebsitePublicationRepository(db, clock);
+            if (command.Action == "DeleteDraft" && (await db.WebsitePublishedSites.AnyAsync(row => row.SiteId == command.Routing.Id && row.IsActive, cancellationToken) ||
+                await db.WebsitePublicationIntents.AnyAsync(row => row.SiteId == command.Routing.Id && row.CompletedAtUtc == null, cancellationToken)))
+                throw new InvalidOperationException("WEBSITE_DRAFT_PUBLICATION_STILL_ACTIVE");
+            WebsitePublicationData.Reservations(command.Routing, await publication.Reservations(cancellationToken), protectedListeners);
             var active = await db.WebsiteDrafts.AsNoTracking().Where(row => row.State == "Draft")
                 .OrderBy(row => row.Id).Take(513).ToArrayAsync(cancellationToken);
             var snapshots = await Snapshots(active, cancellationToken);
@@ -157,7 +162,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
         return revision is null ? null : WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256);
     }
 
-    private async Task<WebsiteDraftSnapshot[]> Snapshots(IReadOnlyCollection<WebsiteDraftRecord> rows, CancellationToken token)
+    internal async Task<WebsiteDraftSnapshot[]> Snapshots(IReadOnlyCollection<WebsiteDraftRecord> rows, CancellationToken token)
     {
         var ids = rows.Select(row => row.Id).ToArray();
         var listeners = await db.WebsiteDraftListeners.AsNoTracking().Where(row => ids.Contains(row.SiteId)).ToArrayAsync(token);

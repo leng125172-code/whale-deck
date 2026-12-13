@@ -1,0 +1,274 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Domain.Entities;
+
+namespace WhaleDeck.Infrastructure.Persistence;
+
+/// <summary>Single-host publication metadata. No listener, file write or Agent call happens here.</summary>
+public sealed class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock) : IWebsitePublicationRepository
+{
+    public Task<WebsitePublicationView> EnqueueAsync(WebsitePublicationCommand command, IReadOnlyList<SiteListener> protectedListeners,
+        Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(protectedListeners);
+        var reserved = protectedListeners.ToArray();
+        return Transaction(async () =>
+        {
+            var prior = await db.WebsitePublicationIntents.SingleOrDefaultAsync(row => row.ActorSubject == command.ActorSubject &&
+                row.IdempotencyKey == command.IdempotencyKey, token);
+            if (prior is not null)
+            {
+                if (prior.Id != command.Id || prior.RequestSha256 != command.RequestSha256 || prior.LoginBinding != command.LoginBinding)
+                    throw new InvalidOperationException("WEBSITE_PUBLICATION_IDEMPOTENCY_CONFLICT");
+                Validate(prior); return View(prior, true);
+            }
+            var host = await db.WebsitePublicationHosts.SingleAsync(token);
+            if (host.ActiveIntentId is not null) throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_BUSY");
+            if (host.PublishedVersion != command.ExpectedHostVersion || host.PublishedVersion == long.MaxValue || host.Version == long.MaxValue)
+                throw Unavailable();
+            var runtime = command.Runtime;
+            if (host.RuntimeInstanceId is not null && (host.RuntimeInstanceId != runtime.InstanceId || host.HostResourceId != runtime.HostResourceId ||
+                host.ContentRootId != runtime.ContentRootId || host.TopologySha256 != runtime.TopologySha256))
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
+            var draft = await db.WebsiteDrafts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == command.SiteId && row.OwnerSubject == command.ActorSubject, token);
+            if (draft is null || draft.State != "Draft" || draft.Version != command.DraftVersion || draft.ContentRootId != runtime.ContentRootId)
+                throw Unavailable();
+            var current = (await new WebsiteDraftRepository(db, clock).Snapshots([draft], token))[0];
+            var published = await db.WebsitePublishedSites.SingleOrDefaultAsync(row => row.SiteId == command.SiteId, token);
+            if ((published?.Version ?? 0) != command.ExpectedPublishedVersion || command.Action == "Unpublish" && published?.IsActive != true)
+                throw Unavailable();
+            var before = await Published(token);
+            var beforePlan = WebsitePublicationData.Plan(before, runtime.Allocation, reserved);
+            if (host.PublishedVersion == 0 ? host.Generation != WebsitePublicationData.Bootstrap || before.Length != 0 : host.Generation != beforePlan.Generation)
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_INCONSISTENT");
+            var revision = command.Action == "Publish"
+                ? await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.SiteId == draft.Id && row.SiteVersion == current.Version, token)
+                : await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.Id == published!.DraftRevisionId, token);
+            var selected = new WebsitePublicationSite(revision.Id, WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256));
+            var target = before.Where(site => site.Draft.SiteId != command.SiteId).ToList();
+            if (command.Action == "Publish") target.Add(selected);
+            var plan = WebsitePublicationData.Plan(target, runtime.Allocation, reserved);
+            if (target.Any(site => site.Draft.ContentRootId != runtime.ContentRootId)) throw new InvalidOperationException("WEBSITE_PUBLICATION_ROOT_CHANGED");
+            if (command.Action == "Publish")
+            {
+                var drafts = await db.WebsiteDrafts.AsNoTracking().Where(row => row.State == "Draft").OrderBy(row => row.Id).Take(513).ToArrayAsync(token);
+                var snapshots = await new WebsiteDraftRepository(db, clock).Snapshots(drafts, token);
+                foreach (var peer in snapshots.Where(site => site.SiteId != command.SiteId))
+                    _ = StaticSiteConfiguration.Create([selected.Draft.Routing, peer.Routing], reserved);
+            }
+            var key = command.IdempotencyKey.ToString("D");
+            if (await db.OperationJobs.AnyAsync(row => row.ActorSubject == command.ActorSubject && row.IdempotencyKey == key, token))
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_IDEMPOTENCY_CONFLICT");
+            var now = Now();
+            var beforeJson = WebsitePublicationData.Serialize(before); var targetJson = WebsitePublicationData.Serialize(target);
+            var intent = new WebsitePublicationIntent
+            {
+                Id = command.Id, SiteId = command.SiteId, DraftRevisionId = revision.Id, IdempotencyKey = command.IdempotencyKey,
+                ActorSubject = command.ActorSubject, LoginBinding = command.LoginBinding, TraceId = command.TraceId, Action = command.Action,
+                RequestSha256 = command.RequestSha256, HostResourceId = runtime.HostResourceId, ContentRootId = runtime.ContentRootId,
+                RuntimeInstanceId = runtime.InstanceId, TopologySha256 = runtime.TopologySha256, ExpectedHostVersion = command.ExpectedHostVersion,
+                ExpectedPublishedVersion = command.ExpectedPublishedVersion, PreviousGeneration = host.Generation, TargetGeneration = plan.Generation,
+                AllocationJson = JsonSerializer.Serialize(runtime.Allocation, WebsitePublicationData.Json), BeforeJson = beforeJson,
+                BeforeSha256 = WebsiteDraftWrite.Hash(beforeJson), TargetJson = targetJson, TargetSha256 = WebsiteDraftWrite.Hash(targetJson), CreatedAtUtc = now
+            };
+            db.WebsitePublicationIntents.Add(intent);
+            host.HostResourceId = runtime.HostResourceId; host.ContentRootId = runtime.ContentRootId;
+            host.RuntimeInstanceId = runtime.InstanceId; host.TopologySha256 = runtime.TopologySha256;
+            host.ActiveIntentId = intent.Id; host.Version++;
+            var job = new OperationJob { Id = intent.Id, JobType = "websites." + command.Action.ToLowerInvariant(), ActorSubject = intent.ActorSubject,
+                ResourceId = intent.SiteId, IdempotencyKey = key, Phase = "AwaitingWebsitePublication", CreatedAtUtc = now,
+                RequestJson = JsonSerializer.Serialize(new { siteId = intent.SiteId, action = intent.Action, targetDraftVersion = selected.Draft.Version }) };
+            db.OperationJobs.Add(job);
+            db.OutboxMessages.Add(new() { MessageType = "WebsitePublicationRequested", PayloadJson = JsonSerializer.Serialize(new { jobId = intent.Id }),
+                OccurredAtUtc = now, AvailableAtUtc = now });
+            Event(intent, job, "WEBSITE_PUBLICATION_QUEUED", now);
+            return View(intent, false);
+        }, authorize, token);
+    }
+
+    public Task<WebsitePublicationLease> StartAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        Transaction(async () =>
+        {
+            var intent = await Owned(actor, id, token); Validate(intent);
+            var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
+            if (intent.State != "Queued" || intent.Version != version || job.State != "Queued" || job.CancelRequestedAtUtc is not null) throw Unavailable();
+            var host = await Host(intent, token); var now = Now();
+            if (now < intent.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
+            intent.LeaseToken = Guid.NewGuid(); intent.LeaseExpiresAtUtc = now.AddSeconds(90); intent.RootStartedAtUtc = now;
+            intent.State = "Executing"; intent.Version++;
+            job.State = "Running"; job.Phase = "ApplyingWebsitePublication"; job.StartedAtUtc = now; job.AgentOperationId = id; job.Version++;
+            Event(intent, job, "WEBSITE_PUBLICATION_EXECUTING", now);
+            _ = host;
+            return new WebsitePublicationLease(intent, intent.LeaseToken.Value);
+        }, authorize, token);
+
+    public Task<WebsitePublicationView> FinishAsync(TerminalActor actor, Guid id, Guid leaseToken, WebsitePublicationReceipt receipt,
+        Func<CancellationToken, Task> authorize, CancellationToken token) => Transaction(async () =>
+        {
+            ArgumentNullException.ThrowIfNull(receipt);
+            var intent = await Owned(actor, id, token); Validate(intent);
+            WebsitePublicationData.RequireReceipt(intent, receipt);
+            if (leaseToken == Guid.Empty || intent.LeaseToken != leaseToken) throw Unavailable();
+            var json = JsonSerializer.Serialize(receipt, WebsitePublicationData.Json); var hash = WebsiteDraftWrite.Hash(json);
+            if (intent.State is "Applied" or "Restored")
+            {
+                if (intent.EvidenceSha256 != hash) throw Unavailable();
+                return View(intent, true);
+            }
+            if (intent.State is not ("Executing" or "Unknown")) throw Unavailable();
+            if (intent.State == "Unknown" && receipt.Outcome == "Unknown" && intent.EvidenceSha256 == hash) return View(intent, true);
+            var host = await Host(intent, token); var now = Now();
+            if (now < intent.RootStartedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
+            var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
+            if (receipt.Outcome == "Applied")
+            {
+                var current = await db.WebsitePublishedSites.SingleOrDefaultAsync(row => row.SiteId == intent.SiteId, token);
+                if ((current?.Version ?? 0) != intent.ExpectedPublishedVersion) throw Unavailable();
+                if (current is null)
+                {
+                    current = new WebsitePublishedSite { SiteId = intent.SiteId };
+                    db.WebsitePublishedSites.Add(current);
+                }
+                current.DraftRevisionId = intent.DraftRevisionId; current.LastIntentId = intent.Id;
+                current.IsActive = intent.Action == "Publish"; current.Version++;
+                current.HostPublishedVersion = ++host.PublishedVersion; current.UpdatedAtUtc = now;
+                host.Generation = intent.TargetGeneration;
+            }
+            intent.State = receipt.Outcome; intent.EvidenceJson = json; intent.EvidenceSha256 = hash; intent.Version++;
+            intent.ResultCode = "WEBSITE_PUBLICATION_" + receipt.Outcome.ToUpperInvariant();
+            job.State = receipt.Outcome == "Applied" ? "Succeeded" : receipt.Outcome == "Restored" ? "Failed" : "Unknown";
+            job.Phase = receipt.Outcome == "Unknown" ? "AwaitingWebsiteReconciliation" : "Completed";
+            job.ErrorCode = receipt.Outcome == "Applied" ? null : intent.ResultCode;
+            job.ResultJson = JsonSerializer.Serialize(new { operationId = id, siteId = intent.SiteId, outcome = receipt.Outcome }); job.Version++;
+            if (receipt.Outcome != "Unknown")
+            {
+                host.ActiveIntentId = null; intent.CompletedAtUtc = now; job.CompletedAtUtc = now;
+                await CompleteOutbox(id, now, token);
+            }
+            host.Version++;
+            Event(intent, job, intent.ResultCode, now);
+            return View(intent, false);
+        }, authorize, token);
+
+    public Task<WebsitePublicationView> CancelQueuedAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        Transaction(async () =>
+        {
+            var intent = await Owned(actor, id, token); Validate(intent);
+            if (intent.State == "Cancelled") return View(intent, true);
+            if (intent.State != "Queued" || intent.Version != version) throw new InvalidOperationException("WEBSITE_PUBLICATION_ALREADY_STARTED");
+            var host = await Host(intent, token); var now = Now();
+            if (now < intent.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
+            intent.State = "Cancelled"; intent.Version++; intent.CompletedAtUtc = now; intent.ResultCode = "WEBSITE_PUBLICATION_CANCELLED";
+            host.ActiveIntentId = null; host.Version++;
+            var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
+            job.State = "Cancelled"; job.Phase = "Completed"; job.CancelRequestedAtUtc = now; job.CompletedAtUtc = now; job.Version++;
+            Event(intent, job, intent.ResultCode, now); await CompleteOutbox(id, now, token);
+            return View(intent, false);
+        }, authorize, token);
+
+    public async Task<WebsitePublicationView?> FindOwnedAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        Actor(actor); var row = await db.WebsitePublicationIntents.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id &&
+            row.ActorSubject == actor.Subject && row.LoginBinding == actor.LoginBinding, token);
+        if (row is not null) Validate(row);
+        return row is null ? null : View(row, false);
+    }
+
+    internal async Task<WebsitePublicationSite[]> Published(CancellationToken token)
+    {
+        var rows = await (from site in db.WebsitePublishedSites.AsNoTracking()
+            join revision in db.WebsiteDraftRevisions.AsNoTracking() on site.DraftRevisionId equals revision.Id
+            where site.IsActive orderby site.SiteId select new { site.SiteId, revision }).Take(513).ToArrayAsync(token);
+        var result = rows.Select(row => new WebsitePublicationSite(row.revision.Id,
+            WebsiteDraftWrite.ReadSnapshot(row.revision.SnapshotJson, row.revision.SnapshotSha256))).ToArray();
+        if (rows.Where((row, index) => row.SiteId != result[index].Draft.SiteId).Any()) throw WebsitePublicationData.Invalid();
+        _ = WebsitePublicationData.Serialize(result);
+        return result;
+    }
+
+    internal async Task<WebsitePublicationSite[]> Reservations(CancellationToken token)
+    {
+        var live = await Published(token);
+        var host = await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token);
+        if (host.ActiveIntentId is null) return live;
+        var intent = await db.WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == host.ActiveIntentId, token);
+        Validate(intent);
+        return live.Concat(WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)).ToArray();
+    }
+
+    private async Task<WebsitePublicationIntent> Owned(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        Actor(actor);
+        return await db.WebsitePublicationIntents.SingleOrDefaultAsync(row => row.Id == id && row.ActorSubject == actor.Subject &&
+            row.LoginBinding == actor.LoginBinding, token) ?? throw new KeyNotFoundException("WEBSITE_PUBLICATION_NOT_FOUND");
+    }
+    private async Task<WebsitePublicationHost> Host(WebsitePublicationIntent intent, CancellationToken token)
+    {
+        var host = await db.WebsitePublicationHosts.SingleAsync(token);
+        if (host.ActiveIntentId != intent.Id || host.PublishedVersion != intent.ExpectedHostVersion || host.Generation != intent.PreviousGeneration ||
+            host.RuntimeInstanceId != intent.RuntimeInstanceId || host.HostResourceId != intent.HostResourceId || host.ContentRootId != intent.ContentRootId ||
+            host.TopologySha256 != intent.TopologySha256) throw Unavailable();
+        return host;
+    }
+    private static void Validate(WebsitePublicationIntent intent)
+    {
+        var allocation = WebsitePublicationData.Allocation(intent);
+        var before = WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256);
+        var target = WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256);
+        var previous = WebsitePublicationData.Plan(before, allocation, []).Generation;
+        if (WebsitePublicationData.Plan(target, allocation, []).Generation != intent.TargetGeneration ||
+            (intent.ExpectedHostVersion == 0 ? before.Length != 0 || intent.PreviousGeneration != WebsitePublicationData.Bootstrap : previous != intent.PreviousGeneration))
+            throw WebsitePublicationData.Invalid();
+        if (intent.EvidenceJson is not null)
+        {
+            if (WebsiteDraftWrite.Hash(intent.EvidenceJson) != intent.EvidenceSha256) throw WebsitePublicationData.Invalid();
+            var receipt = JsonSerializer.Deserialize<WebsitePublicationReceipt>(intent.EvidenceJson, WebsitePublicationData.Json) ?? throw WebsitePublicationData.Invalid();
+            WebsitePublicationData.RequireReceipt(intent, receipt);
+            if (receipt.Outcome != intent.State) throw WebsitePublicationData.Invalid();
+        }
+    }
+    private void Event(WebsitePublicationIntent intent, OperationJob job, string code, DateTimeOffset now)
+    {
+        db.WebsitePublicationEvents.Add(new() { IntentId = intent.Id, Sequence = intent.Version, State = intent.State,
+            MessageCode = code, RequestSha256 = intent.RequestSha256, EvidenceSha256 = intent.EvidenceSha256, CreatedAtUtc = now });
+        db.OperationJobEvents.Add(new() { JobId = intent.Id, Sequence = intent.Version + 1, State = job.State, Phase = job.Phase,
+            MessageCode = code, OccurredAtUtc = now });
+        db.AuditEvents.Add(new() { ActorSubject = intent.ActorSubject, TraceId = intent.TraceId, JobId = intent.Id,
+            Action = "websites." + intent.Action.ToLowerInvariant(), TargetType = "Website", TargetId = intent.SiteId.ToString("D"),
+            Result = intent.State, DetailJson = JsonSerializer.Serialize(new { requestSha256 = intent.RequestSha256 }) });
+    }
+    private Task<int> CompleteOutbox(Guid id, DateTimeOffset now, CancellationToken token) => db.Database.ExecuteSqlInterpolatedAsync(
+        $"UPDATE outbox_messages SET processed_at_utc={now} WHERE message_type='WebsitePublicationRequested' AND payload_json->>'jobId'={id.ToString("D")}", token);
+
+    private async Task<T> Transaction<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(authorize);
+        if (db.ChangeTracker.HasChanges() || db.ChangeTracker.Entries().Any(entry => entry.Entity is WebsitePublicationHost or
+            WebsitePublicationIntent or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_CONTEXT_NOT_CLEAN");
+        var prior = db.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(41307401)", token);
+            await authorize(token); token.ThrowIfCancellationRequested();
+            var result = await action();
+            await db.SaveChangesAsync(token);
+            await authorize(token); token.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(token);
+            return result;
+        }
+        finally
+        {
+            foreach (var entry in db.ChangeTracker.Entries().Where(entry => !prior.Contains(entry.Entity)).ToArray())
+                entry.State = EntityState.Detached;
+        }
+    }
+    private DateTimeOffset Now() { var ticks = clock.GetUtcNow().UtcTicks; return new(ticks - ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero); }
+    private static void Actor(TerminalActor actor) => WebsitePublicationData.Actor(actor);
+    private static WebsitePublicationView View(WebsitePublicationIntent row, bool replayed) => new(row.Id, row.SiteId, row.Action,
+        row.State, row.Version, row.ExpectedPublishedVersion, row.ExpectedHostVersion, row.ResultCode, replayed);
+    private static InvalidOperationException Unavailable() => new("WEBSITE_PUBLICATION_VERSION_OR_STATE_CHANGED");
+}

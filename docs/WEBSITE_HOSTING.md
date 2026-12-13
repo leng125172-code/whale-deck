@@ -19,6 +19,10 @@
 创建Unknown及实际帮助进程强杀重放；安装注册、LAN、Cookie与公开链继续。
 见[运行实例与宿主端口](qa/WEBSITE_RUNTIME_PROVISIONING.md)。
 
+正式发布意图与已发布修订、主机写入栅栏、任务/outbox事务及运行/目标路由占用已
+另行通过真实数据库验证；执行回执在该测试中为显式夹具，公开业务链继续。
+见[发布状态与事务证据](qa/WEBSITE_PUBLICATION_METADATA.md)。
+
 ## 当前实现范围
 
 `StaticSiteConfiguration`是Application层的完整路由快照校验器，不是数据库实体、

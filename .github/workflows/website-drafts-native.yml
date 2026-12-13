@@ -38,15 +38,17 @@ jobs:
           CREATE ROLE whaledeck LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
           CREATE DATABASE wdv_sites_0000000000000001 OWNER whaledeck;
           CREATE DATABASE wdv_sites_0000000000000002 OWNER whaledeck;
+          CREATE DATABASE wdv_sites_0000000000000003 OWNER whaledeck;
           SQL
       - name: Verify draft transactions and formal migrations against PostgreSQL
         env:
           WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION: Host=127.0.0.1;Port=15434;Database=wdv_sites_0000000000000001;Username=whaledeck
           WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION: Host=127.0.0.1;Port=15434;Database=wdv_sites_0000000000000002;Username=whaledeck
+          WHALEDECK_NATIVE_SITE_PUBLICATION_CONNECTION: Host=127.0.0.1;Port=15434;Database=wdv_sites_0000000000000003;Username=whaledeck
         run: >-
           dotnet test tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj
           --configuration Release --logger "trx;LogFileName=website-drafts.trx"
-          --filter FullyQualifiedName~NativeWebsiteDraftRepositoryTests
+          --filter "FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests"
       - name: Require actual execution with no skipped result
         run: |
           python3 - <<'PY'
@@ -56,11 +58,12 @@ jobs:
           assert len(reports) == 1, 'Native website draft evidence missing'
           root = ET.parse(reports[0]).getroot()
           counters = next(item for item in root.iter() if item.tag.endswith('Counters'))
-          assert counters.attrib['executed'] == counters.attrib['passed'] == counters.attrib['total'] == '2'
+          assert counters.attrib['executed'] == counters.attrib['passed'] == counters.attrib['total'] == '3'
           assert counters.attrib.get('failed', '0') == counters.attrib.get('notExecuted', '0') == '0'
           results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
-          assert len(results) == 2 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert len(results) == 3 and all(item.attrib['outcome'] == 'Passed' for item in results)
           assert {item.attrib['testName'].split('.')[-1] for item in results} == {
               'DraftsPersistAtomicallyWithReplayIsolationConflictsAndImmutableHistory',
-              'ActualBffSessionBindingUpgradesWithoutRewritingHistoryAndLateRevocationRollsBack'}
+              'ActualBffSessionBindingUpgradesWithoutRewritingHistoryAndLateRevocationRollsBack',
+              'PublicationMetadataSeparatesFrozenDraftsAndRequiresExactReceiptsUnderHostFence'}
           PY
