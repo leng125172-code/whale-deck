@@ -1,0 +1,135 @@
+using WhaleDeck.Application.Models;
+
+namespace WhaleDeck.Application.Sites;
+
+/// <summary>An immutable dispatch, rebuilt from committed metadata and installed server policy.</summary>
+public sealed class WebsitePublicationDispatch
+{
+    public Guid OperationId { get; }
+    public Guid LeaseToken { get; }
+    public string ActorSubject { get; }
+    public string LoginBinding { get; }
+    public string RequestSha256 { get; }
+    public WebsiteRuntimeBinding Runtime { get; }
+    public string PreviousGeneration { get; }
+    public string TargetGeneration { get; }
+    public string TargetJson { get; }
+    public string TargetSha256 { get; }
+    public StaticSiteRuntimePlan Plan { get; }
+
+    private WebsitePublicationDispatch(WebsitePublicationLease lease, WebsitePublicationPolicy policy, StaticSiteRuntimePlan plan)
+    {
+        var row = lease.Intent;
+        OperationId = row.Id; LeaseToken = lease.Token; ActorSubject = row.ActorSubject; LoginBinding = row.LoginBinding;
+        RequestSha256 = row.RequestSha256; Runtime = policy.Runtime; PreviousGeneration = row.PreviousGeneration;
+        TargetGeneration = row.TargetGeneration; TargetJson = row.TargetJson; TargetSha256 = row.TargetSha256; Plan = plan;
+    }
+
+    public static WebsitePublicationDispatch Create(TerminalActor actor, WebsitePublicationLease lease, WebsitePublicationPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(lease); ArgumentNullException.ThrowIfNull(policy);
+        WebsitePublicationData.Actor(actor);
+        var row = lease.Intent ?? throw WebsitePublicationData.Invalid();
+        var runtime = policy.Runtime;
+        if (row.ActorSubject != actor.Subject || row.LoginBinding != actor.LoginBinding || row.Id == Guid.Empty || row.SiteId == Guid.Empty ||
+            row.DraftRevisionId == Guid.Empty || row.IdempotencyKey == Guid.Empty || lease.Token == Guid.Empty || row.LeaseToken != lease.Token ||
+            row.RootStartedAtUtc is null || row.RootStartedAtUtc < row.CreatedAtUtc || row.State is not ("Executing" or "Unknown") ||
+            row.Action is not ("Publish" or "Unpublish") || !WebsitePublicationData.Hex(row.RequestSha256) ||
+            row.ExpectedHostVersion < 0 || row.ExpectedPublishedVersion < 0 ||
+            row.HostResourceId != runtime.HostResourceId || row.ContentRootId != runtime.ContentRootId ||
+            row.RuntimeInstanceId != runtime.InstanceId || row.TopologySha256 != runtime.TopologySha256 ||
+            !WebsitePublicationData.Allocation(row).SequenceEqual(runtime.Allocation)) throw WebsitePublicationData.Invalid();
+        var before = WebsitePublicationData.Read(row.BeforeJson, row.BeforeSha256);
+        var target = WebsitePublicationData.Read(row.TargetJson, row.TargetSha256);
+        if (before.Concat(target).Any(site => site.Draft.ContentRootId != runtime.ContentRootId) ||
+            WebsitePublicationData.Serialize(before.Where(site => site.Draft.SiteId != row.SiteId).ToArray()) !=
+            WebsitePublicationData.Serialize(target.Where(site => site.Draft.SiteId != row.SiteId).ToArray())) throw WebsitePublicationData.Invalid();
+        var selected = (row.Action == "Publish" ? target : before).SingleOrDefault(site => site.Draft.SiteId == row.SiteId);
+        if (selected is null || selected.DraftRevisionId != row.DraftRevisionId ||
+            row.Action == "Unpublish" && target.Any(site => site.Draft.SiteId == row.SiteId)) throw WebsitePublicationData.Invalid();
+        var previous = WebsitePublicationData.Plan(before, runtime.Allocation, policy.ProtectedListeners);
+        var plan = WebsitePublicationData.Plan(target, runtime.Allocation, policy.ProtectedListeners);
+        if (plan.Generation != row.TargetGeneration || plan.TopologySha256 != runtime.TopologySha256 ||
+            (row.ExpectedHostVersion == 0 ? before.Length != 0 || row.PreviousGeneration != WebsitePublicationData.Bootstrap :
+                previous.Generation != row.PreviousGeneration)) throw WebsitePublicationData.Invalid();
+        return new(lease, policy, plan);
+    }
+
+    public void RequireReceipt(WebsitePublicationReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (receipt.OperationId != OperationId || receipt.RuntimeInstanceId != Runtime.InstanceId ||
+            receipt.PreviousGeneration != PreviousGeneration || receipt.TargetGeneration != TargetGeneration ||
+            receipt.TopologySha256 != Runtime.TopologySha256 || receipt.Outcome is not ("Applied" or "Restored" or "Unknown"))
+            throw WebsitePublicationData.Invalid();
+    }
+}
+
+public sealed record WebsitePublicationRootObservation(string State, bool HasUnresolvedIntent, string RuntimeMatch,
+    WebsitePublicationReceipt? Receipt);
+public sealed record WebsitePublicationReconciliation(string RootState, bool HasUnresolvedIntent, string RuntimeMatch,
+    WebsitePublicationView? Publication);
+
+/// <summary>Private host transport. An observation must never apply, reload, restore or discard work.</summary>
+public interface IWebsitePublicationGateway
+{
+    Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token);
+    Task<WebsitePublicationRootObservation> InspectAsync(WebsitePublicationDispatch dispatch, CancellationToken token);
+}
+
+/// <summary>
+/// Commits the once-only start before host dispatch. Any lost response leaves the SQL fence in place.
+/// Retrying Execute fails at StartConfirmed; reconciliation only reads permanent host evidence.
+/// Not registered as a worker until the installed private transport is available.
+/// </summary>
+public sealed class WebsitePublicationExecution(WebsiteAuthorization authorization, IWebsitePublicationRepository repository,
+    IWebsitePublicationGateway gateway, WebsitePublicationPolicy policy)
+{
+    public async Task<WebsitePublicationView> ExecuteConfirmedAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        var lease = await repository.StartConfirmedAsync(actor, id, version, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        var dispatch = WebsitePublicationDispatch.Create(actor, lease, policy);
+        await authorization.RequireAdministratorAsync(actor, token);
+        var receipt = await gateway.ApplyAsync(dispatch, token);
+        dispatch.RequireReceipt(receipt);
+        await authorization.RequireAdministratorAsync(actor, token);
+        return await repository.FinishAsync(actor, id, lease.Token, receipt, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+    }
+
+    public async Task<WebsitePublicationReconciliation> ReconcileAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        var lease = await repository.ReadConfirmedExecutionAsync(actor, id, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        var dispatch = WebsitePublicationDispatch.Create(actor, lease, policy);
+        await authorization.RequireAdministratorAsync(actor, token);
+        var observed = await gateway.InspectAsync(dispatch, token);
+        RequireObservation(dispatch, observed);
+        await authorization.RequireAdministratorAsync(actor, token);
+        // A stored receipt alongside a pending journal still needs explicit Root recovery.
+        // Unregistered does not fence an already queued or delayed host call.
+        if (observed.State != "Settled") return new(observed.State, observed.HasUnresolvedIntent, observed.RuntimeMatch, null);
+        var publication = await repository.FinishAsync(actor, id, lease.Token, observed.Receipt!,
+            ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        return new(observed.State, false, observed.RuntimeMatch, publication);
+    }
+
+    private static void RequireObservation(WebsitePublicationDispatch dispatch, WebsitePublicationRootObservation observed)
+    {
+        ArgumentNullException.ThrowIfNull(observed);
+        if (observed.Receipt is not null)
+        {
+            dispatch.RequireReceipt(observed.Receipt);
+            if (observed.Receipt.Outcome == "Unknown") throw WebsitePublicationData.Invalid();
+        }
+        var valid = observed.State switch
+        {
+            "Unregistered" => !observed.HasUnresolvedIntent && observed.Receipt is null && observed.RuntimeMatch == "NotObserved",
+            "Settled" => !observed.HasUnresolvedIntent && observed.Receipt is not null && observed.RuntimeMatch == "NotObserved",
+            "Pending" => observed.HasUnresolvedIntent && observed.Receipt is null && observed.RuntimeMatch is "Target" or "Previous" or "Unknown",
+            "PendingReceipt" => observed.HasUnresolvedIntent && observed.Receipt is not null && observed.RuntimeMatch is "Target" or "Previous" or "Unknown",
+            _ => false
+        };
+        if (!valid) throw WebsitePublicationData.Invalid();
+    }
+}

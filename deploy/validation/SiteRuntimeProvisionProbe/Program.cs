@@ -9,6 +9,8 @@ using Microsoft.Extensions.Configuration;
 using WhaleDeck.Agent.Services;
 using WhaleDeck.Agent.Sites;
 using WhaleDeck.Application.Sites;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Domain.Entities;
 
 if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
 await ProvisionProbe.RunAsync(args);
@@ -114,17 +116,41 @@ internal static class ProvisionProbe
         await Refuse("different-operation", () => main.CreateAsync(Guid.NewGuid(), allocation, [], Allow, default));
         await Refuse("different-topology", () => main.CreateAsync(operation, Plan(port + 1, "one.example"), [], Allow, default));
         var second = Plan(port, "updated.example", allocation);
-        Require((await publication.PublishAsync(Guid.NewGuid(), allocation.Generation, second, Allow, default)).Outcome == "Applied", "host update");
+        var endpoint = await main.OpenRegisteredPublicationAsync(allocation, [], (_, ct) => Allow(ct), default);
+        var dispatch = Dispatch(allocation, second, endpoint.Binding, 2);
+        var secondReceipt = await endpoint.ApplyAsync(dispatch, default);
+        Require(secondReceipt.Outcome == "Applied", "registered host endpoint applies immutable dispatch");
+        var dispatchStable = Hashes(root);
+        var settled = await endpoint.InspectAsync(dispatch, default);
+        Require(settled.State == "Settled" && !settled.HasUnresolvedIntent && settled.Receipt == secondReceipt && dispatchStable == Hashes(root),
+            "registered endpoint reads exact receipt without writes");
+        var dispatchRefusals = new List<string>();
+        await DispatchRefuse("private-content-fallback", () => guard.OpenRegisteredPublicationAsync(allocation, [], (_, ct) => Allow(ct), default));
+        var otherRuntime = WebsiteRuntimeBinding.Create(endpoint.Binding.HostResourceId, endpoint.Binding.ContentRootId,
+            new('e', 64), endpoint.Binding.TopologySha256, endpoint.Binding.Allocation);
+        await DispatchRefuse("different-runtime", () => endpoint.ApplyAsync(Dispatch(allocation, second, otherRuntime, 2), default));
+        var lateCalls = 0;
+        var lateEndpoint = await main.OpenRegisteredPublicationAsync(allocation, [], (_, ct) =>
+            ++lateCalls == 2 ? throw new UnauthorizedAccessException("Synthetic late current caller revocation") : Allow(ct), default);
+        var lateDispatch = Dispatch(second, Plan(port, "late.example", allocation), endpoint.Binding, 3);
+        await DispatchRefuse("late-current-authority", () => lateEndpoint.ApplyAsync(lateDispatch, default));
+        Require(lateCalls == 2 && !File.Exists(Path.Combine(root, "pending.json")) &&
+            !File.Exists(Path.Combine(root, "receipts", lateDispatch.OperationId.ToString("N") + ".json")), "late dispatch stopped before live intent");
+        var unregistered = await endpoint.InspectAsync(lateDispatch, default);
+        Require(unregistered.State == "Unregistered" && unregistered.Receipt is null && !unregistered.HasUnresolvedIntent,
+            "unregistered remains inconclusive and is not fabricated as restored");
         await Http("updated-host", "127.0.0.1", "updated.example", 200, "synthetic-site-one\n", second.Generation);
         await Http("removed-host", "127.0.0.1", "one.example", 404, null, second.Generation);
         var before = await Inspect(receipt.ContainerId!);
         await runner.RunAsync("/usr/bin/docker", ["stop", "--time", "5", receipt.ContainerId!], null, TimeSpan.FromSeconds(15), "QA_STOP", default);
+        await DispatchRefuse("stopped-runtime-inspection", () => endpoint.InspectAsync(dispatch, default));
         await runner.RunAsync("/usr/bin/docker", ["start", receipt.ContainerId!], null, TimeSpan.FromSeconds(15), "QA_START", default);
         var after = await Inspect(receipt.ContainerId!);
         Require(before != after, "actual container PID and start changed");
         File.WriteAllText(Path.Combine(lab, "main-process-restart.json"), JsonSerializer.Serialize(new { before, after }, JsonOptions));
         Require((await Manager("main").ObserveAsync(allocation, default)).Outcome == "Ready", "reconstructed lifecycle observes exact runtime");
         Require(await main.CreateAsync(operation, allocation, [], Allow, default) == receipt, "replay after actual restart");
+        Require((await endpoint.InspectAsync(dispatch, default)).Receipt == secondReceipt, "same registered endpoint rechecks actual restarted container");
         var current = await publication.ObserveAsync(default);
         Require(current.RuntimeMatch == "Current" && current.CurrentGeneration == second.Generation, "published generation survived");
         await Http("same-port-after-restart", "127.0.0.1", "updated.example", 200, "synthetic-site-one\n", second.Generation);
@@ -232,9 +258,28 @@ internal static class ProvisionProbe
         File.WriteAllText(Path.Combine(lab, "scenarios.json"), JsonSerializer.Serialize(new { receipts, requests, refusals,
             exactReplayPreservedBytes = true, actualProcessRestartSameContainer = true,
             actualDockerBindFailureUnknownFenced = true, actualAuthorizationAfterNetworkStopsContainerCreation = true,
-            contentRefusals, registeredExternalContentUsed = true, actualMountedDirectorySwapRefused = true,
+            contentRefusals, dispatchRefusals, registeredDispatchAppliedAndReadOnlyReceiptInspected = true,
+            unregisteredDispatchRemainsInconclusive = true, registeredExternalContentUsed = true, actualMountedDirectorySwapRefused = true,
             notInstalledAgentService = true, notPublicWebsiteCenter = true }, JsonOptions));
         Console.WriteLine("SITE_RUNTIME_PROVISION_NATIVE_SCENARIOS_PASSED");
+
+        async Task DispatchRefuse(string name, Func<Task> action)
+        {
+            try { await action(); }
+            catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException)
+            {
+                var valid = name switch
+                {
+                    "private-content-fallback" => error.Message == "WEBSITE_PUBLICATION_REGISTERED_CONTENT_REQUIRED",
+                    "different-runtime" => error.Message == "WEBSITE_PUBLICATION_RUNTIME_CHANGED",
+                    "late-current-authority" => error is UnauthorizedAccessException,
+                    "stopped-runtime-inspection" => error.Message == "SITE_RUNTIME_IDENTITY_UNSAFE",
+                    _ => false
+                };
+                Require(valid, "exact registered dispatch refusal cause " + name); dispatchRefusals.Add(name); return;
+            }
+            throw new InvalidOperationException("Expected registered dispatch refusal: " + name);
+        }
 
         async Task Refuse(string name, Func<Task> action)
         {
@@ -273,6 +318,36 @@ internal static class ProvisionProbe
                 (body is null || content == body) && !content.Contains("synthetic-hidden-marker", StringComparison.Ordinal), name);
             requests.Add(new { name, address, port, status, generation, contentSha256 = Hash(content) });
         }
+    }
+
+    // Canonical metadata fixture for the real host endpoint; no SQL/BFF/RPC deployment is claimed.
+    private static WebsitePublicationDispatch Dispatch(StaticSiteRuntimePlan previous, StaticSiteRuntimePlan target, WebsiteRuntimeBinding binding, int version)
+    {
+        var actor = new TerminalActor("qa-registered-publisher", null, [], new('A', 64), "native-registered-dispatch", null);
+        var beforeSites = Sites(previous, version - 1); var targetSites = Sites(target, version);
+        var before = WebsitePublicationData.Serialize(beforeSites); var next = WebsitePublicationData.Serialize(targetSites);
+        var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), First, version, version - 1, version - 1, "Publish", binding);
+        var lease = Guid.NewGuid();
+        var row = new WebsitePublicationIntent
+        {
+            Id = command.Id, SiteId = First, DraftRevisionId = targetSites.Single(site => site.Draft.SiteId == First).DraftRevisionId,
+            IdempotencyKey = command.IdempotencyKey, ActorSubject = actor.Subject, LoginBinding = actor.LoginBinding, TraceId = actor.TraceId,
+            Action = "Publish", RequestSha256 = command.RequestSha256, HostResourceId = binding.HostResourceId, ContentRootId = binding.ContentRootId,
+            RuntimeInstanceId = binding.InstanceId, TopologySha256 = binding.TopologySha256, ExpectedHostVersion = version - 1,
+            ExpectedPublishedVersion = version - 1, PreviousGeneration = previous.Generation, TargetGeneration = target.Generation,
+            AllocationJson = JsonSerializer.Serialize(binding.Allocation, WebsitePublicationData.Json), BeforeJson = before,
+            BeforeSha256 = Hash(before), TargetJson = next, TargetSha256 = Hash(next), State = "Executing", LeaseToken = lease,
+            CreatedAtUtc = DateTimeOffset.UnixEpoch, RootStartedAtUtc = DateTimeOffset.UnixEpoch
+        };
+        return WebsitePublicationDispatch.Create(actor, new(row, lease), new(binding, []));
+
+        static WebsitePublicationSite[] Sites(StaticSiteRuntimePlan plan, int selectedVersion) => plan.HostConfiguration.Sites.Select(site =>
+        {
+            var revision = site.Id == First ? selectedVersion : 1;
+            var id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(site.Id.ToString("N") + ":" + revision.ToString(CultureInfo.InvariantCulture))).AsSpan(0, 16));
+            return new WebsitePublicationSite(id, new(site.Id, "真实主机发布夹具", "whaledeck.files.sites", site, revision, revision,
+                "Draft", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddSeconds(revision)));
+        }).ToArray();
     }
 
     private static StaticSiteRuntimePlan Plan(int port, string name, StaticSiteRuntimePlan? allocated = null) => StaticSiteRuntimePlan.Create(StaticSiteConfiguration.Create([

@@ -168,7 +168,10 @@ def main():
         'tests/WhaleDeck.UnitTests/Agent/StaticSitePublicationTests.cs', 'tests/WhaleDeck.UnitTests/Agent/SiteRuntimeNetworkingTests.cs',
         'tests/WhaleDeck.UnitTests/Application/StaticSiteRuntimePlanTests.cs', 'tests/WhaleDeck.UnitTests/Agent/RegisteredSiteContentTests.cs']
     paths += [str(path.relative_to(repo)) for path in sorted((repo / 'src/WhaleDeck.Agent/Sites').glob('*.cs'))]
-    assert len(paths) == 23
+    paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationExecution.cs',
+        'src/WhaleDeck.Application/Sites/WebsitePublicationModels.cs', 'src/WhaleDeck.Application/Sites/WebsiteDraftModels.cs',
+        'src/WhaleDeck.Application/Sites/WebsitePublicationPlanning.cs', 'src/WhaleDeck.Domain/Entities/WebsitePublications.cs']
+    assert len(paths) == 29
     frozen = {name: sha(repo / name) for name in paths}; driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-runtime-provision-native.', dir=args.output_parent.resolve()))
     (lab / 'driver.py').write_bytes(Path(__file__).read_bytes())
@@ -206,6 +209,8 @@ def main():
         assert [r['Outcome'] for r in scenarios['receipts']] == ['Ready', 'Unknown', 'Unknown']
         assert scenarios['registeredExternalContentUsed'] and scenarios['actualMountedDirectorySwapRefused']
         assert len(scenarios['contentRefusals']) == 7
+        assert set(scenarios['dispatchRefusals']) == {'private-content-fallback', 'different-runtime', 'late-current-authority', 'stopped-runtime-inspection'}
+        assert scenarios['registeredDispatchAppliedAndReadOnlyReceiptInspected'] and scenarios['unregisteredDispatchRemainsInconclusive']
         content_before_crash = snapshot(sites_root)
         metadata_before_crash = {name: sha(lab / name) for name in ['managed-paths.json', 'file-roots.json']}
         # Kill the actual native helper after durable Ready, before it can reply to a caller.

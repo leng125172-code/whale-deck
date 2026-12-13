@@ -1,0 +1,69 @@
+using System.Runtime.Versioning;
+using WhaleDeck.Application.Sites;
+
+namespace WhaleDeck.Agent.Sites;
+
+/// <summary>
+/// Server-owned host endpoint. Only the registered-runtime factory can construct it.
+/// The authorization callback must check the current caller; this is not a public RPC registration.
+/// </summary>
+[SupportedOSPlatform("linux")]
+public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGateway
+{
+    private readonly StaticSitePublication _publication;
+    private readonly DockerStaticSiteRuntime _runtime;
+    private readonly RegisteredSiteContent _content;
+    private readonly string _user;
+    private readonly WebsitePublicationPolicy _policy;
+    private readonly Func<WebsitePublicationDispatch, CancellationToken, Task> _authorize;
+    public WebsiteRuntimeBinding Binding => _policy.Runtime;
+
+    internal RegisteredWebsitePublicationGateway(string root, DockerStaticSiteRuntime runtime, RegisteredSiteContent content,
+        string user, WebsitePublicationPolicy policy, Func<WebsitePublicationDispatch, CancellationToken, Task> authorize)
+    {
+        _content = content; _user = user; _policy = policy; _authorize = authorize; _runtime = runtime;
+        _publication = new(root, runtime);
+    }
+
+    public async Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
+    {
+        RequireBinding(dispatch);
+        var receipt = await _publication.PublishAsync(dispatch.OperationId, dispatch.PreviousGeneration, dispatch.Plan,
+            ct => Authorize(dispatch, ct), token);
+        var result = new WebsitePublicationReceipt(receipt.OperationId, receipt.InstanceId, receipt.PreviousGeneration,
+            receipt.TargetGeneration, receipt.TopologySha256, receipt.Outcome);
+        dispatch.RequireReceipt(result);
+        return result;
+    }
+
+    public async Task<WebsitePublicationRootObservation> InspectAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
+    {
+        RequireBinding(dispatch); await Authorize(dispatch, token);
+        var result = await _publication.InspectOperationAsync(dispatch.OperationId, dispatch.PreviousGeneration, dispatch.Plan, token);
+        await Authorize(dispatch, token);
+        var receipt = result.Receipt is null ? null : new WebsitePublicationReceipt(result.Receipt.OperationId, result.Receipt.InstanceId,
+            result.Receipt.PreviousGeneration, result.Receipt.TargetGeneration, result.Receipt.TopologySha256, result.Receipt.Outcome);
+        if (receipt is not null) dispatch.RequireReceipt(receipt);
+        return new(result.State, result.HasUnresolvedIntent, result.RuntimeMatch, receipt);
+    }
+
+    private void RequireBinding(WebsitePublicationDispatch dispatch)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        if (dispatch.Runtime.HostResourceId != Binding.HostResourceId || dispatch.Runtime.ContentRootId != Binding.ContentRootId ||
+            dispatch.Runtime.InstanceId != Binding.InstanceId || dispatch.Runtime.TopologySha256 != Binding.TopologySha256 ||
+            !dispatch.Runtime.Allocation.SequenceEqual(Binding.Allocation)) throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
+        var sites = WebsitePublicationData.Read(dispatch.TargetJson, dispatch.TargetSha256);
+        if (sites.Any(site => site.Draft.ContentRootId != Binding.ContentRootId) ||
+            WebsitePublicationData.Plan(sites, Binding.Allocation, _policy.ProtectedListeners).Generation != dispatch.TargetGeneration)
+            throw WebsitePublicationData.Invalid();
+    }
+
+    private async Task Authorize(WebsitePublicationDispatch dispatch, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested(); _content.RequireReadable(_user);
+        await _authorize(dispatch, token);
+        await _runtime.CheckIdentityAsync(token);
+        token.ThrowIfCancellationRequested(); _content.RequireReadable(_user);
+    }
+}

@@ -67,7 +67,9 @@ def main():
         'src/WhaleDeck.Infrastructure/Persistence/Migrations/WebsitePublicationPlanSql.cs', 'tests/WhaleDeck.IntegrationTests/NativeWebsitePublicationPlanningTests.cs',
         'tests/WhaleDeck.IntegrationTests/WebsitePublicationPlanningTests.cs']
     paths += [str(path.relative_to(repo)) for path in (repo / 'src/WhaleDeck.Infrastructure/Persistence/Migrations').glob('*_WebsitePublicationPlans*.cs')]
-    assert len(paths) == 44
+    paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationExecution.cs',
+        'tests/WhaleDeck.UnitTests/Application/WebsitePublicationDispatchTests.cs']
+    assert len(paths) == 46
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='website-drafts-native.', dir=args.output_parent.resolve()))
@@ -165,6 +167,7 @@ def main():
             actualBffBindingUpgradeHistoryPreservationAndAuthorizationRollbackPassed=True,
             actualPublicationMetadataAndSyntheticReceiptStateMachinePassed=True,
             actualSignedConfirmationExpiryGateAndLateAuthorizationRollbackPassed=True,
+            actualConfirmedDispatchLostResponseAndReadOnlyReconciliationPassed=True,
             counters=counters, reportSha256=sha(report), testLogSha256=sha(lab / 'test.log'))
     except Exception as error:
         evidence['nativePassed'] = False

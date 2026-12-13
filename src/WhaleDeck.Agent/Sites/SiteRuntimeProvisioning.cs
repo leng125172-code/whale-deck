@@ -185,6 +185,34 @@ public sealed class SiteRuntimeProvisioning
             SiteRuntimeBridge.Create(receipt.OperationId, receipt.NetworkId, allocation), _content);
     }
 
+    /// <summary>Installed server configuration only; never creates or adopts a runtime or a private content fallback.</summary>
+    public async Task<RegisteredWebsitePublicationGateway> OpenRegisteredPublicationAsync(StaticSiteRuntimePlan allocation,
+        IReadOnlyList<SiteListener> protectedListeners, Func<WebsitePublicationDispatch, CancellationToken, Task> authorize, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(allocation); ArgumentNullException.ThrowIfNull(protectedListeners);
+        ArgumentNullException.ThrowIfNull(authorize);
+        if (_content is null) throw new InvalidOperationException("WEBSITE_PUBLICATION_REGISTERED_CONTENT_REQUIRED");
+        var reserved = protectedListeners.Take(129).ToArray();
+        _ = StaticSiteConfiguration.Create([], reserved);
+        SiteHostPortGuard.RequireNoOverlap(allocation, reserved);
+        _content.RequireReadable(_user);
+        DockerStaticSiteRuntime runtime;
+        await SitePublicationFiles.ProcessGate.WaitAsync(token);
+        try
+        {
+            using var locked = _files.Lock();
+            if (_files.Exists("runtime-intent.json")) throw new InvalidOperationException("SITE_RUNTIME_UNRESOLVED");
+            var receipt = _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-receipt.json");
+            if (receipt.Outcome != "Ready") throw new InvalidOperationException("SITE_RUNTIME_UNRESOLVED");
+            runtime = Bind(receipt, allocation);
+        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
+        await runtime.CheckIdentityAsync(token); token.ThrowIfCancellationRequested(); _content.RequireReadable(_user);
+        var binding = WebsiteRuntimeBinding.Create(_resource.Id, "whaledeck.files.sites", runtime.InstanceId,
+            allocation.TopologySha256, allocation.Bindings.Select(item => item.Host).ToArray());
+        return new(_files.Root, runtime, _content, _user, new(binding, reserved), authorize);
+    }
+
     internal static string EmbeddedBridgeScript()
     {
         using var stream = typeof(SiteRuntimeProvisioning).Assembly.GetManifestResourceStream("WhaleDeck.SiteHost.RunNginx") ?? throw new InvalidOperationException();

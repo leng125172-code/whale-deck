@@ -145,14 +145,62 @@ public sealed class NativeWebsitePublicationPlanningTests
         var raced = await Task.WhenAll(TryConfirm(revoked), TryConfirm(peerPlan));
         var winner = Assert.Single(raced.OfType<WebsitePublicationView>()); await Counts(2, winner.Id);
         var loser = winner.Id == revoked.Id ? peerPlan : revoked;
-        // Applied is an explicit metadata fixture here, never an actual Root receipt.
+        // Gateway responses below are explicit fixtures, never actual Root evidence.
+        // The production coordinator and committed PostgreSQL fence are exercised directly.
+        var gateway = new LostResponseGateway();
         await using (var db = new PlatformDbContext(options))
         {
-            var lease = await new WebsitePublicationRepository(db, clock).StartAsync(actor, winner.Id, winner.Version, Auth, default);
-            var receipt = new WebsitePublicationReceipt(lease.Intent.Id, lease.Intent.RuntimeInstanceId, lease.Intent.PreviousGeneration,
-                lease.Intent.TargetGeneration, lease.Intent.TopologySha256, "Applied");
-            await new WebsitePublicationRepository(db, clock).FinishAsync(actor, winner.Id, lease.Token, receipt, Auth, default);
+            var checks = 0;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new WebsitePublicationRepository(db, clock)
+                .StartConfirmedAsync(actor, winner.Id, winner.Version, async ct =>
+                { if (++checks == 2) identity.Administrator = false; await Auth(ct); }, default));
+            Assert.Equal(2, checks);
         }
+        identity.Administrator = true;
+        using (var cancelled = new CancellationTokenSource())
+        await using (var db = new PlatformDbContext(options))
+        {
+            var checks = 0;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new WebsitePublicationRepository(db, clock)
+                .StartConfirmedAsync(actor, winner.Id, winner.Version, async ct =>
+                { await Auth(ct); if (++checks == 2) cancelled.Cancel(); }, cancelled.Token));
+            Assert.Equal(2, checks);
+        }
+        await using (var db = new PlatformDbContext(options))
+        {
+            var stillQueued = await db.WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == winner.Id);
+            Assert.Equal("Queued", stillQueued.State); Assert.Null(stillQueued.LeaseToken); Assert.Null(stillQueued.RootStartedAtUtc);
+            Assert.Equal("Queued", (await db.OperationJobs.AsNoTracking().SingleAsync(row => row.Id == winner.Id)).State);
+            Assert.Single(await db.WebsitePublicationEvents.AsNoTracking().Where(row => row.IntentId == winner.Id).ToArrayAsync());
+        }
+        Assert.Equal(0, gateway.Applies);
+        gateway.BeforeApply = async dispatch =>
+        {
+            await using var db = new PlatformDbContext(options);
+            var committed = await db.WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == winner.Id);
+            Assert.Equal("Executing", committed.State); Assert.NotNull(committed.RootStartedAtUtc);
+            Assert.Equal(dispatch.LeaseToken, committed.LeaseToken);
+            Assert.Equal(winner.Id, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).ActiveIntentId);
+        };
+        await Assert.ThrowsAsync<IOException>(() => Execute());
+        Assert.Equal(1, gateway.Applies); await Counts(2, winner.Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Execute());
+        clock.Advance(TimeSpan.FromMinutes(6)); // An expired execution lease never permits another Apply.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Execute());
+        Assert.Equal(1, gateway.Applies);
+        var unregistered = await Reconcile();
+        Assert.Equal("Unregistered", unregistered.RootState); Assert.Null(unregistered.Publication); await Counts(2, winner.Id);
+        gateway.RootState = "PendingReceipt";
+        var pending = await Reconcile();
+        Assert.True(pending.HasUnresolvedIntent); Assert.Null(pending.Publication); await Counts(2, winner.Id);
+        gateway.RootState = "Settled"; gateway.CorruptReceipt = true;
+        await Assert.ThrowsAsync<ArgumentException>(() => Reconcile()); await Counts(2, winner.Id);
+        gateway.CorruptReceipt = false;
+        gateway.AfterInspect = () => sessions.RemoveAsync(actor.LoginBinding, null, default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Reconcile()); await Counts(2, winner.Id);
+        gateway.AfterInspect = null; await Login(actor);
+        var reconciled = await Reconcile(); Assert.Equal("Applied", reconciled.Publication!.State);
+        Assert.Equal(1, gateway.Applies);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Confirm(loser));
         await Counts(2, null);
 
@@ -183,6 +231,18 @@ public sealed class NativeWebsitePublicationPlanningTests
         { await using var db = new PlatformDbContext(options); return await Service(db).PrepareAsync(actor, idempotency, id, version, 0, 0, "Publish", default); }
         async Task<WebsitePublicationView> Confirm(WebsitePublicationPlanView approval, bool confirmed = true)
         { await using var db = new PlatformDbContext(options); return await Service(db).ConfirmAsync(actor, approval.Confirmation, confirmed, default); }
+        async Task<WebsitePublicationView> Execute()
+        {
+            await using var db = new PlatformDbContext(options);
+            return await new WebsitePublicationExecution(authorization, new WebsitePublicationRepository(db, clock), gateway, policy)
+                .ExecuteConfirmedAsync(actor, winner.Id, winner.Version, default);
+        }
+        async Task<WebsitePublicationReconciliation> Reconcile()
+        {
+            await using var db = new PlatformDbContext(options);
+            return await new WebsitePublicationExecution(authorization, new WebsitePublicationRepository(db, clock), gateway, policy)
+                .ReconcileAsync(actor, winner.Id, default);
+        }
         async Task<WebsitePublicationRegistrationView> Resolve(WebsitePublicationPlanView approval)
         { await using var db = new PlatformDbContext(options); return await Service(db).ResolveAsync(actor, approval.Confirmation, default); }
         async Task<WebsitePublicationView?> TryConfirm(WebsitePublicationPlanView approval)
@@ -229,6 +289,29 @@ public sealed class NativeWebsitePublicationPlanningTests
         private DateTimeOffset _now = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => _now;
         internal void Advance(TimeSpan span) => _now += span;
+    }
+    private sealed class LostResponseGateway : IWebsitePublicationGateway
+    {
+        internal int Applies { get; private set; }
+        internal string RootState { get; set; } = "Unregistered";
+        internal bool CorruptReceipt { get; set; }
+        internal Func<WebsitePublicationDispatch, Task>? BeforeApply { get; set; }
+        internal Func<Task>? AfterInspect { get; set; }
+        public async Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested(); Applies++;
+            if (BeforeApply is not null) await BeforeApply(dispatch);
+            throw new IOException("Synthetic lost host response; actual Root work is not claimed.");
+        }
+        public async Task<WebsitePublicationRootObservation> InspectAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (AfterInspect is not null) await AfterInspect();
+            var receipt = RootState == "Unregistered" ? null : new WebsitePublicationReceipt(dispatch.OperationId,
+                dispatch.Runtime.InstanceId, dispatch.PreviousGeneration, CorruptReceipt ? new('0', 64) : dispatch.TargetGeneration,
+                dispatch.Runtime.TopologySha256, "Applied");
+            return new(RootState, RootState == "PendingReceipt", RootState == "PendingReceipt" ? "Target" : "NotObserved", receipt);
+        }
     }
     private sealed class Directory(Clock clock) : IPrivilegedIdentityDirectory
     {

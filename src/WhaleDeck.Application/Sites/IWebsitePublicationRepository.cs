@@ -9,6 +9,10 @@ public interface IWebsitePublicationRepository
         Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<WebsitePublicationLease> StartAsync(TerminalActor actor, Guid id, long version,
         Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<WebsitePublicationLease> StartConfirmedAsync(TerminalActor actor, Guid id, long version,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<WebsitePublicationLease> ReadConfirmedExecutionAsync(TerminalActor actor, Guid id,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<WebsitePublicationView> FinishAsync(TerminalActor actor, Guid id, Guid leaseToken, WebsitePublicationReceipt receipt,
         Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<WebsitePublicationView> CancelQueuedAsync(TerminalActor actor, Guid id, long version,

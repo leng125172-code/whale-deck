@@ -23,6 +23,10 @@
 另行通过真实数据库验证；执行回执在该测试中为显式夹具，公开业务链继续。
 见[发布状态与事务证据](qa/WEBSITE_PUBLICATION_METADATA.md)。
 
+确认任务的一次执行服务及登记运行实例适配器已补，包含提交后派发、丢失响应后只读
+查询、未决日志不解锁和实际停止容器拒绝历史查询；数据库与真实主机分别验收，
+跨进程私有传输、Worker及安装注册继续。见[确认任务执行证据](qa/WEBSITE_CONFIRMED_DISPATCH.md)。
+
 ## 当前实现范围
 
 `StaticSiteConfiguration`是Application层的完整路由快照校验器，不是数据库实体、

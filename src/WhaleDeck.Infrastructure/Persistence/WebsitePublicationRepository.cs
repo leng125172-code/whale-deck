@@ -106,9 +106,17 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     }
 
     public Task<WebsitePublicationLease> StartAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        Start(actor, id, version, false, authorize, token);
+
+    public Task<WebsitePublicationLease> StartConfirmedAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        Start(actor, id, version, true, authorize, token);
+
+    private Task<WebsitePublicationLease> Start(TerminalActor actor, Guid id, long version, bool confirmed,
+        Func<CancellationToken, Task> authorize, CancellationToken token) =>
         Transaction(async () =>
         {
             var intent = await Owned(actor, id, token); Validate(intent);
+            if (confirmed) await RequireRegistered(intent, token);
             var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
             if (intent.State != "Queued" || intent.Version != version || job.State != "Queued" || job.CancelRequestedAtUtc is not null) throw Unavailable();
             var host = await Host(intent, token); var now = Now();
@@ -120,6 +128,36 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             _ = host;
             return new WebsitePublicationLease(intent, intent.LeaseToken.Value);
         }, authorize, token);
+
+    public Task<WebsitePublicationLease> ReadConfirmedExecutionAsync(TerminalActor actor, Guid id,
+        Func<CancellationToken, Task> authorize, CancellationToken token) => Transaction(async () =>
+        {
+            var intent = await Owned(actor, id, token); Validate(intent);
+            await RequireRegistered(intent, token);
+            if (intent.State is not ("Executing" or "Unknown") || intent.LeaseToken is null || intent.LeaseToken == Guid.Empty ||
+                intent.RootStartedAtUtc is null) throw Unavailable();
+            _ = await Host(intent, token);
+            return new WebsitePublicationLease(intent, intent.LeaseToken.Value);
+        }, authorize, token);
+
+    private async Task RequireRegistered(WebsitePublicationIntent intent, CancellationToken token)
+    {
+        var row = await db.WebsitePublicationPlans.AsNoTracking().SingleOrDefaultAsync(plan => plan.Id == intent.Id, token);
+        if (row is null || row.State != "Registered" || row.SettledAtUtc is null || row.SettledAtUtc < row.CreatedAtUtc ||
+            row.SettledAtUtc >= row.ExpiresAtUtc || row.RequestSha256 != intent.RequestSha256 ||
+            row.ActorSubject != intent.ActorSubject || row.LoginBinding != intent.LoginBinding)
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_REGISTERED_CONFIRMATION_REQUIRED");
+        var approval = WebsitePublicationApproval.Read(row);
+        var runtime = WebsiteRuntimeBinding.Create(intent.HostResourceId, intent.ContentRootId, intent.RuntimeInstanceId,
+            intent.TopologySha256, WebsitePublicationData.Allocation(intent));
+        var actor = new TerminalActor(intent.ActorSubject, null, [], intent.LoginBinding, intent.TraceId, null);
+        var command = approval.Command(actor);
+        if (command.RequestSha256 != intent.RequestSha256 ||
+            WebsitePublicationApproval.From(command, intent).Serialize() != approval.Serialize() ||
+            runtime.HostResourceId != command.Runtime.HostResourceId || runtime.ContentRootId != command.Runtime.ContentRootId ||
+            runtime.InstanceId != command.Runtime.InstanceId || runtime.TopologySha256 != command.Runtime.TopologySha256 ||
+            !runtime.Allocation.SequenceEqual(command.Runtime.Allocation)) throw WebsitePublicationData.Invalid();
+    }
 
     public Task<WebsitePublicationView> FinishAsync(TerminalActor actor, Guid id, Guid leaseToken, WebsitePublicationReceipt receipt,
         Func<CancellationToken, Task> authorize, CancellationToken token) => Transaction(async () =>

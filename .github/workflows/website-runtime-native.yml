@@ -94,5 +94,8 @@ jobs:
           assert result['rootOwnedRegistration']['sourceAndMetadataBytesKept']
           assert len(scenarios['contentRefusals'])==7 and scenarios['registeredExternalContentUsed'] and scenarios['actualMountedDirectorySwapRefused']
           print('OWNED_SITE_RUNTIME_REGISTERED_CONTENT7_REFUSALS_AND_REAL_WRONG_MOUNT_VERIFIED')
+          assert set(scenarios['dispatchRefusals'])=={'private-content-fallback','different-runtime','late-current-authority','stopped-runtime-inspection'}
+          assert scenarios['registeredDispatchAppliedAndReadOnlyReceiptInspected'] and scenarios['unregisteredDispatchRemainsInconclusive']
+          print('REGISTERED_WEBSITE_DISPATCH_REAL_APPLY_READONLY_RECEIPT_AND4_REFUSALS_VERIFIED')
           print('OWNED_SITE_RUNTIME_HOST10_REFUSALS7_KILLED_HELPER_REPLAY_AND_SOURCE_VERIFIED')
           PYCODE

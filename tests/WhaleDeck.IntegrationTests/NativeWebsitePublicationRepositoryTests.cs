@@ -60,6 +60,9 @@ public sealed class NativeWebsitePublicationRepositoryTests
         var second = await Draft(owner, site, "Replace", 1, "new.example");
         await Assert.ThrowsAsync<ArgumentException>(() => Draft(peer, Guid.NewGuid(), "Create", 0, "old.example"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Draft(owner, site, "DeleteDraft", 2, "new.example"));
+        await using (var db = new PlatformDbContext(options))
+            await Assert.ThrowsAsync<InvalidOperationException>(() => new WebsitePublicationRepository(db, TimeProvider.System)
+                .StartConfirmedAsync(owner, queued.Id, queued.Version, token => Authorize(owner, token), default));
         var lease = await Start(owner, queued);
         Assert.Equal(first.RevisionId, lease.Intent.DraftRevisionId);
         Assert.Equal(1, Assert.Single(WebsitePublicationData.Read(lease.Intent.TargetJson, lease.Intent.TargetSha256)).Draft.Version);
