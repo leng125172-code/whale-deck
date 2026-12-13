@@ -51,6 +51,46 @@ class FileOperationTests(unittest.TestCase):
         self.assertEqual(replay['state'], 'Completed'); self.assertFalse(replay['bindingCurrent'])
         self.assertEqual(folder.stat().st_ino, before); self.assertEqual((folder / 'external').read_bytes(), b'keep')
 
+    def test_explicit_public_website_content_preserves_root_owner_and_requires_exact_file_permission_approval(self):
+        # Real root helper and a genuinely different, supplementary-group-free reader.
+        # Synthetic backup device metadata remains confined to the common fixture.
+        self.base.chmod(0o755); self.root.chmod(0o755)
+        def read_as_runtime(path):
+            def demote():
+                os.setgroups([]); os.setgid(65534); os.setuid(65534)
+            return subprocess.run([sys.executable, '-c',
+                'import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())', str(path)],
+                preexec_fn=demote, capture_output=True, timeout=10, check=False)
+        default = self.request(self.command('mkdir', target='private-default', mode='0750'))
+        self.assertEqual(self.engine.apply(default)['state'], 'Completed')
+        (self.root / 'private-default/index.html').write_bytes(b'private-default')
+        (self.root / 'private-default/index.html').chmod(0o644)
+        self.assertNotEqual(read_as_runtime(self.root / 'private-default/index.html').returncode, 0)
+        site = '11111111111141118111111111111111'
+        for path in (site, site + '/public'):
+            request = self.request(self.command('mkdir', target=path, mode='0755'))
+            self.assertEqual(self.engine.apply(request)['state'], 'Completed')
+            info = (self.root / path).stat()
+            self.assertEqual((info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)), (0, 0, 0o755))
+        index = site + '/public/index.html'; content = b'approved-public-website\n'
+        upload = common.FileTransportTests.command(self, content, name=index)
+        self.assertEqual(driver.upload(upload, common.FileTransportTests.body(self, content))['state'], 'Completed')
+        info = (self.root / index).stat()
+        self.assertEqual((info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)), (0, 0, 0o600))
+        self.assertNotEqual(read_as_runtime(self.root / index).returncode, 0)
+        foreign = self.root / site / 'public/existing.txt'; foreign.write_bytes(b'keep-private'); foreign.chmod(0o640)
+        before = (foreign.stat().st_ino, foreign.read_bytes(), foreign.stat().st_mode)
+        command = self.command('chmod', source=index, mode='0644')
+        request = self.request(command); self.assertEqual(self.engine.apply(request)['state'], 'Completed')
+        actual = read_as_runtime(self.root / index)
+        self.assertEqual((actual.returncode, actual.stdout), (0, content))
+        self.assertEqual((self.root / index).stat().st_uid, 0)
+        self.assertEqual((foreign.stat().st_ino, foreign.read_bytes(), foreign.stat().st_mode), before)
+        self.assertEqual(stat.S_IMODE((self.root / 'private-default').stat().st_mode), 0o750)
+        with self.assertRaises(driver.Rejected): self.engine.plan(self.command('mkdir', target=site, mode='0755'))
+        with self.assertRaises(driver.Rejected): self.engine.plan(command)  # the pre-chmod version is stale
+        self.assertEqual((self.root / index).read_bytes(), content)
+
     def test_copy_exact_unicode_bytes_strips_special_bits_and_preserves_source(self):
         content = os.urandom(100007); source = self.root / 'source'; source.write_bytes(content); source.chmod(0o4750)
         request = self.request(self.command(target='中文副本'))

@@ -39,12 +39,18 @@ async function fixture(
     disabled?: boolean
     reader?: boolean
     noContentAccess?: boolean
+    content?: boolean
+    lostContent?: boolean
   } = {},
 ) {
   const mutations: { path: string; body: Record<string, unknown>; key: string | undefined }[] = []
   let resolveCount = 0
   let canceled = false
   let saved: typeof draft | null = null
+  const contentEntries = new Map<string, Record<string, unknown>>()
+  let contentCommand: Record<string, unknown> | null = null
+  let contentIntent: Record<string, unknown> | null = null
+  let contentCount = 0
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
@@ -69,6 +75,41 @@ async function fixture(
             json: { enabled: !options.disabled, allocation: options.disabled ? [] : [listener] },
           })
     if (request.method() === 'GET') {
+      if (options.content && path === 'files/entry') {
+        const key = new URL(request.url()).searchParams.get('path')!
+        return contentEntries.has(key)
+          ? route.fulfill({ json: contentEntries.get(key) })
+          : route.fulfill({
+              status: 404,
+              json: { code: 'RESOURCE_NOT_FOUND', title: '目标不存在' },
+            })
+      }
+      if (options.content && path.startsWith('files/operations/')) {
+        if (contentIntent?.state === 'Pending') {
+          const target = (contentCommand?.target ?? contentCommand?.source) as { path: string }
+          contentEntries.set(target.path, {
+            name: target.path.split('/').at(-1),
+            kind: contentCommand?.kind === 'mkdir' ? 'Directory' : 'File',
+            sizeBytes: 0,
+            modifiedAtUnixMs: 0,
+            version: 'b'.repeat(64),
+            mode: contentCommand?.mode,
+            isProtected: false,
+          })
+          if (target.path.endsWith('/public'))
+            contentEntries.set(target.path + '/index.html', {
+              name: 'index.html',
+              kind: 'File',
+              sizeBytes: 32,
+              modifiedAtUnixMs: 0,
+              version: 'a'.repeat(64),
+              mode: '0600',
+              isProtected: false,
+            })
+          contentIntent = { ...contentIntent, state: 'Succeeded', version: 2 }
+        }
+        return route.fulfill({ json: contentIntent })
+      }
       if (path === 'websites')
         return route.fulfill({ json: { items: saved ? [saved, draft] : [draft], nextAfter: null } })
       if (saved && path === `websites/${saved.siteId}`)
@@ -107,7 +148,13 @@ async function fixture(
         return route.fulfill({
           json: options.noContentAccess
             ? []
-            : [{ id: 'site-content', name: '网站内容', actions: ['files-list', 'files-mkdir'] }],
+            : [
+                {
+                  id: 'site-content',
+                  name: '网站内容',
+                  actions: ['files-list', 'files-stat', 'files-mutate', 'files-upload'],
+                },
+              ],
         })
       return route.fulfill({ json: configurationResponse(request.url()) ?? [] })
     }
@@ -116,6 +163,35 @@ async function fixture(
       body: request.postDataJSON(),
       key: request.headers()['idempotency-key'],
     })
+    if (options.content && path === 'files/operations/plan') {
+      contentCommand = request.postDataJSON()
+      return route.fulfill({
+        json: {
+          command: contentCommand,
+          planHash: 'synthetic-content-plan',
+          expiresAtUtc: new Date(Date.now() + 60000).toISOString(),
+          sizeBytes: 0,
+          warning: '只修改明确批准的目标与版本',
+        },
+      })
+    }
+    if (options.content && path === 'files/operations') {
+      if (options.lostContent) return route.abort('failed')
+      contentIntent = {
+        id: `44444444-4444-4444-8444-${String(++contentCount).padStart(12, '0')}`,
+        jobId: 'synthetic-content-job',
+        command: contentCommand,
+        state: 'Pending',
+        version: 1,
+        sizeBytes: 0,
+        expiresAtUtc: '2099-01-01T00:00:00Z',
+        resultCode: null,
+        publishedVersion: null,
+        sourceRetained: false,
+      }
+      return route.fulfill({ status: 202, json: contentIntent })
+    }
+    if (options.content && path === 'files/operations/resolve') return route.fulfill({ json: null })
     if (path.endsWith('/draft') && request.method() === 'PUT') {
       const input = request.postDataJSON()
       const id = path.split('/')[1]!
@@ -293,6 +369,90 @@ test('creating an IDN draft saves only metadata and never implicitly publishes o
     expectedVersion: 0,
   })
   expect(submitted[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
+})
+
+for (const width of [1440, 390])
+  test(`${width}px: explicit content directory steps and exact-version public index permission`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const submitted = await fixture(page, { content: true })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+    const content = page.getByRole('region', { name: '内容准备' })
+    for (const [step, label, mode] of [
+      [0, '新建目录', '0755'],
+      [1, '新建目录', '0755'],
+      [2, '修改权限', '0644'],
+    ] as const) {
+      await content.getByRole('button', { name: '核对内容准备', exact: true }).click()
+      await content.getByRole('button', { name: '预览' + label, exact: true }).click()
+      const confirm = content.getByRole('region', { name: '内容操作确认' })
+      await expect(confirm).toContainText('权限 ' + mode)
+      await expect(confirm.getByRole('button', { name: '确认内容操作' })).toBeDisabled()
+      await expect(page.getByRole('button', { name: '预览发布', exact: true })).toBeDisabled()
+      await confirm.getByText('确认只执行以上内容操作', { exact: true }).click()
+      if (step === 2)
+        await confirm.screenshot({ path: info.outputPath('website-content-permission.png') })
+      await confirm.getByRole('button', { name: '确认内容操作' }).click()
+      await expect(content.getByRole('region', { name: '内容操作任务' })).toContainText('已完成')
+    }
+    await content.getByRole('button', { name: '核对内容准备', exact: true }).click()
+    await expect(content).toContainText('实际网站可读性仍需发布时验证')
+    expect(submitted.filter((item) => item.path === 'files/operations')).toHaveLength(3)
+    expect(
+      submitted.filter((item) => item.path === 'files/operations/plan').map((item) => item.body),
+    ).toEqual([
+      {
+        kind: 'mkdir',
+        source: null,
+        target: { rootId: 'site-content', path: siteId.replace(/-/g, '') },
+        expectedVersion: 'ABSENT',
+        mode: '0755',
+      },
+      {
+        kind: 'mkdir',
+        source: null,
+        target: { rootId: 'site-content', path: siteId.replace(/-/g, '') + '/public' },
+        expectedVersion: 'ABSENT',
+        mode: '0755',
+      },
+      {
+        kind: 'chmod',
+        source: { rootId: 'site-content', path: siteId.replace(/-/g, '') + '/public/index.html' },
+        target: null,
+        expectedVersion: 'a'.repeat(64),
+        mode: '0644',
+      },
+    ])
+    expect(submitted.some((item) => item.path.includes('publication-plans'))).toBe(false)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    )
+  })
+
+test('lost content confirmation locks website publication and resolves the original exact request', async ({
+  page,
+}) => {
+  const submitted = await fixture(page, { content: true, lostContent: true })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  const content = page.getByRole('region', { name: '内容准备' })
+  await content.getByRole('button', { name: '核对内容准备' }).click()
+  await content.getByRole('button', { name: '预览新建目录' }).click()
+  await content.getByText('确认只执行以上内容操作', { exact: true }).click()
+  await content.getByRole('button', { name: '确认内容操作' }).click()
+  await expect(content).toContainText('原内容操作确认未核实')
+  await expect(page.getByRole('button', { name: '预览发布', exact: true })).toBeDisabled()
+  await expect(content.getByRole('button', { name: '确认内容操作' })).toHaveCount(0)
+  await content.getByRole('button', { name: '查询原内容登记' }).click()
+  await expect(content).toContainText('原确认已明确过期且未登记')
+  expect(submitted.filter((item) => item.path === 'files/operations')).toHaveLength(1)
+  const original = submitted.find((item) => item.path === 'files/operations')!
+  expect(submitted.find((item) => item.path === 'files/operations/resolve')).toEqual({
+    ...original,
+    path: 'files/operations/resolve',
+  })
 })
 
 test('content navigation requires a current authorized file root', async ({ page }) => {

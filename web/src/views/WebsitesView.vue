@@ -5,6 +5,7 @@ import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient
 import { authSession } from '@/services/authSession'
 import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
+import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
 import { createWebsiteCenter } from '@/services/websiteCenter'
 import {
   websiteListenerLabel,
@@ -31,12 +32,14 @@ const {
   traceId,
   notice,
   administrator,
-  canWrite,
+  canWrite: centerCanWrite,
   expired,
   canConfirm,
   previewUncertain,
 } = center
 const editing = ref(false)
+const contentLocked = ref(false)
+const canWrite = computed(() => centerCanWrite.value && !contentLocked.value)
 const editor = reactive({
   siteId: '',
   displayName: '',
@@ -80,6 +83,7 @@ watch(
     deleteConfirmed.value = false
     contentGeneration++
     contentBusy.value = false
+    contentLocked.value = false
     contentError.value = ''
   },
   { flush: 'sync' },
@@ -180,7 +184,9 @@ async function openContent() {
         <p>管理本机静态网站的草稿、发布版本与任务。</p>
       </div>
       <div class="website-actions">
-        <el-button :disabled="busy || loading" @click="center.load()">刷新列表</el-button>
+        <el-button :disabled="busy || loading || contentLocked" @click="center.load()"
+          >刷新列表</el-button
+        >
         <el-button type="primary" :disabled="!canWrite || editing" @click="edit()"
           >创建静态网站</el-button
         >
@@ -237,7 +243,9 @@ async function openContent() {
         <el-table-column label="操作" width="100"
           ><template #default="{ row }"
             ><el-button
-              :disabled="busy || loading || !!approval || previewUncertain || editing"
+              :disabled="
+                busy || loading || !!approval || previewUncertain || editing || contentLocked
+              "
               @click="center.open(row.siteId)"
               >查看</el-button
             ></template
@@ -348,7 +356,7 @@ async function openContent() {
           >预览停用</el-button
         >
         <el-button
-          :disabled="busy || loading || !!approval || previewUncertain"
+          :disabled="busy || loading || !!approval || previewUncertain || contentLocked"
           @click="center.open(selected.draft.siteId)"
           >刷新详情</el-button
         >
@@ -360,16 +368,22 @@ async function openContent() {
         }}</code>
       </p>
       <p>
-        在文件管理中逐级新建站点编号目录和 public 目录，再上传
-        index.html。目录创建和覆盖上传均需单独预览确认。
+        先核对内容准备，再逐级确认创建公开目录；上传 index.html 后重新核对首页权限。
+        每次目录创建、上传和权限修改都分别预览确认。
       </p>
       <el-button
         :loading="contentBusy"
-        :disabled="busy || !!approval || previewUncertain"
+        :disabled="busy || !!approval || previewUncertain || contentLocked"
         @click="openContent"
         >打开内容根目录</el-button
       >
       <p v-if="contentError" role="alert">{{ contentError }}</p>
+      <WebsiteContentPanel
+        :target="{ siteId: selected.draft.siteId, contentRootId: selected.draft.contentRootId }"
+        :disabled="busy || loading || !!approval || previewUncertain || !runtime?.enabled"
+        @locked="contentLocked = $event"
+        @failure="center.reportFailure($event)"
+      />
       <template v-if="!selected.publishedDraft && !selected.hostBusy">
         <h3>删除未发布草稿</h3>
         <el-checkbox v-model="deleteConfirmed" :disabled="!canWrite"

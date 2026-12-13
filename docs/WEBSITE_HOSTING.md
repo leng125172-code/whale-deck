@@ -155,3 +155,7 @@ Authorization及被拒绝路径均不得出现。实际读取`/proc/1/exe`核对
 
 Vue 管理入口、草稿与已发布版本、冻结确认及丢失响应后的原登记查询，见
 [网站中心页面](qa/WEBSITE_VUE_CENTER.md)。生产构建浏览器夹具不等同已安装网站发布。
+
+固定站点目录的逐层确认、公开首页的准确版本权限、原登记未知处理和实际Root helper到
+非root Nginx的403/200读取验证，见[内容准备](qa/WEBSITE_CONTENT_PREPARATION.md)。
+它不自动修改已有目录或批量扩权，也不替代真实身份与完整安装验收。
