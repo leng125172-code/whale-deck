@@ -11,6 +11,42 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class WebsiteConfigurationTests(unittest.TestCase):
+    def test_actual_environment_replay_rejects_aliases_before_changing_any_target_permission(self):
+        text=(ROOT/'install.sh').read_text();start=text.index('write_runtime_environment() {');function=text[start:text.index('\n}\n',start)+3]
+        script='\n'.join(['set -Eeuo pipefail',function,'log() { :; }','fail() { printf "%s\\n" "$*" >&2; exit 2; }','install_owner=$(id -un)','write_runtime_environment "$1" "$2"'])
+        with tempfile.TemporaryDirectory(prefix='wd-site-settings-alias-') as directory:
+            root=Path(directory);target=root/'outside';target.write_bytes(b'owned-fixture-retained\n');target.chmod(0o640)
+            for kind in ('symlink','hardlink','fifo'):
+                with self.subTest(kind=kind):
+                    source=root/kind;source.mkdir();setting=source/'.env'
+                    if kind=='symlink':setting.symlink_to(target)
+                    elif kind=='hardlink':os.link(target,setting)
+                    else:os.mkfifo(setting)
+                    result=subprocess.run(['bash','-c',script,'settings-alias-test',str(source),str(root/'unused-database')],env=self.clean_environment(),capture_output=True,text=True,timeout=10)
+                    self.assertEqual(2,result.returncode,result.stderr)
+                    self.assertEqual(0o640,target.stat().st_mode&0o777);self.assertEqual(b'owned-fixture-retained\n',target.read_bytes())
+                    setting.unlink()
+
+    def test_actual_website_install_preflight_requires_explicit_flag_and_uses_the_verified_release_reference(self):
+        text=(ROOT/'install.sh').read_text();start=text.index('prepare_website_runtime_installation() {');function=text[start:text.index('\n}\n',start)+3]
+        script='\n'.join(['set -Eeuo pipefail',function,
+            'fail() { printf "%s\\n" "$*" >&2; exit 2; }',
+            'python3() { printf "PREFLIGHT %s\\n" "$*"; }',
+            'source_dir=$1;release_mode=$2;WHALEDECK_WEBSITES_ENABLED=$3;WHALEDECK_SITE_ALLOCATION_JSON=$4',
+            'release_site_images=(); if [[ -n $5 ]]; then release_site_images=("SITE_RUNTIME_IMAGE=$5"); fi',
+            'prepare_website_runtime_installation', 'printf "REFERENCE=%s\\n" "${WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE:-}"'])
+        environment=self.clean_environment()
+        reference='whaledeck-release/site_runtime_image:'+'a'*64
+        for mode,flag,allocation,image,success in [('true','false','[]',reference,False),('true','true','[]','',False),
+                ('true','true','[]',reference,True),('false','true','[]','',True),('true','false','','',True)]:
+            with self.subTest(mode=mode,flag=flag,allocation=allocation,image=image):
+                result=subprocess.run(['bash','-c',script,'website-preflight-test',str(ROOT),mode,flag,allocation,image],env=environment,capture_output=True,text=True,timeout=10)
+                self.assertEqual(0 if success else 2,result.returncode,result.stderr)
+                if success and allocation:
+                    self.assertIn('PREFLIGHT -B -I ',result.stdout);self.assertIn(' preflight --image-reference ',result.stdout)
+                    self.assertIn(reference if mode=='true' else 'nginx:1.29-alpine@sha256:',result.stdout)
+                if success and not allocation:self.assertNotIn('PREFLIGHT ',result.stdout)
+
     def clean_environment(self):
         return {key: value for key, value in os.environ.items() if not key.startswith('WHALEDECK_')}
 

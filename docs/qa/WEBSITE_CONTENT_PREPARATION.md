@@ -60,6 +60,11 @@ HTTP200且正文完全一致。Root所有权、旁边私有文件及原操作重
 备份设备元数据沿用明确模拟夹具；实际rename/fsync/所有权/模式、内核读取和HTTP是真实操作。
 该实验未使用正式站点发布器、已安装Worker、共享BFF或Authentik，不替代它们的验收。
 
+后续完整引用核对确认，以上本机旧实验镜像属于已构建网关，只能作为Nginx组件行为
+证据，不作为清单指定网站基础镜像资格。固定基础镜像已在website-content-native.r0iqy8pc
+补验403/200，资格边界、原日志和进一步正式Agent补验见
+[运行安装配置](WEBSITE_RUNTIME_INSTALL_CONFIGURATION.md)。
+
 ## 继续
 
 继续明确生产启用配置、原登录撤销后的管理员接管/Root观测恢复、真实身份与独立服务，

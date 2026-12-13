@@ -1,0 +1,18 @@
+name: site-runtime-install-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  site-runtime-install-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify explicit website registration with actual root-owned temporary files
+        run: sudo python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p test_site_runtime_install.py -v

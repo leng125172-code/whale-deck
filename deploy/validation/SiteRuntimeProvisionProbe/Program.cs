@@ -27,6 +27,27 @@ internal static class ProvisionProbe
 
     internal static async Task RunAsync(string[] args)
     {
+        if (args.Length == 1 && args[0] == "policy-defaults")
+        {
+            const string profile = "/etc/whaledeck/site-runtime.json";
+            const string state = "/var/lib/whaledeck-agent/sites";
+            var policyBytes = File.ReadAllBytes(profile);
+            var configuration = new ConfigurationBuilder().Build();
+            using var first = WebsiteRuntimeRegistration.Load(configuration)
+                ?? throw new InvalidOperationException("Generated enabled installation policy was not loaded.");
+            using var replay = WebsiteRuntimeRegistration.Load(configuration)
+                ?? throw new InvalidOperationException("Generated installation policy could not be reopened.");
+            Require(File.ReadAllBytes(profile).AsSpan().SequenceEqual(policyBytes), "default-path policy read must preserve all bytes");
+            Require(!Directory.EnumerateFileSystemEntries(state).Any(), "policy loading must not create a runtime");
+            using var policy = JsonDocument.Parse(policyBytes);
+            Console.WriteLine(JsonSerializer.Serialize(new { defaultRootOwnerPassed = true, defaultMetadataPathsPassed = true,
+                policyReadOnlyReplay = true, runtimeNotCreatedByRead = true,
+                runtimeUser = policy.RootElement.GetProperty("runtimeUser").GetString(),
+                operationId = policy.RootElement.GetProperty("operationId").GetString(),
+                imageId = policy.RootElement.GetProperty("imageId").GetString(),
+                profileSha256 = Convert.ToHexStringLower(SHA256.HashData(policyBytes)) }));
+            return;
+        }
         if (args[0].StartsWith("installed-", StringComparison.Ordinal))
         {
             await InstalledWebsiteAgentProbe.RunAsync(args);

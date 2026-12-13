@@ -430,10 +430,30 @@ resolve_instance_addresses() {
   export DATABASE_PLATFORM_AUTHENTIK_BOOTSTRAP_ORIGIN="$WHALEDECK_AUTHENTIK_URL"
 }
 
+prepare_website_runtime_installation() {
+  [[ -n ${WHALEDECK_SITE_ALLOCATION_JSON:-} ]] || return 0
+  [[ ${WHALEDECK_WEBSITES_ENABLED:-false} == true ]] || fail 'Explicit website listeners require WHALEDECK_WEBSITES_ENABLED=true.'
+  if [[ $release_mode == true ]]; then
+    [[ ${#release_site_images[@]} == 1 ]] || fail 'This release does not contain the pinned website runtime image.'
+    WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE=${release_site_images[0]#*=}
+  else
+    WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE=$(awk 'index($0, "SITE_RUNTIME_IMAGE=") == 1 {print substr($0, 20); exit}' "$source_dir/deploy/sites/image.env")
+  fi
+  [[ -n $WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE ]] || fail 'An existing immutable website runtime image is required.'
+  export WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE
+  python3 -B -I "$source_dir/deploy/host/configure-site-runtime.py" preflight --image-reference "$WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE"
+}
+
 write_runtime_environment() {
   local source_dir=$1 database_dir=$2
   local target="$source_dir/.env"
-  if [[ -f $target ]]; then
+  if [[ -e $target || -L $target ]]; then
+    [[ -f $target && ! -L $target && $(stat -c '%h' "$target") == 1 ]] || fail 'Existing Whale Deck settings must be a single-link regular file without aliases.'
+    local existing_owner expected_owner source_owner
+    existing_owner=$(stat -c '%u' "$target")
+    expected_owner=$(id -u "$install_owner")
+    source_owner=$(stat -c '%u' "$source_dir")
+    [[ $existing_owner == 0 || $existing_owner == "$expected_owner" || $existing_owner == "$source_owner" ]] || fail 'Existing Whale Deck settings have an unexpected owner.'
     chmod 0600 "$target"
     log 'Using the existing Whale Deck .env without overwriting credentials.'
     return
@@ -621,6 +641,7 @@ if [[ ! -r $source_dir/.env ]]; then
     [[ -n ${!key:-} ]] || fail "$key is required for the final stage. Use --dependencies-only to stop before Whale Deck deployment."
   done
 fi
+prepare_website_runtime_installation
 WHALEDECK_BUILD_REVISION=$(git -c "safe.directory=$source_dir" -C "$source_dir" rev-parse HEAD)
 export WHALEDECK_BUILD_REVISION
 if [[ $release_mode == true ]]; then
@@ -632,6 +653,9 @@ else
   "$source_dir/deploy/host/publish-and-install.sh"
 fi
 write_runtime_environment "$source_dir" "$database_dir"
+if [[ -n ${WHALEDECK_SITE_ALLOCATION_JSON:-} ]]; then
+  python3 -B -I "$source_dir/deploy/host/configure-site-runtime.py" enable-api
+fi
 compose=(docker compose --project-directory "$source_dir" --env-file "$source_dir/.env" --env-file "$source_dir/.images.env" -f "$source_dir/compose.yml")
 https_gateway_env=/etc/whaledeck/https/gateway.env
 if [[ -e $https_gateway_env || -L $https_gateway_env ]]; then

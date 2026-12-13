@@ -183,6 +183,12 @@ fi
    $(stat -c '%a' "$site_profile") =~ ^(600|640|644)$ ]] || {
   echo 'Existing website registration must be a root-owned private regular file.' >&2; exit 1;
 }
+if [[ -n ${WHALEDECK_SITE_ALLOCATION_JSON:-} ]]; then
+  [[ ${WHALEDECK_WEBSITES_ENABLED:-false} == true && -n ${WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE:-} ]] || {
+    echo 'Website listeners need an explicit shared flag and a verified local image reference.' >&2; exit 2;
+  }
+  python3 -B -I "$(dirname "$0")/configure-site-runtime.py" register --image-reference "$WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE"
+fi
 printf 'Agent__AllowedPeerGid=%s\nAgent__RequireResourceRegistry=true\n' "$(getent group whaledeck | cut -d: -f3)" > /etc/whaledeck/agent.env
 chown root:whaledeck /etc/whaledeck/agent.env
 chmod 0640 /etc/whaledeck/agent.env
