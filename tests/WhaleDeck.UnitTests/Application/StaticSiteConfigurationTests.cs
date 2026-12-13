@@ -171,5 +171,14 @@ public sealed class StaticSiteConfigurationTests
         Assert.Equal(before, after);
     }
 
+    [Fact]
+    public void DeletingTheLastSiteKeepsTheLogVariableDefinedWithoutInventingAListener()
+    {
+        var text = StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([], []));
+        Assert.Contains("map \"\" $site_id { default unmatched; }", text);
+        Assert.DoesNotContain("listen ", text);
+        Assert.DoesNotContain("root ", text);
+    }
+
     private static StaticSiteDefinition Site(Guid id, string name) => new(id, [Socket], [name]);
 }

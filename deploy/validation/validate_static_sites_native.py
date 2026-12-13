@@ -74,10 +74,11 @@ var configuration = StaticSiteConfiguration.Create([
     new(third, [v4, v6], ["other.example"])
 ], [new("0.0.0.0", 8080), new("::", 8080)]);
 File.WriteAllText(args[0], StaticSiteNginxConfiguration.Render(configuration));
+File.WriteAllText(args[0] + ".empty", StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([], [])));
 ''')
     built = run(['dotnet', 'run', '--project', str(project / 'Probe.csproj'), '-c', 'Release', '--', str(config / 'sites.conf')], timeout=300)
     (lab / 'generator.log').write_bytes(built.stdout + built.stderr)
-    (config / 'nginx.conf').write_text('''worker_processes 1;
+    global_config = '''worker_processes 1;
 pid /tmp/nginx.pid;
 error_log /dev/stderr crit;
 events { worker_connections 64; }
@@ -92,7 +93,9 @@ http {
   scgi_temp_path /tmp/scgi;
   include /qa/sites.conf;
 }
-''')
+'''
+    (config / 'nginx.conf').write_text(global_config)
+    (config / 'empty.conf').write_text(global_config.replace('/qa/sites.conf;', '/qa/sites.conf.empty;'))
     root = lab / 'content'
     root.mkdir(mode=0o755)
     ids = ['11111111111141118111111111111111', '22222222222242228222222222222222', '33333333333343338333333333333333']
@@ -138,6 +141,10 @@ http {
         tested = run(['docker', 'exec', cid, 'nginx', '-t', '-c', '/qa/nginx.conf'])
         (lab / 'nginx-test.log').write_bytes(tested.stdout + tested.stderr)
         assert b'test is successful' in tested.stderr
+        empty_test = run(['docker', 'exec', cid, 'nginx', '-t', '-c', '/qa/empty.conf'], check=False)
+        (lab / 'empty-nginx-test.log').write_bytes(empty_test.stdout + empty_test.stderr)
+        assert empty_test.returncode == 0, 'Deleting the last site must leave a valid nginx configuration.'
+        evidence['actualEmptyConfigurationSyntaxPassed'] = True
         cases = [
             ('named', '127.0.0.1', 18080, 'one.example', '/', 'GET', 200, b'synthetic-site-1\n'),
             ('alias', '127.0.0.1', 18080, 'alias.example', '/', 'GET', 200, b'synthetic-site-1\n'),

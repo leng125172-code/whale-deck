@@ -13,6 +13,7 @@ public static class StaticSiteNginxConfiguration
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var text = new StringBuilder("""
+              map "" $site_id { default unmatched; }
               log_format site_json escape=json '{"site":"$site_id","status":$status,"bytes":$body_bytes_sent,"seconds":$request_time}';
               access_log /dev/stdout site_json;
               client_max_body_size 1m;
