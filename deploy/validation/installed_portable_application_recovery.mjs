@@ -76,9 +76,12 @@ export async function verifyPortableApplicationRecovery({ page, read, expect, gu
 }
 
 export async function verifyPortableApplicationReboot({ page, read, expect, guest, lab }) {
+  const displayName = '普通主机页面安装验证'
   const before = JSON.parse(await readFile(lab + '/portable-ui-recovery-receipt.json', 'utf8'))
   assert.equal(before.failureRecoveryProven, true)
+  assert.equal(before.displayNameFromManifest, displayName)
   const after = JSON.parse(guest('purchase-business'))
+  assert.equal(after.displayNameFromManifest, displayName)
   assert.notEqual(after.bootId, before.bootId, 'An actual guest reboot is required')
   assert.equal(after.containerId, before.containerId, 'The configured container must restart without redeploy')
   assert.equal(after.listPayloadSha256, before.listPayloadSha256)
@@ -87,7 +90,7 @@ export async function verifyPortableApplicationReboot({ page, read, expect, gues
   assert.equal(after.actualHttpHealthPassed, true)
   assert.equal(after.persistentDataMountProven, true)
   await page.goto(new URL('/applications', page.url()).href)
-  const row = page.locator('article.installed-row').filter({ has: page.getByText('portable-host-proof', { exact: true }) })
+  const row = page.locator('article.installed-row').filter({ has: page.getByText(displayName, { exact: true }) })
   await expect(row.getByText('已启动', { exact: true })).toBeVisible()
   const config = await read(page, '/api/v1/applications/configuration?resourceId=application%3Aportable-host-proof')
   assert.equal(config.status, 200)
