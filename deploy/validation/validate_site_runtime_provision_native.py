@@ -57,6 +57,69 @@ def child(argv, lab, name, env=None, timeout=300):
                 process.wait(timeout=10)
 
 
+def verify_root_owned_registration(lab, probe, image):
+    fixture = lab / 'root-owned-fixture'; fixture.mkdir(mode=0o755)
+    for name in ['metadata', 'data/sites', 'alias-data', 'writable-data/sites']:
+        (fixture / name).mkdir(parents=True, exist_ok=True, mode=0o755)
+    (fixture / 'alias-data/sites').symlink_to('/fixture/data/sites', target_is_directory=True)
+    def policy(data):
+        return [{'id': 'whaledeck.files.sites', 'type': 'FileRoot', 'externalId': '网站文件', 'protectionLevel': 'Managed',
+            'path': data + '/sites', 'ownerUid': 0, 'ownerGid': os.getegid(), 'allowedActions': ['files-stat', 'files-download', 'files-upload']}]
+    for roots_name, profile_name, data in [('file-roots.json', 'managed-paths.json', '/fixture/data'),
+            ('alias-roots.json', 'alias-managed.json', '/fixture/alias-data'), ('writable-roots.json', 'writable-managed.json', '/fixture/writable-data')]:
+        (fixture / 'metadata' / roots_name).write_text(json.dumps(policy(data), ensure_ascii=False))
+        (fixture / 'metadata' / profile_name).write_text(json.dumps({'schemaVersion': 1, 'dataRoot': data}))
+    (fixture / 'metadata/wrong-owner.json').write_bytes((fixture / 'metadata/file-roots.json').read_bytes())
+    (fixture / 'data/sites/root-owned.txt').write_text('synthetic-root-owned-content\n')
+    before = snapshot(fixture); token = uuid.uuid4().hex; records = []
+    def container(role, user, arguments, *, writable=False, capabilities=False):
+        command = ['docker', 'create', '--name', 'wd-site-content-' + token[:16] + '-' + role,
+            '--label', 'whaledeck.qa.site-content-owner=' + token, '--network', 'none', '--read-only', '--user', user,
+            '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '128m', '--cpus', '0.5',
+            '--log-driver', 'local', '--log-opt', 'max-size=1m', '--log-opt', 'max-file=1', '--log-opt', 'compress=false',
+            '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m,mode=1777', '--env', 'DOTNET_EnableDiagnostics=0',
+            '--mount', 'type=bind,src=' + str(fixture) + ',dst=/fixture' + ('' if writable else ',readonly')]
+        if capabilities:
+            command += ['--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER']
+        if role == 'reader':
+            command += ['--mount', 'type=bind,src=' + str(probe.parent) + ',dst=/probe,readonly']
+        command += ['--entrypoint', arguments[0], image, *arguments[1:]]
+        cid = run(command).stdout.decode().strip(); assert re.fullmatch('[a-f0-9]{64}', cid)
+        record = {'role': role, 'containerId': cid, 'user': user}; records.append(record)
+        try:
+            actual = json.loads(run(['docker', 'inspect', cid]).stdout)[0]
+            assert actual['Config']['Labels']['whaledeck.qa.site-content-owner'] == token
+            assert actual['HostConfig']['NetworkMode'] == 'none' and not actual['HostConfig']['PortBindings']
+            completed = run(['docker', 'start', '-a', cid], timeout=30, check=False)
+            (lab / ('owned-' + role + '.stdout')).write_bytes(completed.stdout)
+            (lab / ('owned-' + role + '.stderr')).write_bytes(completed.stderr)
+            actual = json.loads(run(['docker', 'inspect', cid]).stdout)[0]
+            record['dockerClientExitCode'] = completed.returncode; record['actualContainerExitCode'] = actual['State']['ExitCode']
+            assert completed.returncode == actual['State']['ExitCode'] == 0, 'Original root-owned metadata role failed: ' + role
+            return completed.stdout
+        finally:
+            actual = json.loads(run(['docker', 'inspect', cid]).stdout)[0]
+            assert actual['Config']['Labels']['whaledeck.qa.site-content-owner'] == token
+            run(['docker', 'rm', '-f', cid]); record['exactContainerRemoved'] = True
+    try:
+        script = ('set -eu; chown -hR 0:0 /fixture; '
+            'chmod 0755 /fixture /fixture/metadata /fixture/data /fixture/data/sites /fixture/alias-data /fixture/writable-data /fixture/writable-data/sites; '
+            'chmod 0644 /fixture/metadata/*.json /fixture/data/sites/root-owned.txt; '
+            'chown "0:$2" /fixture /fixture/metadata /fixture/metadata/*.json; chmod 0750 /fixture /fixture/metadata; chmod 0640 /fixture/metadata/*.json; '
+            'chown "$1:$2" /fixture/metadata/wrong-owner.json; '
+            'chown "0:$2" /fixture/data/sites /fixture/writable-data/sites; chmod 2770 /fixture/data/sites; chmod 2777 /fixture/writable-data/sites')
+        container('prepare', f'0:{os.getegid()}', ['/bin/sh', '-c', script, '--', str(os.geteuid()), str(os.getegid())], writable=True, capabilities=True)
+        raw = container('reader', f'{os.geteuid()}:{os.getegid()}', ['dotnet', '/probe/SiteRuntimeProvisionProbe.dll', 'owned-content', '/fixture', 'unused', f'{os.geteuid()}:{os.getegid()}'])
+        proof = json.loads(raw); assert proof['metadataOwner'] == 0 and proof['defaultRootOwnerPassed'] and proof['denied'] == 3 and proof['writeDenied'] and proof['metadataMode'] == '640' and proof['sourceSetgid']
+        assert before == snapshot(fixture), 'Root-owned metadata/data changed during the nonroot read-only scenario.'
+        return {'image': image, 'roles': records, 'proof': proof, 'sourceAndMetadataBytesKept': True}
+    finally:
+        try:
+            container('restore-owner', f'0:{os.getegid()}', ['/bin/chown', '-hR', f'{os.geteuid()}:{os.getegid()}', '/fixture'], writable=True, capabilities=True)
+        finally:
+            (lab / 'owned-metadata-roles.json').write_text(json.dumps(records, indent=2) + '\n')
+
+
 def free_port_block():
     # Selection is only QA convenience. The actual product rechecks all ports and
     # Docker reserves them later. No collision is hidden by automatically retrying it.
@@ -88,12 +151,14 @@ def free_port_block():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', required=True)
+    parser.add_argument('--dotnet-image', required=True)
     parser.add_argument('--output-parent', required=True, type=Path)
     args = parser.parse_args()
-    if not re.fullmatch(r'sha256:[a-f0-9]{64}', args.image) or not args.output_parent.is_dir() or os.geteuid() == 0:
+    if not re.fullmatch(r'sha256:[a-f0-9]{64}', args.image) or not re.fullmatch(r'sha256:[a-f0-9]{64}', args.dotnet_image) or not args.output_parent.is_dir() or os.geteuid() == 0:
         parser.error('Use a non-root owner, immutable existing image and existing private output parent.')
     assert shutil.disk_usage(args.output_parent).free > 20 * 1024**3
     assert run(['docker', 'image', 'inspect', '--format', '{{.Id}}', args.image]).stdout.decode().strip() == args.image
+    assert run(['docker', 'image', 'inspect', '--format', '{{.Id}}', args.dotnet_image]).stdout.decode().strip() == args.dotnet_image
     repo = Path(__file__).resolve().parents[2]
     paths = ['src/WhaleDeck.Application/Sites/StaticSiteConfiguration.cs', 'src/WhaleDeck.Application/Sites/StaticSiteNginxConfiguration.cs',
         'src/WhaleDeck.Application/Sites/StaticSiteRuntimePlan.cs', 'src/WhaleDeck.Agent/WhaleDeck.Agent.csproj',
@@ -101,9 +166,9 @@ def main():
         'src/WhaleDeck.Agent/Services/NativeImagePlatform.cs', 'deploy/sites/run-nginx.sh',
         'deploy/validation/SiteRuntimeProvisionProbe/Program.cs', 'deploy/validation/SiteRuntimeProvisionProbe/SiteRuntimeProvisionProbe.csproj',
         'tests/WhaleDeck.UnitTests/Agent/StaticSitePublicationTests.cs', 'tests/WhaleDeck.UnitTests/Agent/SiteRuntimeNetworkingTests.cs',
-        'tests/WhaleDeck.UnitTests/Application/StaticSiteRuntimePlanTests.cs']
+        'tests/WhaleDeck.UnitTests/Application/StaticSiteRuntimePlanTests.cs', 'tests/WhaleDeck.UnitTests/Agent/RegisteredSiteContentTests.cs']
     paths += [str(path.relative_to(repo)) for path in sorted((repo / 'src/WhaleDeck.Agent/Sites').glob('*.cs'))]
-    assert len(paths) == 21
+    assert len(paths) == 23
     frozen = {name: sha(repo / name) for name in paths}; driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-runtime-provision-native.', dir=args.output_parent.resolve()))
     (lab / 'driver.py').write_bytes(Path(__file__).read_bytes())
@@ -112,10 +177,17 @@ def main():
     (lab / 'source-manifest.json').write_text(json.dumps(frozen, indent=2) + '\n')
     token = uuid.uuid4().hex; operation = uuid.uuid4(); crash_operation = uuid.uuid4(); port = free_port_block()
     resources = []
-    for key in ['main', 'guard', 'collision', 'revoked', 'crash']:
+    for key in ['main', 'guard', 'collision', 'revoked', 'crash', 'wrong-content']:
         root = lab / ('runtime, 静态 ' + key); root.mkdir(mode=0o700)
         resources.append({'Id': 'qa.site-' + key, 'Type': 'SiteHost', 'ExternalId': 'wd-qa-' + token[:16] + '-' + key,
             'ProtectionLevel': 'ControlPlane', 'Path': str(root), 'AllowedActions': ['site-runtime-create', 'site-publish']})
+    data_root = lab / 'registered, 网站 data'; data_root.mkdir(mode=0o700)
+    sites_root = data_root / 'sites'; sites_root.mkdir(mode=0o700); sites_root.chmod(0o2770)
+    (lab / 'managed-paths.json').write_text(json.dumps({'schemaVersion': 1, 'dataRoot': str(data_root)}))
+    (lab / 'file-roots.json').write_text(json.dumps([{'id': 'whaledeck.files.sites', 'type': 'FileRoot', 'externalId': '网站文件',
+        'protectionLevel': 'Managed', 'path': str(sites_root), 'ownerUid': os.geteuid(), 'ownerGid': os.getegid(),
+        'allowedActions': ['files-stat', 'files-download', 'files-upload']}], ensure_ascii=False))
+    (lab / 'managed-paths.json').chmod(0o600); (lab / 'file-roots.json').chmod(0o600)
     (lab / 'resources.json').write_text(json.dumps(resources, ensure_ascii=False)); (lab / 'resources.json').chmod(0o600)
     print(json.dumps({'lab': str(lab), 'status': 'preparing', 'loopbackPort': port}), flush=True)
     evidence = {'scope': 'owned-runtime-and-real-loopback-host-publication-component-only', 'image': args.image,
@@ -126,11 +198,16 @@ def main():
     def probe_args(mode, chosen_port, op):
         return ['dotnet', str(probe), mode, str(lab), args.image, f'{os.geteuid()}:{os.getegid()}', str(chosen_port), str(op)]
     try:
-        evidence['buildExitCode'] = child(['dotnet', 'build', str(project), '-c', 'Release'], lab, 'build')
+        evidence['buildExitCode'] = child(['dotnet', 'build', str(project), '-c', 'Release', '--disable-build-servers', '-m:1'], lab, 'build')
+        evidence['rootOwnedRegistration'] = verify_root_owned_registration(lab, probe, args.dotnet_image)
         evidence['exerciseExitCode'] = child(probe_args('exercise', port, operation), lab, 'exercise')
         scenarios = json.loads((lab / 'scenarios.json').read_text())
         assert len(scenarios['requests']) == 10 and len(scenarios['refusals']) == 7
         assert [r['Outcome'] for r in scenarios['receipts']] == ['Ready', 'Unknown', 'Unknown']
+        assert scenarios['registeredExternalContentUsed'] and scenarios['actualMountedDirectorySwapRefused']
+        assert len(scenarios['contentRefusals']) == 7
+        content_before_crash = snapshot(sites_root)
+        metadata_before_crash = {name: sha(lab / name) for name in ['managed-paths.json', 'file-roots.json']}
         # Kill the actual native helper after durable Ready, before it can reply to a caller.
         with (lab / 'hold.log').open('wb') as output:
             holder = subprocess.Popen(probe_args('hold', port + 3, crash_operation), stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
@@ -156,6 +233,8 @@ def main():
         after = snapshot(crash_root)
         (lab / 'crash-root-after.json').write_text(json.dumps(after, indent=2) + '\n')
         assert original == recovered and after == before
+        assert snapshot(sites_root) == content_before_crash
+        assert metadata_before_crash == {name: sha(lab / name) for name in metadata_before_crash}
         evidence['actualProcessCrashReplaySameReceiptAndBytes'] = True
         all_logs = b''; access_count = 0; container_records = []
         for resource in resources:
@@ -176,7 +255,9 @@ def main():
             assert marker not in all_logs, marker
         assert access_count >= 10
         evidence.update(actualLoopbackIpv4Ipv6SamePortHttp=10, actualRefusals=7, accessRows=access_count,
-            scenariosSha256=sha(lab / 'scenarios.json'), containers=container_records)
+            scenariosSha256=sha(lab / 'scenarios.json'), containers=container_records,
+            registeredExternalContentUsed=True, actualMountedDirectorySwapRefused=True, actualContentRefusals=7,
+            contentAndMetadataKeptAcrossActualHelperKill=True)
         assert {name: sha(repo / name) for name in paths} == frozen and sha(Path(__file__).resolve()) == driver_sha
         evidence['sourceUnchanged'] = True; evidence['status'] = 'passed'
     finally:

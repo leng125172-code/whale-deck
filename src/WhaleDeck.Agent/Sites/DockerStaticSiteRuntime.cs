@@ -20,12 +20,13 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
     private readonly string _root;
     private readonly string _user;
     private readonly SiteRuntimeBridge? _bridge;
+    private readonly RegisteredSiteContent? _content;
     private string[]? _approvedEnvironment;
     public string InstanceId { get; }
     public string TopologySha256 { get; }
 
     public DockerStaticSiteRuntime(BoundedProcessRunner runner, ResourceRegistry registry, string resourceId,
-        string containerId, string approvedImageId, string topologySha256, string runtimeUser, SiteRuntimeBridge? bridge = null)
+        string containerId, string approvedImageId, string topologySha256, string runtimeUser, SiteRuntimeBridge? bridge = null, RegisteredSiteContent? content = null)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(registry);
@@ -48,12 +49,16 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
         _user = runtimeUser;
         if (bridge is not null && bridge.TopologySha256 != topologySha256) throw Unsafe();
         _bridge = bridge;
+        _content = content;
+        content?.RequireSeparateFrom(registry, _root);
+        content?.RequireReadable(runtimeUser);
         InstanceId = containerId;
         TopologySha256 = topologySha256;
     }
 
     public async Task CheckIdentityAsync(CancellationToken cancellationToken)
     {
+        _content?.RequireReadable(_user);
         var result = await CommandAsync(["inspect", InstanceId], null, cancellationToken);
         try
         {
@@ -94,7 +99,15 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
                 host.GetProperty("NanoCpus").GetInt64() is <= 0 or > 1000000000 ||
                 host.GetProperty("PidsLimit").GetInt64() is <= 0 or > 128 ||
                 mounts.Length != 2 || !Mount(mounts, "/runtime", _root) ||
-                !Mount(mounts, "/srv/whaledeck/sites", Path.Combine(_root, "content"))) throw Unsafe();
+                !Mount(mounts, "/srv/whaledeck/sites", _content?.Path ?? Path.Combine(_root, "content"))) throw Unsafe();
+            if (_content is not null)
+            {
+                if (!labels.TryGetProperty("io.whaledeck.site-host.content", out var fingerprint) || fingerprint.GetString() != _content.Fingerprint) throw Unsafe();
+                var mounted = await CommandAsync(["exec", InstanceId, "/bin/busybox", "stat", "-c", "%d:%i:%u:%g:%a", "/srv/whaledeck/sites"], null, cancellationToken);
+                _content.RequireMountedIdentity(mounted.StandardOutput);
+                await CommandAsync(["exec", InstanceId, "/bin/busybox", "test", "-r", "/srv/whaledeck/sites"], null, cancellationToken);
+                await CommandAsync(["exec", InstanceId, "/bin/busybox", "test", "-x", "/srv/whaledeck/sites"], null, cancellationToken);
+            }
             if (_bridge is null)
             {
                 if (host.GetProperty("NetworkMode").GetString() != "none" || host.GetProperty("PortBindings").EnumerateObject().Any()) throw Unsafe();

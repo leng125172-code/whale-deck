@@ -53,10 +53,13 @@ jobs:
           assert json.loads((lab/'publication-root-before-fresh-replay.json').read_text())==json.loads((lab/'publication-root-after-fresh-replay.json').read_text())
           print('SITE_PUBLICATION_KILLED_AFTER_NATIVE_RELOAD_RECOVERED_WITHOUT_RELOAD_AND_DISCARD_FENCED')
           PY
+      - name: Load the immutable .NET fixture for root-owned registration checks
+        run: docker pull mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa
       - name: Verify owned creation and actual IPv4 and IPv6 host publication
         run: |
           site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
-          python3 deploy/validation/validate_site_runtime_provision_native.py --image "$site_image" --output-parent "$HOME/whaledeck-site-qa"
+          site_dotnet_image=$(docker image inspect --format '{{.Id}}' mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa)
+          python3 deploy/validation/validate_site_runtime_provision_native.py --image "$site_image" --dotnet-image "$site_dotnet_image" --output-parent "$HOME/whaledeck-site-qa"
       - name: Require actual host requests and killed-helper replay evidence
         run: |
           python3 - <<'PYCODE'
@@ -69,7 +72,7 @@ jobs:
           assert result['actualRefusals']==7 and result['actualKilledNativeHelper']['actualWaitExitCode']==-9
           assert result['actualProcessCrashReplaySameReceiptAndBytes']
           assert result['buildExitCode']==result['exerciseExitCode']==result['recoverExitCode']==0
-          assert len(result['removedExactContainers'])==3 and len(result['removedExactNetworks'])==4
+          assert len(result['removedExactContainers'])==4 and len(result['removedExactNetworks'])==4
           for name,expected in result['sourceSha256'].items():
               assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected,name
           scenarios=json.loads((reports[0].parent/'scenarios.json').read_text())
@@ -81,5 +84,15 @@ jobs:
           assert json.loads((lab/'crash-root-before.json').read_text())==json.loads((lab/'crash-root-after.json').read_text())
           restarted=json.loads((lab/'main-process-restart.json').read_text())
           assert restarted['before'].split('|')[0]!=restarted['after'].split('|')[0]
+          assert result['registeredExternalContentUsed'] and result['actualMountedDirectorySwapRefused']
+          assert result['actualContentRefusals']==7 and result['contentAndMetadataKeptAcrossActualHelperKill']
+          roles=result['rootOwnedRegistration']['roles']
+          assert len(roles)==3 and all(row['actualContainerExitCode']==row['dockerClientExitCode']==0 and row['exactContainerRemoved'] for row in roles)
+          proof=result['rootOwnedRegistration']['proof']
+          assert proof['metadataOwner']==0 and proof['runtimeUser'].split(':')[0]!='0' and proof['denied']==3 and proof['writeDenied']
+          assert proof['metadataMode']=='640' and proof['sourceSetgid']
+          assert result['rootOwnedRegistration']['sourceAndMetadataBytesKept']
+          assert len(scenarios['contentRefusals'])==7 and scenarios['registeredExternalContentUsed'] and scenarios['actualMountedDirectorySwapRefused']
+          print('OWNED_SITE_RUNTIME_REGISTERED_CONTENT7_REFUSALS_AND_REAL_WRONG_MOUNT_VERIFIED')
           print('OWNED_SITE_RUNTIME_HOST10_REFUSALS7_KILLED_HELPER_REPLAY_AND_SOURCE_VERIFIED')
           PYCODE

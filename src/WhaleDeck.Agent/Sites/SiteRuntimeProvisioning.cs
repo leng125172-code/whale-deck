@@ -23,9 +23,10 @@ public sealed class SiteRuntimeProvisioning
     private readonly ResourceRegistry _registry;
     private readonly string _imageId;
     private readonly string _user;
+    private readonly RegisteredSiteContent? _content;
 
     public SiteRuntimeProvisioning(BoundedProcessRunner runner, ResourceRegistry registry, string resourceId,
-        string approvedImageId, string runtimeUser)
+        string approvedImageId, string runtimeUser, RegisteredSiteContent? content = null)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(registry);
@@ -47,6 +48,9 @@ public sealed class SiteRuntimeProvisioning
         _files = new(_resource.Path);
         _imageId = approvedImageId;
         _user = runtimeUser;
+        _content = content;
+        content?.RequireSeparateFrom(registry, _files.Root);
+        content?.RequireReadable(runtimeUser);
     }
 
     public async Task<SiteRuntimeProvisionReceipt> CreateAsync(Guid operationId, StaticSiteRuntimePlan allocation,
@@ -59,14 +63,14 @@ public sealed class SiteRuntimeProvisioning
         // Validate the trusted protected snapshot, including canonical/literal address rules.
         _ = StaticSiteConfiguration.Create([], protectedListeners);
         SiteHostPortGuard.RequireNoOverlap(allocation, protectedListeners);
-        var digest = Hash(string.Join('\n', operationId.ToString("N"), _resource.Id, _files.Root, _imageId, _user,
-            allocation.TopologySha256, Hash(EmbeddedBridgeScript())));
+        var digest = RequestHash(operationId, allocation);
         await SitePublicationFiles.ProcessGate.WaitAsync(cancellationToken);
         try
         {
             using var locked = _files.Lock();
             await revalidateAuthorization(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            _content?.RequireReadable(_user);
             if (_files.Exists("runtime-intent.json")) throw new InvalidOperationException("SITE_RUNTIME_UNRESOLVED");
             if (_files.Exists("runtime-receipt.json"))
             {
@@ -86,13 +90,14 @@ public sealed class SiteRuntimeProvisioning
             await SiteHostPortGuard.CheckAsync(_runner, allocation, protectedListeners, preflight.Token);
             await revalidateAuthorization(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            _content?.RequireReadable(_user);
             // No Docker side effect precedes this durable intent. After this boundary every
             // error stays unresolved; creating another object would risk duplicating it.
             var intent = new SiteRuntimeProvisionReceipt(operationId, _resource.Id, digest, allocation.TopologySha256, null, null, "Prepared");
             _files.WriteJson("runtime-intent.json", intent);
             try
             {
-                _files.EnsureContentDirectory();
+                if (_content is null) _files.EnsureContentDirectory();
                 var bridge = EmbeddedBridgeScript();
                 if (_files.Exists("run-nginx.sh") && _files.Read("run-nginx.sh", 16384) != bridge)
                     throw new InvalidOperationException("SITE_RUNTIME_SCRIPT_CHANGED");
@@ -109,6 +114,7 @@ public sealed class SiteRuntimeProvisioning
                 _files.WriteJson("runtime-intent.json", intent);
                 await revalidateAuthorization(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
+                _content?.RequireReadable(_user);
                 var create = ContainerArguments(operationId, networkId, allocation);
                 var container = await CommandAsync(create, cancellationToken);
                 var containerId = container.StandardOutput.Trim();
@@ -117,6 +123,7 @@ public sealed class SiteRuntimeProvisioning
                 _files.WriteJson("runtime-intent.json", intent);
                 await revalidateAuthorization(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
+                _content?.RequireReadable(_user);
                 await CommandAsync(["start", containerId], cancellationToken);
                 var runtime = Bind(intent, allocation);
                 using var ready = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -171,10 +178,11 @@ public sealed class SiteRuntimeProvisioning
     public DockerStaticSiteRuntime Bind(SiteRuntimeProvisionReceipt receipt, StaticSiteRuntimePlan allocation)
     {
         if (receipt.ResourceId != _resource.Id || receipt.TopologySha256 != allocation.TopologySha256 ||
-            receipt.ContainerId is null || receipt.NetworkId is null || receipt.OperationId == Guid.Empty)
+            receipt.ContainerId is null || receipt.NetworkId is null || receipt.OperationId == Guid.Empty ||
+            receipt.RequestSha256 != RequestHash(receipt.OperationId, allocation))
             throw new InvalidOperationException("SITE_RUNTIME_ALLOCATION_MISMATCH");
         return new(_runner, _registry, _resource.Id, receipt.ContainerId, _imageId, allocation.TopologySha256, _user,
-            SiteRuntimeBridge.Create(receipt.OperationId, receipt.NetworkId, allocation));
+            SiteRuntimeBridge.Create(receipt.OperationId, receipt.NetworkId, allocation), _content);
     }
 
     internal static string EmbeddedBridgeScript()
@@ -194,7 +202,8 @@ public sealed class SiteRuntimeProvisioning
             "--pids-limit", "64", "--memory", "128m", "--cpus", "0.5", "--no-healthcheck", "--restart", "unless-stopped",
             "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=1", "--log-opt", "compress=false",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m,mode=1777", "--mount", "type=bind," + Csv("src=" + _files.Root) + ",dst=/runtime,readonly",
-            "--mount", "type=bind," + Csv("src=" + Path.Combine(_files.Root, "content")) + ",dst=/srv/whaledeck/sites,readonly" };
+            "--mount", "type=bind," + Csv("src=" + (_content?.Path ?? Path.Combine(_files.Root, "content"))) + ",dst=/srv/whaledeck/sites,readonly" };
+        if (_content is not null) arguments.AddRange(["--label", "io.whaledeck.site-host.content=" + _content.Fingerprint]);
         foreach (var binding in plan.Bindings)
         {
             var address = binding.Host.Address.Contains(':', StringComparison.Ordinal) ? "[" + binding.Host.Address + "]" : binding.Host.Address;
@@ -203,6 +212,14 @@ public sealed class SiteRuntimeProvisioning
         }
         arguments.AddRange(["--entrypoint", "/bin/sh", _imageId, "/runtime/run-nginx.sh", "--managed-runtime"]);
         return arguments.ToArray();
+    }
+
+    private string RequestHash(Guid operationId, StaticSiteRuntimePlan allocation)
+    {
+        _content?.RequireReadable(_user);
+        var legacy = string.Join('\n', operationId.ToString("N"), _resource.Id, _files.Root, _imageId, _user,
+            allocation.TopologySha256, Hash(EmbeddedBridgeScript()));
+        return Hash(_content is null ? legacy : legacy + "\nregistered-content-v1:" + _content.Fingerprint);
     }
 
     private async Task RequireNamesFreeAsync(CancellationToken token)

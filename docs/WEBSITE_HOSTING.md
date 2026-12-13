@@ -133,3 +133,5 @@ Authorization及被拒绝路径均不得出现。实际读取`/proc/1/exe`核对
 发布前的签名计划、明确确认与同锁提交未知解析见[确认组件](qa/WEBSITE_PUBLICATION_CONFIRMATION.md)。准备计划不发布监听；实际网站全链与页面仍待。
 
 逐操作持久回执、明确观测确认与未开始操作的永久拒绝见[恢复组件](qa/WEBSITE_PUBLICATION_RECOVERY.md)，含真实发布帮助进程强杀及新进程恢复证据；上层恢复工作流仍待。
+
+登记文件管理网站根与实际容器只读挂载的整合见[登记内容根](qa/WEBSITE_REGISTERED_CONTENT_ROOT.md)，包含真实错挂inode与root:服务组权限验证；安装注册和上层发布链仍待。

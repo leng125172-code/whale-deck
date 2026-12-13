@@ -20,16 +20,47 @@ internal static class ProvisionProbe
     private static readonly Guid Second = Guid.Parse("22222222-2222-4222-8222-222222222222");
     private static readonly Guid Third = Guid.Parse("33333333-3333-4333-8333-333333333333");
     private static readonly string Bootstrap = new('0', 64);
+    private static readonly string[] ContentActions = ["files-stat", "files-download", "files-upload"];
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     internal static async Task RunAsync(string[] args)
     {
+        if (args[0] == "owned-content")
+        {
+            var fixture = args[1]; var runtimeUser = args[3];
+            var rootFile = Path.Combine(fixture, "metadata", "file-roots.json");
+            var managed = Path.Combine(fixture, "metadata", "managed-paths.json");
+            using var owned = RegisteredSiteContent.Open(rootFile, managed); // Actual default owner 0, not a QA override.
+            owned.RequireReadable(runtimeUser); owned.RequireCurrent();
+            using var reopened = RegisteredSiteContent.Open(rootFile, managed);
+            Require(owned.Fingerprint == reopened.Fingerprint, "root-owned metadata fresh read");
+            Require(File.ReadAllText(Path.Combine(owned.Path, "root-owned.txt")) == "synthetic-root-owned-content\n", "nonroot reads root-owned content");
+            var registrationDenials = 0;
+            foreach (var pair in new[] { (Roots: "wrong-owner.json", Profile: "managed-paths.json"),
+                (Roots: "alias-roots.json", Profile: "alias-managed.json"), (Roots: "writable-roots.json", Profile: "writable-managed.json") })
+            {
+                try { using var invalid = RegisteredSiteContent.Open(Path.Combine(fixture, "metadata", pair.Roots), Path.Combine(fixture, "metadata", pair.Profile)); }
+                catch (InvalidOperationException) { registrationDenials++; continue; }
+                throw new InvalidOperationException("Expected root-owned registration refusal: " + pair.Roots);
+            }
+            Require(File.GetUnixFileMode(managed) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead), "actual root-group metadata0640");
+            Require((File.GetUnixFileMode(owned.Path) & UnixFileMode.SetGroup) != 0, "actual root-owned setgid source");
+            var writeDenied = false;
+            try { File.WriteAllText(managed, "should-never-write"); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { writeDenied = true; }
+            Require(writeDenied && registrationDenials == 3, "nonroot cannot edit installed metadata");
+            Console.WriteLine(JsonSerializer.Serialize(new { metadataOwner = 0, runtimeUser, denied = registrationDenials, writeDenied, metadataMode = "640", sourceSetgid = true, defaultRootOwnerPassed = true }));
+            return;
+        }
         var mode = args[0]; var lab = args[1]; var image = args[2]; var user = args[3];
         var port = int.Parse(args[4], CultureInfo.InvariantCulture); var operation = Guid.Parse(args[5]);
         var registry = new ResourceRegistry(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Agent:ResourceRegistryFile"] = Path.Combine(lab, "resources.json"), ["Agent:RequireResourceRegistry"] = "true" }).Build());
         var runner = new BoundedProcessRunner();
-        SiteRuntimeProvisioning Manager(string id) => new(runner, registry, "qa.site-" + id, image, user);
+        var metadataOwner = uint.Parse(user.Split(':')[0], CultureInfo.InvariantCulture);
+        using var registeredContent = RegisteredSiteContent.Open(Path.Combine(lab, "file-roots.json"), Path.Combine(lab, "managed-paths.json"), metadataOwner);
+        SiteRuntimeProvisioning Manager(string id) => new(runner, registry, "qa.site-" + id, image, user,
+            id is "main" or "crash" ? registeredContent : null);
         string Root(string id) => registry.Require("qa.site-" + id, "site-publish").Path!;
         if (mode is "hold" or "recover")
         {
@@ -61,7 +92,8 @@ internal static class ProvisionProbe
         var root = Root("main");
         foreach (var (site, body) in new[] { (First, "synthetic-site-one\n"), (Second, "synthetic-site-two\n"), (Third, "synthetic-site-three\n") })
         {
-            var content = Path.Combine(root, "content", site.ToString("N"), "public"); Directory.CreateDirectory(content);
+            var content = Path.Combine(registeredContent.Path, site.ToString("N"), "public"); Directory.CreateDirectory(content);
+            var decoy = Path.Combine(root, "content", site.ToString("N"), "public"); Directory.CreateDirectory(decoy); File.WriteAllText(Path.Combine(decoy, "index.html"), "wrong-legacy-content-root\n");
             File.WriteAllText(Path.Combine(content, "index.html"), body); File.WriteAllText(Path.Combine(content, ".env"), "synthetic-hidden-marker\n");
         }
         var runtime = main.Bind(receipt, allocation);
@@ -120,9 +152,87 @@ internal static class ProvisionProbe
         var revokeBefore = Hashes(Root("revoked"));
         Require((await revoked.ObserveAsync(Plan(port + 2, "revoked.example"), default)).HasUnresolvedIntent, "revoked pending");
         Require(revokeBefore == Hashes(Root("revoked")), "revoked observation read-only");
+        var contentRefusals = new List<string>();
+        var rootsPath = Path.Combine(lab, "file-roots.json"); var profilePath = Path.Combine(lab, "managed-paths.json");
+        var originalPolicy = File.ReadAllText(rootsPath); var retained = registeredContent.Path + ".retained";
+        Directory.Move(registeredContent.Path, retained);
+        await ContentRefuse("missing-source-runtime", () => runtime.CheckIdentityAsync(default));
+        await ContentRefuse("missing-source-replay", () => main.CreateAsync(operation, allocation, [], Allow, default));
+        Require(!Directory.Exists(registeredContent.Path), "missing source never creates fallback");
+        Directory.CreateDirectory(registeredContent.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await ContentRefuse("replaced-source-runtime", () => runtime.CheckIdentityAsync(default));
+        using (var replacement = RegisteredSiteContent.Open(rootsPath, profilePath, metadataOwner))
+        {
+            var replaced = new SiteRuntimeProvisioning(runner, registry, "qa.site-main", image, user, replacement);
+            await ContentRefuse("replaced-source-fresh-replay", () => replaced.CreateAsync(operation, allocation, [], Allow, default));
+        }
+        Directory.Delete(registeredContent.Path); Directory.Move(retained, registeredContent.Path);
+        File.WriteAllText(rootsPath, originalPolicy.Replace("files-upload", "files-denied", StringComparison.Ordinal));
+        await ContentRefuse("revoked-source-policy", () => runtime.CheckIdentityAsync(default));
+        File.WriteAllText(rootsPath, originalPolicy); registeredContent.RequireCurrent();
+        var guardedRoot = Path.Combine(Root("guard"), "sites"); Directory.CreateDirectory(guardedRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var guardedPolicy = Path.Combine(lab, "guarded-file-roots.json"); var guardedProfile = Path.Combine(lab, "guarded-managed-paths.json");
+        File.WriteAllText(guardedProfile, JsonSerializer.Serialize(new { schemaVersion = 1, dataRoot = Root("guard") }));
+        var ownerGid = uint.Parse(user.Split(':')[1], CultureInfo.InvariantCulture);
+        File.WriteAllText(guardedPolicy, JsonSerializer.Serialize(new[] { new { id = RegisteredSiteContent.RootId, type = "FileRoot", externalId = "网站文件",
+            protectionLevel = "Managed", path = guardedRoot, ownerUid = metadataOwner, ownerGid,
+            allowedActions = ContentActions } }));
+        File.SetUnixFileMode(guardedProfile, UnixFileMode.UserRead | UnixFileMode.UserWrite); File.SetUnixFileMode(guardedPolicy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        using (var guardedContent = RegisteredSiteContent.Open(guardedPolicy, guardedProfile, metadataOwner))
+            await ContentRefuse("runtime-state-overlap", () => { _ = new SiteRuntimeProvisioning(runner, registry, "qa.site-guard", image, user, guardedContent); return Task.CompletedTask; });
+        Directory.Delete(guardedRoot);
+
+        // Create a fully valid owned network-none fixture first. Restart it with a different directory
+        // behind the SAME Docker source pathname, then restore the registered pathname. Only the
+        // actual mounted inode differs; labels, resource, source text and all hardening remain valid.
+        Directory.Move(registeredContent.Path, retained);
+        Directory.CreateDirectory(registeredContent.Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using (var mountedPolicy = RegisteredSiteContent.Open(rootsPath, profilePath, metadataOwner))
+        {
+            var wrongRoot = Root("wrong-content"); var wrongResource = registry.Require("qa.site-wrong-content", "site-publish");
+            StaticSitePublication.Initialize(wrongRoot, allocation.TopologySha256);
+            File.WriteAllText(Path.Combine(wrongRoot, "run-nginx.sh"), EmbeddedBridge());
+            File.SetUnixFileMode(Path.Combine(wrongRoot, "run-nginx.sh"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var create = await runner.RunAsync("/usr/bin/docker", ["create", "--name", wrongResource.ExternalId,
+                "--label", "io.whaledeck.protected=true", "--label", "io.whaledeck.site-host.resource=" + wrongResource.Id,
+                "--label", "io.whaledeck.site-host.provision=" + operation.ToString("N"), "--label", "io.whaledeck.site-host.content=" + mountedPolicy.Fingerprint,
+                "--network", "none", "--read-only", "--user", user, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
+                "--memory", "128m", "--cpus", "0.5", "--no-healthcheck", "--restart", "unless-stopped", "--log-driver", "local",
+                "--log-opt", "max-size=1m", "--log-opt", "max-file=1", "--log-opt", "compress=false", "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m,mode=1777",
+                "--mount", "type=bind," + Csv("src=" + wrongRoot) + ",dst=/runtime,readonly",
+                "--mount", "type=bind," + Csv("src=" + registeredContent.Path) + ",dst=/srv/whaledeck/sites,readonly",
+                "--entrypoint", "/bin/sh", image, "/runtime/run-nginx.sh", "--managed-runtime"], null, TimeSpan.FromSeconds(15), "QA_WRONG_CONTENT_CREATE", default);
+            var wrongCid = create.StandardOutput.Trim();
+            await runner.RunAsync("/usr/bin/docker", ["start", wrongCid], null, TimeSpan.FromSeconds(15), "QA_WRONG_CONTENT_START", default);
+            var wrongRuntime = new DockerStaticSiteRuntime(runner, registry, wrongResource.Id, wrongCid, image, allocation.TopologySha256, user, content: mountedPolicy);
+            await wrongRuntime.CheckIdentityAsync(default); // All other identity checks pass before the directory swap.
+            await runner.RunAsync("/usr/bin/docker", ["stop", "--time", "5", wrongCid], null, TimeSpan.FromSeconds(15), "QA_WRONG_CONTENT_STOP", default);
+            var replacementPath = registeredContent.Path + ".replacement";
+            Directory.Move(registeredContent.Path, replacementPath); Directory.Move(retained, registeredContent.Path);
+            await runner.RunAsync("/usr/bin/docker", ["start", wrongCid], null, TimeSpan.FromSeconds(15), "QA_WRONG_CONTENT_RESTART", default);
+            Directory.Move(registeredContent.Path, retained); Directory.Move(replacementPath, registeredContent.Path);
+            mountedPolicy.RequireCurrent();
+            var actual = await runner.RunAsync("/usr/bin/docker", ["exec", wrongCid, "/bin/busybox", "stat", "-c", "%d:%i:%u:%g:%a", "/srv/whaledeck/sites"], null, TimeSpan.FromSeconds(10), "QA_WRONG_CONTENT_STAT", default);
+            var witnessed = false;
+            try { mountedPolicy.RequireMountedIdentity(actual.StandardOutput); }
+            catch (InvalidOperationException error) when (error.Message == "SITE_CONTENT_MOUNT_IDENTITY_CHANGED") { witnessed = true; }
+            Require(witnessed, "actual mounted inode differs from registered descriptor");
+            await ContentRefuse("wrong-mounted-directory", () => wrongRuntime.CheckIdentityAsync(default));
+            Directory.Move(registeredContent.Path, replacementPath); Directory.Move(retained, registeredContent.Path); Directory.Delete(replacementPath);
+        }
+        registeredContent.RequireCurrent(); await runtime.CheckIdentityAsync(default);
+        async Task ContentRefuse(string name, Func<Task> action)
+        {
+            try { await action(); }
+            catch (InvalidOperationException error) when (error.Message is "SITE_CONTENT_REGISTRATION_UNSAFE" or "SITE_CONTENT_REGISTRATION_CHANGED" or
+                "SITE_RUNTIME_REPLAY_MISMATCH" or "SITE_CONTENT_PROTECTED_OVERLAP" or "SITE_RUNTIME_IDENTITY_UNSAFE")
+            { contentRefusals.Add(name); return; }
+            throw new InvalidOperationException("Expected registered-content refusal: " + name);
+        }
         File.WriteAllText(Path.Combine(lab, "scenarios.json"), JsonSerializer.Serialize(new { receipts, requests, refusals,
             exactReplayPreservedBytes = true, actualProcessRestartSameContainer = true,
             actualDockerBindFailureUnknownFenced = true, actualAuthorizationAfterNetworkStopsContainerCreation = true,
+            contentRefusals, registeredExternalContentUsed = true, actualMountedDirectorySwapRefused = true,
             notInstalledAgentService = true, notPublicWebsiteCenter = true }, JsonOptions));
         Console.WriteLine("SITE_RUNTIME_PROVISION_NATIVE_SCENARIOS_PASSED");
 
@@ -172,6 +282,12 @@ internal static class ProvisionProbe
     ], []), allocated);
     private static Task Allow(CancellationToken token) { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }
     private static void Require(bool value, string name) { if (!value) throw new InvalidOperationException("Native runtime check failed: " + name); }
+    private static string EmbeddedBridge()
+    {
+        using var stream = typeof(SiteRuntimeProvisioning).Assembly.GetManifestResourceStream("WhaleDeck.SiteHost.RunNginx") ?? throw new InvalidOperationException();
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, true)); return reader.ReadToEnd();
+    }
+    private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     private static string Hashes(string root) => string.Join('|', Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal).Select(path => Path.GetRelativePath(root, path) + ":" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))));
