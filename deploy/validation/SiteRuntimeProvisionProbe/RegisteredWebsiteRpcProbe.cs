@@ -54,7 +54,8 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
             options.Interceptors.Add<HoldReply>();
         }).AddServiceOptions<WebsitePublicationGrpcService>(options =>
         { options.MaxReceiveMessageSize = WebsitePublicationBinding.MaximumRequestBytes; options.MaxSendMessageSize = WebsitePublicationBinding.MaximumReplyBytes; });
-        builder.Services.AddSingleton(host); builder.Services.AddSingleton<CapabilityValidator>(); builder.Services.AddSingleton<PeerCredentialPolicy>();
+        builder.Services.AddSingleton(host); builder.Services.AddSingleton<IWebsitePublicationHostResolver>(host);
+        builder.Services.AddSingleton<CapabilityValidator>(); builder.Services.AddSingleton<PeerCredentialPolicy>();
         builder.Services.AddSingleton(new AgentGrpcService(null!, host));
         builder.Services.AddSingleton(new HoldReply(faults, holdReply));
         var app = builder.Build(); app.UseMiddleware<PeerCredentialGuard>();

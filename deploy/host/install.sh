@@ -160,6 +160,29 @@ chown root:whaledeck "$managed_registry_temporary"
 chmod 0640 "$managed_registry_temporary"
 mv -T "$managed_registry_temporary" "$registry_temporary"
 mv -T "$registry_temporary" /etc/whaledeck/resources.json
+# State is private to the actual system account allocated on this host. Keep
+# existing state intact and refuse unexpected ownership rather than repairing it.
+site_state=/var/lib/whaledeck-agent/sites
+[[ ! -L $site_state ]] || { echo 'Website state must not be a symlink.' >&2; exit 1; }
+if [[ ! -e $site_state ]]; then
+  install -d -o whaledeck-agent -g whaledeck -m 0700 "$site_state"
+fi
+[[ -d $site_state && $(stat -c '%u:%g:%a' "$site_state") == "$(id -u whaledeck-agent):$(getent group whaledeck | cut -d: -f3):700" ]] || {
+  echo 'Existing website state has unexpected ownership or permissions.' >&2; exit 1;
+}
+# Allocation and protected listeners need an explicit installation policy. A
+# fresh installation does not silently reserve public ports or enable websites.
+site_profile=/etc/whaledeck/site-runtime.json
+[[ ! -L $site_profile ]] || { echo 'Website registration must not be a symlink.' >&2; exit 1; }
+if [[ ! -e $site_profile ]]; then
+  (umask 077; set -o noclobber; printf '{"schemaVersion":1,"enabled":false}\n' > "$site_profile")
+  chown root:whaledeck "$site_profile"
+  chmod 0640 "$site_profile"
+fi
+[[ -f $site_profile && $(stat -c '%u:%h' "$site_profile") == '0:1' &&
+   $(stat -c '%a' "$site_profile") =~ ^(600|640|644)$ ]] || {
+  echo 'Existing website registration must be a root-owned private regular file.' >&2; exit 1;
+}
 printf 'Agent__AllowedPeerGid=%s\nAgent__RequireResourceRegistry=true\n' "$(getent group whaledeck | cut -d: -f3)" > /etc/whaledeck/agent.env
 chown root:whaledeck /etc/whaledeck/agent.env
 chmod 0640 /etc/whaledeck/agent.env

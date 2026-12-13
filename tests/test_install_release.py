@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import runpy
@@ -699,6 +700,90 @@ check_release_recovery_target "$2"
                 self.assertEqual(2, result.returncode)
 
 
+class ReleaseDependencyLock(unittest.TestCase):
+    def test_packager_carries_native_site_image_and_refuses_its_absence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); binaries = root / 'bin'; binaries.mkdir()
+            stub = binaries / 'docker'
+            stub.write_text('''#!/usr/bin/env python3
+import json,os,sys
+from pathlib import Path
+args=sys.argv[1:]
+with open(os.environ['SITE_PACKAGER_QA_LOG'],'a') as log: log.write(json.dumps(args)+'\\n')
+if args[:2]==['image','inspect']:
+    if args[-1].startswith('nginx:') and os.environ.get('SITE_PACKAGER_QA_MISSING')=='1': sys.exit(3)
+    print(os.environ['SITE_PACKAGER_QA_REVISION'] if 'org.opencontainers.image.revision' in args[args.index('--format')+1] else 'sha256:'+'b'*64)
+elif args[:2]==['image','save']:
+    Path(args[args.index('--output')+1]).write_bytes(b'controlled image archive fixture')
+elif args[:2]!=['image','tag']:
+    sys.exit(4)
+''')
+            stub.chmod(0o700)
+            image_file = root / 'database.env'
+            names = ('POSTGRES_IMAGE', 'MARIADB_IMAGE', 'MONGODB_IMAGE', 'MSSQL_IMAGE', 'VALKEY_IMAGE', 'VALKEY72_IMAGE', 'AUTHENTIK_IMAGE')
+            image_file.write_text(''.join(f'{name}=registry.example/{name.lower()}@sha256:{"a" * 64}\n' for name in names))
+            log = root / 'calls.jsonl'; revision = 'e' * 40
+            environment = {**os.environ, 'PATH': str(binaries) + os.pathsep + os.environ['PATH'],
+                'SITE_PACKAGER_QA_LOG': str(log), 'SITE_PACKAGER_QA_REVISION': revision}
+            for missing in (False, True):
+                with self.subTest(missing=missing):
+                    log.write_text(''); output = root / ('missing' if missing else 'images')
+                    process = subprocess.run(['bash', str(ROOT / 'deploy/install/prepare-release-images.sh'), str(output),
+                        str(image_file), revision, 'amd64'], env={**environment, 'SITE_PACKAGER_QA_MISSING': '1' if missing else '0'},
+                        capture_output=True, text=True, timeout=10)
+                    self.assertEqual(3 if missing else 0, process.returncode, process.stderr)
+                    calls = [json.loads(line) for line in log.read_text().splitlines()]
+                    self.assertFalse(list(root.glob('.release-images.*')))
+                    if missing:
+                        self.assertFalse(output.exists()); self.assertFalse(any(call[:2] == ['image', 'save'] for call in calls))
+                    else:
+                        lock = (output / 'dependencies.lock').read_text().splitlines()
+                        self.assertEqual(8, len(lock)); self.assertTrue(lock[-1].startswith('SITE_RUNTIME_IMAGE nginx:'))
+                        self.assertEqual('b' * 64, lock[-1].split()[2])
+                        saved = next(call for call in calls if call[:2] == ['image', 'save'])
+                        self.assertEqual(12, sum(item.startswith('whaledeck-release/') for item in saved))
+                        self.assertIn('whaledeck-release/site_runtime_image:' + 'b' * 64, saved)
+                        for call in calls:
+                            if call[:2] in (['image', 'inspect'], ['image', 'save']):
+                                self.assertEqual('linux/amd64', call[call.index('--platform') + 1])
+
+    def test_database_and_site_locks_remain_separate_and_legacy_recovery_is_readable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); (root / 'images').mkdir()
+            names = ('POSTGRES_IMAGE', 'MARIADB_IMAGE', 'MONGODB_IMAGE', 'MSSQL_IMAGE', 'VALKEY_IMAGE', 'VALKEY72_IMAGE', 'AUTHENTIK_IMAGE')
+            environment = root / 'database.env'
+            environment.write_text(''.join(f'{name}=registry.example/{name.lower()}@sha256:{"a" * 64}\n' for name in names))
+            database = ''.join(f'{name} registry.example/{name.lower()}@sha256:{"a" * 64} {"b" * 64}\n' for name in names)
+            site = f'SITE_RUNTIME_IMAGE nginx:1.29-alpine@sha256:{"c" * 64} {"d" * 64}\n'
+            command = r'''
+source "$1"
+fail() { printf '%s\n' "$*" >&2; exit 2; }
+read_env_value() { awk -v key="$1" 'index($0,key "=")==1 {print substr($0,length(key)+2); exit}' "$2"; }
+release_directory=$2
+read_release_database_images "$3"
+printf '%s\n' "${release_database_images[@]}"
+printf 'SITE_COUNT=%s\n' "${#release_site_images[@]}"
+if ((${#release_site_images[@]})); then printf '%s\n' "${release_site_images[@]}"; fi
+'''
+            for label, text, success in (
+                    ('qualified-legacy-seven', database, True), ('new-site-runtime', database + site, True),
+                    ('missing-database', database.split('\n', 1)[1], False),
+                    ('floating-site', database + site.replace('@sha256:' + 'c' * 64, ''), False),
+                    ('wrong-site-key', database + site.replace('SITE_RUNTIME_IMAGE ', 'NGINX_IMAGE '), False),
+                    ('duplicate-site', database + site + site, False),
+                    ('bad-manifest', database + site.replace('d' * 64, 'e' * 63), False)):
+                with self.subTest(label=label):
+                    (root / 'images/dependencies.lock').write_text(text)
+                    result = subprocess.run(['bash', '-Eeuo', 'pipefail', '-c', command, 'lock-test',
+                        str(ROOT / 'deploy/install/release-install.sh'), str(root), str(environment)], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(0 if success else 2, result.returncode, result.stderr)
+                    if success:
+                        self.assertEqual(7, sum(line.startswith(name + '=') for line in result.stdout.splitlines() for name in names))
+                        self.assertIn('SITE_COUNT=' + ('1' if text == database + site else '0'), result.stdout)
+                        if text == database + site:
+                            self.assertIn('SITE_RUNTIME_IMAGE=whaledeck-release/site_runtime_image:' + 'd' * 64, result.stdout)
+
+
 class ReleaseImageInventory(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -768,6 +853,20 @@ class ReleaseImageInventory(unittest.TestCase):
         self.assertEqual(11, len(targets))
         self.assertEqual(('database-postgres', 'sha256:' + 'f' * 64),
                          targets['docker.io/whaledeck-release/postgres_image:' + 'f' * 64])
+
+    def test_optional_site_runtime_is_inventoried_as_a_separate_pinned_image(self):
+        images = self.root / 'images'; images.mkdir()
+        lock = images / 'dependencies.lock'
+        database = ''.join(f'{name} registry.example/{name.lower()}@sha256:{"a" * 64} {"b" * 64}\n' for name in self.inventory['DEPENDENCIES'])
+        site = f'SITE_RUNTIME_IMAGE nginx:1.29-alpine@sha256:{"c" * 64} {"d" * 64}\n'
+        lock.write_text(database + site)
+        targets = self.inventory['expected_images'](self.root, self.release['source'])
+        self.assertEqual(12, len(targets))
+        self.assertEqual(('site-runtime-nginx', 'sha256:' + 'd' * 64), targets['docker.io/whaledeck-release/site_runtime_image:' + 'd' * 64])
+        for invalid in (database + site + site, database + site.replace('@sha256:' + 'c' * 64, ''), site):
+            with self.subTest(invalid=invalid), self.assertRaises(self.inventory['InvalidInventory']):
+                lock.write_text(invalid)
+                self.inventory['expected_images'](self.root, self.release['source'])
 
     def test_image_scan_failure_exposes_process_status_without_scanner_text(self):
         run = self.inventory['run_image_scan']

@@ -35,6 +35,17 @@ for key in POSTGRES_IMAGE MARIADB_IMAGE MONGODB_IMAGE MSSQL_IMAGE VALKEY_IMAGE V
   images+=("$tag")
 done
 
+site_image_file="$(dirname "$0")/../sites/image.env"
+reference=$(awk 'index($0, "SITE_RUNTIME_IMAGE=") == 1 {print substr($0, 20); exit}' "$site_image_file")
+[[ $reference =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$ ]] ||
+  { echo 'Missing immutable SITE_RUNTIME_IMAGE reference.' >&2; exit 2; }
+manifest=$(docker image inspect --platform "linux/$architecture" --format '{{.Id}}' "$reference")
+[[ $manifest =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Missing native site runtime image manifest.' >&2; exit 2; }
+tag="whaledeck-release/site_runtime_image:${manifest#sha256:}"
+docker image tag "$reference" "$tag"
+printf '%s %s %s\n' SITE_RUNTIME_IMAGE "$reference" "${manifest#sha256:}" >> "$work/dependencies.lock"
+images+=("$tag")
+
 for service in gateway api worker migrator; do
   tag="whaledeck-release/$service:$revision"
   actual=$(docker image inspect --platform "linux/$architecture" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")

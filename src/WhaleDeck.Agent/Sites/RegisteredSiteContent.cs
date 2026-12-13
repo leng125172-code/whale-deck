@@ -117,7 +117,7 @@ public sealed class RegisteredSiteContent : IDisposable
         { throw Invalid(); }
     }
 
-    private static JsonDocument ReadOwned(string path, uint owner)
+    internal static JsonDocument ReadOwned(string path, uint owner)
     {
         path = Canonical(path);
         using var parent = OpenDirectory(System.IO.Path.GetDirectoryName(path)!, owner, owner);

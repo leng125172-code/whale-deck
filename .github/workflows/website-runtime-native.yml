@@ -91,6 +91,7 @@ jobs:
           proof=result['rootOwnedRegistration']['proof']
           assert proof['metadataOwner']==0 and proof['runtimeUser'].split(':')[0]!='0' and proof['denied']==3 and proof['writeDenied']
           assert proof['metadataMode']=='640' and proof['sourceSetgid']
+          assert proof['installedRegistrationDenials']==20 and proof['installedRegistrationReadOnlyReplay']
           assert result['rootOwnedRegistration']['sourceAndMetadataBytesKept']
           assert len(scenarios['contentRefusals'])==7 and scenarios['registeredExternalContentUsed'] and scenarios['actualMountedDirectorySwapRefused']
           print('OWNED_SITE_RUNTIME_REGISTERED_CONTENT7_REFUSALS_AND_REAL_WRONG_MOUNT_VERIFIED')

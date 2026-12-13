@@ -1,0 +1,81 @@
+name: website-agent-startup-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website-agent-startup-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Load immutable native runtime fixtures
+        run: |
+          docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+          docker pull mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa
+      - name: Run production Agent entry points and separate private RPC clients
+        run: |
+          install -d -m 0700 "$HOME/whaledeck-agent-site-qa"
+          site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          dotnet_image=$(docker image inspect --format '{{.Id}}' mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa)
+          python3 deploy/validation/validate_website_agent_startup_native.py --image "$site_image" --dotnet-image "$dotnet_image" --output-parent "$HOME/whaledeck-agent-site-qa"
+      - name: Independently require exact source and actual process and runtime evidence
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          reports=list((Path.home()/'whaledeck-agent-site-qa').glob('website-agent-startup.*/result.json'))
+          assert len(reports)==1
+          lab=reports[0].parent; result=json.loads(reports[0].read_text())
+          assert result['status']=='passed' and result['buildExitCode']==0 and result['sourceRehashed']
+          manifest=json.loads((lab/'source-manifest.json').read_text())
+          assert len(manifest)==result['sourceCount']
+          for index,(name,digest) in enumerate(manifest.items()):
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,name
+              assert hashlib.sha256((lab/f'source-{index:04d}-{Path(name).name}').read_bytes()).hexdigest()==digest,name
+          agents=result['actualAgentProcesses']; roles=result['rootFixtureRoles']
+          assert len(agents)==4 and len(roles)==7
+          assert agents[0]['actualSigkill'] and agents[0]['actualExitCode']==137
+          assert all(agent['actualExitCode']==0 for agent in agents[1:])
+          assert all(role['actualContainerExitCode']==role['dockerClientExitCode']==0 for role in roles)
+          for key in ['changedPolicyRefusal','differentImageRefusedWithoutReplacement','invalidRegistrationOtherServicesHealthy']:
+              value=result[key]
+              assert value['actualProductionAgentHealth'] and value['directBindingRpcRefused'] and value['directInspectRpcRefused']
+              assert not value['websiteCapability']
+          receipts=[result[key] for key in ['firstApply','restoredPolicyReadOnly','freshAgentReadOnlyReplay']]
+          assert sum(receipt['applyCalled'] for receipt in receipts)==1
+          assert all(receipt['actualHostHttp']==200 for receipt in receipts)
+          assert receipts[0]['receipt']==receipts[1]['receipt']==receipts[2]['receipt']
+          assert result['actualApplyCalls']==1 and result['actualHostHttp']==3
+          assert result['rootBytesStableAcrossPolicyRefusalAndActualAgentKill'] and result['sourceAndMetadataBytesKept']
+          assert result['installedSystemdAccepted'] is False and result['realAuthentikAccepted'] is False and result['wholeGoalComplete'] is False
+          for row in agents+roles:
+              assert row['exactContainerRemoved']
+          for cid in [row['containerId'] for row in agents+roles]+[result['runtimeContainerId']]:
+              check=subprocess.run(['docker','inspect',cid],capture_output=True,timeout=15)
+              assert check.returncode==1 and b'no such object' in check.stderr.lower()
+          check=subprocess.run(['docker','network','inspect',result['runtimeNetworkId']],capture_output=True,timeout=15)
+          assert check.returncode==1 and b'not found' in check.stderr.lower()
+          assert result['runtimeContainerRemoved'] and result['runtimeNetworkRemoved']
+          assert result['socketRootRemoved'] and not Path(result['socketRoot']).exists()
+          print('PRODUCTION_AGENT_ENTRYPOINT4_SEPARATE_CLIENTS_HTTP3_ACTUAL_SIGKILL_VALID_RPC6_REFUSALS_READONLY_REPLAY_VERIFIED')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: website-agent-startup-native-failure
+          path: |
+            ~/whaledeck-agent-site-qa/**/result.json
+            ~/whaledeck-agent-site-qa/**/build.log
+            ~/whaledeck-agent-site-qa/**/*client.log
+            ~/whaledeck-agent-site-qa/**/*.stdout.ndjson
+            ~/whaledeck-agent-site-qa/**/failed-agent.stderr.log
+          retention-days: 7

@@ -27,6 +27,11 @@ internal static class ProvisionProbe
 
     internal static async Task RunAsync(string[] args)
     {
+        if (args[0].StartsWith("installed-", StringComparison.Ordinal))
+        {
+            await InstalledWebsiteAgentProbe.RunAsync(args);
+            return;
+        }
         if (args[0] == "owned-content")
         {
             var fixture = args[1]; var runtimeUser = args[3];
@@ -51,7 +56,9 @@ internal static class ProvisionProbe
             try { File.WriteAllText(managed, "should-never-write"); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { writeDenied = true; }
             Require(writeDenied && registrationDenials == 3, "nonroot cannot edit installed metadata");
-            Console.WriteLine(JsonSerializer.Serialize(new { metadataOwner = 0, runtimeUser, denied = registrationDenials, writeDenied, metadataMode = "640", sourceSetgid = true, defaultRootOwnerPassed = true }));
+            var installedRegistrationDenials = InstalledWebsiteRegistrationProbe.Check(fixture);
+            Console.WriteLine(JsonSerializer.Serialize(new { metadataOwner = 0, runtimeUser, denied = registrationDenials,
+                installedRegistrationDenials, installedRegistrationReadOnlyReplay = true, writeDenied, metadataMode = "640", sourceSetgid = true, defaultRootOwnerPassed = true }));
             return;
         }
         var mode = args[0]; var lab = args[1]; var image = args[2]; var user = args[3];
@@ -360,7 +367,7 @@ internal static class ProvisionProbe
     }
 
     // Canonical metadata fixture for the real host endpoint; no SQL/BFF/RPC deployment is claimed.
-    private static WebsitePublicationDispatch Dispatch(StaticSiteRuntimePlan previous, StaticSiteRuntimePlan target, WebsiteRuntimeBinding binding, int version,
+    internal static WebsitePublicationDispatch Dispatch(StaticSiteRuntimePlan previous, StaticSiteRuntimePlan target, WebsiteRuntimeBinding binding, int version,
         Guid? key = null, Guid? leaseToken = null)
     {
         var actor = new TerminalActor("qa-registered-publisher", null, [], new('A', 64), "native-registered-dispatch", null);

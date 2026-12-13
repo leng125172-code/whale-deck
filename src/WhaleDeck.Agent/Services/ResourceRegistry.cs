@@ -28,6 +28,19 @@ public sealed class ResourceRegistry
         _resources = resources.ToDictionary(item => item.Id, StringComparer.Ordinal);
     }
 
+    // Use the already opened and ownership-checked document rather than reopening
+    // its pathname between validation and construction of a website authority.
+    internal ResourceRegistry(JsonElement document)
+    {
+        var resources = document.Deserialize<RegisteredResource[]>(RegistryJsonOptions)
+            ?? throw new InvalidOperationException("The registered resource file is unavailable.");
+        if (resources.Any(item => item is null || string.IsNullOrEmpty(item.Id) || string.IsNullOrEmpty(item.Type) ||
+            string.IsNullOrEmpty(item.ExternalId) || string.IsNullOrEmpty(item.ProtectionLevel) ||
+            item.AllowedActions?.Any(string.IsNullOrEmpty) == true))
+            throw new InvalidOperationException("The registered resource file is unavailable.");
+        _resources = resources.ToDictionary(item => item.Id, StringComparer.Ordinal);
+    }
+
     private static RegisteredResource[] ReadResources(string path)
     {
         try

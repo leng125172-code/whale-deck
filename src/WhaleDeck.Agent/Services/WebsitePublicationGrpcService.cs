@@ -21,51 +21,68 @@ internal sealed record WebsitePublicationCapabilityGrant(string Method, string B
     }
 }
 
-/// <summary>Only installed server configuration constructs the host. No HTTP or installer registration is added here.</summary>
-[SupportedOSPlatform("linux")]
-public sealed class WebsitePublicationRpcHost
+/// <summary>Resolves a runtime only after installed policy and local runtime checks succeed.</summary>
+public interface IWebsitePublicationHostResolver
 {
+    WebsitePublicationRpcHost? CurrentHost { get; }
+}
+
+[SupportedOSPlatform("linux")]
+public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
+{
+    public WebsitePublicationRpcHost CurrentHost => this;
     private readonly SiteRuntimeProvisioning _manager;
     private readonly StaticSiteRuntimePlan _allocation;
     private readonly SiteListener[] _protected;
     private readonly RegisteredWebsitePublicationGateway _registration;
+    private readonly Func<CancellationToken, Task> _registrationGuard;
     private WebsitePublicationRpcHost(SiteRuntimeProvisioning manager, StaticSiteRuntimePlan allocation,
-        SiteListener[] protectedListeners, RegisteredWebsitePublicationGateway registration)
-    { _manager = manager; _allocation = allocation; _protected = protectedListeners; _registration = registration; }
+        SiteListener[] protectedListeners, RegisteredWebsitePublicationGateway registration, Func<CancellationToken, Task> registrationGuard)
+    { _manager = manager; _allocation = allocation; _protected = protectedListeners; _registration = registration; _registrationGuard = registrationGuard; }
+
+    public static Task<WebsitePublicationRpcHost> OpenAsync(SiteRuntimeProvisioning manager, StaticSiteRuntimePlan allocation,
+        IReadOnlyList<SiteListener> protectedListeners, CancellationToken token) =>
+        OpenAsync(manager, allocation, protectedListeners, _ => Task.CompletedTask, token);
 
     public static async Task<WebsitePublicationRpcHost> OpenAsync(SiteRuntimeProvisioning manager, StaticSiteRuntimePlan allocation,
-        IReadOnlyList<SiteListener> protectedListeners, CancellationToken token)
+        IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> revalidateRegistration, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(manager); ArgumentNullException.ThrowIfNull(protectedListeners);
+        ArgumentNullException.ThrowIfNull(revalidateRegistration); await revalidateRegistration(token);
         var reserved = protectedListeners.Take(129).ToArray();
         var registration = await manager.OpenRegisteredPublicationAsync(allocation, reserved, (_, _) =>
             throw new UnauthorizedAccessException("WEBSITE_PUBLICATION_REQUEST_CONTEXT_REQUIRED"), token);
-        return new(manager, allocation, reserved, registration);
+        await revalidateRegistration(token);
+        return new(manager, allocation, reserved, registration, revalidateRegistration);
     }
 
     public async Task<bool> IsReadyAsync(CancellationToken token)
     {
-        try { await _registration.CheckReadyAsync(token); return true; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+        try { await _registrationGuard(token); await _registration.CheckReadyAsync(token); await _registrationGuard(token); return true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException) { return false; }
     }
 
     internal async Task<WebsitePublicationPolicy> ReadPolicyAsync(CancellationToken token)
-    { await _registration.CheckReadyAsync(token); return _registration.Policy; }
+    { await _registrationGuard(token); await _registration.CheckReadyAsync(token); await _registrationGuard(token); return _registration.Policy; }
 
-    internal Task<RegisteredWebsitePublicationGateway> OpenRequestAsync(WebsitePublicationCapabilityGrant grant,
-        WebsitePublicationRequest request, ServerCallContext context) => _manager.OpenRegisteredPublicationAsync(_allocation, _protected, (dispatch, ct) =>
+    internal async Task<RegisteredWebsitePublicationGateway> OpenRequestAsync(WebsitePublicationCapabilityGrant grant,
+        WebsitePublicationRequest request, ServerCallContext context)
+    {
+        await _registrationGuard(context.CancellationToken);
+        return await _manager.OpenRegisteredPublicationAsync(_allocation, _protected, async (dispatch, ct) =>
         {
-            ct.ThrowIfCancellationRequested(); grant.Require(context, request);
+            ct.ThrowIfCancellationRequested(); await _registrationGuard(ct); grant.Require(context, request);
             if (dispatch.OperationId.ToString("N") != request.OperationId || dispatch.ActorSubject != request.ActorSubject ||
                 dispatch.LoginBinding != request.LoginBinding || dispatch.RequestSha256 != request.RequestSha256 || dispatch.LeaseToken.ToString("N") != request.LeaseToken)
                 throw new UnauthorizedAccessException("WEBSITE_PUBLICATION_REQUEST_CONTEXT_CHANGED");
-            return Task.CompletedTask;
         }, context.CancellationToken);
+    }
 }
 
 [SupportedOSPlatform("linux")]
-public sealed class WebsitePublicationGrpcService(WebsitePublicationRpcHost host) : WebsitePublicationService.WebsitePublicationServiceBase
+public sealed class WebsitePublicationGrpcService(IWebsitePublicationHostResolver resolver) : WebsitePublicationService.WebsitePublicationServiceBase
 {
+    private WebsitePublicationRpcHost Host => resolver.CurrentHost ?? throw new RpcException(new(StatusCode.Unavailable, "WEBSITE_RUNTIME_NOT_READY"));
     private static readonly SemaphoreSlim ApplySlots = new(1, 1);
     private static readonly SemaphoreSlim ReadSlots = new(2, 2);
     public override Task<WebsitePublicationApplyReply> Apply(WebsitePublicationRequest request, ServerCallContext context) =>
@@ -79,7 +96,7 @@ public sealed class WebsitePublicationGrpcService(WebsitePublicationRpcHost host
     {
         var frozen = request.Clone(); var grant = Grant(frozen, context);
         if (!WebsitePublicationBinding.IsValid(frozen)) throw new RpcException(new(StatusCode.InvalidArgument, "WEBSITE_PUBLICATION_BINDING_QUERY_INVALID"));
-        var policy = await host.ReadPolicyAsync(context.CancellationToken);
+        var policy = await Host.ReadPolicyAsync(context.CancellationToken);
         grant.Require(context, frozen);
         var result = new WebsitePublicationBindingReply { RequestBodySha256 = grant.BodySha256, HostResourceId = policy.Runtime.HostResourceId,
             ContentRootId = policy.Runtime.ContentRootId, RuntimeInstanceId = policy.Runtime.InstanceId, TopologySha256 = policy.Runtime.TopologySha256 };
@@ -91,7 +108,7 @@ public sealed class WebsitePublicationGrpcService(WebsitePublicationRpcHost host
     private async Task<WebsitePublicationApplyReply> ApplyBound(WebsitePublicationRequest request, ServerCallContext context)
     {
         var frozen = request.Clone(); var grant = RequireGrant(frozen, context);
-        var endpoint = await host.OpenRequestAsync(grant, frozen, context);
+        var endpoint = await Host.OpenRequestAsync(grant, frozen, context);
         var dispatch = Dispatch(frozen, endpoint.Policy);
         _ = await endpoint.BindRequestAsync(dispatch, grant.BodySha256, true, context.CancellationToken);
         var receipt = await endpoint.ApplyAsync(dispatch, context.CancellationToken);
@@ -102,7 +119,7 @@ public sealed class WebsitePublicationGrpcService(WebsitePublicationRpcHost host
     private async Task<WebsitePublicationInspectReply> InspectBound(WebsitePublicationRequest request, ServerCallContext context)
     {
         var frozen = request.Clone(); var grant = RequireGrant(frozen, context);
-        var endpoint = await host.OpenRequestAsync(grant, frozen, context);
+        var endpoint = await Host.OpenRequestAsync(grant, frozen, context);
         var dispatch = Dispatch(frozen, endpoint.Policy);
         var bound = await endpoint.BindRequestAsync(dispatch, grant.BodySha256, false, context.CancellationToken);
         var observation = bound ? await endpoint.InspectAsync(dispatch, context.CancellationToken) :

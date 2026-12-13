@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Serilog;
 using Serilog.Formatting.Json;
 using WhaleDeck.Agent.Services;
+using WhaleDeck.Agent.Sites;
 using WhaleDeck.Contracts;
 
 if (WhaleDeck.Contracts.BuildIdentity.TryPrint(args, typeof(Program).Assembly)) return;
@@ -82,9 +83,29 @@ builder.Services.AddSingleton<ResourceRegistry>();
 builder.Services.AddHostedService<SocketPermissionService>();
 builder.Services.AddHostedService<DockerEventCollector>();
 
+WebsiteRuntimeRegistration? websiteRegistration = null;
+var websiteRegistrationInvalid = false;
+if (OperatingSystem.IsLinux())
+{
+    try { websiteRegistration = WebsiteRuntimeRegistration.Load(builder.Configuration); }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+    { websiteRegistrationInvalid = true; }
+    if (websiteRegistration is not null)
+    {
+        builder.Services.AddSingleton(_ => websiteRegistration);
+        builder.Services.AddSingleton<WebsiteRuntimeService>();
+        builder.Services.AddSingleton<IWebsitePublicationHostResolver>(services => OperatingSystem.IsLinux()
+            ? services.GetRequiredService<WebsiteRuntimeService>() : throw new PlatformNotSupportedException());
+        builder.Services.AddHostedService(services => OperatingSystem.IsLinux()
+            ? services.GetRequiredService<WebsiteRuntimeService>() : throw new PlatformNotSupportedException());
+    }
+}
+
 var app = builder.Build();
+if (websiteRegistrationInvalid) Log.Warning("Website registration is unavailable with code WEBSITE_RUNTIME_REGISTRATION_INVALID");
 app.UseMiddleware<PeerCredentialGuard>();
 app.MapGrpcService<AgentGrpcService>();
+if (OperatingSystem.IsLinux() && websiteRegistration is not null) app.MapGrpcService<WebsitePublicationGrpcService>();
 app.MapGrpcService<DevelopmentStorageGrpcService>();
 app.MapGrpcService<DevelopmentLifecycleGrpcService>();
 app.MapGrpcService<DevelopmentArchiveGrpcService>();

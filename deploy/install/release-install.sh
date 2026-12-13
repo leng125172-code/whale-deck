@@ -471,7 +471,8 @@ read_release_database_images() {
   local lock=()
   [[ -f $lock_file ]] || fail 'Release is missing its database image lock.'
   mapfile -t lock < "$lock_file"
-  [[ ${#lock[@]} == "${#keys[@]}" ]] || fail 'Release database image lock is incomplete.'
+  # Seven entries are retained for explicit recovery of older qualified releases.
+  [[ ${#lock[@]} == "${#keys[@]}" || ${#lock[@]} == $((${#keys[@]} + 1)) ]] || fail 'Release database image lock is incomplete.'
 
   [[ -f $image_file && ! -L $image_file ]] || fail 'The database-platform image settings must be a regular file.'
   release_database_images=()
@@ -483,6 +484,14 @@ read_release_database_images() {
       fail "$key differs from the verified release database image lock."
     release_database_images+=("$key=whaledeck-release/${key,,}:$manifest")
   done
+  release_site_images=()
+  if [[ ${#lock[@]} == $((${#keys[@]} + 1)) ]]; then
+    read -r lock_key locked_image manifest extra <<< "${lock[${#keys[@]}]}"
+    [[ $lock_key == SITE_RUNTIME_IMAGE && -z $extra &&
+       $locked_image =~ ^[a-zA-Z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$ && $manifest =~ ^[a-f0-9]{64}$ ]] ||
+      fail 'SITE_RUNTIME_IMAGE differs from the verified release image lock.'
+    release_site_images=("SITE_RUNTIME_IMAGE=whaledeck-release/site_runtime_image:$manifest")
+  fi
 }
 
 load_release_images() {
@@ -493,7 +502,7 @@ load_release_images() {
   read_release_database_images "$image_file"
 
   docker image load --input "$release_directory/images/containers.tar"
-  for image in "${release_database_images[@]}"; do
+  for image in "${release_database_images[@]}" "${release_site_images[@]}"; do
     key=${image%%=*}
     manifest=${image##*:}
     identity=$(docker image inspect --platform "linux/$release_architecture" \

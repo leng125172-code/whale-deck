@@ -70,6 +70,29 @@ def verify_root_owned_registration(lab, probe, image):
         (fixture / 'metadata' / roots_name).write_text(json.dumps(policy(data), ensure_ascii=False))
         (fixture / 'metadata' / profile_name).write_text(json.dumps({'schemaVersion': 1, 'dataRoot': data}))
     (fixture / 'metadata/wrong-owner.json').write_bytes((fixture / 'metadata/file-roots.json').read_bytes())
+    installed = dict(schemaVersion=1, enabled=True, resourceId='whaledeck.sites', imageId='sha256:' + 'a' * 64,
+        runtimeUser=f'{os.geteuid()}:{os.getegid()}', operationId=uuid.uuid4().hex,
+        allocation=[dict(address='127.0.0.1', port=18981)], protectedListeners=[dict(address='::', port=18982)])
+    (fixture / 'metadata/site-runtime.json').write_text(json.dumps(installed))
+    (fixture / 'metadata/site-disabled.json').write_text(json.dumps(dict(schemaVersion=1, enabled=False)))
+    variants = dict(schema=dict(schemaVersion=2), enabled=dict(enabled='true'), extra=dict(untrusted='x'),
+        image=dict(imageId='nginx:latest'), operation=dict(operationId=str(uuid.uuid4())), user=dict(runtimeUser='0:0'),
+        listener=dict(allocation=[dict(address='localhost', port=18981)]), protected=dict(protectedListeners=[dict(address='::', port=18981)]),
+        empty=dict(allocation=[]), budget=dict(allocation=[dict(address='127.0.0.1', port=20000 + n) for n in range(129)]))
+    for name, updates in variants.items():
+        (fixture / f'metadata/site-{name}.json').write_text(json.dumps(installed | updates))
+    (fixture / 'metadata/site-missing.json').write_text(json.dumps({k: v for k, v in installed.items() if k != 'allocation'}))
+    (fixture / 'metadata/site-duplicate.json').write_text(json.dumps(installed)[:-1] + ',"enabled":true}')
+    (fixture / 'metadata/site-invalid-json.json').write_text('{')
+    for name in ['wrong-owner', 'writable']:
+        (fixture / f'metadata/site-{name}.json').write_text(json.dumps(installed))
+    (fixture / 'metadata/site-alias.json').symlink_to('/fixture/metadata/site-runtime.json')
+    resource = dict(id='whaledeck.sites', type='SiteHost', externalId='whaledeck-sites', protectionLevel='ControlPlane',
+        path='/fixture/state', allowedActions=['site-runtime-create', 'site-publish'])
+    for name, values in [('site-resources', [resource]), ('site-null-resources', [None]),
+            ('site-duplicate-resources', [resource, resource]), ('site-wrong-state-resources', [resource | dict(path='/fixture/data/sites')]),
+            ('site-no-publish-resources', [resource | dict(allowedActions=['site-runtime-create'])])]:
+        (fixture / ('metadata/' + name + '.json')).write_text(json.dumps(values))
     (fixture / 'data/sites/root-owned.txt').write_text('synthetic-root-owned-content\n')
     before = snapshot(fixture); token = uuid.uuid4().hex; records = []
     def container(role, user, arguments, *, writable=False, capabilities=False):
@@ -106,11 +129,13 @@ def verify_root_owned_registration(lab, probe, image):
             'chmod 0755 /fixture /fixture/metadata /fixture/data /fixture/data/sites /fixture/alias-data /fixture/writable-data /fixture/writable-data/sites; '
             'chmod 0644 /fixture/metadata/*.json /fixture/data/sites/root-owned.txt; '
             'chown "0:$2" /fixture /fixture/metadata /fixture/metadata/*.json; chmod 0750 /fixture /fixture/metadata; chmod 0640 /fixture/metadata/*.json; '
-            'chown "$1:$2" /fixture/metadata/wrong-owner.json; '
+            'chown "$1:$2" /fixture/metadata/wrong-owner.json /fixture/metadata/site-wrong-owner.json; '
+            'chmod 0660 /fixture/metadata/site-writable.json; '
             'chown "0:$2" /fixture/data/sites /fixture/writable-data/sites; chmod 2770 /fixture/data/sites; chmod 2777 /fixture/writable-data/sites')
         container('prepare', f'0:{os.getegid()}', ['/bin/sh', '-c', script, '--', str(os.geteuid()), str(os.getegid())], writable=True, capabilities=True)
         raw = container('reader', f'{os.geteuid()}:{os.getegid()}', ['dotnet', '/probe/SiteRuntimeProvisionProbe.dll', 'owned-content', '/fixture', 'unused', f'{os.geteuid()}:{os.getegid()}'])
         proof = json.loads(raw); assert proof['metadataOwner'] == 0 and proof['defaultRootOwnerPassed'] and proof['denied'] == 3 and proof['writeDenied'] and proof['metadataMode'] == '640' and proof['sourceSetgid']
+        assert proof['installedRegistrationDenials'] == 20 and proof['installedRegistrationReadOnlyReplay']
         assert before == snapshot(fixture), 'Root-owned metadata/data changed during the nonroot read-only scenario.'
         return {'image': image, 'roles': records, 'proof': proof, 'sourceAndMetadataBytesKept': True}
     finally:
@@ -177,7 +202,9 @@ def main():
         'src/WhaleDeck.Contracts/Protos/website_publication.proto', 'src/WhaleDeck.Contracts/WebsitePublicationBinding.cs',
         'src/WhaleDeck.Contracts/WhaleDeck.Contracts.csproj', 'src/WhaleDeck.Infrastructure/Agent/AgentGateway.WebsitePublication.cs',
         'src/WhaleDeck.Infrastructure/Agent/AgentGateway.cs', 'tests/WhaleDeck.UnitTests/Agent/WebsitePublicationRpcBindingTests.cs']
-    assert len(paths) == 40 and len(set(paths)) == 40
+    paths += ['deploy/validation/SiteRuntimeProvisionProbe/InstalledWebsiteRegistrationProbe.cs',
+        'deploy/validation/SiteRuntimeProvisionProbe/InstalledWebsiteAgentProbe.cs', 'src/WhaleDeck.Agent/Program.cs']
+    assert len(paths) == 45 and len(set(paths)) == 45
     frozen = {name: sha(repo / name) for name in paths}; driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-runtime-provision-native.', dir=args.output_parent.resolve()))
     (lab / 'driver.py').write_bytes(Path(__file__).read_bytes())

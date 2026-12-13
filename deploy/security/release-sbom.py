@@ -42,6 +42,7 @@ IMAGE_PREFIX = 'docker.io/whaledeck-release/'
 APPLICATIONS = ('api', 'worker', 'gateway', 'migrator')
 DEPENDENCIES = ('POSTGRES_IMAGE', 'MARIADB_IMAGE', 'MONGODB_IMAGE', 'MSSQL_IMAGE',
                 'VALKEY_IMAGE', 'VALKEY72_IMAGE', 'AUTHENTIK_IMAGE')
+SITE_RUNTIME_IMAGE = 'SITE_RUNTIME_IMAGE'
 MANIFEST_TYPES = ('application/vnd.oci.image.manifest.v1+json',
                   'application/vnd.docker.distribution.manifest.v2+json')
 DIGEST = re.compile(r'sha256:[a-f0-9]{64}\Z')
@@ -118,12 +119,13 @@ def expected_images(release_directory, source_revision):
     dependencies = {}
     for line in lock.splitlines():
         key, reference, image = line.split()
-        require(key in DEPENDENCIES and key not in dependencies and
+        require(key in (*DEPENDENCIES, SITE_RUNTIME_IMAGE) and key not in dependencies and
                 DEPENDENCY_REFERENCE.fullmatch(reference) and RELEASE['SHA256'].fullmatch(image),
                 'Invalid release dependency image lock')
         dependencies[key] = image
-        targets[f'{IMAGE_PREFIX}{key.lower()}:{image}'] = (f'database-{key[:-6].lower()}', f'sha256:{image}')
-    require(set(dependencies) == set(DEPENDENCIES), 'Release dependency image lock is incomplete')
+        target = 'site-runtime-nginx' if key == SITE_RUNTIME_IMAGE else f'database-{key[:-6].lower()}'
+        targets[f'{IMAGE_PREFIX}{key.lower()}:{image}'] = (target, f'sha256:{image}')
+    require(set(dependencies) in (set(DEPENDENCIES), {*DEPENDENCIES, SITE_RUNTIME_IMAGE}), 'Release dependency image lock is incomplete')
     return targets
 
 

@@ -5,7 +5,7 @@ using WhaleDeck.Contracts.Agent.V1;
 
 namespace WhaleDeck.Agent.Services;
 
-public sealed class AgentGrpcService(DockerEngine docker, WebsitePublicationRpcHost? sites = null) : AgentService.AgentServiceBase
+public sealed class AgentGrpcService(DockerEngine docker, IWebsitePublicationHostResolver? sites = null) : AgentService.AgentServiceBase
 {
     public override async Task<CapabilitiesResponse> GetCapabilities(Empty request, ServerCallContext context)
     {
@@ -106,7 +106,7 @@ public sealed class AgentGrpcService(DockerEngine docker, WebsitePublicationRpcH
             "database.registered", "backup.registered", "compose.registered", "compose.projects", "managed.plan",
             "systemd.registered", "config-repository.registered", "maintenance.registered"
         ]);
-        if (OperatingSystem.IsLinux() && sites is not null && await sites.IsReadyAsync(context.CancellationToken))
+        if (OperatingSystem.IsLinux() && sites?.CurrentHost is { } host && await host.IsReadyAsync(context.CancellationToken))
         {
             response.ProtocolMinor = WebsitePublicationBinding.ProtocolMinor;
             response.Capabilities.Add(WebsitePublicationBinding.Capability);
