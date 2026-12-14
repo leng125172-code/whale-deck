@@ -9,12 +9,15 @@ import json
 import os
 import pwd
 import grp
+import re
+import socket as sockets
 import stat
 import subprocess
 import sys
 import time
 
 phase = 'entry'
+observed_refusal_code = None
 
 
 def run(arguments, *, expected=0):
@@ -40,8 +43,25 @@ def private_snapshot(root, uid, gid):
     return result
 
 
+def wait_agent_listener(root):
+    # Type=simple is active before Kestrel binds. A persisted runtime receipt can
+    # also precede this boot's Agent listener and the initial publication binding.
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            if (root / 'binding.json').exists():
+                with sockets.socket(sockets.AF_UNIX, sockets.SOCK_STREAM) as client:
+                    client.settimeout(.5)
+                    client.connect('/run/whaledeck/agent.sock')
+                return
+        except OSError:
+            pass
+        assert time.monotonic() < deadline, 'WEBSITE_AGENT_LISTENER_NOT_READY'
+        time.sleep(.1)
+
+
 def main():
-    global phase
+    global phase, observed_refusal_code
     assert os.geteuid() == 0 and len(sys.argv) == 3
     mode, stage = sys.argv[1:]
     assert mode in ('online', 'offline') and stage in ('first', 'rerun', 'reboot')
@@ -118,14 +138,31 @@ def main():
     revision = run(['git', '--no-optional-locks', '-C', str(checkout), 'rev-parse', 'HEAD']).decode().strip()
     assert json.loads(run(['/opt/whaledeck-agent/WhaleDeck.Agent', '--build-info']))['sourceRevision'] == revision
     assert command.read_bytes() == run(['git', '--no-optional-locks', '-C', str(checkout), 'show', revision+':deploy/host/whaledeck-site-runtime.py'])
+    phase = 'agent-listener'
+    wait_agent_listener(root)
     before = private_snapshot(root, account.pw_uid, gid)
-    phase = 'running-plan-readonly-refusal'
     socket = Path('/run/whaledeck/agent.sock').stat()
-    refusal = json.loads(run(['python3', '-I', str(command), 'plan'], expected=1))
-    assert refusal['Code'] == 'SITE_RUNTIME_IDENTITY_UNSAFE'
-    after = Path('/run/whaledeck/agent.sock').stat()
-    assert (socket.st_dev, socket.st_ino) == (after.st_dev, after.st_ino)
-    assert private_snapshot(root, account.pw_uid, gid) == before
+    deadline = time.monotonic() + 60
+    busy_responses = 0
+    while True:
+        phase = 'running-plan-response'
+        refusal = json.loads(run(['python3', '-I', str(command), 'plan'], expected=1))
+        code = refusal.get('Code')
+        observed_refusal_code = code if isinstance(code, str) and re.fullmatch('[A-Z_]{1,100}', code) else None
+        assert code in ('SITE_RUNTIME_IDENTITY_UNSAFE', 'SITE_PUBLICATION_BUSY'), 'WEBSITE_OPERATOR_RESPONSE_CODE_UNEXPECTED'
+        phase = 'running-plan-socket'
+        after = Path('/run/whaledeck/agent.sock').stat()
+        assert (socket.st_dev, socket.st_ino) == (after.st_dev, after.st_ino), 'WEBSITE_OPERATOR_SOCKET_CHANGED'
+        phase = 'running-plan-private-files'
+        assert private_snapshot(root, account.pw_uid, gid) == before, 'WEBSITE_OPERATOR_PRIVATE_FILES_CHANGED'
+        if code == 'SITE_RUNTIME_IDENTITY_UNSAFE':
+            break
+        # Startup verification holds the publication lock. Busy alone never
+        # passes: every attempt must remain read-only and the final code must
+        # prove the registered container is already running, within the budget.
+        busy_responses += 1
+        assert time.monotonic() < deadline, 'WEBSITE_OPERATOR_STARTUP_BUSY_TIMEOUT'
+        time.sleep(.1)
     protected = {str(path): digest(path) for path in [profile, Path('/etc/whaledeck/resources.json'),
         Path('/etc/whaledeck/file-roots.json'), Path('/etc/whaledeck/managed-paths.json')]}
     invariant = {'mode': mode, 'source': revision, 'containerId': container['Id'], 'networkId': network['Id'],
@@ -145,6 +182,8 @@ def main():
               'nativeNginxTest': True, 'runningPlanRefusedWithoutMutation': True, 'cliKeptExistingSocket': True,
               'configuredMemoryBytes': host['Memory'], 'configuredNanoCpus': host['NanoCpus'],
               'unchangedRuntimeAndRegistration': True, 'manualStopFlagFalse': True,
+              'agentListenerConnected': True,
+              'operatorBusyResponses': busy_responses,
               'wholeWebsiteBusinessAccepted': False}
     (proof_root / (stage+'-receipt.json')).write_text(json.dumps(result, sort_keys=True)+'\n')
     print('WHALEDECK_INSTALLED_WEBSITE_RUNTIME='+json.dumps(result, separators=(',', ':')), flush=True)
@@ -154,5 +193,8 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as error:
-        print('WHALEDECK_INSTALLED_WEBSITE_RUNTIME_FAILED='+json.dumps({'phase': phase, 'type': type(error).__name__}), flush=True)
+        result = {'phase': phase, 'type': type(error).__name__, 'operatorCode': observed_refusal_code}
+        if isinstance(error, AssertionError) and re.fullmatch('[A-Z_]{1,100}', str(error)):
+            result['check'] = str(error)
+        print('WHALEDECK_INSTALLED_WEBSITE_RUNTIME_FAILED='+json.dumps(result), flush=True)
         sys.exit(1)
