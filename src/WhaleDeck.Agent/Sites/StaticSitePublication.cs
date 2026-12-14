@@ -1,11 +1,14 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Sites;
 
 namespace WhaleDeck.Agent.Sites;
 
-public sealed record SiteRuntimeProbe(int Port, string Host);
+public sealed record SiteRuntimeTlsProbe(Guid CertificateId, long CertificateVersion, string PublicSha256);
+public sealed record SiteRuntimeProbe(int Port, string Host,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SiteRuntimeTlsProbe? Tls = null);
 public sealed record SitePublicationReceipt(Guid OperationId, string InstanceId, string PreviousGeneration,
     string TargetGeneration, string TopologySha256, string Outcome, string? FailureCode = null);
 public sealed record SitePublicationObservation(string CurrentGeneration, bool HasUnresolvedIntent, string RuntimeMatch);
@@ -19,6 +22,11 @@ public interface IStaticSitePublicationRuntime
     Task ValidateAsync(string generation, CancellationToken cancellationToken);
     Task ReloadAsync(CancellationToken cancellationToken);
     Task VerifyAsync(string generation, IReadOnlyList<SiteRuntimeProbe> probes, CancellationToken cancellationToken);
+}
+
+public interface IStaticSiteTlsPublicationRuntime
+{
+    Task ValidateTlsPlanAsync(StaticSiteRuntimePlan plan, CancellationToken token);
 }
 
 /// <summary>
@@ -116,6 +124,7 @@ public sealed partial class StaticSitePublication
             }
             var previous = ReadCurrent();
             if (previous.Generation != expectedGeneration) throw new InvalidOperationException("SITE_PUBLICATION_STALE");
+            await ValidateTlsPlan(plan, cancellationToken);
             var target = new SiteManifest(plan.Generation, plan.TopologySha256, Hash(plan.Include), Probes(plan));
             _files.RequireReceiptCapacity();
             WriteCandidate(plan, target);
@@ -124,6 +133,7 @@ public sealed partial class StaticSitePublication
             cancellationToken.ThrowIfCancellationRequested();
             CheckManifest(target);
             await _runtime.CheckIdentityAsync(cancellationToken);
+            await ValidateTlsPlan(plan, cancellationToken);
             // The intent reaches stable storage before the first live configuration change.
             var intent = new SiteIntent(operationId, _runtime.InstanceId, previous, target);
             _files.WriteJson("pending.json", intent);
@@ -241,9 +251,18 @@ public sealed partial class StaticSitePublication
         _ => "SITE_PUBLICATION_RUNTIME_FAILED"
     };
 
-    private static SiteRuntimeProbe[] Probes(StaticSiteRuntimePlan plan) => plan.ContainerConfiguration.Sites
-        .SelectMany(site => site.Listeners.Select(socket => new SiteRuntimeProbe(socket.Port,
-            site.Hostnames.Count == 0 ? "whaledeck-default.invalid" : site.Hostnames[0]))).ToArray();
+    internal static SiteRuntimeProbe[] Probes(StaticSiteRuntimePlan plan) => plan.ContainerConfiguration.Sites
+        .SelectMany(site => site.Listeners.Select(socket =>
+        {
+            var host = plan.Bindings.Single(binding => binding.ContainerPort == socket.Port).Host;
+            var selected = plan.TlsReferences?.SingleOrDefault(reference => reference.SiteId == site.Id && reference.Selection.Listeners.Contains(host))?.Selection;
+            return new SiteRuntimeProbe(socket.Port, site.Hostnames.Count == 0 ? "whaledeck-default.invalid" : site.Hostnames[0],
+                selected is null ? null : new(selected.CertificateId, selected.CertificateVersion, selected.PublicSha256));
+        })).ToArray();
+
+    private Task ValidateTlsPlan(StaticSiteRuntimePlan plan, CancellationToken token) => plan.TlsReferences is null
+        ? Task.CompletedTask : _runtime is IStaticSiteTlsPublicationRuntime tls ? tls.ValidateTlsPlanAsync(plan, token)
+            : throw new InvalidOperationException("SITE_RUNTIME_TLS_UNAVAILABLE");
 
     internal static string CheckStoppedResumeState(SitePublicationFiles files, string topology)
     {
@@ -283,8 +302,7 @@ public sealed partial class StaticSitePublication
         if (Hash(files.Read("generations/" + value.Generation + "/sites.conf", 4 * 1024 * 1024)) != value.IncludeSha256 ||
             files.Read("generations/" + value.Generation + "/nginx.conf") != MainConfiguration(value.Generation))
             throw new InvalidOperationException("SITE_PUBLICATION_ARTIFACT_CHANGED");
-        if (value.Probes is null || value.Probes.Length > 256 || value.Probes.Any(probe => probe.Port is < 20000 or > 20127 ||
-            probe.Host.Length is < 1 or > 255 || probe.Host.Any(c => c is '\r' or '\n' || !char.IsAscii(c))))
+        if (value.Probes is null || value.Probes.Length > 256 || value.Probes.Any(probe => !SiteTlsHealthProbe.ValidProbe(probe)))
             throw new InvalidOperationException("SITE_PUBLICATION_STATE_UNSAFE");
     }
 

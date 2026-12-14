@@ -1,0 +1,26 @@
+name: website-tls-runtime-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website-tls-runtime-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Load the immutable Nginx fixture
+        run: docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+      - name: Verify actual TLS identity, generation, rotation and restoration
+        run: |
+          mkdir -p "$HOME/whaledeck-tls-runtime-qa"
+          site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          python3 deploy/validation/validate_site_tls_runtime_native.py --image "$site_image" --output-parent "$HOME/whaledeck-tls-runtime-qa"

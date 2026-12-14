@@ -20,7 +20,7 @@ WhaleDeck 已有可安装的完整包，采购单生成器随包提供。最近�
 
 网站 HTTPS 发布仍在开发，页面暂时不能配置。后台已能固定证书版本，并将发布计划与加密证书包一起保存；确认前会复核，重放不换包或续期。真实 Nginx 的 HTTPS 请求、拒绝错误连接、换证书和进程重启已测过。
 
-证书传递服务已能从 PostgreSQL 读取原加密包，经私有 RPC 保存到 Agent 缓存。实际测试核对了当前授权、会话、租约、运行实例和证书版本，并用保存的文件通过 Nginx 语法检查。后台发布任务、发布后的 HTTPS 检查、API 和页面仍未接完。
+证书传递服务已能从 PostgreSQL 读取原加密包，经私有 RPC 保存到 Agent 缓存。实际测试核对了当前授权、会话、租约、运行实例和证书版本，并用保存的文件通过 Nginx 语法检查。[发布组件的 HTTPS 检查](qa/WEBSITE_TLS_RUNTIME_CHECKS.md)已通过实际证书、配置版本、换证书及失败恢复测试。后台 TLS 发布任务、API 和页面仍未接完。
 
 过期包回收和实际 4,096 份容量测试已通过，安装后 Worker 的定时运行仍待测。这些改动还没有打入安装包，不能沿用 `c6f26978` 的实装结论。
 
@@ -28,14 +28,14 @@ WhaleDeck 已有可安装的完整包，采购单生成器随包提供。最近�
 
 | 测试                 | 结果                                        |
 | -------------------- | ------------------------------------------- |
-| 完整后端单测         | 6,707 条通过，零跳过                        |
+| 完整后端单测         | 6,718 条通过，零跳过                        |
 | 完整后端集成         | 1,314 条通过，66 条因需专用依赖而跳过       |
 | 专用 PostgreSQL 实测 | 44 条通过，零跳过                           |
 | 真实 Nginx TLS       | 10 次 HTTPS 请求、6 次拒绝检查通过          |
 | 私有证书传递         | 实际保存、8 项传输拒绝和 Nginx 语法检查通过 |
 | 原 HTTP 回归         | 18 次请求通过                               |
 
-专用 PostgreSQL 测试已实际执行新增 TLS 用例；集成测试中的跳过没有计作通过。组件测试和完整包实装分别记录。Nginx 与 HTTP 沿用上一轮测试记录，已核对测试输入未改动。实现与限制见[TLS 配置](qa/WEBSITE_TLS_CONFIGURATION.md)、[草稿](qa/WEBSITE_DRAFT_TLS.md)、[签名计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)、[证书加密传递](qa/WEBSITE_CERTIFICATE_DELIVERY.md)、[计划存储](qa/WEBSITE_TLS_PLAN_DELIVERY.md)、[过期包回收](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)和[证书传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)。
+专用 PostgreSQL 测试已实际执行新增 TLS 用例；集成测试中的跳过没有计作通过。组件测试和完整包实装分别记录。TLS 配置与基础 HTTP 组件沿用输入未改动的测试记录；实际发布和恢复已另行回归。实现与限制见[TLS 配置](qa/WEBSITE_TLS_CONFIGURATION.md)、[草稿](qa/WEBSITE_DRAFT_TLS.md)、[签名计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)、[证书加密传递](qa/WEBSITE_CERTIFICATE_DELIVERY.md)、[计划存储](qa/WEBSITE_TLS_PLAN_DELIVERY.md)、[过期包回收](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)和[证书传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)。
 
 ## 整体还差多少
 
@@ -56,6 +56,6 @@ WhaleDeck 已有可安装的完整包，采购单生成器随包提供。最近�
 
 ## 接下来
 
-先把证书传递接入后台发布任务，补全当前授权和 HTTPS 检查，再开放 API 和页面，用新版完整包分别重做在线、无网卡离线安装和实际操作测试。证书信任、吊销、ACME、续期及到期提醒继续按原目标开发。
+先把证书传递和 HTTPS 检查接入后台发布任务，补全确认与执行期间的当前授权、证书版本及运行实例复查，再开放 API 和页面，用新版完整包分别重做在线、无网卡离线安装和实际操作测试。证书信任、吊销、ACME、续期及到期提醒继续按原目标开发。
 
 其他功能、实体工作站验收和最终可部署 `master` 的要求仍按[完整目标第 1 节](GOAL_P0_P5.md)执行。功能说明见[文档索引](README.md)；历次记录见[实施记录](IMPLEMENTATION_STATUS.md)和[旧进度](PROGRESS_ESTIMATE_HISTORY_20261109.md)。

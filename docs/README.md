@@ -23,6 +23,7 @@
 | [计划中的加密证书包](qa/WEBSITE_TLS_PLAN_DELIVERY.md)                   | 计划与包同事务保存、原请求重放、迁移和拒绝路径；传递服务与 RPC 已另行测试，后台发布任务待接 |
 | [过期证书包回收](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)          | 自动回收、活动任务保护、审计及实际 4096 份容量测试；实装定时运行待测                        |
 | [证书私有传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)                 | Worker 读取原包、Agent 私有缓存和拒绝检查；后台 TLS 发布仍未开放                            |
+| [HTTPS 运行检查](qa/WEBSITE_TLS_RUNTIME_CHECKS.md)                      | 实际证书、配置版本、换证书和恢复检查；公开 TLS 发布仍未开放                                 |
 | [DEVELOPMENT_WORKSPACES.md](DEVELOPMENT_WORKSPACES.md)                  | P3-13–P3-18：多语言开发空间、代码导入、远程调试/测试、报告、隔离及验收                      |
 | [PAGES.md](PAGES.md)                                                    | 页面、路由、受众、主要状态和操作入口                                                        |
 | [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)                                  | 用户指定的明暗卡片参考图、指标/变更摘要规范、P0-08实施顺序与真实页面验收要求                |

@@ -164,6 +164,15 @@ internal static class ProvisionProbe
         SiteRuntimeProvisioning Manager(string id) => new(runner, registry, "qa.site-" + id, image, user,
             id is "main" or "crash" or "worker" ? registeredContent : null);
         string Root(string id) => registry.Require("qa.site-" + id, "site-publish").Path!;
+        if (mode == "tls-runtime")
+        {
+            var tlsManager = Manager("worker"); var tlsAllocation = Plan(port, "one.example");
+            var tlsReceipt = await tlsManager.CreateAsync(operation, tlsAllocation, [], Allow, default);
+            Require(tlsReceipt.Outcome == "Ready", "actual TLS test runtime created");
+            File.WriteAllText(Path.Combine(lab, "tls-runtime-receipt.json"), JsonSerializer.Serialize(tlsReceipt, JsonOptions));
+            await NativeSiteTlsRuntimeProbe.RunAsync(tlsManager.Bind(tlsReceipt, tlsAllocation), tlsAllocation, Root("worker"), lab);
+            return;
+        }
         if (mode == "worker")
         {
             var workerManager = Manager("worker"); var workerAllocation = Plan(port, "worker-allocation.example");

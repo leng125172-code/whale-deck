@@ -12,7 +12,7 @@ namespace WhaleDeck.Agent.Sites;
 /// Public registration and application authorization are separate lifecycle work.
 /// </summary>
 [SupportedOSPlatform("linux")]
-public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
+public sealed partial class DockerStaticSiteRuntime : IStaticSitePublicationRuntime, IStaticSiteTlsPublicationRuntime
 {
     private readonly BoundedProcessRunner _runner;
     private readonly RegisteredResource _resource;
@@ -176,7 +176,7 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             network.GetProperty("Options").GetProperty("com.docker.network.bridge.enable_icc").GetString() != "false" ||
             network.GetProperty("Options").GetProperty("com.docker.network.bridge.host_binding_ipv4").GetString() != "127.0.0.1" ||
             network.GetProperty("Options").GetProperty("com.docker.network.bridge.gateway_mode_ipv4").GetString() != "nat" ||
-            new SitePublicationFiles(_root).Read("run-nginx.sh", 16384) != SiteRuntimeProvisioning.EmbeddedBridgeScript()) throw Unsafe();
+            new SitePublicationFiles(_root, existingOnly: true).Read("run-nginx.sh", 16384) != SiteRuntimeProvisioning.EmbeddedBridgeScript()) throw Unsafe();
     }
 
     internal static bool IsCleanlyStopped(JsonElement state)
@@ -214,7 +214,7 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
     {
         SitePublicationFiles.RequireGeneration(generation);
         ArgumentNullException.ThrowIfNull(probes);
-        if (probes.Count > 256) throw Unsafe();
+        if (probes.Count > 256 || probes.Any(probe => !SiteTlsHealthProbe.ValidProbe(probe))) throw Unsafe();
         await CheckIdentityAsync(cancellationToken);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
@@ -224,6 +224,11 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             if (probe.Port != 19999 && probe.Port is < 20000 or > 20127 || probe.Host.Length is < 1 or > 255 ||
                 probe.Host.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '-' and not ':' and not '[' and not ']')) throw Unsafe();
             var matched = false;
+            if (probe.Tls is not null)
+            {
+                await VerifyTlsProbeAsync(generation, probe, deadline.Token);
+                continue;
+            }
             for (var attempt = 0; attempt < 30; attempt++)
             {
                 deadline.Token.ThrowIfCancellationRequested();
@@ -236,7 +241,7 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             }
             if (!matched) throw new InvalidOperationException("SITE_RUNTIME_GENERATION_UNCONFIRMED");
         }
-        if (_bridge is not null) await SiteHostHttpProbe.VerifyAsync(_bridge, generation, probes, deadline.Token);
+        if (_bridge is not null) await SiteHostHttpProbe.VerifyAsync(_bridge, generation, probes, new SitePublicationFiles(_root, existingOnly: true), deadline.Token);
     }
 
     private async Task<ProcessResult> CommandAsync(string[] arguments, string? input, CancellationToken token)
