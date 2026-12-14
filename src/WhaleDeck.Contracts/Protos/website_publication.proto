@@ -57,6 +57,7 @@ message WebsitePublicationBindingReply {
   string topology_sha256 = 5;
   repeated WebsitePublicationListener allocation = 6;
   repeated WebsitePublicationListener protected_listeners = 7;
+  bool supports_tls_publication = 8;
 }
 // Encrypted, operation-bound material only. Never part of Apply/Inspect or a browser response.
 message WebsiteCertificateStageRequest {

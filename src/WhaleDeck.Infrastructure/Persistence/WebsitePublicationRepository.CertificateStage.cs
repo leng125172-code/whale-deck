@@ -39,16 +39,20 @@ public sealed partial class WebsitePublicationRepository
     }
 
     // Worker validates public metadata and expiry; only the Agent opens the encrypted envelope.
-    private async Task RequireStageCertificate(WebsitePublicationCertificateStage stage, CancellationToken token)
+    private Task RequireStageCertificate(WebsitePublicationCertificateStage stage, CancellationToken token) =>
+        RequirePublicTlsMaterial(stage.Expected, stage.Envelope.CertificateChainPem,
+            stage.Dispatch.Plan.HostConfiguration.Sites.Single(site => site.Id == stage.Dispatch.SiteId).Hostnames, token);
+
+    private async Task RequirePublicTlsMaterial(WebsiteCertificateDeliveryBinding expected, string chain,
+        IReadOnlyList<string> hostnames, CancellationToken token)
     {
-        var expected = stage.Expected;
         await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'", token);
         var ownerLock = "whaledeck:website-certificates:" + expected.Owner;
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({ownerLock},0))", token);
         var certificate = await db.WebsiteCertificates.AsNoTracking().SingleOrDefaultAsync(row => row.Id == expected.CertificateId &&
             row.OwnerSubject == expected.Owner && row.State == "Active" && row.Version == expected.CertificateVersion, token);
         if (certificate?.ProtectedKey is null || certificate.PublicSha256 != expected.PublicSha256 ||
-            certificate.CertificateChainPem != stage.Envelope.CertificateChainPem ||
+            certificate.CertificateChainPem != chain ||
             WebsiteDraftWrite.Hash(certificate.CertificateChainPem + "\n" + certificate.InformationJson) != certificate.PublicSha256)
             throw new InvalidOperationException("WEBSITE_DRAFT_CERTIFICATE_UNAVAILABLE");
         try
@@ -57,8 +61,7 @@ public sealed partial class WebsitePublicationRepository
             var now = clock.GetUtcNow();
             if (now < new DateTimeOffset(leaf.NotBefore.ToUniversalTime()) || now >= new DateTimeOffset(leaf.NotAfter.ToUniversalTime()))
                 throw new InvalidOperationException("WEBSITE_DRAFT_CERTIFICATE_UNAVAILABLE");
-            var selected = stage.Dispatch.Plan.HostConfiguration.Sites.Single(site => site.Id == stage.Dispatch.SiteId);
-            foreach (var hostname in selected.Hostnames)
+            foreach (var hostname in hostnames)
                 if (!leaf.MatchesHostname(hostname.StartsWith('[') ? hostname[1..^1] : hostname, allowWildcards: true, allowCommonName: false))
                     throw new InvalidOperationException("WEBSITE_CERTIFICATE_HOST_MISMATCH");
         }

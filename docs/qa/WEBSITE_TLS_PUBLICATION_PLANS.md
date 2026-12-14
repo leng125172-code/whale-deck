@@ -1,6 +1,6 @@
 # HTTPS 发布计划中的固定证书引用
 
-草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放，[加密包已随计划保存](WEBSITE_TLS_PLAN_DELIVERY.md)；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，[证书传递 RPC](WEBSITE_CERTIFICATE_STAGE_RPC.md)已实现，[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已有组件，发布队列和后台 TLS 执行仍未接通，确认或直接入队会返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
+草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放，[加密包已随计划保存](WEBSITE_TLS_PLAN_DELIVERY.md)；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，[证书传递 RPC](WEBSITE_CERTIFICATE_STAGE_RPC.md)已实现，[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已有组件，[已确认计划的后台 TLS 执行](WEBSITE_TLS_WORKER.md)已接通，API 和页面仍未开放。旧的直接入队接口继续返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
 
 ## 计划与配置
 
@@ -10,7 +10,7 @@
 
 [准备事务](../../src/WhaleDeck.Infrastructure/Persistence/WebsitePublicationRepository.Planning.cs)按目录锁、证书用户锁的顺序执行。新计划检查当前归属、固定版本、材料摘要、名称、时间及密钥可读取状态，提交前再次检查授权和证书。旧计划在证书变化后仍可按原请求读取，确认时会重新检查并拒绝过时引用。
 
-准备不创建任务、outbox 或持久发布锁。执行路径仍有独立检查：数据库入队及 Worker/Agent 所用计划均拒绝尚未接通的 TLS 执行，保留原 HTTP 流程。
+准备不创建任务、outbox 或持久发布锁。执行路径另行检查当前证书、原期限和 Agent 能力；支持 TLS 的 Agent 才能执行已确认计划，旧的直接入队接口仍拒绝 TLS。
 
 ## 初次测试（165bcfda）
 
@@ -26,4 +26,6 @@
 
 ## 下一步
 
-加密包已经与计划一起保存，确认前会复核。[私有证书传递](WEBSITE_CERTIFICATE_STAGE_RPC.md)已通过实际测试，继续把证书传递及[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)接入后台发布任务，[过期包回收](WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)已实现，完成执行流程后再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。
+加密包已与计划一起保存，确认前会复核。[证书传递](WEBSITE_CERTIFICATE_STAGE_RPC.md)和[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已接入[后台发布任务](WEBSITE_TLS_WORKER.md)，[过期包回收](WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)也已实现。API 的 Data Protection 密钥库继续留在 API 服务中。
+
+接下来开放 API 和页面。证书信任、吊销、ACME、续期和到期告警仍待开发。

@@ -26,6 +26,8 @@ public sealed class WebsitePublicationDispatch
     public string BeforeSha256 { get; }
     public StaticSiteRuntimePlan Plan { get; }
     public DateTimeOffset StartedAtUtc { get; }
+    public bool RequiresTls { get; }
+    public bool RequiresCertificateStage { get; }
 
     private WebsitePublicationDispatch(WebsitePublicationLease lease, WebsitePublicationPolicy policy, StaticSiteRuntimePlan plan, long draftVersion)
     {
@@ -37,6 +39,10 @@ public sealed class WebsitePublicationDispatch
         DraftVersion = draftVersion; ExpectedPublishedVersion = row.ExpectedPublishedVersion; ExpectedHostVersion = row.ExpectedHostVersion;
         BeforeJson = row.BeforeJson; BeforeSha256 = row.BeforeSha256;
         StartedAtUtc = row.RootStartedAtUtc!.Value;
+        RequiresTls = WebsitePublicationData.Read(row.BeforeJson, row.BeforeSha256).Concat(WebsitePublicationData.Read(row.TargetJson, row.TargetSha256))
+            .Any(site => site.Draft.Tls is not null);
+        RequiresCertificateStage = row.Action == "Publish" && WebsitePublicationData.Read(row.TargetJson, row.TargetSha256)
+            .Single(site => site.Draft.SiteId == row.SiteId).Draft.Tls is not null;
     }
 
     public static WebsitePublicationDispatch Create(TerminalActor actor, WebsitePublicationLease lease, WebsitePublicationPolicy policy)
@@ -67,9 +73,9 @@ public sealed class WebsitePublicationDispatch
         var selected = (row.Action == "Publish" ? target : before).SingleOrDefault(site => site.Draft.SiteId == row.SiteId);
         if (selected is null || selected.DraftRevisionId != row.DraftRevisionId ||
             row.Action == "Unpublish" && target.Any(site => site.Draft.SiteId == row.SiteId)) throw WebsitePublicationData.Invalid();
-        var previous = certificateStage ? WebsitePublicationData.ApprovalPlan(before, runtime.Allocation, policy.ProtectedListeners) :
+        var previous = certificateStage || policy.SupportsTls ? WebsitePublicationData.ApprovalPlan(before, runtime.Allocation, policy.ProtectedListeners) :
             WebsitePublicationData.Plan(before, runtime.Allocation, policy.ProtectedListeners);
-        var plan = certificateStage ? WebsitePublicationData.ApprovalPlan(target, runtime.Allocation, policy.ProtectedListeners) :
+        var plan = certificateStage || policy.SupportsTls ? WebsitePublicationData.ApprovalPlan(target, runtime.Allocation, policy.ProtectedListeners) :
             WebsitePublicationData.Plan(target, runtime.Allocation, policy.ProtectedListeners);
         if (plan.Generation != row.TargetGeneration || plan.TopologySha256 != runtime.TopologySha256 ||
             (row.ExpectedHostVersion == 0 ? before.Length != 0 || row.PreviousGeneration != WebsitePublicationData.Bootstrap :
@@ -110,14 +116,22 @@ public interface IWebsitePublicationGateway
 /// Not registered as a worker until the installed private transport is available.
 /// </summary>
 public sealed class WebsitePublicationExecution(WebsiteAuthorization authorization, IWebsitePublicationRepository repository,
-    IWebsitePublicationGateway gateway, WebsitePublicationPolicy policy)
+    IWebsitePublicationGateway gateway, WebsitePublicationPolicy policy, WebsitePublicationCertificateStaging? staging = null)
 {
     public async Task<WebsitePublicationView> ExecuteConfirmedAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
     {
         await authorization.RequireAdministratorAsync(actor, token);
-        var lease = await repository.StartConfirmedAsync(actor, id, version, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        var lease = policy.SupportsTls && repository is IWebsiteTlsPublicationRepository tls
+            ? await tls.StartTlsAsync(actor, id, version, policy, ct => authorization.RequireAdministratorAsync(actor, ct), token)
+            : await repository.StartConfirmedAsync(actor, id, version, ct => authorization.RequireAdministratorAsync(actor, ct), token);
         var dispatch = WebsitePublicationDispatch.Create(actor, lease, policy);
         await authorization.RequireAdministratorAsync(actor, token);
+        if (dispatch.RequiresCertificateStage)
+        {
+            if (staging is null) throw new InvalidOperationException("WEBSITE_CERTIFICATE_DELIVERY_UNAVAILABLE");
+            _ = await staging.StageAsync(actor, id, lease.Token, policy, token);
+            await authorization.RequireAdministratorAsync(actor, token);
+        }
         var receipt = await gateway.ApplyAsync(dispatch, token);
         dispatch.RequireReceipt(receipt);
         await authorization.RequireAdministratorAsync(actor, token);

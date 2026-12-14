@@ -9,7 +9,7 @@ namespace WhaleDeck.Infrastructure.Persistence;
 /// <summary>Single-host publication metadata. No listener, file write or Agent call happens here.</summary>
 public sealed partial class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock,
     IWebsiteCertificateKeyProtector? certificateProtector = null, IWebsiteCertificateRuntimeSealer? runtimeSealer = null)
-    : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository, IWebsitePublicationCertificateSource
+    : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository, IWebsitePublicationCertificateSource, IWebsiteTlsPublicationRepository
 {
     public Task<WebsitePublicationView> EnqueueAsync(WebsitePublicationCommand command, IReadOnlyList<SiteListener> protectedListeners,
         Func<CancellationToken, Task> authorize, CancellationToken token)
@@ -89,9 +89,9 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
         return (host, intent);
     }
 
-    private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent)
+    private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent, bool supportsTls = false)
     {
-        if (WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256).Concat(
+        if (!supportsTls && WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256).Concat(
                 WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)).Any(site => site.Draft.Tls is not null))
             throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
         var runtime = command.Runtime; var key = command.IdempotencyKey.ToString("D"); var now = intent.CreatedAtUtc;
@@ -112,19 +112,37 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     }
 
     public Task<WebsitePublicationLease> StartAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        Start(actor, id, version, false, authorize, token);
+        Start(actor, id, version, false, authorize, null, token);
 
     public Task<WebsitePublicationLease> StartConfirmedAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        Start(actor, id, version, true, authorize, token);
+        Start(actor, id, version, true, authorize, null, token);
 
     private Task<WebsitePublicationLease> Start(TerminalActor actor, Guid id, long version, bool confirmed,
-        Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        Transaction(async () =>
+        Func<CancellationToken, Task> authorize, WebsitePublicationPolicy? policy, CancellationToken token)
+    {
+        WebsitePublicationIntent? selected = null;
+        return Transaction(async () =>
+        {
+            selected = null;
+            return await Begin();
+        }, authorize, token, async ct =>
+        {
+            if (selected is not null) await RequireCurrentPublicationMaterial(selected, ct);
+        });
+
+        async Task<WebsitePublicationLease> Begin()
         {
             var intent = await Owned(actor, id, token); Validate(intent);
             var approval = confirmed ? await RequireRegistered(intent, token) : null;
             var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
             if (intent.State != "Queued" || intent.Version != version || job.State != "Queued" || job.CancelRequestedAtUtc is not null) throw Unavailable();
+            if (RequiresTls(intent))
+            {
+                if (!confirmed || policy?.SupportsTls != true) throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
+                RequireRuntimePolicy(intent, policy);
+                selected = intent;
+                await RequireCurrentPublicationMaterial(intent, token);
+            }
             var host = await Host(intent, token); var now = Now();
             if (now < intent.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
             intent.LeaseToken = Guid.NewGuid(); intent.LeaseExpiresAtUtc = now.AddSeconds(90); intent.RootStartedAtUtc = now;
@@ -133,7 +151,8 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             Event(intent, job, "WEBSITE_PUBLICATION_EXECUTING", now);
             _ = host;
             return new WebsitePublicationLease(intent, intent.LeaseToken.Value, approval?.DraftVersion);
-        }, authorize, token);
+        }
+    }
 
     public Task<WebsitePublicationLease> ReadConfirmedExecutionAsync(TerminalActor actor, Guid id,
         Func<CancellationToken, Task> authorize, CancellationToken token) => Transaction(async () =>
@@ -279,8 +298,8 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
         var allocation = WebsitePublicationData.Allocation(intent);
         var before = WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256);
         var target = WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256);
-        var previous = WebsitePublicationData.Plan(before, allocation, []).Generation;
-        if (WebsitePublicationData.Plan(target, allocation, []).Generation != intent.TargetGeneration ||
+        var previous = WebsitePublicationData.ApprovalPlan(before, allocation, []).Generation;
+        if (WebsitePublicationData.ApprovalPlan(target, allocation, []).Generation != intent.TargetGeneration ||
             (intent.ExpectedHostVersion == 0 ? before.Length != 0 || intent.PreviousGeneration != WebsitePublicationData.Bootstrap : previous != intent.PreviousGeneration))
             throw WebsitePublicationData.Invalid();
         if (intent.EvidenceJson is not null)

@@ -99,7 +99,8 @@ public sealed partial class WebsitePublicationGrpcService(IWebsitePublicationHos
         var policy = await Host.ReadPolicyAsync(context.CancellationToken);
         grant.Require(context, frozen);
         var result = new WebsitePublicationBindingReply { RequestBodySha256 = grant.BodySha256, HostResourceId = policy.Runtime.HostResourceId,
-            ContentRootId = policy.Runtime.ContentRootId, RuntimeInstanceId = policy.Runtime.InstanceId, TopologySha256 = policy.Runtime.TopologySha256 };
+            ContentRootId = policy.Runtime.ContentRootId, RuntimeInstanceId = policy.Runtime.InstanceId, TopologySha256 = policy.Runtime.TopologySha256,
+            SupportsTlsPublication = policy.SupportsTls };
         result.Allocation.AddRange(policy.Runtime.Allocation.Select(listener => new WebsitePublicationListener { Address = listener.Address, Port = listener.Port }));
         result.ProtectedListeners.AddRange(policy.ProtectedListeners.Select(listener => new WebsitePublicationListener { Address = listener.Address, Port = listener.Port }));
         return result;

@@ -153,10 +153,16 @@ def main():
         assert scenarios['executingSqlFenceRetainedOnLostResponse'] and scenarios['freshWorkerOnlyInspectedPermanentReceipt']
         assert scenarios['rootBytesKeptOnReconcile'] and scenarios['rawUnconfirmedIntentIgnored']
         assert scenarios['disabledAndCurrentAdminAndBffRefusedBeforeApply'] and scenarios['productionRetryPolicyEnabled']
+        tls_worker = json.loads((lab / 'tls-worker-scenarios.json').read_text())
+        assert tls_worker['passed'] and tls_worker['actualConfirmedSqlBackgroundWorkerUdsNginxTlsSql']
+        assert tls_worker['workerApiProtectionProviderAbsent'] and tls_worker['staleConfirmAndStartAndLateExpiryRefusedBeforeRoot']
+        assert tls_worker['physicalTlsApplyCalls'] == 3 and tls_worker['physicalCertificateStageCalls'] == 2
+        assert tls_worker['tls12AndTls13ExternalRequests'] == 4 and tls_worker['freshTlsWorkerOnlyInspectedOriginalReceipt']
+        assert tls_worker['lastTlsSiteUnpublishedWithoutKeyDelivery'] and tls_worker['latestCertificateReplacementDidNotForceKeyRedelivery']
         certificate_stage = json.loads((lab / 'certificate-stage-scenarios.json').read_text())
         assert certificate_stage['passed'] and certificate_stage['actualEncryptedSqlWorkerUdsAgentCache']
         assert certificate_stage['actualNginxSyntaxWithStagedKey'] and certificate_stage['transportRefusals'] == 8
-        assert certificate_stage['currentAuthorityAndLeaseAndCertificateRefusals'] and certificate_stage['publicTlsExecutionStillRefused']
+        assert certificate_stage['currentAuthorityAndLeaseAndCertificateRefusals'] and certificate_stage['legacyTlsExecutionRefused']
         assert content_before == sha(content / 'index.html') and all(sha(lab / n) == h for n, h in metadata_before.items())
         receipt = json.loads((lab / 'worker-runtime-receipt.json').read_text()); cid = receipt['ContainerId']
         actual = json.loads(run(['docker', 'inspect', cid]).stdout)[0]
@@ -165,7 +171,8 @@ def main():
         assert actual['Config']['Labels']['io.whaledeck.site-host.provision'] == operation.hex
         evidence.update(ownedRuntimeContainerId=cid, ownedNetworkId=receipt['NetworkId'], scenariosSha256=sha(lab / 'worker-scenarios.json'),
             actualOwnerRoleAndFormalMigrations=True, actualBackgroundWorkerRootAndSql=True,
-            certificateStageSha256=sha(lab / 'certificate-stage-scenarios.json'), actualCertificateStage=True, status='passed')
+            certificateStageSha256=sha(lab / 'certificate-stage-scenarios.json'), tlsWorkerSha256=sha(lab / 'tls-worker-scenarios.json'),
+            actualCertificateStage=True, actualConfirmedTlsWorker=True, status='passed')
     except Exception as error:
         evidence['failure'] = {'type': type(error).__name__, 'detail': str(error)[:1600]}
         raise
@@ -191,7 +198,8 @@ def main():
         (lab / 'result.json').write_text(json.dumps(evidence, indent=2) + '\n')
         assert evidence['sourceUnchanged'], 'Frozen Worker sources changed during native execution.'
     assert evidence.get('status') == 'passed'
-    print(json.dumps({'lab': str(lab), 'status': 'passed', 'actualSqlWorkerUdsRootSql': True, 'http': 3, 'physicalApplyCalls': 2}), flush=True)
+    print(json.dumps({'lab': str(lab), 'status': 'passed', 'actualSqlWorkerUdsRootSql': True,
+        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2}), flush=True)
 
 
 if __name__ == '__main__':

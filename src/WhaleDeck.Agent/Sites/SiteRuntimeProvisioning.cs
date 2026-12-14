@@ -249,7 +249,7 @@ public sealed partial class SiteRuntimeProvisioning
         await runtime.CheckIdentityAsync(token); token.ThrowIfCancellationRequested(); _content.RequireReadable(_user);
         var binding = WebsiteRuntimeBinding.Create(_resource.Id, "whaledeck.files.sites", runtime.InstanceId,
             allocation.TopologySha256, allocation.Bindings.Select(item => item.Host).ToArray());
-        return new(_files.Root, runtime, _content, _user, new(binding, reserved), authorize);
+        return new(_files.Root, runtime, _content, _user, new(binding, reserved, supportsTls: true), authorize);
     }
 
     internal static string EmbeddedBridgeScript()

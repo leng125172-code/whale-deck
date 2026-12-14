@@ -34,6 +34,14 @@ internal static class NativeWebsiteCertificateStageProbe
         finally { CryptographicOperations.ZeroMemory(key); }
         var tlsListeners = policy.Runtime.Allocation.Where(listener => listener.Address is "127.0.0.1" or "::1").ToArray();
         WebsitePublicationPlan prepared; WebsiteDraftWriteResult draft; WebsitePublicationSite[] previous;
+        long draftExpected; long publishedExpected; long hostExpected;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            draftExpected = (await db.WebsiteDrafts.AsNoTracking().SingleAsync(row => row.Id == siteId)).Version;
+            publishedExpected = (await db.WebsitePublishedSites.AsNoTracking().SingleAsync(row => row.SiteId == siteId)).Version;
+            hostExpected = (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).PublishedVersion;
+        }
         var authorization = 0;
         Task Allow(CancellationToken token) { token.ThrowIfCancellationRequested(); authorization++; return Task.CompletedTask; }
         await using (var scope = provider.CreateAsyncScope())
@@ -41,13 +49,13 @@ internal static class NativeWebsiteCertificateStageProbe
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             await new WebsiteCertificateRepository(db, protector, TimeProvider.System).WriteAsync(new(actor.Subject, actor.LoginBinding!, actor.TraceId,
                 Guid.NewGuid(), certificateId, 0, "Save", new('c', 64), "TLS 传递测试", "SelfSigned", chain, information, digest, protectedKey), Allow, default);
-            draft = await new WebsiteDraftRepository(db, TimeProvider.System, protector).WriteAsync(WebsiteDraftWrite.Create(actor, Guid.NewGuid(), "Replace", 2,
+            draft = await new WebsiteDraftRepository(db, TimeProvider.System, protector).WriteAsync(WebsiteDraftWrite.Create(actor, Guid.NewGuid(), "Replace", draftExpected,
                 "TLS 传递测试", policy.Runtime.ContentRootId, new(siteId, tlsListeners, ["worker-tls.example"]), new(certificateId, 1, tlsListeners)), [], Allow, default);
             var rows = await (from published in db.WebsitePublishedSites.AsNoTracking()
                 join revisionRow in db.WebsiteDraftRevisions.AsNoTracking() on published.DraftRevisionId equals revisionRow.Id
                 where published.IsActive orderby published.SiteId select revisionRow).ToArrayAsync();
             previous = rows.Select(row => new WebsitePublicationSite(row.Id, WebsiteDraftWrite.ReadSnapshot(row.SnapshotJson, row.SnapshotSha256))).ToArray();
-            var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), siteId, draft.Draft.Version, 2, 2, "Publish", policy.Runtime);
+            var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), siteId, draft.Draft.Version, publishedExpected, hostExpected, "Publish", policy.Runtime);
             var repo = new WebsitePublicationRepository(db, TimeProvider.System, protector, sealer);
             prepared = await repo.PrepareAsync(command, [], Allow, default);
             try
@@ -59,7 +67,7 @@ internal static class NativeWebsiteCertificateStageProbe
             Require(!await db.WebsitePublicationIntents.AnyAsync(row => row.Id == prepared.Id), "refused confirmation left no intent");
         }
         Require(before == PublicFiles(root), "preparation did not change the running host");
-        // The public TLS queue is still closed. Seed a valid confirmed lifecycle solely to exercise the private transfer.
+        // Retain a separate controlled lifecycle for private-transfer authority and transport guards.
         await using (var scope = provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -73,7 +81,7 @@ internal static class NativeWebsiteCertificateStageProbe
                 IdempotencyKey = prepared.IdempotencyKey, ActorSubject = actor.Subject, LoginBinding = actor.LoginBinding!, TraceId = actor.TraceId,
                 Action = "Publish", RequestSha256 = prepared.RequestSha256, HostResourceId = policy.Runtime.HostResourceId,
                 ContentRootId = policy.Runtime.ContentRootId, RuntimeInstanceId = policy.Runtime.InstanceId, TopologySha256 = policy.Runtime.TopologySha256,
-                ExpectedHostVersion = 2, ExpectedPublishedVersion = 2, PreviousGeneration = approval.PreviousGeneration, TargetGeneration = approval.TargetGeneration,
+                ExpectedHostVersion = hostExpected, ExpectedPublishedVersion = publishedExpected, PreviousGeneration = approval.PreviousGeneration, TargetGeneration = approval.TargetGeneration,
                 AllocationJson = JsonSerializer.Serialize(policy.Runtime.Allocation, WebsitePublicationData.Json), BeforeJson = WebsitePublicationData.Serialize(previous),
                 BeforeSha256 = approval.BeforeSha256, TargetJson = WebsitePublicationData.Serialize(target), TargetSha256 = approval.TargetSha256, CreatedAtUtc = now };
             var job = new OperationJob { Id = intent.Id, JobType = "websites.publish", ActorSubject = actor.Subject, ResourceId = siteId,
@@ -113,6 +121,7 @@ internal static class NativeWebsiteCertificateStageProbe
         if (lease is null) throw new InvalidOperationException("Synthetic TLS execution lease was not persisted.");
         async Task<WebsiteCertificateStageReceipt> Stage()
         { await using var scope = provider.CreateAsyncScope(); return await scope.ServiceProvider.GetRequiredService<WebsitePublicationCertificateStaging>().StageAsync(actor, prepared.Id, lease.Token, policy, default); }
+        var filesBeforeRefusals = AllFiles(root);
         setAdministrator(false); await Denied(Stage); setAdministrator(true);
         await sessions.RemoveAsync(actor.LoginBinding!, null, default); await Denied(Stage);
         Require(await sessions.CreateAsync(actor.LoginBinding!, actor.Subject, new byte[] { 1 }, DateTimeOffset.UtcNow.AddHours(1), default), "restore owned synthetic session");
@@ -123,7 +132,7 @@ internal static class NativeWebsiteCertificateStageProbe
             var other = WebsiteRuntimeBinding.Create(policy.Runtime.HostResourceId, policy.Runtime.ContentRootId, new('b', 64), policy.Runtime.TopologySha256, policy.Runtime.Allocation);
             await Denied(() => source.ReadCertificateStageAsync(actor, prepared.Id, lease.Token, new(other, []), Allow, default));
         }
-        Require(before == PublicFiles(root) && !Directory.Exists(Path.Combine(root, "tls")), "authority and binding refusals wrote no files");
+        Require(before == PublicFiles(root) && filesBeforeRefusals == AllFiles(root), "authority and binding refusals wrote no files");
         var stored = await Stage(); Require(stored.State == "Stored", "SQL Worker UDS Agent stored the encrypted certificate");
         Require((await Stage()).State == "Present", "identical retry preserved the original revision");
         WebsitePublicationCertificateStage stage;
@@ -143,8 +152,8 @@ internal static class NativeWebsiteCertificateStageProbe
         await new BoundedProcessRunner().RunAsync("/usr/bin/docker", ["exec", policy.Runtime.InstanceId, "/usr/sbin/nginx", "-t", "-c", "/runtime/certificate-stage-syntax.conf"],
             null, TimeSpan.FromSeconds(15), "SYNTHETIC_TLS_SYNTAX_FAILED", default);
         File.Delete(syntax);
-        try { await rpc.Gateway.ApplyAsync(stage.Dispatch, default); throw new InvalidOperationException("TLS Apply must remain guarded."); }
-        catch (RpcException error) when (error.StatusCode == StatusCode.FailedPrecondition) { }
+        try { WebsitePublicationDispatch.Create(actor, lease, new(policy.Runtime, policy.ProtectedListeners)); throw new InvalidOperationException("Legacy TLS execution must remain guarded."); }
+        catch (InvalidOperationException error) when (error.Message == "WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE") { }
         Require(before == PublicFiles(root), "certificate stage never changed generation configuration dispatch or receipt files");
         await using (var scope = provider.CreateAsyncScope())
         {
@@ -164,9 +173,9 @@ internal static class NativeWebsiteCertificateStageProbe
         {
             passed = true, actualEncryptedSqlWorkerUdsAgentCache = true, originalPayloadAndDeadlineKept = true,
             currentAuthorityAndLeaseAndCertificateRefusals = true, actualNginxSyntaxWithStagedKey = true, transportRefusals = refusals,
-            privateDirectory0700AndFiles0600 = true, publicTlsExecutionStillRefused = true,
+            privateDirectory0700AndFiles0600 = true, legacyTlsExecutionRefused = true,
             registeredTlsLifecycleWasControlledFixture = true, actualTlsPublicationOrAuthentikLoginAccepted = false,
-            preexistingHttpApplyCalls = applies, actualStageReceipt = stored.State, sourceAuthorizationCalls = authorization
+            preexistingApplyCalls = applies, actualStageReceipt = stored.State, sourceAuthorizationCalls = authorization
         }));
     }
 
@@ -178,6 +187,8 @@ internal static class NativeWebsiteCertificateStageProbe
     }
     private static string PublicFiles(string root) => string.Join('|', Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
         .Where(path => !Path.GetRelativePath(root, path).StartsWith("tls/", StringComparison.Ordinal)).Order(StringComparer.Ordinal)
+        .Select(path => Path.GetRelativePath(root, path) + ":" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))));
+    private static string AllFiles(string root) => string.Join('|', Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
         .Select(path => Path.GetRelativePath(root, path) + ":" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))));
     private static DateTimeOffset Now() { var ticks = DateTimeOffset.UtcNow.UtcTicks; return new(ticks - ticks % 10, TimeSpan.Zero); }
     private sealed class At(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }

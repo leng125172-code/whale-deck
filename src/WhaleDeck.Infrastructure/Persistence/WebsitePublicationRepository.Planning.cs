@@ -59,12 +59,24 @@ public sealed partial class WebsitePublicationRepository
 
     public Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,
         WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> authorize, CancellationToken token)
+        => ConfirmCore(actor, claims, runtime, protectedListeners, authorize, false, token);
+
+    public Task<WebsitePublicationView> ConfirmTlsAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,
+        WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token)
+        => ConfirmCore(actor, claims, policy.Runtime, policy.ProtectedListeners, authorize, policy.SupportsTls, token);
+
+    private Task<WebsitePublicationView> ConfirmCore(TerminalActor actor, WebsitePublicationPlanClaims claims,
+        WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> authorize,
+        bool supportsTls, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(runtime); ArgumentNullException.ThrowIfNull(protectedListeners);
         var reserved = protectedListeners.ToArray();
         DateTimeOffset? registrationDeadline = null;
+        WebsiteDraftSnapshot? selectedTls = null;
         return Transaction(async () =>
         {
+            selectedTls = null;
+            registrationDeadline = null;
             var row = await OwnedPlan(actor, claims, token);
             if (row.State == "Registered") return await Registered(row, token);
             if (row.State != "Ready" || row.ExpiresAtUtc <= Now() || Now() < row.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_EXPIRED");
@@ -74,9 +86,11 @@ public sealed partial class WebsitePublicationRepository
             var (host, intent) = await BuildIntent(command, reserved, token);
             if (WebsitePublicationApproval.From(command, intent).Serialize() != row.PlanJson)
                 throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_CHANGED");
+            if (command.Action == "Publish") selectedTls = WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)
+                .Single(site => site.Draft.SiteId == command.SiteId).Draft;
             await RequireDelivery(row, token);
             registrationDeadline = row.ExpiresAtUtc;
-            var view = Queue(command, host, intent);
+            var view = Queue(command, host, intent, supportsTls);
             row.State = "Registered"; row.SettledAtUtc = Now(); PlanAudit(command, row, "Confirmed", row.SettledAtUtc.Value);
             return view;
         }, async ct =>
@@ -86,7 +100,12 @@ public sealed partial class WebsitePublicationRepository
             // Expiry during a slow authorization/save cannot enqueue late work.
             if (registrationDeadline is not null && registrationDeadline <= Now())
                 throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_EXPIRED");
-        }, token);
+        }, token, async ct =>
+        {
+            if (selectedTls is not null) await ValidateSelectedTls(actor.Subject, selectedTls, ct);
+            if (registrationDeadline is not null && registrationDeadline <= Now())
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_EXPIRED");
+        });
     }
 
     public Task<WebsitePublicationRegistrationView> ResolveAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,

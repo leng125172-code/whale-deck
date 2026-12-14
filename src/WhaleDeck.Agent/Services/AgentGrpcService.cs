@@ -108,9 +108,10 @@ public sealed class AgentGrpcService(DockerEngine docker, IWebsitePublicationHos
         ]);
         if (OperatingSystem.IsLinux() && sites?.CurrentHost is { } host && await host.IsReadyAsync(context.CancellationToken))
         {
-            response.ProtocolMinor = WebsiteCertificateStageBinding.ProtocolMinor;
+            response.ProtocolMinor = WebsiteTlsPublicationBinding.ProtocolMinor;
             response.Capabilities.Add(WebsitePublicationBinding.Capability);
             response.Capabilities.Add(WebsiteCertificateStageBinding.Capability);
+            response.Capabilities.Add(WebsiteTlsPublicationBinding.Capability);
         }
         return response;
     }

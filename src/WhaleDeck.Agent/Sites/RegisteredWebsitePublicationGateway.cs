@@ -111,7 +111,8 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
         RequireRuntimeBinding(dispatch);
         var sites = WebsitePublicationData.Read(dispatch.TargetJson, dispatch.TargetSha256);
         if (sites.Any(site => site.Draft.ContentRootId != Binding.ContentRootId) ||
-            WebsitePublicationData.Plan(sites, Binding.Allocation, _policy.ProtectedListeners).Generation != dispatch.TargetGeneration)
+            (_policy.SupportsTls ? WebsitePublicationData.ApprovalPlan(sites, Binding.Allocation, _policy.ProtectedListeners) :
+                WebsitePublicationData.Plan(sites, Binding.Allocation, _policy.ProtectedListeners)).Generation != dispatch.TargetGeneration)
             throw WebsitePublicationData.Invalid();
     }
 

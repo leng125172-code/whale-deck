@@ -34,7 +34,9 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
     internal int ApplyCalls => Volatile.Read(ref _faults.ApplyCalls);
     internal string CapabilityKeyFile => _keyFile;
     internal Task AbortedResponse => _faults.Aborted.Task;
-    internal void AbortNextApplyReply() => Interlocked.Exchange(ref _faults.AbortNextApply, 1);
+    internal int StageCalls => Volatile.Read(ref _faults.StageCalls);
+    internal void AbortNextApplyReply()
+    { _faults.Aborted = new(TaskCreationOptions.RunContinuationsAsynchronously); Interlocked.Exchange(ref _faults.AbortNextApply, 1); }
 
     internal static async Task<RegisteredWebsiteRpcProbe> OpenAsync(WebsitePublicationRpcHost host, string lab, string user,
         string suffix, bool denyPeer = false, Func<Rpc.WebsitePublicationApplyReply, Task>? holdReply = null)
@@ -171,7 +173,8 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
     {
         internal int AbortNextApply;
         internal int ApplyCalls;
-        internal TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int StageCalls;
+        internal TaskCompletionSource Aborted { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     private sealed class HoldReply(FaultControl faults, Func<Rpc.WebsitePublicationApplyReply, Task>? hold) : Interceptor
     {
@@ -179,6 +182,7 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
             UnaryServerMethod<TRequest, TResponse> continuation)
         {
             if (context.Method == WebsitePublicationBinding.Apply) Interlocked.Increment(ref faults.ApplyCalls);
+            if (context.Method == WebsiteCertificateStageBinding.Method) Interlocked.Increment(ref faults.StageCalls);
             var reply = await continuation(request, context);
             if (context.Method == WebsitePublicationBinding.Apply && reply is Rpc.WebsitePublicationApplyReply publication)
             {

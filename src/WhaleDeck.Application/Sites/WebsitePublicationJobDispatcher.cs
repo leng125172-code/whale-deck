@@ -22,7 +22,7 @@ public static class WebsiteJobs
 /// <summary>One local host's confirmed queue. In-flight jobs can only be inspected; they are never leased for Apply again.</summary>
 public sealed class WebsitePublicationJobDispatcher(WebsitePublicationWorkerPolicy workerPolicy, IWebsitePublicationWorkSource queue,
     WebsiteAuthorization authorization, IWebsitePublicationRepository repository, IWebsitePublicationGateway gateway,
-    IWebsitePublicationPolicySource policies)
+    IWebsitePublicationPolicySource policies, WebsitePublicationCertificateStaging? staging = null)
 {
     public async Task<WebsitePublicationTick?> TickAsync(CancellationToken token)
     {
@@ -36,7 +36,7 @@ public sealed class WebsitePublicationJobDispatcher(WebsitePublicationWorkerPoli
         if (current.HostResourceId != expected.HostResourceId || current.ContentRootId != expected.ContentRootId ||
             current.InstanceId != expected.InstanceId || current.TopologySha256 != expected.TopologySha256 ||
             !current.Allocation.SequenceEqual(expected.Allocation)) throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
-        var execution = new WebsitePublicationExecution(authorization, repository, gateway, policy);
+        var execution = new WebsitePublicationExecution(authorization, repository, gateway, policy, staging);
         if (next.State == "Queued")
         {
             var result = await execution.ExecuteConfirmedAsync(next.Actor, next.Id, next.Version, token);

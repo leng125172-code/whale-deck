@@ -29,8 +29,9 @@ public interface IWebsitePublicationPlanningRepository
 }
 
 /// <summary>Installed server configuration, never populated from an HTTP request.</summary>
-public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners)
+public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false)
 {
+    public bool SupportsTls { get; } = supportsTls;
     public WebsiteRuntimeBinding Runtime { get; } = runtime ?? throw new ArgumentNullException(nameof(runtime));
     public IReadOnlyList<SiteListener> ProtectedListeners { get; } = CopyProtected(runtime, protectedListeners);
     private static System.Collections.ObjectModel.ReadOnlyCollection<SiteListener> CopyProtected(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> listeners)
@@ -64,8 +65,10 @@ public sealed class WebsitePublicationPlanning(WebsiteAuthorization authorizatio
         await authorization.RequireAdministratorAsync(actor, token);
         if (!confirmed) throw new ArgumentException("WEBSITE_PUBLICATION_EXPLICIT_CONFIRMATION_REQUIRED");
         var claims = Owned(protector, actor, confirmation);
-        return await repository.ConfirmAsync(actor, claims, policy.Runtime, policy.ProtectedListeners,
-            ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        return policy.SupportsTls && repository is IWebsiteTlsPublicationRepository tls
+            ? await tls.ConfirmTlsAsync(actor, claims, policy, ct => authorization.RequireAdministratorAsync(actor, ct), token)
+            : await repository.ConfirmAsync(actor, claims, policy.Runtime, policy.ProtectedListeners,
+                ct => authorization.RequireAdministratorAsync(actor, ct), token);
     }
 
     public async Task<WebsitePublicationRegistrationView> ResolveAsync(TerminalActor actor, string confirmation, CancellationToken token)

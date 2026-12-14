@@ -24,7 +24,8 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
         {
             var runtime = WebsiteRuntimeBinding.Create(reply.HostResourceId, reply.ContentRootId, reply.RuntimeInstanceId,
                 reply.TopologySha256, reply.Allocation.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray());
-            var policy = new WebsitePublicationPolicy(runtime, reply.ProtectedListeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray());
+            if (reply.SupportsTlsPublication) _ = await WebsitePublicationClient(token, requireTls: true);
+            var policy = new WebsitePublicationPolicy(runtime, reply.ProtectedListeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray(), reply.SupportsTlsPublication);
             return policy;
         }
         catch (ArgumentException) { throw WebsiteReceiptInvalid(); }
@@ -32,7 +33,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
     public async Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
     {
         var request = WebsitePublicationWire.Request(dispatch);
-        var client = await WebsitePublicationClient(token);
+        var client = await WebsitePublicationClient(token, dispatch.RequiresTls);
         var reply = await client.ApplyAsync(request, WebsitePublicationHeaders(WebsitePublicationBinding.Apply, request),
             deadline: DateTime.UtcNow.AddSeconds(50), cancellationToken: token);
         if (reply.RequestBodySha256 != WebsitePublicationBinding.Hash(request) || reply.Receipt is null ||
@@ -44,7 +45,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
     public async Task<WebsitePublicationRootObservation> InspectAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
     {
         var request = WebsitePublicationWire.Request(dispatch);
-        var client = await WebsitePublicationClient(token);
+        var client = await WebsitePublicationClient(token, dispatch.RequiresTls);
         var reply = await client.InspectAsync(request, WebsitePublicationHeaders(WebsitePublicationBinding.Inspect, request),
             deadline: DateTime.UtcNow.AddSeconds(30), cancellationToken: token);
         if (reply.RequestBodySha256 != WebsitePublicationBinding.Hash(request) ||
@@ -63,11 +64,11 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
         return new(reply.State, reply.HasUnresolvedIntent, reply.RuntimeMatch, receipt);
     }
 
-    private async Task<Rpc.WebsitePublicationService.WebsitePublicationServiceClient> WebsitePublicationClient(CancellationToken token)
+    private async Task<Rpc.WebsitePublicationService.WebsitePublicationServiceClient> WebsitePublicationClient(CancellationToken token, bool requireTls = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(5));
         var caps = await _agent.GetCapabilitiesAsync(new Empty(), cancellationToken: timeout.Token);
-        if (!WebsitePublicationBinding.IsSupported(caps)) throw new RpcException(new(StatusCode.Unimplemented, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
+        if (!WebsitePublicationBinding.IsSupported(caps) || requireTls && !WebsiteTlsPublicationBinding.IsSupported(caps)) throw new RpcException(new(StatusCode.Unimplemented, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
         if (_capabilityKey is not { Length: >= 32 }) throw new RpcException(new(StatusCode.PermissionDenied, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
         return new(_channel);
     }
