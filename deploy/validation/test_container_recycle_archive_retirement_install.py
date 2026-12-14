@@ -24,8 +24,16 @@ class RetirementHelperContractTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='retirement-helper-contract-');self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name);self.calls=self.root/'calls.jsonl'
         run=self.root/'systemd-run';run.write_text('''#!/usr/bin/python3
-import json,os,sys
-value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').write(json.dumps(value)+'\\n');print(json.dumps(dict(stdinBytes=len(sys.stdin.buffer.read()),args=sys.argv[1:])))
+import json,os,subprocess,sys
+args=sys.argv[1:]
+open(os.environ['QA_CALLS'],'a').write(json.dumps(dict(command='run',args=args))+'\\n')
+if any(arg.startswith('--unit=whaledeck-file-backup-paths-') for arg in args):
+    expected=['/usr/bin/python3','-B','-I',os.environ['QA_BACKUP_READER'],'--environment']
+    assert args[-5:]==expected
+    # Execute the existing private registry fixture. The read-only preflight
+    # must not consume the packet reserved for the eventual transport unit.
+    sys.exit(subprocess.run(expected,stdin=subprocess.DEVNULL).returncode)
+print(json.dumps(dict(stdinBytes=len(sys.stdin.buffer.read()),args=args)))
 ''');run.chmod(0o700)
         # Relocate the real fixed registry reader into this private fixture.
         # No installed helper or host /etc policy is assumed or modified.
@@ -52,13 +60,14 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
             backup_source=backup_source.replace(constant+' = '+repr(original),constant+' = '+repr(value))
         backup_source=backup_source.replace("FILE_DRIVER = Path('/usr/local/libexec/whaledeck-files.py')",'FILE_DRIVER = Path('+repr(str(file_driver))+')')
         backup_reader.write_text(backup_source)
+        self.backup_reader=backup_reader
         source=(HOST/'whaledeck-privileged').read_text().replace('/usr/bin/systemd-run',shlex.quote(str(run)))
         source=source.replace('/usr/local/libexec/whaledeck-managed-paths.py',shlex.quote(str(reader)))
         source=source.replace('/usr/local/libexec/whaledeck-file-backups.py',shlex.quote(str(backup_reader)))
         self.helper=self.root/'helper';self.helper.write_text(source)
 
     def execute(self,args):
-        env=dict(PATH=os.defpath,QA_CALLS=str(self.calls),WHALEDECK_MANAGED_DATA_ROOT="/unapproved")
+        env=dict(PATH=os.defpath,QA_CALLS=str(self.calls),QA_BACKUP_READER=str(self.backup_reader),WHALEDECK_MANAGED_DATA_ROOT="/unapproved")
         result=subprocess.run(['/bin/bash',str(self.helper),*args],input=b'private-owned-packet\n',capture_output=True,env=env,timeout=5)
         calls=[json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
         return result,calls
@@ -68,14 +77,14 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
             if self.calls.exists():self.calls.unlink()
             with self.subTest(action=action):
                 result,calls=self.execute([ACTION,action,'a'*32]);self.assertEqual(result.returncode,0,result.stderr)
-                self.assertEqual(len(calls),1);args=calls[0]['args'];self.assertEqual(args[-5:],['/usr/bin/python3','-B','-I','/usr/local/libexec/whaledeck-container-recycle-archive-retirement-transport.py',action])
+                self.assertEqual(len(calls),2);self.check_preflight(calls[0]);args=calls[1]['args'];self.assertEqual(args[-5:],['/usr/bin/python3','-B','-I','/usr/local/libexec/whaledeck-container-recycle-archive-retirement-transport.py',action])
                 self.assertIn('--unit=whaledeck-container-recycle-archive-retirements-'+'a'*32,args)
                 rw=next(a.split('=',2)[2] for a in args if a.startswith('--property=ReadWritePaths='))
                 self.assertEqual(rw.split(),[] if action=='plan' else [STATE,self.backup_path] if action=='apply' else [STATE])
                 self.assertEqual(json.loads(result.stdout)['stdinBytes'],len(b'private-owned-packet\n'))
 
     def test_bounds_lifecycle_capabilities_and_original_readonly_paths_are_fixed(self):
-        result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,0);args=calls[0]['args']
+        result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,0);self.assertEqual(len(calls),2);self.check_preflight(calls[0]);args=calls[1]['args']
         for value in ('Slice=system.slice','ProtectSystem=strict','ProtectHome=yes','PrivateTmp=yes','PrivateDevices=yes','NoNewPrivileges=yes','RestrictSUIDSGID=no','RestrictNamespaces=yes','RestrictAddressFamilies=AF_UNIX','RuntimeMaxSec=130','TimeoutStopSec=5','KillMode=control-group','Restart=no','TasksMax=8','MemoryMax=192M','CPUQuota=50%','LimitNOFILE=128','LimitFSIZE=131072','BindsTo=whaledeck-agent.service','After=whaledeck-agent.service'):
             self.assertIn('--property='+value,args)
         caps=next(a for a in args if a.startswith('--property=CapabilityBoundingSet='));self.assertEqual(caps,'--property=CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE')
@@ -86,7 +95,7 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
         root='/srv/wd-fixture/data'
         self.managed.write_text(json.dumps(dict(schemaVersion=1,dataRoot=root)));self.managed.chmod(0o600)
         result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,0,result.stderr)
-        args=calls[0]['args']
+        self.assertEqual(len(calls),2);self.check_preflight(calls[0]);args=calls[1]['args']
         ro=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadOnlyPaths='))
         self.assertEqual(ro[-1],root+'/apps');self.assertNotIn('/data/WhaleDeck/apps',ro)
         rw=next(a.split('=',2)[2].split() for a in args if a.startswith('--property=ReadWritePaths='))
@@ -97,10 +106,22 @@ value=dict(command='run',args=sys.argv[1:]);open(os.environ['QA_CALLS'],'a').wri
         result,calls=self.execute([ACTION,'apply','a'*32]);self.assertEqual(result.returncode,2);self.assertEqual(calls,[])
         self.assertIn(b'MANAGED_PATHS_REJECTED',result.stderr)
 
-    def test_missing_backup_policy_refuses_before_starting_any_service(self):
+    def check_preflight(self,call):
+        args=call['args']
+        units=[arg for arg in args if arg.startswith('--unit=')]
+        self.assertEqual(len(units),1)
+        self.assertRegex(units[0],r'^--unit=whaledeck-file-backup-paths-[a-f0-9]{32}$')
+        self.assertEqual(args[-5:],['/usr/bin/python3','-B','-I',str(self.backup_reader),'--environment'])
+        self.assertFalse(any(arg.startswith('--property=ReadWritePaths=') for arg in args))
+        caps=[arg for arg in args if arg.startswith('--property=CapabilityBoundingSet=')]
+        self.assertEqual(caps,['--property=CapabilityBoundingSet=CAP_DAC_READ_SEARCH'])
+        for value in ('ProtectSystem=strict','ProtectHome=yes','PrivateDevices=yes','NoNewPrivileges=yes','RestrictAddressFamilies=AF_UNIX','RuntimeMaxSec=10','MemoryMax=64M','TasksMax=8','LimitCORE=0'):
+            self.assertIn('--property='+value,args)
+
+    def test_missing_backup_policy_refuses_before_starting_transport(self):
         self.backup_fixture.configuration.unlink()
         result,calls=self.execute([ACTION,'apply','a'*32])
-        self.assertEqual(2,result.returncode);self.assertEqual([],calls)
+        self.assertEqual(2,result.returncode);self.assertEqual(1,len(calls));self.check_preflight(calls[0])
         self.assertIn(b'FILES_BACKUP_CONFIGURATION_FAILED',result.stderr)
 
     def test_bad_actions_ids_or_argument_counts_start_no_units(self):
