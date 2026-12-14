@@ -15,4 +15,4 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Verify explicit website registration with actual root-owned temporary files
-        run: sudo python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p test_site_runtime_install.py -v
+        run: sudo bash -c 'umask 077; exec python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p test_site_runtime_install.py -v'

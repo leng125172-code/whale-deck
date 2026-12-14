@@ -438,6 +438,16 @@ prepare_website_runtime_installation() {
     WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE=${release_site_images[0]#*=}
   else
     WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE=$(awk 'index($0, "SITE_RUNTIME_IMAGE=") == 1 {print substr($0, 20); exit}' "$source_dir/deploy/sites/image.env")
+    [[ $WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE =~ ^nginx:[A-Za-z0-9._-]+@sha256:[a-f0-9]{64}$ ]] || fail 'The source website image must use its immutable Nginx reference.'
+    if ! docker image inspect "$WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE" >/dev/null 2>&1; then
+      local site_platform
+      case $(uname -m) in
+        x86_64) site_platform=linux/amd64 ;;
+        aarch64) site_platform=linux/arm64 ;;
+        *) fail 'This host architecture has no supported website image selection.' ;;
+      esac
+      docker pull --platform "$site_platform" "$WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE" || fail 'The pinned website image could not be obtained for this host.'
+    fi
   fi
   [[ -n $WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE ]] || fail 'An existing immutable website runtime image is required.'
   export WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE

@@ -27,6 +27,39 @@ internal static class ProvisionProbe
 
     internal static async Task RunAsync(string[] args)
     {
+        if (args.Length == 1 && args[0] == "policy-observe")
+        {
+            var observationConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Agent:RequireResourceRegistry"] = "true" }).Build();
+            using var observedRegistration = WebsiteRuntimeRegistration.Load(observationConfiguration)
+                ?? throw new InvalidOperationException("Enabled policy required for read-only observation.");
+            using var observedDocument = JsonDocument.Parse(File.ReadAllBytes("/etc/whaledeck/site-runtime.json"));
+            var observedRoot = observedDocument.RootElement;
+            using var observedContent = RegisteredSiteContent.Open("/etc/whaledeck/file-roots.json", "/etc/whaledeck/managed-paths.json");
+            var observedAllocation = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []),
+                observedRoot.GetProperty("allocation").EnumerateArray().Select(value => new SiteListener(
+                    value.GetProperty("address").GetString()!, value.GetProperty("port").GetInt32())).ToArray());
+            var observedReserved = observedRoot.GetProperty("protectedListeners").EnumerateArray().Select(value => new SiteListener(
+                value.GetProperty("address").GetString()!, value.GetProperty("port").GetInt32())).ToArray();
+            var observedManager = new SiteRuntimeProvisioning(new BoundedProcessRunner(), new ResourceRegistry(observationConfiguration),
+                observedRoot.GetProperty("resourceId").GetString()!, observedRoot.GetProperty("imageId").GetString()!,
+                observedRoot.GetProperty("runtimeUser").GetString()!, observedContent);
+            using var observedTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                _ = await observedManager.OpenRegisteredPublicationAsync(observedAllocation, observedReserved,
+                    (_, token) => { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }, observedTimeout.Token);
+                Console.WriteLine(JsonSerializer.Serialize(new { readOnlyRegisteredRuntime = true, contentFingerprint = observedContent.Fingerprint }));
+            }
+            catch (InvalidOperationException error)
+            {
+                var observedCode = error.Message.StartsWith("SITE_RUNTIME_COMMAND_FAILED", StringComparison.Ordinal)
+                    ? "SITE_RUNTIME_COMMAND_FAILED" : error.Message.All(value => char.IsAsciiLetterUpper(value) || value == '_')
+                        ? error.Message : "READ_ONLY_OBSERVATION_REJECTED";
+                Console.WriteLine(JsonSerializer.Serialize(new { readOnlyRegisteredRuntime = false, observedCode, contentFingerprint = observedContent.Fingerprint }));
+            }
+            return;
+        }
         if (args.Length == 1 && args[0] == "policy-defaults")
         {
             const string profile = "/etc/whaledeck/site-runtime.json";

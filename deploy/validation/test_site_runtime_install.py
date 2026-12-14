@@ -66,6 +66,7 @@ class RootPolicyTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='wd-site-policy-'); self.base = Path(self.temp.name)
         self.directory = self.base/'configuration'; self.directory.mkdir(mode=0o750)
+        self.directory.chmod(0o750)
         os.chown(self.directory, 0, 52002)
         self.state = self.base/'state'; self.state.mkdir(mode=0o700); os.chown(self.state, 52001, 52002)
         self.source = self.base/'source'; self.source.mkdir(mode=0o700)

@@ -32,6 +32,7 @@ class WebsiteConfigurationTests(unittest.TestCase):
         script='\n'.join(['set -Eeuo pipefail',function,
             'fail() { printf "%s\\n" "$*" >&2; exit 2; }',
             'python3() { printf "PREFLIGHT %s\\n" "$*"; }',
+            'docker() { printf "DOCKER %s\\n" "$*"; }',
             'source_dir=$1;release_mode=$2;WHALEDECK_WEBSITES_ENABLED=$3;WHALEDECK_SITE_ALLOCATION_JSON=$4',
             'release_site_images=(); if [[ -n $5 ]]; then release_site_images=("SITE_RUNTIME_IMAGE=$5"); fi',
             'prepare_website_runtime_installation', 'printf "REFERENCE=%s\\n" "${WHALEDECK_SITE_RUNTIME_IMAGE_REFERENCE:-}"'])
@@ -46,6 +47,28 @@ class WebsiteConfigurationTests(unittest.TestCase):
                     self.assertIn('PREFLIGHT -B -I ',result.stdout);self.assertIn(' preflight --image-reference ',result.stdout)
                     self.assertIn(reference if mode=='true' else 'nginx:1.29-alpine@sha256:',result.stdout)
                 if success and not allocation:self.assertNotIn('PREFLIGHT ',result.stdout)
+
+    def test_source_website_image_is_obtained_only_when_missing_and_never_pulled_from_a_release(self):
+        text=(ROOT/'install.sh').read_text();start=text.index('prepare_website_runtime_installation() {');function=text[start:text.index('\n}\n',start)+3]
+        script='\n'.join(['set -Eeuo pipefail',function,
+            'fail() { printf "%s\\n" "$*" >&2; exit 2; }',
+            'python3() { printf "PREFLIGHT %s\\n" "$*"; }',
+            'uname() { printf "%s\\n" "$qa_arch"; }',
+            'docker() { if [[ $1 == image ]]; then return "$qa_inspect"; fi; printf "PULL %s\\n" "$*"; return "$qa_pull"; }',
+            'source_dir=$1;release_mode=$2;qa_inspect=$3;qa_pull=$4;qa_arch=$5',
+            'WHALEDECK_WEBSITES_ENABLED=true;WHALEDECK_SITE_ALLOCATION_JSON="[]"',
+            'release_site_images=("SITE_RUNTIME_IMAGE=whaledeck-release/site_runtime_image:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")',
+            'prepare_website_runtime_installation'])
+        for mode,inspect,pull,arch,success,expected_pull in [
+                ('false','0','0','x86_64',True,False),('false','1','0','x86_64',True,True),
+                ('false','1','0','aarch64',True,True),('false','1','1','x86_64',False,True),
+                ('false','1','0','unsupported',False,False),('true','1','1','x86_64',True,False)]:
+            with self.subTest(mode=mode,inspect=inspect,pull=pull,arch=arch):
+                result=subprocess.run(['bash','-c',script,'website-image-test',str(ROOT),mode,inspect,pull,arch],env=self.clean_environment(),capture_output=True,text=True,timeout=10)
+                self.assertEqual(0 if success else 2,result.returncode,result.stderr)
+                self.assertEqual(expected_pull,'PULL pull --platform ' in result.stdout)
+                self.assertEqual(success,'PREFLIGHT ' in result.stdout)
+                if expected_pull:self.assertIn('linux/'+('arm64' if arch=='aarch64' else 'amd64')+' nginx:1.29-alpine@sha256:',result.stdout)
 
     def clean_environment(self):
         return {key: value for key, value in os.environ.items() if not key.startswith('WHALEDECK_')}
