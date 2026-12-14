@@ -14,6 +14,8 @@
 | [SCOPE_SINGLE_WORKSTATION.md](SCOPE_SINGLE_WORKSTATION.md) | 用户授权的单工作站精简决策、17个移出原ID、保留59项与安全底线 |
 | [GOAL_P0_P5.md](GOAL_P0_P5.md) | 最新完整目标、范围变更、P0–P5 任务/依赖/完成标准 |
 | [FEATURES.md](FEATURES.md) | 产品范围、已确认决策、功能状态和边界 |
+| [WEBSITE_HOSTING.md](WEBSITE_HOSTING.md) | 网站当前功能、安装和页面测试，以及后续工作 |
+| [证书代码与测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md) | PEM 导入、自签名、域名与有效期检查；尚未接入证书管理页面 |
 | [DEVELOPMENT_WORKSPACES.md](DEVELOPMENT_WORKSPACES.md) | P3-13–P3-18：多语言开发空间、代码导入、远程调试/测试、报告、隔离及验收 |
 | [PAGES.md](PAGES.md) | 页面、路由、受众、主要状态和操作入口 |
 | [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md) | 用户指定的明暗卡片参考图、指标/变更摘要规范、P0-08实施顺序与真实页面验收要求 |
