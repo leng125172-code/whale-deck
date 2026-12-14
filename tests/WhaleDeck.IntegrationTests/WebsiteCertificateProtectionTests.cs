@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
 using WhaleDeck.Application.Sites;
 using WhaleDeck.Infrastructure.Agent;
 
@@ -7,6 +8,44 @@ namespace WhaleDeck.IntegrationTests;
 
 public sealed class WebsiteCertificateProtectionTests
 {
+    [Fact]
+    public void RuntimeSealerUsesOnlyItsBoundedConfiguredCapabilityFileAndNeverRenewsTheBinding()
+    {
+        var directory = Directory.CreateTempSubdirectory("wd-delivery-sealer-");
+        var secret = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var path = Path.Combine(directory.FullName, "capability.key");
+            var protector = new WebsiteCertificateKeyProtector(new EphemeralDataProtectionProvider());
+            var sealer = new WebsiteCertificateRuntimeSealer(protector, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Agent:CapabilityKeyFile"] = path }).Build());
+            using var material = WebsiteCertificateMaterial.CreateSelfSigned(["sealer.test"], WebsiteCertificateKeyAlgorithm.EcdsaP256, 1, TimeProvider.System);
+            var id = Guid.NewGuid(); var now = DateTimeOffset.UtcNow;
+            var publicSha = WebsiteCertificateManagement.Digest(material.ExportCertificateChainPem() + "\n" + System.Text.Json.JsonSerializer.Serialize(material.Information));
+            var binding = new WebsiteCertificateDeliveryBinding("owner", new('A', 64), Guid.NewGuid(), new('a', 64), new('a', 64),
+                "site-host", "sites", new('a', 64), new('a', 64), new('a', 64), id, 1, publicSha, now, now.AddMinutes(5));
+            var key = material.ExportPkcs8PrivateKey(); byte[] stored;
+            try { stored = protector.Protect(new(binding.Owner, id, 1, publicSha), key); }
+            finally { CryptographicOperations.ZeroMemory(key); }
+            Assert.Equal("WEBSITE_CERTIFICATE_DELIVERY_UNAVAILABLE", Assert.Throws<InvalidOperationException>(() =>
+                sealer.Seal(binding, material.ExportCertificateChainPem(), stored, TimeProvider.System)).Message);
+            foreach (var size in new[] { 0, 31, 4097 })
+            {
+                File.WriteAllBytes(path, new byte[size]);
+                Assert.Equal("WEBSITE_CERTIFICATE_DELIVERY_UNAVAILABLE", Assert.Throws<InvalidOperationException>(() =>
+                    sealer.Seal(binding, material.ExportCertificateChainPem(), stored, TimeProvider.System)).Message);
+            }
+            File.WriteAllBytes(path, secret);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var envelope = sealer.Seal(binding, material.ExportCertificateChainPem(), stored, TimeProvider.System);
+            Assert.Equal(binding, envelope.Binding);
+            using var receiver = new WebsiteCertificateDeliveryCipher(secret);
+            using var opened = receiver.Open(binding, envelope, TimeProvider.System);
+            Assert.Equal(material.Information.Sha256, opened.Information.Sha256);
+        }
+        finally { CryptographicOperations.ZeroMemory(secret); directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public void ApiStoredKeyBecomesAnOperationBoundEnvelopeWithoutSharingItsProtectionProvider()
     {

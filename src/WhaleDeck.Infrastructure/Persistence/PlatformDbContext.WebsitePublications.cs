@@ -14,6 +14,7 @@ public sealed partial class PlatformDbContext
 
     private static void ConfigureWebsitePublications(ModelBuilder modelBuilder)
     {
+        ConfigureWebsitePublicationDeliveries(modelBuilder);
         modelBuilder.Entity<WebsitePublicationPlan>(entity =>
         {
             entity.ToTable("website_publication_plans", table =>

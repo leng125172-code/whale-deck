@@ -1,6 +1,6 @@
 # HTTPS 发布计划中的固定证书引用
 
-草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，发布队列、RPC 和 HTTPS 探测仍未接通，确认或直接入队会返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
+草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放，[加密包已随计划保存](WEBSITE_TLS_PLAN_DELIVERY.md)；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，发布队列、RPC 和 HTTPS 探测仍未接通，确认或直接入队会返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
 
 ## 计划与配置
 
@@ -12,7 +12,7 @@
 
 准备不创建任务、outbox 或持久发布锁。执行路径仍有独立检查：数据库入队及 Worker/Agent 所用计划均拒绝尚未接通的 TLS 执行，保留原 HTTP 流程。
 
-## 实际验证
+## 初次测试（165bcfda）
 
 七条新增单测覆盖公开引用与材料版输出一致、证书变化影响摘要、集合冻结、共享端口冲突、修订冲突，以及 TLS 和旧 HTTP 签名计划的序列化。连同原配置、草稿与发布用例，首次专项为 51 条通过。最终完整单测 6,675 条通过、零跳过；完整集成 1,312 条通过、65 条依赖专项跳过。原生数据库用例在下述独立整轮中实际执行，不把完整集成中的跳过计为通过。
 
@@ -26,4 +26,4 @@
 
 ## 下一步
 
-把加密传递及 Agent 缓存接入确认事务、Worker 和 RPC，补全当前授权检查及真实 HTTPS 探测，再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。
+加密包已经与计划一起保存，确认前会复核。继续接通 Worker、RPC、当前授权检查及真实 HTTPS 探测，补上过期包回收，再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。

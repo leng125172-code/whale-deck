@@ -14,9 +14,11 @@ public sealed partial class WebsitePublicationRepository
         ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(protectedListeners);
         var reserved = protectedListeners.ToArray();
         WebsiteDraftSnapshot? selectedTls = null;
+        DateTimeOffset? deliveryDeadline = null;
         return Transaction(async () =>
         {
             selectedTls = null;
+            deliveryDeadline = null;
             var prior = await db.WebsitePublicationPlans.SingleOrDefaultAsync(row => row.ActorSubject == command.ActorSubject && row.IdempotencyKey == command.IdempotencyKey, token);
             if (prior is not null)
             {
@@ -38,11 +40,20 @@ public sealed partial class WebsitePublicationRepository
             var row = new WebsitePublicationPlan { Id = command.Id, SiteId = command.SiteId, IdempotencyKey = command.IdempotencyKey,
                 ActorSubject = command.ActorSubject, LoginBinding = command.LoginBinding, RequestSha256 = command.RequestSha256,
                 PlanJson = json, PlanSha256 = WebsiteDraftWrite.Hash(json), CreatedAtUtc = now, ExpiresAtUtc = now.AddMinutes(5) };
-            db.WebsitePublicationPlans.Add(row); PlanAudit(command, row, "Prepared", now);
+            db.WebsitePublicationPlans.Add(row);
+            string? deliverySha256 = null;
+            if (selectedTls?.Tls is not null)
+            {
+                deliverySha256 = await StoreDelivery(row, selectedTls, token);
+                deliveryDeadline = row.ExpiresAtUtc;
+            }
+            PlanAudit(command, row, "Prepared", now, deliverySha256);
             return row;
         }, authorize, token, async ct =>
         {
             if (selectedTls is not null) await ValidateSelectedTls(command.ActorSubject, selectedTls, ct);
+            if (deliveryDeadline is not null && deliveryDeadline <= Now())
+                throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_EXPIRED");
         });
     }
 
@@ -63,6 +74,7 @@ public sealed partial class WebsitePublicationRepository
             var (host, intent) = await BuildIntent(command, reserved, token);
             if (WebsitePublicationApproval.From(command, intent).Serialize() != row.PlanJson)
                 throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_CHANGED");
+            await RequireDelivery(row, token);
             registrationDeadline = row.ExpiresAtUtc;
             var view = Queue(command, host, intent);
             row.State = "Registered"; row.SettledAtUtc = Now(); PlanAudit(command, row, "Confirmed", row.SettledAtUtc.Value);
@@ -108,8 +120,9 @@ public sealed partial class WebsitePublicationRepository
             throw WebsitePublicationData.Invalid();
         return View(intent, true);
     }
-    private void PlanAudit(WebsitePublicationCommand command, WebsitePublicationPlan row, string result, DateTimeOffset now) =>
+    private void PlanAudit(WebsitePublicationCommand command, WebsitePublicationPlan row, string result, DateTimeOffset now, string? deliverySha256 = null) =>
         db.AuditEvents.Add(new() { ActorSubject = command.ActorSubject, TraceId = command.TraceId, Action = "websites.publication.plan",
             TargetType = "Website", TargetId = command.SiteId.ToString("D"), Result = result, OccurredAtUtc = now,
-            DetailJson = JsonSerializer.Serialize(new { operationId = row.Id, planSha256 = row.PlanSha256 }) });
+            DetailJson = deliverySha256 is null ? JsonSerializer.Serialize(new { operationId = row.Id, planSha256 = row.PlanSha256 }) :
+                JsonSerializer.Serialize(new { operationId = row.Id, planSha256 = row.PlanSha256, deliverySha256 }) });
 }

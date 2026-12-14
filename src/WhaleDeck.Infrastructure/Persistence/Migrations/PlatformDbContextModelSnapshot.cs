@@ -9381,6 +9381,41 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationDelivery", b =>
+                {
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("EnvelopeJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("envelope_json");
+
+                    b.Property<string>("EnvelopeSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("envelope_sha256");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.HasKey("PlanId");
+
+                    b.ToTable("website_publication_deliveries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_publication_delivery_json", "octet_length(envelope_json) BETWEEN 2 AND 2097152 AND jsonb_typeof(envelope_json::jsonb) = 'object' AND envelope_sha256 = encode(sha256(convert_to(envelope_json,'UTF8')),'hex')");
+
+                            t.HasCheckConstraint("ck_website_publication_delivery_time", "expires_at_utc = created_at_utc + interval '5 minutes'");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationEvent", b =>
                 {
                     b.Property<Guid>("IntentId")
@@ -12625,6 +12660,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Domain.Entities.WebsiteDraftRecord", null)
                         .WithMany()
                         .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationDelivery", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsitePublicationPlan", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WebsitePublicationDelivery", "PlanId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

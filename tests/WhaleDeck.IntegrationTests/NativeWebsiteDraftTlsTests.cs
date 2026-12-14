@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
@@ -81,6 +82,13 @@ public sealed class NativeWebsiteDraftTlsTests
         try
         {
             var protector = new WebsiteCertificateKeyProtector(DataProtectionProvider.Create(keyDirectory));
+            var transportPath = Path.Combine(keyDirectory.FullName, "synthetic-capability.key");
+            var transportSecret = RandomNumberGenerator.GetBytes(32);
+            await File.WriteAllBytesAsync(transportPath, transportSecret);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(transportPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            CryptographicOperations.ZeroMemory(transportSecret);
+            var runtimeSealer = new WebsiteCertificateRuntimeSealer(protector, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Agent:CapabilityKeyFile"] = transportPath }).Build());
             var certId = Guid.NewGuid(); var peerCert = Guid.NewGuid(); var site = Guid.NewGuid();
             SiteListener http = new("127.0.0.1", 18080), https = new("127.0.0.1", 18443);
             var routing = new StaticSiteDefinition(site, [http, https], ["one.example", "alias.example"]);
@@ -99,6 +107,10 @@ public sealed class NativeWebsiteDraftTlsTests
                 Assert.False(await db.WebsiteDraftListeners.AnyAsync(row => row.UsesTls));
                 var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
                 Assert.Contains("website_draft_tls_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
+                // EF can finish newer empty downgrades before the older history guard refuses its own migration.
+                // Return to the latest schema before exercising the new publication storage.
+                await db.Database.MigrateAsync();
+                Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 Same(withTls.Draft, (await new WebsiteDraftRepository(db, TimeProvider.System, protector)
                     .FindRevisionOwnedAsync(actor.Subject, reversibleSite, 1, default))!);
             }
@@ -150,19 +162,41 @@ public sealed class NativeWebsiteDraftTlsTests
             { if (++calls == 2) throw new UnauthorizedAccessException(); return Task.CompletedTask; }));
             WebsitePublicationCommand? publication = null;
             WebsitePublicationPlan? frozenPlan = null;
+            string? frozenEnvelope = null;
             await using (var db = new PlatformDbContext(options))
             {
                 Assert.Equal(1, (await db.WebsiteDrafts.AsNoTracking().SingleAsync(row => row.Id == site)).Version);
                 Assert.Equal(5, await db.WebsiteDraftRevisions.CountAsync());
                 var binding = WebsiteRuntimeBinding.Create("site-runtime", "sites", new string('a', 64),
                     StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), [http, https]).TopologySha256, [http, https]);
+                await CheckLegacyPlanWithoutEnvelope(binding);
                 publication = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), site, 1, 0, 0, "Publish", binding);
-                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector);
+                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector, runtimeSealer);
                 frozenPlan = await publisher.PrepareAsync(publication, [], _ => Task.CompletedTask, default);
+                var delivery = await db.WebsitePublicationDeliveries.AsNoTracking().SingleAsync();
+                frozenEnvelope = delivery.EnvelopeJson;
+                var envelope = WebsitePublicationDeliveryData.Read(delivery, frozenPlan);
+                Assert.Equal(frozenPlan.ExpiresAtUtc, envelope.Binding.ExpiresAtUtc);
+                Assert.Equal(frozenPlan.CreatedAtUtc, envelope.Binding.IssuedAtUtc);
+                Assert.DoesNotContain("PRIVATE KEY", delivery.EnvelopeJson, StringComparison.Ordinal);
+                Assert.DoesNotContain("ciphertext", JsonSerializer.Serialize(frozenPlan), StringComparison.OrdinalIgnoreCase);
+                var audit = await db.AuditEvents.AsNoTracking().SingleAsync(row => row.Action == "websites.publication.plan" && row.Result == "Prepared");
+                Assert.Contains(delivery.EnvelopeSha256, audit.DetailJson, StringComparison.Ordinal);
+                Assert.DoesNotContain(envelope.Ciphertext, audit.DetailJson, StringComparison.Ordinal);
+                Assert.DoesNotContain("BEGIN", audit.DetailJson, StringComparison.Ordinal);
+                var secret = await File.ReadAllBytesAsync(transportPath);
+                try
+                {
+                    using var receiver = new WebsiteCertificateDeliveryCipher(secret);
+                    using var material = receiver.Open(envelope.Binding, envelope, TimeProvider.System);
+                    Assert.Equal(cert.Certificate.Information.Sha256, material.Information.Sha256);
+                }
+                finally { CryptographicOperations.ZeroMemory(secret); }
                 var approved = WebsitePublicationApproval.Read(frozenPlan);
                 Assert.Equal(JsonSerializer.Serialize(first.Draft.Tls), JsonSerializer.Serialize(approved.Tls));
                 var replayedPlan = await publisher.PrepareAsync(publication, [], _ => Task.CompletedTask, default);
                 Assert.Equal(frozenPlan.PlanJson, replayedPlan.PlanJson); Assert.Equal(frozenPlan.ExpiresAtUtc, replayedPlan.ExpiresAtUtc);
+                Assert.Equal(frozenEnvelope, (await db.WebsitePublicationDeliveries.AsNoTracking().SingleAsync()).EnvelopeJson);
                 var claims = new WebsitePublicationPlanClaims(frozenPlan.Id, actor.Subject, actor.LoginBinding!, frozenPlan.PlanSha256, frozenPlan.ExpiresAtUtc);
                 var signer = new WebsitePublicationPlanProtector(DataProtectionProvider.Create(keyDirectory));
                 Assert.Equal(claims, signer.Verify(signer.Sign(claims)));
@@ -172,7 +206,17 @@ public sealed class NativeWebsiteDraftTlsTests
                 Assert.Equal("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     publisher.EnqueueAsync(direct, [], _ => Task.CompletedTask, default))).Message);
                 Assert.Equal(0, await db.OperationJobs.CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync());
-                Assert.Equal(1, await db.WebsitePublicationPlans.CountAsync());
+                Assert.Equal(2, await db.WebsitePublicationPlans.CountAsync());
+                Assert.Equal(1, await db.WebsitePublicationDeliveries.CountAsync());
+                var immutable = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE website_publication_deliveries SET envelope_json=envelope_json WHERE plan_id={frozenPlan.Id}"));
+                Assert.Equal(PostgresErrorCodes.CheckViolation, immutable.SqlState);
+                Assert.Contains("website_publication_delivery_immutable", immutable.MessageText, StringComparison.Ordinal);
+                immutable = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                    $"DELETE FROM website_publication_deliveries WHERE plan_id={frozenPlan.Id}"));
+                Assert.Equal(PostgresErrorCodes.CheckViolation, immutable.SqlState);
+                var downgrade = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync("20261214130145_WebsiteDraftTlsSelection"));
+                Assert.Contains("website_publication_delivery_downgrade_requires_empty_history", downgrade.MessageText, StringComparison.Ordinal);
                 Assert.Null((await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).ActiveIntentId);
                 var badOwner = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
                     $"UPDATE website_drafts SET certificate_id={peerCert},version=version+1,catalog_revision=catalog_revision+1 WHERE id={site}"));
@@ -181,24 +225,56 @@ public sealed class NativeWebsiteDraftTlsTests
                     $"UPDATE website_draft_listeners SET uses_tls=false WHERE site_id={site}"));
                 Assert.Equal(PostgresErrorCodes.CheckViolation, badFlag.SqlState);
             }
+            await CheckPrivateDeliveryBindings();
             var planClock = new TestClock(DateTimeOffset.UtcNow); calls = 0;
             var expiringCommand = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), site, 1, 0, 0, "Publish", publication.Runtime);
             await using (var db = new PlatformDbContext(options))
             {
-                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new WebsitePublicationRepository(db, planClock, protector)
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new WebsitePublicationRepository(db, planClock, protector, runtimeSealer)
                     .PrepareAsync(expiringCommand, [], _ =>
                     { if (++calls == 2) planClock.Now = cert.Certificate.Information.NotAfterUtc; return Task.CompletedTask; }, default));
                 Assert.Equal("WEBSITE_CERTIFICATE_EXPIRED", error.Message);
                 Assert.False(await db.WebsitePublicationPlans.AnyAsync(row => row.Id == expiringCommand.Id));
+                Assert.False(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == expiringCommand.Id));
             }
             calls = 0;
             await using (var db = new PlatformDbContext(options))
             {
-                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new WebsitePublicationRepository(db, TimeProvider.System, protector)
-                    .PrepareAsync(expiringCommand, [], _ =>
-                    { if (++calls == 2) throw new UnauthorizedAccessException(); return Task.CompletedTask; }, default));
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new WebsitePublicationRepository(db, TimeProvider.System, protector, runtimeSealer)
+                    .PrepareAsync(expiringCommand, [], async ct =>
+                    {
+                        if (++calls == 2)
+                        {
+                            Assert.True(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == expiringCommand.Id, ct));
+                            throw new UnauthorizedAccessException();
+                        }
+                    }, default));
                 Assert.False(await db.WebsitePublicationPlans.AnyAsync(row => row.Id == expiringCommand.Id));
+                Assert.False(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == expiringCommand.Id));
             }
+            calls = 0; var deadlineClock = new TestClock(DateTimeOffset.UtcNow);
+            await using (var db = new PlatformDbContext(options))
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new WebsitePublicationRepository(db, deadlineClock, protector, runtimeSealer)
+                    .PrepareAsync(expiringCommand, [], _ =>
+                    { if (++calls == 2) deadlineClock.Now = deadlineClock.Now.AddMinutes(5); return Task.CompletedTask; }, default));
+                Assert.Equal("WEBSITE_PUBLICATION_PLAN_EXPIRED", error.Message);
+                Assert.False(await db.WebsitePublicationPlans.AnyAsync(row => row.Id == expiringCommand.Id));
+                Assert.False(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == expiringCommand.Id));
+            }
+            File.Move(transportPath, transportPath + ".held");
+            try
+            {
+                await using var db = new PlatformDbContext(options);
+                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector, runtimeSealer);
+                Assert.Equal(frozenPlan!.PlanJson, (await publisher.PrepareAsync(publication, [], _ => Task.CompletedTask, default)).PlanJson);
+                Assert.Equal(frozenEnvelope, (await db.WebsitePublicationDeliveries.AsNoTracking().SingleAsync()).EnvelopeJson);
+                Assert.Equal("WEBSITE_CERTIFICATE_DELIVERY_UNAVAILABLE", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    publisher.PrepareAsync(expiringCommand, [], _ => Task.CompletedTask, default))).Message);
+                Assert.False(await db.WebsitePublicationPlans.AnyAsync(row => row.Id == expiringCommand.Id));
+                Assert.False(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == expiringCommand.Id));
+            }
+            finally { File.Move(transportPath + ".held", transportPath); }
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var replacement = SaveCertificate(actor.Subject, certId, 1, ["one.example", "alias.example"], async cancellation =>
@@ -212,9 +288,10 @@ public sealed class NativeWebsiteDraftTlsTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => stale);
             await using (var db = new PlatformDbContext(options))
             {
-                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector);
+                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector, runtimeSealer);
                 var replayedPlan = await publisher.PrepareAsync(publication, [], _ => Task.CompletedTask, default);
                 Assert.Equal(frozenPlan!.PlanJson, replayedPlan.PlanJson); Assert.Equal(frozenPlan.ExpiresAtUtc, replayedPlan.ExpiresAtUtc);
+                Assert.Equal(frozenEnvelope, (await db.WebsitePublicationDeliveries.AsNoTracking().SingleAsync()).EnvelopeJson);
                 var claims = new WebsitePublicationPlanClaims(frozenPlan.Id, actor.Subject, actor.LoginBinding!, frozenPlan.PlanSha256, frozenPlan.ExpiresAtUtc);
                 var error = await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.ConfirmAsync(actor, claims, publication.Runtime,
                     [], _ => Task.CompletedTask, default));
@@ -246,12 +323,97 @@ public sealed class NativeWebsiteDraftTlsTests
             await using (var db = new PlatformDbContext(options))
             {
                 var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
-                Assert.Contains("website_draft_tls_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
+                Assert.Contains("website_publication_delivery_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
                 Assert.False(db.Database.HasPendingModelChanges());
                 Assert.Equal(1, (await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.Id == first.RevisionId)).SiteVersion);
                 Assert.Contains(await db.Database.GetAppliedMigrationsAsync(), name => name.EndsWith("_WebsiteDraftTlsSelection", StringComparison.Ordinal));
                 Assert.Equal(oldJson, (await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.SiteId == oldId)).SnapshotJson);
                 Assert.Null((await db.WebsiteCertificates.AsNoTracking().SingleAsync(row => row.Id == certId)).ProtectedKey);
+            }
+
+            async Task CheckLegacyPlanWithoutEnvelope(WebsiteRuntimeBinding binding)
+            {
+                var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), site, 1, 0, 0, "Publish", binding);
+                var target = new[] { new WebsitePublicationSite(first.RevisionId, first.Draft) };
+                var runtime = WebsitePublicationData.ApprovalPlan(target, binding.Allocation, []);
+                var approval = new WebsitePublicationApproval(command.Id, site, command.IdempotencyKey, actor.Subject, actor.LoginBinding!,
+                    1, 0, 0, "Publish", binding.HostResourceId, binding.ContentRootId, binding.InstanceId, binding.TopologySha256,
+                    binding.Allocation, first.RevisionId, WebsitePublicationData.Bootstrap, runtime.Generation,
+                    WebsiteDraftWrite.Hash("[]"), WebsiteDraftWrite.Hash(WebsitePublicationData.Serialize(target)), first.Draft.Tls);
+                var json = approval.Serialize(); var instant = DateTimeOffset.UtcNow;
+                instant = new(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
+                var plan = new WebsitePublicationPlan { Id = command.Id, SiteId = site, IdempotencyKey = command.IdempotencyKey,
+                    ActorSubject = actor.Subject, LoginBinding = actor.LoginBinding!, RequestSha256 = command.RequestSha256,
+                    PlanJson = json, PlanSha256 = WebsiteDraftWrite.Hash(json), CreatedAtUtc = instant, ExpiresAtUtc = instant.AddMinutes(5) };
+                await using (var old = new PlatformDbContext(options))
+                {
+                    // Persist the previous version's public-only TLS shape before applying the new migration.
+                    await old.GetService<IMigrator>().MigrateAsync("20261214130145_WebsiteDraftTlsSelection");
+                    old.WebsitePublicationPlans.Add(plan); await old.SaveChangesAsync();
+                    await old.Database.MigrateAsync();
+                    Assert.Empty(await old.Database.GetPendingMigrationsAsync());
+                    Assert.Equal(json, (await old.WebsitePublicationPlans.AsNoTracking().SingleAsync(row => row.Id == plan.Id)).PlanJson);
+                    Assert.Equal(0, await old.WebsitePublicationDeliveries.CountAsync());
+                }
+                await using var db = new PlatformDbContext(options);
+                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector, runtimeSealer);
+                Assert.Equal(json, (await publisher.PrepareAsync(command, [], _ => Task.CompletedTask, default)).PlanJson);
+                Assert.Equal(0, await db.WebsitePublicationDeliveries.CountAsync());
+                var claims = new WebsitePublicationPlanClaims(plan.Id, actor.Subject, actor.LoginBinding!, plan.PlanSha256, plan.ExpiresAtUtc);
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.ConfirmAsync(actor, claims, binding, [], _ => Task.CompletedTask, default));
+                Assert.Equal("WEBSITE_PUBLICATION_DELIVERY_UNAVAILABLE", error.Message);
+                Assert.Equal("Ready", (await db.WebsitePublicationPlans.AsNoTracking().SingleAsync(row => row.Id == plan.Id)).State);
+                Assert.Equal(0, await db.OperationJobs.CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync());
+                Assert.Null((await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).ActiveIntentId);
+            }
+
+            async Task CheckPrivateDeliveryBindings()
+            {
+                var original = WebsitePublicationApproval.Read(frozenPlan!);
+                WebsiteCertificateRecord certificate;
+                await using (var db = new PlatformDbContext(options)) certificate = await db.WebsiteCertificates.AsNoTracking().SingleAsync(row => row.Id == certId);
+                var changes = new Func<WebsiteCertificateDeliveryBinding, WebsiteCertificateDeliveryBinding>[]
+                {
+                    value => value, value => value with { Owner = "peer" }, value => value with { LoginBinding = new('B', 64) },
+                    value => value with { OperationId = Guid.NewGuid() }, value => value with { RequestSha256 = new('b', 64) },
+                    value => value with { PlanSha256 = new('b', 64) }, value => value with { HostResourceId = "other-host" },
+                    value => value with { ContentRootId = "other-content" }, value => value with { InstanceId = new('b', 64) },
+                    value => value with { TopologySha256 = new('b', 64) }, value => value with { TargetGeneration = new('b', 64) },
+                    value => value with { CertificateId = Guid.NewGuid() }, value => value with { CertificateVersion = 2 },
+                    value => value with { PublicSha256 = new('b', 64) }, value => value with { IssuedAtUtc = value.IssuedAtUtc.AddTicks(-10) },
+                    value => value with { ExpiresAtUtc = value.ExpiresAtUtc.AddSeconds(1) }
+                };
+                for (var index = 0; index < changes.Length; index++)
+                {
+                    var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), site, 1, 0, 0, "Publish", publication!.Runtime);
+                    var approved = original with { Id = command.Id, Key = command.IdempotencyKey };
+                    var json = approved.Serialize(); var instant = DateTimeOffset.UtcNow;
+                    instant = new(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
+                    var row = new WebsitePublicationPlan { Id = command.Id, SiteId = site, IdempotencyKey = command.IdempotencyKey,
+                        ActorSubject = actor.Subject, LoginBinding = actor.LoginBinding!, RequestSha256 = command.RequestSha256,
+                        PlanJson = json, PlanSha256 = WebsiteDraftWrite.Hash(json), CreatedAtUtc = instant, ExpiresAtUtc = instant.AddMinutes(5) };
+                    var expected = WebsitePublicationDeliveryData.Binding(row);
+                    var envelope = runtimeSealer.Seal(expected, certificate.CertificateChainPem, certificate.ProtectedKey!, TimeProvider.System);
+                    envelope = envelope with { Binding = changes[index](expected) };
+                    var payload = JsonSerializer.Serialize(envelope, WebsitePublicationData.Json); var sha = WebsiteDraftWrite.Hash(payload);
+                    await using var db = new PlatformDbContext(options); await using var transaction = await db.Database.BeginTransactionAsync();
+                    db.WebsitePublicationPlans.Add(row); await db.SaveChangesAsync();
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO website_publication_deliveries(plan_id,envelope_json,envelope_sha256,created_at_utc,expires_at_utc)
+                        VALUES ({row.Id},{payload},{sha},{row.CreatedAtUtc},{row.ExpiresAtUtc})
+                        """);
+                    if (index == 0) await db.Database.ExecuteSqlRawAsync("SET CONSTRAINTS ALL IMMEDIATE");
+                    else
+                    {
+                        var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync("SET CONSTRAINTS ALL IMMEDIATE"));
+                        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+                        Assert.Contains("website_publication_delivery_binding_invalid", error.MessageText, StringComparison.Ordinal);
+                    }
+                    await transaction.RollbackAsync();
+                }
+                await using var check = new PlatformDbContext(options);
+                Assert.Equal(2, await check.WebsitePublicationPlans.CountAsync());
+                Assert.Equal(1, await check.WebsitePublicationDeliveries.CountAsync());
             }
 
             async Task<WebsiteDraftWriteResult> Save(WebsiteDraftWrite command, Func<CancellationToken, Task>? authorize = null,

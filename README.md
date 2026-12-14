@@ -16,7 +16,7 @@ WhaleDeck 是运行在单台 Linux 主机上的管理面板，用来部署应用
 
 安装后已测试网站上传、发布、停用和删除草稿，以及采购单安装、更新重装、启动失败后的手动修复。重启后，网站可访问，采购单数据和 Excel 导出正常。证书管理支持 PEM 导入、自签名、加密保存、查看、替换和删除，在线与离线副本均已实际操作。
 
-最近在开发网站 HTTPS 发布，草稿已能固定证书版本并准备签名计划。私钥加密传递与 Agent 缓存组件已通过测试，尚未接入发布队列和页面，也未打入安装包。证书信任、吊销及自动续期仍待开发。详情见[证书管理](docs/qa/WEBSITE_CERTIFICATE_MATERIAL.md)和[HTTPS 发布计划](docs/qa/WEBSITE_TLS_PUBLICATION_PLANS.md)。
+网站 HTTPS 发布仍在开发，页面暂时不能配置。后台已能固定证书版本，并将发布计划与加密证书包一起保存。私钥传递和 Agent 缓存组件已通过测试，Worker、RPC 和页面尚未接完，也未打入安装包。证书信任、吊销及自动续期仍待开发。详情见[证书管理](docs/qa/WEBSITE_CERTIFICATE_MATERIAL.md)和[HTTPS 发布计划](docs/qa/WEBSITE_TLS_PUBLICATION_PLANS.md)。
 
 上表只说明列出的配置和功能已测过，最低配置、持续负载、其他系统或架构、实体机验收仍未完成。测试条件和原失败记录见[网站与采购单测试](docs/qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)。
 

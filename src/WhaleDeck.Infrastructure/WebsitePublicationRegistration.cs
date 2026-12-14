@@ -16,7 +16,9 @@ public static class WebsitePublicationRegistration
         services.AddScoped<WebsiteManagement>();
         services.AddScoped<WebsiteCertificateManagement>();
         services.AddScoped<IWebsiteCertificateRepository, WebsiteCertificateRepository>();
-        services.AddSingleton<IWebsiteCertificateKeyProtector, WebsiteCertificateKeyProtector>();
+        services.AddSingleton<WebsiteCertificateKeyProtector>();
+        services.AddSingleton<IWebsiteCertificateKeyProtector>(provider => provider.GetRequiredService<WebsiteCertificateKeyProtector>());
+        services.AddSingleton<IWebsiteCertificateRuntimeSealer, WebsiteCertificateRuntimeSealer>();
         return services;
     }
 

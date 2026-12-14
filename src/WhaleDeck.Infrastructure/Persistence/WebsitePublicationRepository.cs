@@ -8,7 +8,8 @@ namespace WhaleDeck.Infrastructure.Persistence;
 
 /// <summary>Single-host publication metadata. No listener, file write or Agent call happens here.</summary>
 public sealed partial class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock,
-    IWebsiteCertificateKeyProtector? certificateProtector = null) : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository
+    IWebsiteCertificateKeyProtector? certificateProtector = null, IWebsiteCertificateRuntimeSealer? runtimeSealer = null)
+    : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository
 {
     public Task<WebsitePublicationView> EnqueueAsync(WebsitePublicationCommand command, IReadOnlyList<SiteListener> protectedListeners,
         Func<CancellationToken, Task> authorize, CancellationToken token)
@@ -312,7 +313,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     {
         ArgumentNullException.ThrowIfNull(authorize);
         if (db.ChangeTracker.HasChanges() || db.ChangeTracker.Entries().Any(entry => entry.Entity is WebsitePublicationHost or
-            WebsitePublicationIntent or WebsitePublicationPlan or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
+            WebsitePublicationIntent or WebsitePublicationPlan or WebsitePublicationDelivery or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
             throw new InvalidOperationException("WEBSITE_PUBLICATION_CONTEXT_NOT_CLEAN");
         var prior = db.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
