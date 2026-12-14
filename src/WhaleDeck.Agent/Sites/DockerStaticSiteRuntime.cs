@@ -56,7 +56,22 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
         TopologySha256 = topologySha256;
     }
 
-    public async Task CheckIdentityAsync(CancellationToken cancellationToken)
+    public Task CheckIdentityAsync(CancellationToken cancellationToken) => CheckIdentityAsync(stopped: false, cancellationToken);
+
+    // Used only by explicit maintenance planning. This never starts a container or
+    // treats a stopped instance as a ready publication endpoint.
+    internal Task CheckStoppedIdentityAsync(CancellationToken cancellationToken) => CheckIdentityAsync(stopped: true, cancellationToken);
+
+    internal async Task<string> StoppedIdentityStampAsync(CancellationToken token)
+    {
+        await CheckStoppedIdentityAsync(token);
+        var result = await CommandAsync(["inspect", "--format", "{{json .State}}", InstanceId], null, token);
+        using var state = JsonDocument.Parse(result.StandardOutput);
+        if (!IsCleanlyStopped(state.RootElement)) throw Unsafe();
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(result.StandardOutput)));
+    }
+
+    private async Task CheckIdentityAsync(bool stopped, CancellationToken cancellationToken)
     {
         _content?.RequireReadable(_user);
         var result = await CommandAsync(["inspect", InstanceId], null, cancellationToken);
@@ -79,7 +94,7 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             var mounts = item.GetProperty("Mounts").EnumerateArray().ToArray();
             if (item.GetProperty("Id").GetString() != InstanceId || item.GetProperty("Image").GetString() != _imageId ||
                 item.GetProperty("Name").GetString() != "/" + _resource.ExternalId ||
-                !item.GetProperty("State").GetProperty("Running").GetBoolean() ||
+                (stopped ? !IsCleanlyStopped(item.GetProperty("State")) : !item.GetProperty("State").GetProperty("Running").GetBoolean()) ||
                 config.GetProperty("User").GetString() != _user ||
                 !StringArray(config.GetProperty("Env")).SequenceEqual(_approvedEnvironment) ||
                 labels.GetProperty("io.whaledeck.protected").GetString() != "true" ||
@@ -103,16 +118,19 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             if (_content is not null)
             {
                 if (!labels.TryGetProperty("io.whaledeck.site-host.content", out var fingerprint) || fingerprint.GetString() != _content.Fingerprint) throw Unsafe();
-                var mounted = await CommandAsync(["exec", InstanceId, "/bin/busybox", "stat", "-c", "%d:%i:%u:%g:%a", "/srv/whaledeck/sites"], null, cancellationToken);
-                _content.RequireMountedIdentity(mounted.StandardOutput);
-                await CommandAsync(["exec", InstanceId, "/bin/busybox", "test", "-r", "/srv/whaledeck/sites"], null, cancellationToken);
-                await CommandAsync(["exec", InstanceId, "/bin/busybox", "test", "-x", "/srv/whaledeck/sites"], null, cancellationToken);
+                if (!stopped)
+                {
+                    var mounted = await CommandAsync(["exec", InstanceId, "/bin/busybox", "stat", "-c", "%d:%i:%u:%g:%a", "/srv/whaledeck/sites"], null, cancellationToken);
+                    _content.RequireMountedIdentity(mounted.StandardOutput);
+                    await CommandAsync(["exec", InstanceId, "/bin/busybox", "test", "-r", "/srv/whaledeck/sites"], null, cancellationToken);
+                    await CommandAsync(["exec", InstanceId, "/bin/busybox", "test", "-x", "/srv/whaledeck/sites"], null, cancellationToken);
+                }
             }
             if (_bridge is null)
             {
                 if (host.GetProperty("NetworkMode").GetString() != "none" || host.GetProperty("PortBindings").EnumerateObject().Any()) throw Unsafe();
             }
-            else await CheckBridgeAsync(item, cancellationToken);
+            else await CheckBridgeAsync(item, stopped, cancellationToken);
             var logging = host.GetProperty("LogConfig");
             var options = logging.GetProperty("Config");
             if (logging.GetProperty("Type").GetString() != "local" ||
@@ -126,16 +144,18 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
         {
             throw Unsafe();
         }
+        if (stopped) return;
         var process = await CommandAsync(["exec", InstanceId, "/bin/busybox", "readlink", "/proc/1/exe"], null, cancellationToken);
         if (process.StandardOutput.Trim() != "/usr/sbin/nginx") throw Unsafe();
     }
 
-    private async Task CheckBridgeAsync(JsonElement container, CancellationToken token)
+    private async Task CheckBridgeAsync(JsonElement container, bool stopped, CancellationToken token)
     {
         var bridge = _bridge ?? throw Unsafe();
         var host = container.GetProperty("HostConfig");
         if (host.GetProperty("NetworkMode").GetString() != bridge.NetworkId || !bridge.MatchesPorts(host.GetProperty("PortBindings")) ||
-            !bridge.MatchesPorts(container.GetProperty("NetworkSettings").GetProperty("Ports"), ignoreUnpublished: true) ||
+            (stopped ? !SiteRuntimeBridge.HasNoPublishedPorts(container.GetProperty("NetworkSettings").GetProperty("Ports")) :
+                !bridge.MatchesPorts(container.GetProperty("NetworkSettings").GetProperty("Ports"), ignoreUnpublished: true)) ||
             container.GetProperty("Config").GetProperty("Labels").GetProperty("io.whaledeck.site-host.provision").GetString() != bridge.OperationId.ToString("N") ||
             host.GetProperty("RestartPolicy").GetProperty("Name").GetString() != "unless-stopped") throw Unsafe();
         var networks = container.GetProperty("NetworkSettings").GetProperty("Networks").EnumerateObject().ToArray();
@@ -148,7 +168,8 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
         if (network.GetProperty("Id").GetString() != bridge.NetworkId || network.GetProperty("Name").GetString() != _resource.ExternalId + "-network" ||
             network.GetProperty("Driver").GetString() != "bridge" || network.GetProperty("Internal").GetBoolean() ||
             network.GetProperty("Attachable").GetBoolean() || network.GetProperty("Ingress").GetBoolean() ||
-            !SiteRuntimeBridge.HasOnlyOwnedEndpoint(network.GetProperty("Containers"), InstanceId) ||
+            (stopped ? network.GetProperty("Containers").ValueKind != JsonValueKind.Object || network.GetProperty("Containers").EnumerateObject().Any() :
+                !SiteRuntimeBridge.HasOnlyOwnedEndpoint(network.GetProperty("Containers"), InstanceId)) ||
             labels.GetProperty("io.whaledeck.protected").GetString() != "true" ||
             labels.GetProperty("io.whaledeck.site-host.resource").GetString() != _resource.Id ||
             labels.GetProperty("io.whaledeck.site-host.provision").GetString() != bridge.OperationId.ToString("N") ||
@@ -156,6 +177,21 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
             network.GetProperty("Options").GetProperty("com.docker.network.bridge.host_binding_ipv4").GetString() != "127.0.0.1" ||
             network.GetProperty("Options").GetProperty("com.docker.network.bridge.gateway_mode_ipv4").GetString() != "nat" ||
             new SitePublicationFiles(_root).Read("run-nginx.sh", 16384) != SiteRuntimeProvisioning.EmbeddedBridgeScript()) throw Unsafe();
+    }
+
+    internal static bool IsCleanlyStopped(JsonElement state)
+    {
+        if (state.ValueKind != JsonValueKind.Object || !state.TryGetProperty("Status", out var status) ||
+            status.ValueKind != JsonValueKind.String || status.GetString() != "exited") return false;
+        foreach (var name in new[] { "Running", "Paused", "Restarting", "OOMKilled", "Dead" })
+            if (!state.TryGetProperty(name, out var flag) || flag.ValueKind != JsonValueKind.False) return false;
+        foreach (var name in new[] { "Pid", "ExitCode" })
+            if (!state.TryGetProperty(name, out var number) || number.ValueKind != JsonValueKind.Number || !number.TryGetInt64(out var value) || value != 0) return false;
+        return state.TryGetProperty("Error", out var error) && error.ValueKind == JsonValueKind.String && error.GetString() == "" &&
+            state.TryGetProperty("StartedAt", out var started) && started.ValueKind == JsonValueKind.String &&
+            DateTimeOffset.TryParse(started.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) && start > DateTimeOffset.UnixEpoch &&
+            state.TryGetProperty("FinishedAt", out var finished) && finished.ValueKind == JsonValueKind.String &&
+            DateTimeOffset.TryParse(finished.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var finish) && finish >= start;
     }
 
     public async Task ValidateAsync(string generation, CancellationToken cancellationToken)

@@ -154,3 +154,6 @@ SITE_INSTALL_VM_REBOOT_EXIT=0且正常关机。三次HTTP200、只Apply一次；
 均false。2214份介质及原始基础镜像、两份版本化脚本与实际介质字节独立核对。
 仍是手动准备必要依赖的服务组件实装，不签共同总安装器、真实Authentik/BFF/Worker
 业务、旧停止实例维护恢复、完整发布两模式六阶段、实体工作站或master。
+
+旧停止实例的[维护前只读计划](WEBSITE_STOPPED_RUNTIME_PLAN.md)继续推进；
+计划通过不代表已启动或完成恢复，正常发布对停止实例的拒绝保持。

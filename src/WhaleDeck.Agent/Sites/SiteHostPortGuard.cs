@@ -40,8 +40,21 @@ internal static class SiteHostPortGuard
     }
 
     [SupportedOSPlatform("linux")]
-    internal static async Task CheckAsync(BoundedProcessRunner runner, StaticSiteRuntimePlan plan,
-        IReadOnlyList<SiteListener> protectedListeners, CancellationToken token)
+    internal static Task CheckAsync(BoundedProcessRunner runner, StaticSiteRuntimePlan plan,
+        IReadOnlyList<SiteListener> protectedListeners, CancellationToken token) => CheckCoreAsync(runner, plan, protectedListeners, null, token);
+
+    [SupportedOSPlatform("linux")]
+    internal static async Task CheckStoppedResumeAsync(BoundedProcessRunner runner, StaticSiteRuntimePlan plan,
+        IReadOnlyList<SiteListener> protectedListeners, DockerStaticSiteRuntime runtime, CancellationToken token)
+    {
+        await runtime.CheckStoppedIdentityAsync(token);
+        await CheckCoreAsync(runner, plan, protectedListeners, runtime.InstanceId, token);
+        await runtime.CheckStoppedIdentityAsync(token);
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static async Task CheckCoreAsync(BoundedProcessRunner runner, StaticSiteRuntimePlan plan,
+        IReadOnlyList<SiteListener> protectedListeners, string? verifiedStoppedId, CancellationToken token)
     {
         var local = NetworkInterface.GetAllNetworkInterfaces().SelectMany(item => item.GetIPProperties().UnicastAddresses)
             .Select(item => item.Address).Distinct().ToArray();
@@ -55,6 +68,7 @@ internal static class SiteHostPortGuard
         foreach (var id in ids)
         {
             SitePublicationFiles.RequireGeneration(id);
+            if (id == verifiedStoppedId) continue;
             var read = await runner.RunAsync("/usr/bin/docker", ["inspect", "--format", "{\"configured\":{{json .HostConfig.PortBindings}},\"actual\":{{json .NetworkSettings.Ports}}}", id],
                 null, TimeSpan.FromSeconds(15), "SITE_RUNTIME_DISCOVERY_FAILED", token);
             if (read.StandardOutput.Length >= 65536) throw Invalid();

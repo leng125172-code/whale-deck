@@ -245,13 +245,24 @@ public sealed partial class StaticSitePublication
         .SelectMany(site => site.Listeners.Select(socket => new SiteRuntimeProbe(socket.Port,
             site.Hostnames.Count == 0 ? "whaledeck-default.invalid" : site.Hostnames[0]))).ToArray();
 
-    private void CheckManifest(SiteManifest value)
+    internal static string CheckStoppedResumeState(SitePublicationFiles files, string topology)
+    {
+        var value = files.ReadJson<SiteManifest>("state.json");
+        CheckManifest(files, value);
+        if (value.TopologySha256 != topology || files.Read("current.conf") != MainConfiguration(value.Generation))
+            throw new InvalidOperationException("SITE_PUBLICATION_STATE_MISMATCH");
+        return Hash(System.Text.Json.JsonSerializer.Serialize(value));
+    }
+
+    private void CheckManifest(SiteManifest value) => CheckManifest(_files, value);
+
+    private static void CheckManifest(SitePublicationFiles files, SiteManifest value)
     {
         SitePublicationFiles.RequireGeneration(value.Generation);
         SitePublicationFiles.RequireGeneration(value.TopologySha256);
         SitePublicationFiles.RequireGeneration(value.IncludeSha256);
-        if (Hash(_files.Read("generations/" + value.Generation + "/sites.conf", 4 * 1024 * 1024)) != value.IncludeSha256 ||
-            _files.Read("generations/" + value.Generation + "/nginx.conf") != MainConfiguration(value.Generation))
+        if (Hash(files.Read("generations/" + value.Generation + "/sites.conf", 4 * 1024 * 1024)) != value.IncludeSha256 ||
+            files.Read("generations/" + value.Generation + "/nginx.conf") != MainConfiguration(value.Generation))
             throw new InvalidOperationException("SITE_PUBLICATION_ARTIFACT_CHANGED");
         if (value.Probes is null || value.Probes.Length > 256 || value.Probes.Any(probe => probe.Port is < 20000 or > 20127 ||
             probe.Host.Length is < 1 or > 255 || probe.Host.Any(c => c is '\r' or '\n' || !char.IsAscii(c))))

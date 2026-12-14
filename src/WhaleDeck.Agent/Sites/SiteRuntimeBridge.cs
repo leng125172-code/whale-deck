@@ -47,4 +47,7 @@ public sealed class SiteRuntimeBridge
     internal static bool HasOnlyOwnedEndpoint(JsonElement containers, string containerId) =>
         containers.ValueKind == JsonValueKind.Object && containers.EnumerateObject().Count() == 1 &&
         containers.TryGetProperty(containerId, out _);
+
+    internal static bool HasNoPublishedPorts(JsonElement ports) => ports.ValueKind == JsonValueKind.Null ||
+        ports.ValueKind == JsonValueKind.Object && ports.EnumerateObject().All(port => port.Value.ValueKind == JsonValueKind.Null);
 }

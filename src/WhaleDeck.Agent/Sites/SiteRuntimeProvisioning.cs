@@ -11,6 +11,8 @@ namespace WhaleDeck.Agent.Sites;
 public sealed record SiteRuntimeProvisionReceipt(Guid OperationId, string ResourceId, string RequestSha256,
     string TopologySha256, string? NetworkId, string? ContainerId, string Outcome);
 public sealed record SiteRuntimeProvisionObservation(string Outcome, bool HasUnresolvedIntent, string? ContainerId, string? NetworkId);
+public sealed record SiteRuntimeResumePlan(Guid OperationId, string ContainerId, string NetworkId,
+    string TopologySha256, string PlanSha256);
 
 /// <summary>Owned single-host runtime creation. Not registered as an HTTP/RPC capability.</summary>
 [SupportedOSPlatform("linux")]
@@ -26,7 +28,7 @@ public sealed class SiteRuntimeProvisioning
     private readonly RegisteredSiteContent? _content;
 
     public SiteRuntimeProvisioning(BoundedProcessRunner runner, ResourceRegistry registry, string resourceId,
-        string approvedImageId, string runtimeUser, RegisteredSiteContent? content = null)
+        string approvedImageId, string runtimeUser, RegisteredSiteContent? content = null, bool existingOnly = false)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(registry);
@@ -45,7 +47,7 @@ public sealed class SiteRuntimeProvisioning
             throw new ArgumentException("The site identity must match the private Agent root owner.", nameof(runtimeUser));
         _runner = runner;
         _registry = registry;
-        _files = new(_resource.Path);
+        _files = new(_resource.Path, existingOnly);
         _imageId = approvedImageId;
         _user = runtimeUser;
         _content = content;
@@ -183,6 +185,36 @@ public sealed class SiteRuntimeProvisioning
             throw new InvalidOperationException("SITE_RUNTIME_ALLOCATION_MISMATCH");
         return new(_runner, _registry, _resource.Id, receipt.ContainerId, _imageId, allocation.TopologySha256, _user,
             SiteRuntimeBridge.Create(receipt.OperationId, receipt.NetworkId, allocation), _content);
+    }
+
+    /// <summary>Explicit operator planning only. Does not create/start/adopt a Docker object.</summary>
+    public async Task<SiteRuntimeResumePlan> PlanStoppedResumeAsync(Guid operationId, StaticSiteRuntimePlan allocation,
+        IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(authorize);
+        if (_content is null || operationId == Guid.Empty) throw new InvalidOperationException("SITE_RUNTIME_RESUME_NOT_REGISTERED");
+        await SitePublicationFiles.ProcessGate.WaitAsync(token);
+        try
+        {
+            using var locked = _files.Lock(existingOnly: true);
+            await authorize(token); token.ThrowIfCancellationRequested();
+            if (_files.Exists("runtime-intent.json") || _files.Exists("pending.json"))
+                throw new InvalidOperationException("SITE_RUNTIME_RESUME_UNRESOLVED");
+            var receipt = _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-receipt.json");
+            if (receipt.OperationId != operationId || receipt.Outcome != "Ready")
+                throw new InvalidOperationException("SITE_RUNTIME_RESUME_RECEIPT_MISMATCH");
+            var publication = StaticSitePublication.CheckStoppedResumeState(_files, allocation.TopologySha256);
+            var runtime = Bind(receipt, allocation);
+            var stopped = await runtime.StoppedIdentityStampAsync(token);
+            await SiteHostPortGuard.CheckStoppedResumeAsync(_runner, allocation, protectedListeners, runtime, token);
+            var state = _files.Read("state.json", 256 * 1024);
+            var current = _files.Read("current.conf", 256 * 1024);
+            var stamp = Hash(JsonSerializer.Serialize(new { receipt, stopped, state, current, publication, protectedListeners,
+                content = _content.Fingerprint, image = _imageId, user = _user }));
+            await authorize(token); token.ThrowIfCancellationRequested(); _content.RequireCurrent();
+            return new(operationId, receipt.ContainerId!, receipt.NetworkId!, allocation.TopologySha256, stamp);
+        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
     }
 
     /// <summary>Installed server configuration only; never creates or adopts a runtime or a private content fallback.</summary>

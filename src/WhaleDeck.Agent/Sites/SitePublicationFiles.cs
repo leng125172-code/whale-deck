@@ -16,7 +16,7 @@ internal sealed class SitePublicationFiles
     internal string Root => _root;
     internal static uint EffectiveUserId => GetUid();
 
-    internal SitePublicationFiles(string registeredRoot)
+    internal SitePublicationFiles(string registeredRoot, bool existingOnly = false)
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         _root = Path.GetFullPath(registeredRoot);
@@ -24,15 +24,25 @@ internal sealed class SitePublicationFiles
         CheckDirectoryChain(_root);
         var root = Stat(_root);
         if (root.Uid != GetUid() || (root.Mode & 511) != 448) throw Invalid();
-        EnsureDirectory("generations");
-        EnsureDirectory("receipts");
+        foreach (var name in new[] { "generations", "receipts" })
+        {
+            if (existingOnly)
+            {
+                var path = Resolve(name);
+                CheckDirectoryChain(path);
+                var entry = Stat(path);
+                if (entry.Uid != GetUid() || (entry.Mode & 511) != 448) throw Invalid();
+            }
+            else EnsureDirectory(name);
+        }
     }
 
-    internal FileStream Lock()
+    internal FileStream Lock(bool existingOnly = false)
     {
         var path = Resolve("publication.lock");
         if (!File.Exists(path))
         {
+            if (existingOnly) throw Invalid();
             using var created = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 4096, FileOptions.WriteThrough) { };
             File.SetUnixFileMode(path, PrivateFile);
