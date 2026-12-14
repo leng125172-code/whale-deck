@@ -15,12 +15,12 @@
 | [GOAL_P0_P5.md](GOAL_P0_P5.md)                                          | 最新完整目标、范围变更、P0–P5 任务/依赖/完成标准                                            |
 | [FEATURES.md](FEATURES.md)                                              | 产品范围、已确认决策、功能状态和边界                                                        |
 | [WEBSITE_HOSTING.md](WEBSITE_HOSTING.md)                                | 网站当前功能、安装和页面测试，以及后续工作                                                  |
-| [证书功能与测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)                    | PEM 导入、自签名及加密保存与管理；网站 HTTPS 绑定和自动续期待实现                           |
-| [TLS 配置测试](qa/WEBSITE_TLS_CONFIGURATION.md)                         | HTTPS 配置、实际握手与换证书测试；页面发布尚未开放，私有证书传递已另行实现                  |
-| [HTTPS 草稿与证书修订](qa/WEBSITE_DRAFT_TLS.md)                         | 草稿的固定证书引用、迁移与并发检查；尚未开放页面配置                                        |
-| [HTTPS 签名发布计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)               | 固定证书引用、配置摘要和计划准备；原包私有传递已实现，发布执行尚未接通                      |
-| [证书加密传递与缓存](qa/WEBSITE_CERTIFICATE_DELIVERY.md)                | 短时加密包、Agent 私有文件及测试；传递 RPC 已另行测试，发布队列尚未开放                     |
-| [计划中的加密证书包](qa/WEBSITE_TLS_PLAN_DELIVERY.md)                   | 计划与包同事务保存、原请求重放、迁移和拒绝路径；传递服务与 RPC 已另行测试，后台发布任务待接 |
+| [证书功能与测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)                    | PEM 导入、自签名、加密保存及证书管理测试 |
+| [TLS 配置测试](qa/WEBSITE_TLS_CONFIGURATION.md)                         | Nginx HTTPS 配置、握手与换证书测试 |
+| [HTTPS 草稿与证书修订](qa/WEBSITE_DRAFT_TLS.md)                         | 草稿保存证书版本、数据库迁移与并发检查 |
+| [HTTPS 签名发布计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)               | 发布计划中的证书版本、配置摘要和签名 |
+| [证书加密传递与缓存](qa/WEBSITE_CERTIFICATE_DELIVERY.md)                | 短时加密包与 Agent 私有证书文件 |
+| [计划中的加密证书包](qa/WEBSITE_TLS_PLAN_DELIVERY.md)                   | 计划与证书包一同保存、重复请求及拒绝测试 |
 | [过期证书包回收](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)          | 自动回收、活动任务保护、审计及实际 4096 份容量测试；实装定时运行待测                        |
 | [证书私有传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)                 | Worker 读取原包、Agent 私有缓存和拒绝检查                            |
 | [HTTPS 运行检查](qa/WEBSITE_TLS_RUNTIME_CHECKS.md)                      | 实际证书、配置版本、换证书和恢复检查                                 |
