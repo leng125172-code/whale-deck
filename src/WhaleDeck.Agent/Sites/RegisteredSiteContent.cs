@@ -17,7 +17,9 @@ namespace WhaleDeck.Agent.Sites;
 public sealed class RegisteredSiteContent : IDisposable
 {
     public const string RootId = "whaledeck.files.sites";
-    private const int DirectoryFlags = 65536 | 131072 | 524288;
+    // O_PATH retains identity and supports openat/statx without requiring ancestor
+    // directory listing permission. Actual content read/search access is checked separately.
+    private const int DirectoryFlags = 2097152 | 65536 | 131072 | 524288;
     private static readonly string[] ProtectedRoots = ["/etc", "/proc", "/sys", "/dev", "/run", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot",
         "/var/lib/docker", "/var/lib/containerd", "/var/lib/whaledeck-agent", "/var/lib/whaledeck-files"];
     private static readonly HashSet<string> RootFields = ["id", "type", "externalId", "protectionLevel", "path", "ownerUid", "ownerGid", "allowedActions"];

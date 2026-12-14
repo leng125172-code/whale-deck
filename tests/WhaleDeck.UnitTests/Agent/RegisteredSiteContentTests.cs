@@ -135,6 +135,43 @@ public sealed class RegisteredSiteContentTests
         Assert.Throws<InvalidOperationException>(content.RequireCurrent);
     }
 
+    [Fact]
+    public void ExecuteOnlyManagedAncestorDoesNotRequireDirectoryListingPermission()
+    {
+        using var fixture = new Fixture();
+        File.SetUnixFileMode(fixture.Data, UnixFileMode.UserExecute);
+        try
+        {
+            using var content = fixture.Open();
+            content.RequireReadable(fixture.User);
+            content.RequireCurrent();
+            using var replay = fixture.Open();
+            Assert.Equal(content.Fingerprint, replay.Fingerprint);
+            Assert.Equal(UnixFileMode.UserExecute, File.GetUnixFileMode(fixture.Data));
+        }
+        finally { File.SetUnixFileMode(fixture.Data, Private); }
+    }
+
+    [Fact]
+    public void PathTraversalDoesNotAuthorizeAnUnreadableContentDirectory()
+    {
+        using var fixture = new Fixture();
+        File.SetUnixFileMode(fixture.Data, UnixFileMode.UserExecute);
+        File.SetUnixFileMode(fixture.Sites, UnixFileMode.UserExecute);
+        try
+        {
+            using var content = fixture.Open();
+            var denied = Assert.Throws<InvalidOperationException>(() => content.RequireReadable(fixture.User));
+            Assert.Equal("SITE_CONTENT_RUNTIME_UNREADABLE", denied.Message);
+            Assert.Equal(UnixFileMode.UserExecute, File.GetUnixFileMode(fixture.Sites));
+        }
+        finally
+        {
+            File.SetUnixFileMode(fixture.Data, Private);
+            File.SetUnixFileMode(fixture.Sites, Private);
+        }
+    }
+
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private static string SourceDirectory([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
     private sealed class Fixture : IDisposable
