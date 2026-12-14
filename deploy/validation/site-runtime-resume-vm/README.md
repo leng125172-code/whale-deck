@@ -45,3 +45,22 @@ This validates the Agent library and a validation CLI against real Docker and
 systemd. It does not install a production operator CLI, exercise Authentik/BFF
 maintenance authorization, reboot this recovered instance, or qualify a full
 online/offline release. Preserve failed runs alongside successful ones.
+
+`maintenance.sh` and `maintenance-reboot.sh` extend that fixture to the installed
+Root operator command. Add `host/whaledeck-site-runtime.py`,
+`validation/test_site_runtime_maintenance.py`, and the latter script as
+`reboot.sh` to the frozen medium. The first script installs the actual wrapper
+and candidate Agent, runs the 16 Root input checks, then uses only the operator
+command for plans, starts, observation and completion. It also checks ignored
+caller configuration, no CLI socket replacement, explicit confirmation and a
+real response-held SIGKILL. It leaves a QA oneshot unit for a separate second
+QEMU boot of the **same** overlay. The seed must disable the old proof unit only
+when `/srv/site-qa/maintenance-reboot.ready` is absent, so it preserves the new
+proof unit on that second boot. Do not recreate the overlay for the second run.
+
+The reboot script checks a changed boot ID, Docker's cleared manual-stop flag,
+the original automatically restored container/network/publication, identical
+private records and Root policy, actual Agent RPC/HTTP and all three completed
+observation/replay commands without another start. Keep separate actual process
+exit records for both QEMU runs. These scripts still do not perform a complete
+WhaleDeck release installation.

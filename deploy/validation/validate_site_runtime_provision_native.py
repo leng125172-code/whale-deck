@@ -192,7 +192,11 @@ def main():
         'deploy/validation/SiteRuntimeProvisionProbe/Program.cs', 'deploy/validation/SiteRuntimeProvisionProbe/SiteRuntimeProvisionProbe.csproj',
         'tests/WhaleDeck.UnitTests/Agent/StaticSitePublicationTests.cs', 'tests/WhaleDeck.UnitTests/Agent/SiteRuntimeNetworkingTests.cs',
         'tests/WhaleDeck.UnitTests/Application/StaticSiteRuntimePlanTests.cs', 'tests/WhaleDeck.UnitTests/Agent/RegisteredSiteContentTests.cs']
-    paths += [str(path.relative_to(repo)) for path in sorted((repo / 'src/WhaleDeck.Agent/Sites').glob('*.cs'))]
+    site_paths = [str(path.relative_to(repo)) for path in sorted((repo / 'src/WhaleDeck.Agent/Sites').glob('*.cs'))]
+    assert {'src/WhaleDeck.Agent/Sites/SiteRuntimeProvisioning.cs',
+        'src/WhaleDeck.Agent/Sites/SiteRuntimeProvisioning.Resume.cs',
+        'src/WhaleDeck.Agent/Sites/WebsiteRuntimeMaintenance.cs'} <= set(site_paths)
+    paths += site_paths
     paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationExecution.cs',
         'src/WhaleDeck.Application/Sites/WebsitePublicationModels.cs', 'src/WhaleDeck.Application/Sites/WebsiteDraftModels.cs',
         'src/WhaleDeck.Application/Sites/WebsitePublicationPlanning.cs', 'src/WhaleDeck.Domain/Entities/WebsitePublications.cs']
@@ -204,7 +208,7 @@ def main():
         'src/WhaleDeck.Infrastructure/Agent/AgentGateway.cs', 'tests/WhaleDeck.UnitTests/Agent/WebsitePublicationRpcBindingTests.cs']
     paths += ['deploy/validation/SiteRuntimeProvisionProbe/InstalledWebsiteRegistrationProbe.cs',
         'deploy/validation/SiteRuntimeProvisionProbe/InstalledWebsiteAgentProbe.cs', 'src/WhaleDeck.Agent/Program.cs']
-    assert len(paths) == 45 and len(set(paths)) == 45
+    assert len(paths) == len(set(paths)) and all((repo / name).is_file() for name in paths)
     frozen = {name: sha(repo / name) for name in paths}; driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='site-runtime-provision-native.', dir=args.output_parent.resolve()))
     (lab / 'driver.py').write_bytes(Path(__file__).read_bytes())

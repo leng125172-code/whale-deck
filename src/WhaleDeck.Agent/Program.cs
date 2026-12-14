@@ -6,6 +6,17 @@ using WhaleDeck.Agent.Sites;
 using WhaleDeck.Contracts;
 
 if (WhaleDeck.Contracts.BuildIdentity.TryPrint(args, typeof(Program).Assembly)) return;
+if (args.Length > 0 && args[0] == "--site-runtime-maintenance")
+{
+    if (!OperatingSystem.IsLinux())
+    {
+        Console.WriteLine("{\"Succeeded\":false,\"Code\":\"SITE_MAINTENANCE_LINUX_REQUIRED\"}");
+        Environment.ExitCode = 1;
+        return;
+    }
+    Environment.ExitCode = await WebsiteRuntimeMaintenance.RunAsync(args);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, services, configuration) => configuration

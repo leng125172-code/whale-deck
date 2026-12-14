@@ -136,6 +136,7 @@ cp -a --remove-destination "$source_root/agent/." /opt/whaledeck-agent/
 cp -a --remove-destination "$source_root/maintenance/." /opt/whaledeck-maintenance/
 chown -R root:root /opt/whaledeck-agent /opt/whaledeck-maintenance
 chmod 0755 /opt/whaledeck-agent/WhaleDeck.Agent /opt/whaledeck-maintenance/WhaleDeck.MaintenanceHost
+install -o root -g root -m 0750 "$(dirname "$0")/whaledeck-site-runtime.py" /usr/local/libexec/whaledeck-site-runtime.py
 
 if [[ ! -f /etc/whaledeck/agent-capability.key ]]; then
   umask 0077
