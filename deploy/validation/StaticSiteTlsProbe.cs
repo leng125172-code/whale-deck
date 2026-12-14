@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using WhaleDeck.Agent.Sites;
 using WhaleDeck.Application.Sites;
 
 if (args.Length != 1 || !Directory.Exists(args[0])) throw new ArgumentException("An existing private QA directory is required.");
@@ -21,41 +22,45 @@ var selections = new[] { new SiteTlsSelection(first, [https], first, 1, rsa), ne
 var initial = StaticSiteTlsConfiguration.Create(runtime, selections, DateTimeOffset.UtcNow);
 var nextSelections = selections.Select(selection => selection.SiteId == first ? selection with { Material = replacement, CertificateVersion = 2 } : selection).ToArray();
 var next = StaticSiteTlsConfiguration.Create(runtime, nextSelections, DateTimeOffset.UtcNow);
-Write(initial, selections, "sites.conf");
-Write(next, nextSelections, "sites-next.conf");
+var deliverySecret = RandomNumberGenerator.GetBytes(32);
+var deliveries = new List<SiteTlsCertificateReceipt>();
+try
+{
+    using var sender = new WebsiteCertificateDeliveryCipher(deliverySecret);
+    using var receiver = new WebsiteCertificateDeliveryCipher(deliverySecret);
+    await Write(initial, selections, "sites.conf", sender, receiver);
+    await Write(next, nextSelections, "sites-next.conf", sender, receiver);
+}
+finally { CryptographicOperations.ZeroMemory(deliverySecret); }
 var wrongKey = initial.Bindings.Single(binding => binding.SiteId == second).Certificate.Directory + "/privkey.pem";
 File.WriteAllText(Path.Combine(root, "sites-invalid-key.conf"), next.Include.Replace(
     next.Bindings.Single(binding => binding.SiteId == first).Certificate.Directory + "/privkey.pem", wrongKey, StringComparison.Ordinal));
 File.WriteAllText(Path.Combine(root, "public.json"), JsonSerializer.Serialize(new
 {
-    initial = Snapshot(initial), next = Snapshot(next),
+    initial = Snapshot(initial), next = Snapshot(next), encryptedCacheReceipts = deliveries,
     ports = new { http = runtime.Bindings.Single(binding => binding.Host == http).ContainerPort,
         https = runtime.Bindings.Single(binding => binding.Host == https).ContainerPort,
         ip = runtime.Bindings.Single(binding => binding.Host == ip).ContainerPort }
 }));
 
-void Write(StaticSiteTlsConfiguration plan, IReadOnlyList<SiteTlsSelection> source, string include)
+async Task Write(StaticSiteTlsConfiguration plan, IReadOnlyList<SiteTlsSelection> source, string include,
+    WebsiteCertificateDeliveryCipher sender, WebsiteCertificateDeliveryCipher receiver)
 {
     var references = plan.Runtime.WithTlsReferences(plan.Bindings.Select(binding => new SiteTlsReferenceBinding(binding.SiteId,
         new(binding.Certificate.Id, binding.Certificate.Version, binding.Certificate.PublicSha256, binding.Listeners))).ToArray());
     if (references.Generation != plan.Generation || references.Include != plan.Include)
         throw new InvalidOperationException("Public references must reproduce the material-validated configuration exactly.");
     File.WriteAllText(Path.Combine(root, include), references.Include);
+    var store = new SiteTlsCertificateStore(root, "qa-site-host", "qa-site-content", new('a', 64));
     foreach (var binding in plan.Bindings)
     {
-        var directory = Path.Combine(root, binding.Certificate.Directory["/runtime/".Length..]);
-        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        File.WriteAllText(Path.Combine(directory, "fullchain.pem"), binding.Certificate.ChainPem);
-        var keyPath = Path.Combine(directory, "privkey.pem");
-        var bytes = source.Single(selection => selection.SiteId == binding.SiteId).Material.ExportPkcs8PrivateKey();
-        try
-        {
-            using var file = new FileStream(keyPath, new FileStreamOptions { Mode = FileMode.Create,
-                Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite });
-            using var text = new StreamWriter(file);
-            text.Write(PemEncoding.WriteString("PRIVATE KEY", bytes));
-        }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
+        var now = DateTimeOffset.UtcNow;
+        var expected = new WebsiteCertificateDeliveryBinding("synthetic-owner", new('A', 64), Guid.NewGuid(), new('a', 64),
+            new('a', 64), "qa-site-host", "qa-site-content", new('a', 64), references.TopologySha256, references.Generation,
+            binding.Certificate.Id, binding.Certificate.Version, binding.Certificate.PublicSha256, now, now.AddMinutes(5));
+        var envelope = sender.Seal(expected, source.Single(selection => selection.SiteId == binding.SiteId).Material, TimeProvider.System);
+        deliveries.Add(await store.StageAsync(expected, envelope, references, receiver, TimeProvider.System,
+            token => { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }, default));
     }
 }
 

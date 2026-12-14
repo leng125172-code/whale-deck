@@ -69,7 +69,7 @@ def main():
         'src/WhaleDeck.Application/Sites/StaticSiteNginxConfiguration.cs',
         'src/WhaleDeck.Application/Sites/StaticSiteRuntimePlan.cs', 'src/WhaleDeck.Application/Sites/StaticSiteTlsConfiguration.cs',
         'src/WhaleDeck.Application/Sites/WebsiteCertificateMaterial.cs', 'src/WhaleDeck.Application/Sites/WebsiteDraftTls.cs',
-        'src/WhaleDeck.Application/Sites/SiteTlsReferenceBinding.cs',
+        'src/WhaleDeck.Application/Sites/SiteTlsReferenceBinding.cs', 'src/WhaleDeck.Application/Sites/WebsiteCertificateDelivery.cs',
         'src/WhaleDeck.Agent/WhaleDeck.Agent.csproj',
         'src/WhaleDeck.Agent/Services/BoundedProcessRunner.cs',
         'src/WhaleDeck.Agent/Services/ResourceRegistry.cs', 'src/WhaleDeck.Agent/Services/NativeImagePlatform.cs',

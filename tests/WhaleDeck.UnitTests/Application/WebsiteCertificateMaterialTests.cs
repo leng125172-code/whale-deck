@@ -153,6 +153,7 @@ public sealed class WebsiteCertificateMaterialTests
         {
             Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID", () => WebsiteCertificateMaterial.ImportPem(
                 certificate.ExportCertificatePem(), PemEncoding.WriteString("PRIVATE KEY", trailing)));
+            Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID", () => WebsiteCertificateMaterial.ImportPkcs8(certificate.ExportCertificatePem(), trailing));
         }
         finally { CryptographicOperations.ZeroMemory(pkcs8); CryptographicOperations.ZeroMemory(trailing); }
         var scalar = new AsnWriter(AsnEncodingRules.DER);
@@ -170,6 +171,7 @@ public sealed class WebsiteCertificateMaterialTests
         }
         Reject("WEBSITE_CERTIFICATE_KEY_UNSUPPORTED", () => WebsiteCertificateMaterial.ImportPem(
             certificate.ExportCertificatePem(), PemEncoding.WriteString("PRIVATE KEY", privateKey.Encode())));
+        Reject("WEBSITE_CERTIFICATE_KEY_UNSUPPORTED", () => WebsiteCertificateMaterial.ImportPkcs8(certificate.ExportCertificatePem(), privateKey.Encode()));
     }
 
     [Fact]

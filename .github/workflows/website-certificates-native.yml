@@ -64,10 +64,11 @@ jobs:
           assert len(reports) == 1
           root = ET.parse(reports[0]).getroot()
           counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
-          assert counters['total'] == counters['executed'] == counters['passed'] == '41'
+          assert counters['total'] == counters['executed'] == counters['passed'] == '42'
           assert counters.get('failed', '0') == counters.get('notExecuted', '0') == '0'
           results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
-          assert len(results) == 41 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert len(results) == 42 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert any('ApiStoredKeyBecomesAnOperationBoundEnvelopeWithoutSharingItsProtectionProvider' in item.attrib['testName'] for item in results)
           assert any('FixedCertificateDraftsPreserveHttpHistoryAndRejectStaleKeysPublicationAndConcurrentReplacement' in item.attrib['testName'] for item in results)
           assert any('EncryptedCertificatesSurviveReopenAndSerializeReplayReplacementRevocationAndDeletion' in item.attrib['testName'] for item in results)
           PY

@@ -75,6 +75,43 @@ public sealed class WebsiteCertificateMaterial : IDisposable
         }
     }
 
+    /// <summary>Imports owned key bytes without creating an immutable PEM string containing a private key.</summary>
+    public static WebsiteCertificateMaterial ImportPkcs8(string certificateChainPem, ReadOnlySpan<byte> pkcs8)
+    {
+        X509Certificate2? certificate = null;
+        var chain = new List<X509Certificate2>();
+        try
+        {
+            if (pkcs8.Length is < 1 or > 16384) throw Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID");
+            var inspected = pkcs8.ToArray();
+            try { CheckPrivateKeyDer("PRIVATE KEY", inspected); }
+            finally { CryptographicOperations.ZeroMemory(inspected); }
+            var certificates = PemBlocks(certificateChainPem, MaximumChainPemCharacters, MaximumCertificates, ["CERTIFICATE"]);
+            using var publicCertificate = X509Certificate2.CreateFromPem(certificates[0]);
+            _ = InspectPublicKey(publicCertificate);
+            using var publicRsa = publicCertificate.GetRSAPublicKey();
+            if (publicRsa is not null)
+            {
+                using var rsa = RSA.Create(); rsa.ImportPkcs8PrivateKey(pkcs8, out var read);
+                if (read != pkcs8.Length) throw Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID");
+                certificate = publicCertificate.CopyWithPrivateKey(rsa);
+            }
+            else
+            {
+                using var ec = ECDsa.Create(); ec.ImportPkcs8PrivateKey(pkcs8, out var read);
+                if (read != pkcs8.Length) throw Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID");
+                certificate = publicCertificate.CopyWithPrivateKey(ec);
+            }
+            foreach (var text in certificates.Skip(1)) chain.Add(X509Certificate2.CreateFromPem(text));
+            var result = new WebsiteCertificateMaterial(certificate, chain.ToArray());
+            certificate = null; chain.Clear(); return result;
+        }
+        catch (WebsiteCertificateException) { throw; }
+        catch (Exception error) when (error is CryptographicException or ArgumentException or InvalidOperationException or AsnContentException)
+        { throw Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID"); }
+        finally { certificate?.Dispose(); foreach (var issuer in chain) issuer.Dispose(); }
+    }
+
     public static WebsiteCertificateMaterial CreateSelfSigned(IReadOnlyList<string> names,
         WebsiteCertificateKeyAlgorithm algorithm, int days, TimeProvider time)
     {
@@ -231,10 +268,15 @@ public sealed class WebsiteCertificateMaterial : IDisposable
     {
         if (!PemEncoding.TryFind(pem, out var fields)) throw Reject("WEBSITE_CERTIFICATE_INPUT_INVALID");
         var bytes = Convert.FromBase64String(pem[fields.Base64Data]);
+        try { CheckPrivateKeyDer(pem[fields.Label], bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private static void CheckPrivateKeyDer(string label, byte[] bytes)
+    {
         byte[]? inner = null;
         try
         {
-            var label = pem[fields.Label];
             if (label == "PRIVATE KEY")
             {
                 var reader = new AsnReader(bytes, AsnEncodingRules.DER); var outer = reader.ReadSequence();
@@ -252,7 +294,6 @@ public sealed class WebsiteCertificateMaterial : IDisposable
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(bytes);
             if (inner is not null) CryptographicOperations.ZeroMemory(inner);
         }
 

@@ -107,8 +107,11 @@ def main():
         counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
         evidence['counters'] = counters
         assert evidence['actualTestExitCode'] == 0
-        assert counters['total'] == counters['executed'] == counters['passed'] == '41'
+        assert counters['total'] == counters['executed'] == counters['passed'] == '42'
         assert counters.get('notExecuted', '0') == counters.get('failed', '0') == '0'
+        results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
+        assert len(results) == 42 and all(item.attrib['outcome'] == 'Passed' for item in results)
+        assert any('ApiStoredKeyBecomesAnOperationBoundEnvelopeWithoutSharingItsProtectionProvider' in item.attrib['testName'] for item in results)
         assert all(sha(repo / path) == digest for path, digest in frozen.items())
         evidence['assemblySha256'] = {p.name: sha(p) for p in assembly_root.glob('WhaleDeck.*.dll')}
         evidence['passed'] = True

@@ -1,6 +1,6 @@
 # HTTPS 发布计划中的固定证书引用
 
-草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放；私钥下发、Agent 文件保存和 HTTPS 探测仍未接通，确认或直接入队会返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
+草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，发布队列、RPC 和 HTTPS 探测仍未接通，确认或直接入队会返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
 
 ## 计划与配置
 
@@ -26,4 +26,4 @@
 
 ## 下一步
 
-在确认计划时接通按用户、登录、操作、运行实例和证书修订绑定的私钥下发，完成 Agent 私有文件保存及真实 HTTPS 探测，再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。
+把加密传递及 Agent 缓存接入确认事务、Worker 和 RPC，补全当前授权检查及真实 HTTPS 探测，再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。

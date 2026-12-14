@@ -20,19 +20,19 @@ WhaleDeck 已有可安装的完整包，采购单生成器随包提供。最近�
 
 最近在接网站 HTTPS 发布。证书管理已经可用；最新源码还能在草稿里固定证书版本，并生成带签名的发布计划。真实 Nginx 的 HTTPS 请求、拒绝错误连接、换证书和进程重启已测过。
 
-私钥下发、Agent 保存证书和发布后的 HTTPS 检查尚未接完，API 和页面仍未开放 HTTPS 发布。以上新改动也没有打入安装包，不能沿用 `c6f26978` 的实装结论。
+私钥加密传递和 Agent 私有缓存已有组件实现，并已用保存的文件启动真实 Nginx。发布队列、RPC、当前授权复查和发布后的 HTTPS 检查尚未接完，API 和页面仍未开放 HTTPS 发布。以上新改动也没有打入安装包，不能沿用 `c6f26978` 的实装结论。
 
 当前源码的测试结果：
 
 | 测试                 | 结果                                  |
 | -------------------- | ------------------------------------- |
-| 完整后端单测         | 6,675 条通过，零跳过                  |
-| 完整后端集成         | 1,312 条通过，65 条因需专用依赖而跳过 |
-| 专用 PostgreSQL 实测 | 41 条通过，零跳过                     |
+| 完整后端单测         | 6,692 条通过，零跳过                  |
+| 完整后端集成         | 1,313 条通过，65 条因需专用依赖而跳过 |
+| 专用 PostgreSQL 实测 | 42 条通过，零跳过                     |
 | 真实 Nginx TLS       | 10 次 HTTPS 请求、6 次拒绝检查通过    |
 | 原 HTTP 回归         | 18 次请求通过                         |
 
-专用 PostgreSQL 测试已实际执行新增 TLS 用例；集成测试中的跳过没有计作通过。组件测试和完整包实装分别记录。实现与限制见[TLS 配置](qa/WEBSITE_TLS_CONFIGURATION.md)、[草稿](qa/WEBSITE_DRAFT_TLS.md)和[签名计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)。
+专用 PostgreSQL 测试已实际执行新增 TLS 用例；集成测试中的跳过没有计作通过。组件测试和完整包实装分别记录。实现与限制见[TLS 配置](qa/WEBSITE_TLS_CONFIGURATION.md)、[草稿](qa/WEBSITE_DRAFT_TLS.md)、[签名计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)和[证书加密传递](qa/WEBSITE_CERTIFICATE_DELIVERY.md)。
 
 ## 整体还差多少
 
@@ -53,6 +53,6 @@ WhaleDeck 已有可安装的完整包，采购单生成器随包提供。最近�
 
 ## 接下来
 
-先接通 HTTPS 私钥下发、Agent 保存与检查，再开放 API 和页面，用新版完整包分别重做在线、无网卡离线安装和实际操作测试。证书信任、吊销、ACME、续期及到期提醒继续按原目标开发。
+先把 HTTPS 加密包和证书缓存接入确认事务、Worker 与 RPC，补全授权复查和 HTTPS 检查，再开放 API 和页面，用新版完整包分别重做在线、无网卡离线安装和实际操作测试。证书信任、吊销、ACME、续期及到期提醒继续按原目标开发。
 
 其他功能、实体工作站验收和最终可部署 `master` 的要求仍按[完整目标第 1 节](GOAL_P0_P5.md)执行。功能说明见[文档索引](README.md)；历次记录见[实施记录](IMPLEMENTATION_STATUS.md)和[旧进度](PROGRESS_ESTIMATE_HISTORY_20261109.md)。

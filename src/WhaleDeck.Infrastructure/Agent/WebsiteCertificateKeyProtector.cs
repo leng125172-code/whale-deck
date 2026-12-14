@@ -29,6 +29,26 @@ public sealed class WebsiteCertificateKeyProtector(IDataProtectionProvider provi
         finally { if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext); }
     }
 
+    /// <summary>Private server operation. Never returns decrypted key bytes or shares the Data Protection key ring.</summary>
+    public WebsiteCertificateDeliveryEnvelope SealForRuntime(WebsiteCertificateDeliveryBinding binding, string certificateChainPem,
+        byte[] protectedKey, WebsiteCertificateDeliveryCipher transport, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(binding); ArgumentNullException.ThrowIfNull(transport);
+        binding.RequireCurrent(clock);
+        byte[]? plaintext = null;
+        try
+        {
+            if (protectedKey is null || protectedKey.Length is < 1 or > 32768)
+                throw new InvalidOperationException("WEBSITE_CERTIFICATE_KEY_UNAVAILABLE");
+            plaintext = Scoped(new(binding.Owner, binding.CertificateId, binding.CertificateVersion, binding.PublicSha256)).Unprotect(protectedKey);
+            using var material = WebsiteCertificateMaterial.ImportPkcs8(certificateChainPem, plaintext);
+            return transport.Seal(binding, material, clock);
+        }
+        catch (Exception error) when (error is CryptographicException or IOException or UnauthorizedAccessException or WebsiteCertificateException)
+        { throw new InvalidOperationException("WEBSITE_CERTIFICATE_KEY_UNAVAILABLE"); }
+        finally { if (plaintext is not null) CryptographicOperations.ZeroMemory(plaintext); }
+    }
+
     private IDataProtector Scoped(WebsiteCertificateKeyBinding binding)
     {
         if (string.IsNullOrWhiteSpace(binding.Owner) || binding.Owner.Length > 256 || binding.Id == Guid.Empty || binding.Version < 1 ||

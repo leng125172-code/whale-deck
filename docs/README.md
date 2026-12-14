@@ -19,6 +19,7 @@
 | [TLS 配置测试](qa/WEBSITE_TLS_CONFIGURATION.md)                         | HTTPS 配置、实际握手与换证书测试；页面发布和私钥下发尚未接通                           |
 | [HTTPS 草稿与证书修订](qa/WEBSITE_DRAFT_TLS.md)                         | 草稿的固定证书引用、迁移与并发检查；尚未开放页面配置                                   |
 | [HTTPS 签名发布计划](qa/WEBSITE_TLS_PUBLICATION_PLANS.md)               | 固定证书引用、配置摘要和计划准备；私钥下发与执行尚未接通                               |
+| [证书加密传递与缓存](qa/WEBSITE_CERTIFICATE_DELIVERY.md)                | 短时加密包、Agent 私有文件及测试；发布队列和 RPC 尚未接通                              |
 | [DEVELOPMENT_WORKSPACES.md](DEVELOPMENT_WORKSPACES.md)                  | P3-13–P3-18：多语言开发空间、代码导入、远程调试/测试、报告、隔离及验收                 |
 | [PAGES.md](PAGES.md)                                                    | 页面、路由、受众、主要状态和操作入口                                                   |
 | [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)                                  | 用户指定的明暗卡片参考图、指标/变更摘要规范、P0-08实施顺序与真实页面验收要求           |

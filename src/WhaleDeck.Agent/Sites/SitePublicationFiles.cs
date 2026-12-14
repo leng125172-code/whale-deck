@@ -7,7 +7,7 @@ namespace WhaleDeck.Agent.Sites;
 
 /// <summary>Linux-only, private Agent state. Never accepts a request-supplied path.</summary>
 [SupportedOSPlatform("linux")]
-internal sealed class SitePublicationFiles
+internal sealed partial class SitePublicationFiles
 {
     internal static readonly SemaphoreSlim ProcessGate = new(1, 1);
     private const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -85,21 +85,25 @@ internal sealed class SitePublicationFiles
             throw new InvalidOperationException("SITE_PUBLICATION_RETENTION_REQUIRED");
     }
 
-    internal string Read(string relative, int maximumBytes = 65536)
+    internal string Read(string relative, int maximumBytes = 65536) => new UTF8Encoding(false, true).GetString(ReadBytes(relative, maximumBytes));
+
+    internal byte[] ReadBytes(string relative, int maximumBytes)
     {
         var path = Resolve(relative);
         CheckFile(path, maximumBytes);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (stream.Length > maximumBytes) throw Invalid();
         var bytes = new byte[checked((int)stream.Length)];
-        stream.ReadExactly(bytes);
-        return new UTF8Encoding(false, true).GetString(bytes);
+        try { stream.ReadExactly(bytes); return bytes; }
+        catch { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); throw; }
     }
 
     internal T ReadJson<T>(string relative) => JsonSerializer.Deserialize<T>(Read(relative, 256 * 1024)) ?? throw Invalid();
     internal void WriteJson<T>(string relative, T value) => Write(relative, JsonSerializer.Serialize(value));
 
-    internal void Write(string relative, string text)
+    internal void Write(string relative, string text) => WriteBytes(relative, Encoding.UTF8.GetBytes(text));
+
+    internal void WriteBytes(string relative, ReadOnlySpan<byte> bytes)
     {
         var target = Resolve(relative);
         if (File.Exists(target)) CheckFile(target, 4 * 1024 * 1024);
@@ -112,7 +116,7 @@ internal sealed class SitePublicationFiles
                 Options = FileOptions.WriteThrough, UnixCreateMode = PrivateFile
             }))
             {
-                file.Write(Encoding.UTF8.GetBytes(text));
+                file.Write(bytes);
                 file.Flush(flushToDisk: true);
             }
             File.Move(temporary, target, overwrite: true);
@@ -121,10 +125,10 @@ internal sealed class SitePublicationFiles
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    internal void Remove(string relative)
+    internal void Remove(string relative, int maximumBytes = 256 * 1024)
     {
         var path = Resolve(relative);
-        CheckFile(path, 256 * 1024);
+        CheckFile(path, maximumBytes);
         File.Delete(path);
         SyncDirectory(Path.GetDirectoryName(path)!);
     }

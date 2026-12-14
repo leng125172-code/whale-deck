@@ -2,7 +2,7 @@
 """Check rendered TLS with an owned networkless Nginx container and synthetic keys.
 
 No host ports, trust-store changes, image pulls, production resources or saved credentials.
-This tests configuration and TLS; it does not prove certificate delivery or site publication.
+This tests encrypted transfer, the private cache and TLS; it does not prove installed RPC delivery or publication.
 """
 import argparse
 import hashlib
@@ -117,8 +117,11 @@ def main():
     assert image['Id'] == args.image and image['Os'] == 'linux'
     repo = Path(__file__).resolve().parents[2]
     names = ['StaticSiteConfiguration.cs', 'StaticSiteRuntimePlan.cs', 'StaticSiteTlsConfiguration.cs',
-             'StaticSiteNginxConfiguration.cs', 'WebsiteCertificateMaterial.cs', 'WebsiteDraftTls.cs', 'SiteTlsReferenceBinding.cs']
+             'StaticSiteNginxConfiguration.cs', 'WebsiteCertificateMaterial.cs', 'WebsiteDraftTls.cs', 'SiteTlsReferenceBinding.cs',
+             'WebsiteCertificateDelivery.cs']
+    agent_names = ['SitePublicationFiles.cs', 'SitePublicationFiles.Tls.cs', 'SiteTlsCertificateStore.cs']
     paths = [f'src/WhaleDeck.Application/Sites/{name}' for name in names] + [
+        f'src/WhaleDeck.Agent/Sites/{name}' for name in agent_names] + [
         'deploy/validation/StaticSiteTlsProbe.cs', 'deploy/sites/run-nginx.sh', 'Directory.Build.props', 'global.json']
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
@@ -131,6 +134,8 @@ def main():
     project.mkdir()
     for name in names:
         (project / name).write_bytes((repo / 'src/WhaleDeck.Application/Sites' / name).read_bytes())
+    for name in agent_names:
+        (project / name).write_bytes((repo / 'src/WhaleDeck.Agent/Sites' / name).read_bytes())
     (project / 'Program.cs').write_bytes((repo / 'deploy/validation/StaticSiteTlsProbe.cs').read_bytes())
     (project / 'Probe.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
         '<OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
@@ -153,6 +158,10 @@ def main():
         evidence['generatorExitCode'] = generated.returncode
         assert generated.returncode == 0, 'TLS fixture generation failed; see generate.log'
         public = json.loads((runtime / 'public.json').read_text())
+        assert len(public['encryptedCacheReceipts']) == 6
+        assert [row['State'] for row in public['encryptedCacheReceipts']].count('Stored') == 4
+        assert [row['State'] for row in public['encryptedCacheReceipts']].count('Present') == 2
+        evidence['encryptedEnvelopeToPrivateCacheAccepted'] = True
         (lab / 'public.json').write_bytes((runtime / 'public.json').read_bytes())
         keys = list(runtime.glob('tls/*/*/privkey.pem'))
         assert len(keys) == 4 and all(path.stat().st_uid == os.geteuid() and path.stat().st_mode & 0o777 == 0o600 for path in keys)

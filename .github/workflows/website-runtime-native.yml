@@ -37,6 +37,7 @@ jobs:
           assert result['networklessUnprivilegedReadOnly'] and result['httpStillUsableWithoutRedirect']
           assert result['wrongPrivateKeyCandidateRejectedWithoutActiveChange'] and result['actualSameContainerRestartKeptRotation']
           assert result['syntheticPrivateKeyFilesPrivate'] and result['syntheticPrivateKeyFilesRemoved']==4
+          assert result['encryptedEnvelopeToPrivateCacheAccepted']
           assert result['structuredLogsExcludePrivateInput'] and result['sourceUnchanged'] and result['exactOwnedContainerRemoved']
           assert not result['installedHostAccepted'] and not result['privateKeyDeliveryAccepted'] and not result['siteApiOrUiAccepted']
           for name,expected in result['sourceSha256'].items():
