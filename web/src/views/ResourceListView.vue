@@ -413,7 +413,7 @@ watch(
         </el-form-item>
         <el-form-item label="内部网络">
           <el-switch v-model="networkForm.internal" />
-          <span class="form-hint">内部网络不提供默认外部连通能力。</span>
+          <span class="form-hint">开启后，容器不能通过此网络访问外部网络。</span>
         </el-form-item>
         <el-form-item label="允许手动接入">
           <el-switch v-model="networkForm.attachable" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElCheckboxGroup } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
@@ -181,7 +182,7 @@ async function openContent() {
       <div>
         <span class="panel__eyebrow">WEBSITES</span>
         <h1>网站</h1>
-        <p>管理本机静态网站的草稿、发布版本与任务。</p>
+        <p>在本机创建和发布静态网站，查看发布任务。</p>
       </div>
       <div class="website-actions">
         <el-button :disabled="busy || loading || contentLocked" @click="center.load()"

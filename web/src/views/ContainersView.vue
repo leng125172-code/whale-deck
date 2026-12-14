@@ -930,7 +930,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="环境变量">
           <el-input v-model="form.environment" type="textarea" :rows="4" placeholder="KEY=value" />
-          <span class="form-hint">值通过一次性 Secret 传输，任务记录只保留字段名。</span>
+          <span class="form-hint">任务记录只保存变量名，不保存值。</span>
         </el-form-item>
         <el-form-item label="端口映射">
           <el-input v-model="form.ports" placeholder="0.0.0.0:8088:80/tcp,127.0.0.1:9090:90/tcp" />

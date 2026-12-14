@@ -1,8 +1,8 @@
 # Whale Deck installer
 
-The repository-root `install.sh` is a staged Ubuntu/Debian installer inspired by the safety properties of the official 1Panel v2 installer: root preflight, explicit interactive choices, source latency probes, preservation and validation of an existing Docker daemon configuration, and non-interactive environment overrides.
+The root `install.sh` installs WhaleDeck on a supported Ubuntu/Debian host, from source or a complete release archive. It checks the host before changing packages or services. Existing Docker settings are preserved unless you choose a mirror change. Command-line options and environment variables support unattended installation.
 
-Stages are deliberately resumable:
+The installer runs these steps:
 
 1. verify OS, storage, Git, Docker/Compose and systemd;
 2. verify or add official Docker and Microsoft package sources and report latency;
