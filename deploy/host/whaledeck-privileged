@@ -16,9 +16,27 @@ load_managed_paths() {
 }
 
 load_file_backup_paths() {
-  local entries key value count=0
+  local entries key value probe_id count=0
   unset approved_file_backup_root
-  entries=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-file-backups.py --environment) || exit 2
+  # This read-only checker uses openat2. Run it outside the caller's inherited
+  # RestrictSUIDSGID filter, as the file transport itself already does.
+  # Keep the complete registry/mount attestation and accept no caller path.
+  probe_id=$(/usr/bin/cat /proc/sys/kernel/random/uuid) || exit 2
+  probe_id=${probe_id//-/}
+  [[ $probe_id =~ ^[a-f0-9]{32}$ ]] || exit 2
+  entries=$(/usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
+    --unit="whaledeck-file-backup-paths-$probe_id" \
+    --property=User=root --property=Group=root --property=UMask=0077 \
+    --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes \
+    --property=PrivateDevices=yes --property=NoNewPrivileges=yes --property=RestrictSUIDSGID=no \
+    --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectControlGroups=yes \
+    --property=RestrictNamespaces=yes --property=RestrictAddressFamilies=AF_UNIX \
+    --property=RuntimeMaxSec=10 --property=TimeoutStopSec=2 --property=KillMode=control-group \
+    --property=Restart=no --property=TasksMax=8 --property=MemoryMax=64M --property=CPUQuota=50% \
+    --property=LimitCORE=0 --property=LimitNOFILE=64 --property=LimitFSIZE=65536 \
+    --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
+    --property=CapabilityBoundingSet=CAP_DAC_READ_SEARCH \
+    /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-file-backups.py --environment) || exit 2
   while IFS=$'\t' read -r key value; do
     [[ $key == WHALEDECK_FILE_BACKUP_ROOT && -z ${approved_file_backup_root:-} ]] || exit 2
     approved_file_backup_root=$value

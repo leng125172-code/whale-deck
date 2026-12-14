@@ -1,6 +1,6 @@
 # 网站安装失败：Agent 无法穿过托管父目录
 
-在线和无网卡离线首次安装都未通过网站检查。原因是 Agent 打开目录时要求了不需要的读取权限。修复已提交，单元测试通过，完整安装仍需重测。
+目录权限问题已修复，新的完整包已通过在线和无网卡离线的六阶段安装测试。页面业务测试随后发现文件目录接口返回 409；预检修复后，原站点可以查询和创建目录。上传过程仍有一次未解释的超时，完整页面流程尚未通过。下面保留各轮结果。
 
 ## 原因与修改
 
@@ -25,7 +25,37 @@
 
 `deploy/validation/installed_website_runtime.py` 检查实际运行环境，只写自己的私有基线与回执。它不验证登录、页面操作或发布网站，结果中明确保留 `wholeWebsiteBusinessAccepted:false`。
 
-上述副本只更换 Agent，API 和 Worker 仍属原发布，不能算同版本完整安装通过。下一步构建修复后的完整发布，在线和无网卡离线各完成首次安装、重复执行和重启；之后继续真实网站、采购业务和实体机测试。完整需求见 [P0–P5 目标](../GOAL_P0_P5.md)。
+上述副本只更换 Agent，API 和 Worker 仍属原发布。这一轮结果只用于确认目录修复；同版本完整包的测试结果见下节。
+
+## 修复后的完整包安装测试
+
+`90ab807d` 完整包已在干净 Ubuntu 26.04 amd64 系统完成在线和无网卡离线测试，两种模式都通过首次安装、重复执行和独立重启。来宾使用 8 vCPU、16 GiB 内存和普通 160 GiB 系统盘；这只是已测试配置，尚未确定最低资源要求。
+
+四个来宾进程均已结束，控制器和独立复核脚本退出 0。安装包、基础镜像和 33 份控制输入的摘要保持一致。每种模式在重复执行与重启前后，使用同一网站容器和网络，四份登记文件、九份运行状态文件及 17 份配置与合成数据保持一致，PostgreSQL 标记也通过检查。每阶段另外检查了 11 个核心容器的配额和五种缓存实际设置。
+
+每种模式各记录 18 次 OIDC 响应，最大耗时分别为 646 ms 和 526 ms，均在原时间预算内。两个独立实例的网站容器和网络 ID 不同，离线来宾的两次启动均未连接虚拟网卡。
+
+该提交的主 CI 13 个作业及七个专用工作流首次运行全部成功。浏览器 1,256 条、单元测试 6,624 条及集成测试 1,305 条通过；另有 63 条集成测试明确跳过。20 份原始日志已保存并重新核对摘要。重写 README 时遗漏范围链接造成的旧 CI 失败也保留，链接已在该版本补回。
+
+上述结果确认了这套配置下的安装行为。页面业务、其他主机配置和实体机仍待验收，完整需求见 [P0–P5 目标](../GOAL_P0_P5.md)。
+
+## 页面测试：文件目录接口返回 409
+
+页面测试使用安装成功盘的独立副本和真实 Authentik 登录。网站草稿保存成功，九次匿名或非管理员访问均按预期拒绝；在创建内容目录前，`GET /api/v1/files/roots` 返回 `409 / FILES_HELPER_REJECTED`。尚未提交目录任务，网站发布和该副本中的采购应用测试也未完成。原站点、账号、失败盘和日志保留。
+
+单独运行文件 helper 可以列出四个根目录，在 Agent 的服务沙箱中则失败。进一步分开测试后，发现 `RestrictSUIDSGID=yes` 会拦住备份目录预检使用的 `openat2`。这一步预检发生在文件传输服务启动之前，因此尚未进入已有的独立沙箱。Agent 实际的 `NoNewPrivs` 为 0，单独应用能力边界也未复现错误。
+
+候选修改将现有只读预检放入固定命令的受限临时服务。目录登记和挂载校验保留，Agent 单元及五份 Root 配置不变；未增加调用方可以指定的路径或命令。
+
+在原失败盘的独立副本中，候选已通过五组测试：默认环境、能力边界、SUID 过滤、后两者同时启用，以及完整 Agent 沙箱。每组均实际调用 helper 并成功列出目录。七份控制输入已重新核对，父盘未变；来宾脚本退出 0。
+
+另一个副本沿用原站点和三个账号。实际 BFF 文件根目录接口返回 200，两个目录通过页面预览、确认和 Worker 任务创建成功。随后上传测试等待计划响应超时，未生成上传任务；这轮脚本及控制器退出 1，不能记为页面业务通过。失败截图、请求状态和磁盘保留。
+
+在这轮失败盘的新副本中，原两个目录保持，未重新创建站点或账号。单独上传准备测试确认目标文件返回 404，真实摘要 Worker 资源返回 200，上传计划返回 200；测试明确取消确认，未上传内容。无页面运行错误或资源失败，脚本及控制器退出 0。它没有复现或解释上一轮超时，也不证明完整上传、发布或重启通过。
+
+新增 `deploy/validation/installed_file_roots.py` 供后续安装测试使用。它读取实际 Agent 服务的沙箱属性，在相同属性的临时单元中调用只读文件 helper，并将根目录与实际登记逐项比较。上述副本中四个根目录一致，Agent 单元、helper 和四份策略文件均未变。该检查只覆盖 helper 与服务限制，不替代真实 BFF、RPC 和页面操作。
+
+原在线安装父盘的文件身份和完整 SHA-256 也已重新核对，经过页面测试及诊断后仍保持一致。预检修复尚未经过新完整包安装测试。
 
 ## 版本与原始记录
 
@@ -36,6 +66,8 @@
 | 原发布 | `386be5319a6cf76f29057719916fda7b93c7cff1` |
 | 数据库平台 | `06041db08566bc4901fbeccfe314f0f8ed88f243` |
 | 修复 | `d37b5b92e94731e448372dd2ae32bf972d69cdca` |
+| 通过六阶段的完整包 | `90ab807dd4878f6b11b32e041dcc3c463b1bccea` |
+| 该完整包 SHA256 | `5b188a9a4d7306a908edb7312aee0b842c750d2de1c7febbe37ebdad082ea99d` |
 | 发布包字节数 | 2542110720 |
 | 发布包 SHA256 | `346ff6e95d6f1d7861fd87de0e9a61cf84d7e92ceae30b7a63bfcf055e8ddb29` |
 | 测试主机 | Ubuntu 26.04 amd64，8 vCPU、16 GiB 内存、普通 160 GiB 系统盘 |
@@ -43,5 +75,9 @@
 本地私有 QA 目录保留：`full-site-maintenance-8x16.wwqrsx7o`、`site-full-readonly-diagnostic.spjmx3i5`、`site-managed-ancestor-repair.i51d5ol6`、`site-ancestor-cli-readonly.kha3itj5`，以及 `site-content-ancestor-{before-fix,after-fix,full-unit}.log`。
 
 后续失败记录在 `site-ancestor-assertion.1ek30pdv` 和 `site-ancestor-listener-ready.cuxaqoi3`；最终通过记录在 `site-ancestor-listener-ready.6h2bs3_h`，独立复核结果为 `site-ancestor-repair-first-reboot-independent.json`。
+
+完整包安装记录在 `full-site-ancestor-8x16.lrgd8wja`，独立复核结果为 `site-ancestor-matrix-independent.json`；CI 日志复核结果为 `site-ancestor-final-all-ci-rehashed.json`。页面失败盘为 `site-ancestor-business.wvgfrqz6`；候选专项在 `site-files-preflight-repair.0p4v2fzv`，独立复核结果为 `site-files-preflight-repair-independent.json`。
+
+修复后的页面失败盘为 `site-files-business-repair.jfhepqql`；单独上传准备测试为 `site-upload-diagnostic.8todtwvh`，独立复核结果为 `site-upload-diagnostic-independent.json`。在线安装父盘的完整校验记录为 `site-ancestor-business-parent-after-diagnostics.json`。
 
 最初的双系统盘只读诊断受重复文件系统标识影响，没有运行预期脚本。该日志也保留；后续通过用户态读取镜像分区和 journal 完成取证，未修改原失败盘。

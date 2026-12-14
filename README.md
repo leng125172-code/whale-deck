@@ -6,7 +6,7 @@ WhaleDeck 是运行在单台 Linux 主机上的管理面板，用来部署应用
 
 ## 当前进度
 
-截至 2026-12-14，正在验证网站运行环境的完整安装。在线和无网卡离线来宾都发现了托管目录权限问题；修复后的 6,624 条单元测试通过，虚拟机验证和新发布包测试继续进行。详见[问题记录](docs/qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)。
+截至 2026-12-14，修复托管目录权限问题后的完整包已通过在线和无网卡离线安装测试，两种模式都完成了重复执行与独立重启。页面测试随后发现文件目录接口返回 409；备份路径预检的修复已通过目录查询和两次页面创建目录。上传曾超时，单独测试可以生成上传计划，原因仍在检查。网站发布及修复后的新完整包尚待验收。详见[问题与测试记录](docs/qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)。
 
 完整目标包括 59 项主任务，以及酒馆、供应商和 Live2D 的子项。已有功能分别记录实现和测试情况，尚未完成整套验收。需求以 [P0–P5 目标第 1 节](docs/GOAL_P0_P5.md)为准，其他功能文档见[文档索引](docs/README.md)。旧版[实施记录](docs/IMPLEMENTATION_STATUS.md)保留了历次操作，不代表最新版本已全部通过。
 
@@ -34,7 +34,7 @@ bash install.sh --dry-run
 bash install.sh --dry-run --dependencies-only
 ```
 
-详细参数、前置要求、安装中断后的处理及已测试配置见[安装指南](deploy/install/README.md)和[主机安装测试](docs/PORTABLE_HOST_INSTALLATION.md)。当前候选版本的完整安装尚未通过，不能用上述示例代替发布验收。
+详细参数、前置要求、安装中断后的处理及已测试配置见[安装指南](deploy/install/README.md)和[主机安装测试](docs/PORTABLE_HOST_INSTALLATION.md)。当前完整包已在 Ubuntu 26.04 amd64、8 vCPU、16 GiB 内存的来宾中完成安装验证；应用业务、其他主机配置和实体机仍待验收。
 
 ## 登录与访问
 
