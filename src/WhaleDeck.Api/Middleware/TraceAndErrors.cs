@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WhaleDeck.Application.Development;
 using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Sites;
 
 namespace WhaleDeck.Api.Middleware;
 
@@ -211,6 +212,16 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WORKSPACE_PIPELINE_KEY_CONFLICT", "The submission key is already bound to another request."),
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
                 (StatusCodes.Status413PayloadTooLarge, "REQUEST_TOO_LARGE", "The request exceeds its size limit."),
+            WebsiteCertificateException error =>
+                (StatusCodes.Status422UnprocessableEntity, error.Code, "无法读取证书，请检查证书、私钥和用途。"),
+            ArgumentException { Message: "WEBSITE_CERTIFICATE_INPUT_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "WEBSITE_CERTIFICATE_INPUT_INVALID", "证书请求无效，请检查名称、版本和输入大小。"),
+            InvalidOperationException { Message: "WEBSITE_CERTIFICATE_CHANGED" or "WEBSITE_CERTIFICATE_IDEMPOTENCY_CONFLICT" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_CERTIFICATE_CHANGED", "证书或操作记录已变化，请刷新后核对。"),
+            InvalidOperationException { Message: "WEBSITE_CERTIFICATE_BUDGET" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_CERTIFICATE_BUDGET", "证书或操作记录已达到当前存储上限。"),
+            InvalidOperationException { Message: "WEBSITE_CERTIFICATE_KEY_UNAVAILABLE" or "WEBSITE_CERTIFICATE_STORAGE_INVALID" } =>
+                (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CERTIFICATE_KEY_UNAVAILABLE", "证书密钥暂不可用，请检查服务端密钥存储。"),
             InvalidOperationException { Message: "WEBSITE_CENTER_DISABLED" } =>
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CENTER_DISABLED", "Website hosting is not enabled on this host."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
 using WhaleDeck.Api.Controllers;
 using WhaleDeck.Api.Middleware;
 using WhaleDeck.Api.Security;
@@ -20,6 +21,7 @@ using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Sites;
 using WhaleDeck.Infrastructure.Agent;
 using WhaleDeck.Infrastructure.Identity;
+using WhaleDeck.Infrastructure.Persistence;
 
 namespace WhaleDeck.IntegrationTests.Api;
 
@@ -31,8 +33,9 @@ public sealed partial class WebsiteHttpTests
         private ServerSideTicketStore _store = null!;
         public Backend Backend { get; } = new();
         public Directory Directory { get; } = new();
+        public CertificateBackend Certificates { get; } = new();
         public string? LastLoginKey { get; private set; }
-        public static async Task<Fixture> Start(bool enabled = true)
+        public static async Task<Fixture> Start(bool enabled = true, DbContextOptions<PlatformDbContext>? certificateDatabase = null)
         {
             var fixture = new Fixture(); var protection = new EphemeralDataProtectionProvider();
             var sessions = new MemoryBffSessionStorage(TimeProvider.System);
@@ -56,6 +59,18 @@ public sealed partial class WebsiteHttpTests
             fixture.Backend.Protector = new WebsitePublicationPlanProtector(protection);
             builder.Services.AddSingleton(new WebsiteManagement(new(enabled), new(fixture.Directory, sessions, TimeProvider.System),
                 fixture.Backend, fixture.Backend, fixture.Backend, fixture.Backend, fixture.Backend.Protector, fixture.Backend));
+            if (certificateDatabase is null)
+                builder.Services.AddSingleton(new WebsiteCertificateManagement(new(fixture.Directory, sessions, TimeProvider.System),
+                    fixture.Certificates, new WebsiteCertificateKeyProtector(protection), TimeProvider.System));
+            else
+            {
+                builder.Services.AddScoped<PlatformDbContext>(_ => new(certificateDatabase));
+                builder.Services.AddSingleton<IWebsiteCertificateKeyProtector>(new WebsiteCertificateKeyProtector(protection));
+                builder.Services.AddScoped<IWebsiteCertificateRepository>(provider => new WebsiteCertificateRepository(
+                    provider.GetRequiredService<PlatformDbContext>(), provider.GetRequiredService<IWebsiteCertificateKeyProtector>(), TimeProvider.System));
+                builder.Services.AddScoped(provider => new WebsiteCertificateManagement(new(fixture.Directory, sessions, TimeProvider.System),
+                    provider.GetRequiredService<IWebsiteCertificateRepository>(), provider.GetRequiredService<IWebsiteCertificateKeyProtector>(), TimeProvider.System));
+            }
             fixture._app = builder.Build();
             fixture._app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
             fixture._app.UseAuthentication(); fixture._app.Use(SameOriginWriteProtection.InvokeAsync);

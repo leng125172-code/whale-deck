@@ -132,6 +132,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureWorkspaceReportGrants(modelBuilder);
         ConfigureDevelopmentWorkspaces(modelBuilder);
         ConfigureWebsiteDrafts(modelBuilder);
+        ConfigureWebsiteCertificates(modelBuilder);
         ConfigureWebsitePublications(modelBuilder);
         ConfigureTavernCharacters(modelBuilder);
         ConfigureTavernConversations(modelBuilder);

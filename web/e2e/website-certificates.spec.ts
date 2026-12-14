@@ -1,0 +1,205 @@
+import { expect, test, type Page } from '@playwright/test'
+import { configurationResponse } from './fixtures/configuration.mjs'
+import type { CertificateEntry, CertificateResult } from '../src/services/websiteCertificates'
+
+async function fixture(page: Page, lost = false) {
+  const entries: CertificateEntry[] = []
+  const writes: { method: string; body: Record<string, unknown>; key: string }[] = []
+  const receipts = new Map<string, CertificateResult>()
+  let receiptReads = 0
+  let denied = false
+  await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+    if (path === 'websites/runtime')
+      return route.fulfill({ json: { enabled: false, allocation: [] } })
+    if (path === 'websites') return route.fulfill({ json: { items: [], nextAfter: null } })
+    if (path === 'websites/certificates')
+      return denied
+        ? route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+        : route.fulfill({ json: { items: entries, nextAfter: null } })
+    if (path.startsWith('websites/certificates/changes/')) {
+      const receipt = receipts.get(path.split('/').at(-1)!)
+      receiptReads++
+      return receipt && receiptReads > 1
+        ? route.fulfill({ json: receipt })
+        : route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } })
+    }
+    if (path.startsWith('websites/certificates/') && request.method() !== 'GET') {
+      const key = request.headers()['idempotency-key']!
+      const body = request.postDataJSON() as Record<string, unknown>
+      const id = path.split('/')[2]!
+      writes.push({ method: request.method(), body, key })
+      if (receipts.has(key)) return route.fulfill({ json: receipts.get(key) })
+      const old = entries.findIndex((item) => item.certificate.id === id)
+      const now = new Date().toISOString()
+      const certificate: CertificateEntry['certificate'] = path.endsWith('/delete')
+        ? {
+            ...entries[old]!.certificate,
+            state: 'Deleted',
+            version: Number(body.expectedVersion) + 1,
+          }
+        : {
+            id,
+            displayName: String(body.displayName),
+            origin: path.endsWith('/import') ? 'Imported' : 'SelfSigned',
+            version: Number(body.expectedVersion) + 1,
+            state: 'Active',
+            createdAtUtc: now,
+            updatedAtUtc: now,
+            information: {
+              sha256: 'a'.repeat(64),
+              subject: 'CN=certificate.test',
+              issuer: 'CN=private QA issuer',
+              notBeforeUtc: now,
+              notAfterUtc: '2027-12-14T00:00:00Z',
+              keyAlgorithm: 'ECDSA',
+              keyBits: 256,
+              dnsNames: (body.names as string[] | undefined) ?? ['imported.test'],
+              ipAddresses: [],
+              trustValidated: false,
+            },
+          }
+      if (old >= 0) entries.splice(old, 1)
+      if (certificate.state === 'Active') entries.push({ certificate, keyState: 'stored' })
+      receipts.set(key, { certificate, replayed: true })
+      return lost
+        ? route.fulfill({ status: 503, json: { code: 'UPSTREAM_LOST' } })
+        : route.fulfill({ json: { certificate, replayed: false } })
+    }
+    return route.fulfill({ json: configurationResponse(request.url()) ?? [] })
+  })
+  return {
+    writes,
+    deny: () => {
+      denied = true
+    },
+  }
+}
+
+for (const width of [320, 1440])
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`${width}px ${colorScheme}: certificate create, inspect, replace and explicit delete`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 1100 })
+      await page.emulateMedia({ colorScheme })
+      const errors: string[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      const backend = await fixture(page)
+      await page.goto('/websites')
+      const panel = page.getByRole('region', { name: '网站证书', exact: true })
+      await panel.getByRole('button', { name: '添加证书', exact: true }).click()
+      const editor = panel.getByRole('region', { name: '保存网站证书', exact: true })
+      await expect(editor.getByRole('button', { name: '保存证书', exact: true })).toBeDisabled()
+      await editor.getByLabel('证书名称', { exact: true }).fill('本机证书')
+      await editor.getByLabel('证书域名或 IP（每行一个）', { exact: true }).fill('certificate.test')
+      await editor.getByRole('button', { name: '保存证书', exact: true }).click()
+      const row = panel.getByRole(width < 600 ? 'listitem' : 'row').filter({ hasText: '本机证书' })
+      await expect(row).toBeVisible()
+      expect(backend.writes).toHaveLength(1)
+      expect(backend.writes[0]!.body).toEqual({
+        displayName: '本机证书',
+        expectedVersion: 0,
+        names: ['certificate.test'],
+        algorithm: 'EcdsaP256',
+        days: 30,
+      })
+      await row.getByRole('button', { name: '查看证书', exact: true }).click()
+      await expect(panel.getByRole('region', { name: '网站证书详情' })).toContainText(
+        'a'.repeat(64),
+      )
+      await expect(panel.getByRole('region', { name: '网站证书详情' })).toContainText(
+        '尚未验证客户端信任',
+      )
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width + 1,
+      )
+      await panel.screenshot({ path: info.outputPath('certificate-public-details.png') })
+      await row.getByRole('button', { name: '替换证书', exact: true }).click()
+      await expect(editor.getByRole('button', { name: '保存证书', exact: true })).toBeDisabled()
+      await editor.getByLabel('证书名称', { exact: true }).fill('替换后的证书')
+      await editor.getByText('我确认替换当前保存的证书。', { exact: true }).click()
+      await editor.getByRole('button', { name: '保存证书', exact: true }).click()
+      const replaced = panel
+        .getByRole(width < 600 ? 'listitem' : 'row')
+        .filter({ hasText: '替换后的证书' })
+      await expect(replaced).toBeVisible()
+      expect(backend.writes[1]!.body.expectedVersion).toBe(1)
+      await replaced.getByRole('button', { name: '删除', exact: true }).click()
+      const deletion = panel.getByRole('region', { name: '删除网站证书' })
+      await expect(deletion.getByRole('button', { name: '确认删除证书' })).toBeDisabled()
+      await deletion.getByText('我确认删除这张证书。', { exact: true }).click()
+      await deletion.getByRole('button', { name: '确认删除证书' }).click()
+      await expect(replaced).toHaveCount(0)
+      expect(backend.writes).toHaveLength(3)
+      expect(backend.writes[2]!.body).toEqual({ expectedVersion: 2, confirmed: true })
+      expect(errors).toEqual([])
+    })
+
+test('lost import clears private input and queries the original receipt without another write', async ({
+  page,
+}) => {
+  const backend = await fixture(page, true)
+  await page.goto('/websites')
+  const panel = page.getByRole('region', { name: '网站证书', exact: true })
+  await panel.getByRole('button', { name: '添加证书', exact: true }).click()
+  await panel.getByText('导入 PEM', { exact: true }).click()
+  await panel.getByLabel('证书名称', { exact: true }).fill('导入证书')
+  await panel.getByLabel('PEM 证书链', { exact: true }).fill('synthetic-public-input')
+  const secret = 'synthetic-private-key-never-in-storage'
+  await panel.getByLabel('PEM 私钥', { exact: true }).fill(secret)
+  await panel.getByRole('button', { name: '保存证书', exact: true }).click()
+  await expect(panel.getByLabel('PEM 私钥', { exact: true })).toHaveValue('')
+  await expect(panel.getByRole('button', { name: '添加证书', exact: true })).toBeDisabled()
+  expect(backend.writes).toHaveLength(1)
+  await panel.getByRole('button', { name: '核对证书操作结果' }).click()
+  await expect(panel).toContainText('暂未查到这次操作')
+  await expect(panel.getByRole('button', { name: '保存证书', exact: true })).toBeDisabled()
+  await panel.getByRole('button', { name: '核对证书操作结果' }).click()
+  await expect(panel.getByRole('row').filter({ hasText: '导入证书' })).toBeVisible()
+  await expect(panel.getByRole('region', { name: '保存网站证书' })).toHaveCount(0)
+  expect(backend.writes).toHaveLength(1)
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
+  ).not.toContain(secret)
+})
+
+test('current permission rejection clears certificate data and private input', async ({ page }) => {
+  const backend = await fixture(page)
+  await page.goto('/websites')
+  const panel = page.getByRole('region', { name: '网站证书', exact: true })
+  await panel.getByRole('button', { name: '添加证书', exact: true }).click()
+  await panel.getByText('导入 PEM', { exact: true }).click()
+  await panel.getByLabel('PEM 私钥', { exact: true }).fill('synthetic-input-clear-on-denial')
+  backend.deny()
+  await panel.getByRole('button', { name: '刷新证书', exact: true }).click()
+  await expect(panel).toContainText('登录或管理权限已失效')
+  await expect(panel.getByRole('region', { name: '保存网站证书' })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: '添加证书', exact: true })).toBeDisabled()
+  expect(backend.writes).toHaveLength(0)
+})
+
+test('explicit retry reuses the original operation and requires reentering the private key', async ({
+  page,
+}) => {
+  const backend = await fixture(page, true)
+  await page.goto('/websites')
+  const panel = page.getByRole('region', { name: '网站证书', exact: true })
+  await panel.getByRole('button', { name: '添加证书', exact: true }).click()
+  await panel.getByText('导入 PEM', { exact: true }).click()
+  await panel.getByLabel('证书名称', { exact: true }).fill('重试证书')
+  await panel.getByLabel('PEM 证书链', { exact: true }).fill('synthetic-public-input')
+  await panel.getByLabel('PEM 私钥', { exact: true }).fill('synthetic-private-input')
+  await panel.getByRole('button', { name: '保存证书', exact: true }).click()
+  await expect(panel.getByRole('button', { name: '核对证书操作结果' })).toBeVisible()
+  await panel.getByRole('button', { name: '核对证书操作结果' }).click()
+  await expect(panel.getByRole('button', { name: '重试同一次证书操作' })).toBeDisabled()
+  await panel.getByLabel('PEM 私钥', { exact: true }).fill('synthetic-private-input')
+  await panel.getByRole('button', { name: '重试同一次证书操作' }).click()
+  await expect(panel.getByRole('row').filter({ hasText: '重试证书' })).toHaveCount(1)
+  await expect(panel.getByRole('region', { name: '保存网站证书' })).toHaveCount(0)
+  expect(backend.writes).toHaveLength(2)
+  expect(backend.writes[0]).toEqual(backend.writes[1])
+})

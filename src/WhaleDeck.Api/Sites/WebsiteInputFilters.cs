@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 using Grpc.Core;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -10,25 +11,37 @@ namespace WhaleDeck.Api.Sites;
 public sealed class WebsiteJsonInputAttribute : Attribute, IAsyncResourceFilter
 {
     public const int MaximumBytes = 65536;
+    public int LimitBytes { get; set; } = MaximumBytes;
+    public string[]? AllowedProperties { get; set; }
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         var request = context.HttpContext.Request;
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) { await next(); return; }
         if (!request.HasJsonContentType()) { context.Result = Invalid(StatusCodes.Status415UnsupportedMediaType); return; }
-        if (request.ContentLength > MaximumBytes) { context.Result = Invalid(StatusCodes.Status413PayloadTooLarge); return; }
-        request.EnableBuffering(MaximumBytes + 1, MaximumBytes + 1);
-        var bytes = new byte[MaximumBytes + 1];
-        var count = await request.Body.ReadAtLeastAsync(bytes, bytes.Length, false, context.HttpContext.RequestAborted);
-        request.Body.Position = 0;
-        if (count > MaximumBytes) { context.Result = Invalid(StatusCodes.Status413PayloadTooLarge); return; }
+        if (LimitBytes is < 1 or > 2 * 1024 * 1024) throw new InvalidOperationException("Invalid website input budget.");
+        if (request.ContentLength > LimitBytes) { context.Result = Invalid(StatusCodes.Status413PayloadTooLarge); return; }
+        var bytes = new byte[LimitBytes + 1];
+        var original = request.Body;
         try
         {
-            using var document = JsonDocument.Parse(bytes.AsMemory(0, count), new() { MaxDepth = 8 });
-            if (document.RootElement.ValueKind != JsonValueKind.Object || !Unique(document.RootElement))
-            { context.Result = Invalid(StatusCodes.Status400BadRequest); return; }
+            var count = await original.ReadAtLeastAsync(bytes, bytes.Length, false, context.HttpContext.RequestAborted);
+            if (count > LimitBytes) { context.Result = Invalid(StatusCodes.Status413PayloadTooLarge); return; }
+            try
+            {
+                using var document = JsonDocument.Parse(bytes.AsMemory(0, count), new() { MaxDepth = 8 });
+                if (document.RootElement.ValueKind != JsonValueKind.Object || !Unique(document.RootElement))
+                { context.Result = Invalid(StatusCodes.Status400BadRequest); return; }
+                if (AllowedProperties is not null && document.RootElement.EnumerateObject().Any(property =>
+                        !AllowedProperties.Contains(property.Name, StringComparer.OrdinalIgnoreCase)))
+                { context.Result = Invalid(StatusCodes.Status400BadRequest); return; }
+            }
+            catch (JsonException) { context.Result = Invalid(StatusCodes.Status400BadRequest); return; }
+            // Keep private-key request bodies in bounded memory; EnableBuffering can spill them to disk.
+            await using var buffered = new MemoryStream(bytes, 0, count, writable: false);
+            request.Body = buffered;
+            await next();
         }
-        catch (JsonException) { context.Result = Invalid(StatusCodes.Status400BadRequest); return; }
-        await next();
+        finally { request.Body = original; CryptographicOperations.ZeroMemory(bytes); }
     }
 
     private static bool Unique(JsonElement value)

@@ -9013,6 +9013,139 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCertificateChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("certificate_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding");
+
+                    b.Property<string>("OwnerSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("snapshot_json");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerSubject", "CertificateId");
+
+                    b.HasIndex("OwnerSubject", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("website_certificate_changes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_certificate_change", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND idempotency_key <> '00000000-0000-0000-0000-000000000000'::uuid\nAND login_binding ~ '^[a-fA-F0-9]{64}$' AND request_sha256 ~ '^[a-f0-9]{64}$'\nAND octet_length(snapshot_json) BETWEEN 1 AND 131072 AND jsonb_typeof(snapshot_json::jsonb) = 'object'");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCertificateRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CertificateChainPem")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("certificate_chain_pem");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("InformationJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("information_json");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origin");
+
+                    b.Property<string>("OwnerSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<byte[]>("ProtectedKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_key");
+
+                    b.Property<string>("PublicSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("public_sha256");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerSubject", "State", "Id");
+
+                    b.ToTable("website_certificates", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_certificate_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(owner_subject)) > 0 AND length(btrim(display_name)) > 0 AND version >= 1");
+
+                            t.HasCheckConstraint("ck_website_certificate_public", "octet_length(certificate_chain_pem) BETWEEN 1 AND 1048576 AND octet_length(information_json) BETWEEN 1 AND 65536\nAND jsonb_typeof(information_json::jsonb) = 'object'\nAND public_sha256 = encode(sha256(convert_to(certificate_chain_pem || E'\\n' || information_json,'UTF8')),'hex')");
+
+                            t.HasCheckConstraint("ck_website_certificate_state", "origin IN ('Imported','SelfSigned') AND updated_at_utc >= created_at_utc AND\n((state = 'Active' AND octet_length(protected_key) BETWEEN 1 AND 32768) OR (state = 'Deleted' AND protected_key IS NULL)) IS TRUE");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftHostname", b =>
                 {
                     b.Property<Guid>("SiteId")
@@ -12420,6 +12553,16 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ChannelId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCertificateChange", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteCertificateRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "CertificateId")
+                        .HasPrincipalKey("OwnerSubject", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

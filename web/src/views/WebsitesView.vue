@@ -7,6 +7,7 @@ import { authSession } from '@/services/authSession'
 import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
+import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
 import { createWebsiteCenter } from '@/services/websiteCenter'
 import {
   websiteListenerLabel,
@@ -228,6 +229,7 @@ async function openContent() {
       <el-button :disabled="busy" @click="center.dismissPreview()">放弃本次预览</el-button>
     </el-alert>
 
+    <WebsiteCertificatesPanel v-if="administrator" />
     <section class="panel" v-loading="loading" aria-label="网站列表">
       <h2>我的网站</h2>
       <el-empty v-if="!loading && !items.length" description="还没有保存的网站草稿" />

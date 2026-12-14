@@ -1,0 +1,62 @@
+name: website-certificates-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website-certificates-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18.6-trixie@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+        env:
+          # Disposable CI fixture, bound to loopback only.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:15435:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Create an application-owned certificate database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+          CREATE ROLE wd_certificate_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+          CREATE DATABASE wdv_cert_0000000000000001 OWNER wd_certificate_app;
+          SQL
+      - name: Verify storage, migrations, key isolation and HTTP behavior
+        env:
+          WHALEDECK_NATIVE_CERTIFICATE_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_cert_0000000000000001;Username=wd_certificate_app
+        run: >-
+          dotnet test tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj
+          --configuration Release --logger "trx;LogFileName=website-certificates.trx"
+          --filter "FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests"
+      - name: Require the native case and all HTTP cases without skips
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          reports = list(Path('tests/WhaleDeck.IntegrationTests/TestResults').glob('website-certificates.trx'))
+          assert len(reports) == 1
+          root = ET.parse(reports[0]).getroot()
+          counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
+          assert counters['total'] == counters['executed'] == counters['passed'] == '36'
+          assert counters.get('failed', '0') == counters.get('notExecuted', '0') == '0'
+          results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
+          assert len(results) == 36 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert any('EncryptedCertificatesSurviveReopenAndSerializeReplayReplacementRevocationAndDeletion' in item.attrib['testName'] for item in results)
+          PY

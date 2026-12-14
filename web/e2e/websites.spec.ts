@@ -74,6 +74,8 @@ async function fixture(
         : route.fulfill({
             json: { enabled: !options.disabled, allocation: options.disabled ? [] : [listener] },
           })
+    if (path === 'websites/certificates')
+      return route.fulfill({ json: { items: [], nextAfter: null } })
     if (request.method() === 'GET') {
       if (options.content && path === 'files/entry') {
         const key = new URL(request.url()).searchParams.get('path')!
