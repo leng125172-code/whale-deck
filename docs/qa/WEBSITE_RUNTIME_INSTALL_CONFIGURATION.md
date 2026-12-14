@@ -122,3 +122,35 @@ b0cc6684准确首次八条CI已独立闭合：主流水线49119190045为13/13，
 安装器309/44/585/871；其余七专项含Root22均通过。20份原始日志再次逐一核对摘要。
 CI没有执行上述KVM跨重启链，不能以CI成功覆盖重启失败；本文后续源码拉取、严格
 掩码及只读探针修正，也不能借用b0cc6684签收新提交CI。
+
+## 发布信号影响Docker重启标记的修正
+
+失败盘的第二份只读COW诊断site-install-diagnostic.h84rv142读到同一容器
+HasBeenStartedBefore=true、HasBeenManuallyStopped=true；网站内容指纹及Root状态
+保持。Docker29.10.1将该容器当成已手动停止，unless-stopped不在下次启动时启动它。
+现场与上游[非终止信号影响重启的问题记录](https://github.com/moby/moby/issues/47792)
+一致；[Docker重启策略说明](https://docs.docker.com/engine/containers/start-containers-automatically/)
+说明了unless-stopped保留停止状态的语义。诊断原盘与全部serial保留。
+
+正式ReloadAsync先沿用全部身份/挂载/镜像/网络核对，确认PID1为Nginx后，
+改用固定docker exec、/bin/busybox kill -HUP 1，在容器PID命名空间发送信号。
+不读取可变PID文件，不使用shell或宿主PID，不调用Docker kill API；保留unless-stopped
+及全部Unknown栅栏，不自动启动旧的停止实例、不更新其策略或清理意图。
+旧版本已经留下停止标记的实例，仍需明确的维护恢复流程，不能把新机修正当迁移完成。
+
+修正候选Release编译及6570项完整单元零跳过通过。真实发布事务回归
+site-publication-native.ojvh1bic实际构建、场景、新进程恢复及重放均0；
+实际辅助进程SIGKILL退出-9，原收据恢复与延迟Apply栅栏保持，精确容器清理，
+全部冻结源码/备份及原始结果另行核对。新KVM首次发布后实际停止标记false，
+强杀Agent恢复通过；准确新提交CI仍需分别签收。
+版本化的[来宾回归脚本](../../deploy/validation/site-runtime-install-vm/README.md)
+把发布后及重启后标记false、相同容器/收据/Root字节与HTTP列为实际断言。
+
+修正后的干净无网卡KVM site-install-systemd.f9zfxghu已独立完成首次启动及第二次
+引导：22项严格Root检查、真实CLI注册与重放、正式systemd服务、独立客户端发布、
+实际Agent SIGKILL恢复和来宾重启均通过，两次QEMU真实退出0；第二次引导实际
+SITE_INSTALL_VM_REBOOT_EXIT=0且正常关机。三次HTTP200、只Apply一次；相同
+容器/网络ID、完整收据、Root状态及私有环境保持，发布后和重启后的Docker停止标记
+均false。2214份介质及原始基础镜像、两份版本化脚本与实际介质字节独立核对。
+仍是手动准备必要依赖的服务组件实装，不签共同总安装器、真实Authentik/BFF/Worker
+业务、旧停止实例维护恢复、完整发布两模式六阶段、实体工作站或master。

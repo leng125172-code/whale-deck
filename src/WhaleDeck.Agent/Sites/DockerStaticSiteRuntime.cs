@@ -169,8 +169,9 @@ public sealed class DockerStaticSiteRuntime : IStaticSitePublicationRuntime
     public async Task ReloadAsync(CancellationToken cancellationToken)
     {
         await CheckIdentityAsync(cancellationToken);
-        // A signal avoids a second nginx process opening a user-controlled PID path.
-        await CommandAsync(["kill", "--signal", "HUP", InstanceId], null, cancellationToken);
+        // PID 1 was verified above. Signal it inside the container namespace, without
+        // reading a PID file or setting Docker's durable HasBeenManuallyStopped flag.
+        await CommandAsync(["exec", InstanceId, "/bin/busybox", "kill", "-HUP", "1"], null, cancellationToken);
     }
 
     public async Task VerifyAsync(string generation, IReadOnlyList<SiteRuntimeProbe> probes, CancellationToken cancellationToken)
