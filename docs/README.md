@@ -24,7 +24,8 @@
 | [过期证书包回收](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)          | 自动回收、活动任务保护、审计及实际 4096 份容量测试；实装定时运行待测                        |
 | [证书私有传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)                 | Worker 读取原包、Agent 私有缓存和拒绝检查                            |
 | [HTTPS 运行检查](qa/WEBSITE_TLS_RUNTIME_CHECKS.md)                      | 实际证书、配置版本、换证书和恢复检查                                 |
-| [TLS 后台发布](qa/WEBSITE_TLS_WORKER.md) | 实际 Worker 首次发布、换证书、丢失回复恢复和停用；API、页面和新安装包待完成 |
+| [TLS 后台发布](qa/WEBSITE_TLS_WORKER.md) | 实际 Worker 首次发布、换证书、丢失回复恢复和停用 |
+| [HTTPS API 与页面](qa/WEBSITE_TLS_API_UI.md) | 公开接口实际发布、证书与监听选择及浏览器操作；新版整包和真实登录待验收 |
 | [DEVELOPMENT_WORKSPACES.md](DEVELOPMENT_WORKSPACES.md)                  | P3-13–P3-18：多语言开发空间、代码导入、远程调试/测试、报告、隔离及验收                      |
 | [PAGES.md](PAGES.md)                                                    | 页面、路由、受众、主要状态和操作入口                                                        |
 | [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md)                                  | 用户指定的明暗卡片参考图、指标/变更摘要规范、P0-08实施顺序与真实页面验收要求                |

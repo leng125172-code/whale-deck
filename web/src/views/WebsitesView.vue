@@ -6,6 +6,8 @@ import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient
 import { authSession } from '@/services/authSession'
 import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
+import WebsiteTlsEditor from '@/components/WebsiteTlsEditor.vue'
+import WebsiteTlsSummary from '@/components/WebsiteTlsSummary.vue'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
 import { createWebsiteCenter } from '@/services/websiteCenter'
@@ -13,6 +15,7 @@ import {
   websiteListenerLabel,
   websitePublicationLabel,
   type WebsiteDraft,
+  type WebsiteTlsChange,
 } from '@/services/websites'
 
 const router = useRouter()
@@ -37,6 +40,7 @@ const {
   canWrite: centerCanWrite,
   expired,
   canConfirm,
+  approvalTlsMatches,
   previewUncertain,
 } = center
 const editing = ref(false)
@@ -49,7 +53,13 @@ const editor = reactive({
   hostnames: '',
   isDefault: false,
   listeners: [] as string[],
+  tls: null as WebsiteTlsChange | null,
 })
+const editorTlsValid = ref(false)
+const tlsSupported = computed(() => runtime.value?.supportsTls === true)
+const tlsReady = computed(
+  () => tlsSupported.value || (!selected.value?.draft.tls && !selected.value?.publishedDraft?.tls),
+)
 const saveNeedsQuery = ref(false)
 const contentError = ref('')
 const deleteConfirmed = ref(false)
@@ -59,6 +69,9 @@ const contentPath = computed(() =>
   selected.value ? `${selected.value.draft.siteId.replace(/-/g, '')}/public` : '',
 )
 const allocated = computed(() => runtime.value?.allocation ?? [])
+const editorListeners = computed(() =>
+  allocated.value.filter((listener) => editor.listeners.includes(websiteListenerLabel(listener))),
+)
 const editorValid = computed(
   () =>
     editor.displayName.trim().length > 0 &&
@@ -66,7 +79,13 @@ const editorValid = computed(
     editor.listeners.length > 0 &&
     editor.listeners.length <= 16 &&
     (editor.isDefault || editor.hostnames.trim().length > 0) &&
-    editor.hostnames.split(/\s+/).filter(Boolean).length <= 32,
+    editor.hostnames.split(/\s+/).filter(Boolean).length <= 32 &&
+    (!editor.tls ||
+      (tlsSupported.value &&
+        editorTlsValid.value &&
+        !!editor.tls.certificateId &&
+        editor.tls.certificateVersion > 0 &&
+        editor.hostnames.trim().length > 0)),
 )
 watch(
   () => [
@@ -81,6 +100,8 @@ watch(
     editor.displayName = ''
     editor.hostnames = ''
     editor.listeners = []
+    editor.tls = null
+    editorTlsValid.value = false
     saveNeedsQuery.value = false
     deleteConfirmed.value = false
     contentGeneration++
@@ -101,7 +122,15 @@ onBeforeUnmount(() => {
 })
 
 function edit(draft?: WebsiteDraft) {
-  if (!canWrite.value) return
+  if (!canWrite.value || (draft?.tls && !tlsSupported.value)) return
+  editorTlsValid.value = false
+  editor.tls = draft?.tls
+    ? {
+        certificateId: draft.tls.certificateId,
+        certificateVersion: draft.tls.certificateVersion,
+        listeners: draft.tls.listeners.map((listener) => ({ ...listener })),
+      }
+    : null
   editor.siteId = draft?.siteId ?? createIdempotencyKey()
   editor.displayName = draft?.displayName ?? ''
   editor.expectedVersion = draft?.version ?? 0
@@ -117,13 +146,12 @@ async function save() {
   if (!editorValid.value || saveNeedsQuery.value) return
   const id = editor.siteId
   const success = await center.save(id, {
+    ...(editor.tls ? { tls: editor.tls } : {}),
     displayName: editor.displayName,
     expectedVersion: editor.expectedVersion,
     hostnames: editor.hostnames.split(/\s+/).filter(Boolean),
     isDefault: editor.isDefault,
-    listeners: allocated.value.filter((listener) =>
-      editor.listeners.includes(websiteListenerLabel(listener)),
-    ),
+    listeners: editorListeners.value,
   })
   if (success) {
     editing.value = false
@@ -292,6 +320,14 @@ async function openContent() {
             >作为所选监听地址的默认站点</el-checkbox
           ></el-form-item
         >
+        <WebsiteTlsEditor
+          v-model="editor.tls"
+          :listeners="editorListeners"
+          :supported="tlsSupported"
+          :disabled="busy || saveNeedsQuery"
+          @valid="editorTlsValid = $event"
+          @failure="center.reportFailure($event)"
+        />
         <p>
           站点编号：<code>{{ editor.siteId }}</code>
         </p>
@@ -322,6 +358,7 @@ async function openContent() {
           <p>{{ selected.draft.routing.hostnames.join('、') || '默认站点' }}</p>
           <p>{{ selected.draft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
           <p>{{ selected.draft.routing.isDefault ? '默认站点' : '按域名匹配' }}</p>
+          <WebsiteTlsSummary :tls="selected.draft.tls" />
         </article>
         <article>
           <h3>最后确认的发布配置</h3>
@@ -334,8 +371,9 @@ async function openContent() {
             <p>{{ selected.publishedDraft.routing.hostnames.join('、') || '默认站点' }}</p>
             <p>
               {{ selected.publishedDraft.routing.listeners.map(websiteListenerLabel).join('、') }}
-            </p></template
-          >
+            </p>
+            <WebsiteTlsSummary :tls="selected.publishedDraft.tls"
+          /></template>
           <p v-else>未发布或已停用</p>
           <p>
             本站发布版本 {{ selected.publishedVersion }} · 主机发布版本 {{ selected.hostVersion }}
@@ -343,16 +381,23 @@ async function openContent() {
         </article>
       </div>
       <p>这里显示上次发布的配置。网站当前是否可访问，请打开网站检查。</p>
+      <p v-if="!tlsReady" role="status">当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。</p>
       <div class="website-actions">
-        <el-button :disabled="!canWrite" @click="edit(selected.draft)">编辑草稿</el-button>
+        <el-button
+          :disabled="!canWrite || (!!selected.draft.tls && !tlsSupported)"
+          @click="edit(selected.draft)"
+          >编辑草稿</el-button
+        >
         <el-button
           type="primary"
-          :disabled="!canWrite || selected.hostBusy || selected.draft.state !== 'Draft'"
+          :disabled="
+            !canWrite || !tlsReady || selected.hostBusy || selected.draft.state !== 'Draft'
+          "
           @click="center.prepare('Publish')"
           >预览发布</el-button
         >
         <el-button
-          :disabled="!canWrite || selected.hostBusy || !selected.publishedDraft"
+          :disabled="!canWrite || !tlsReady || selected.hostBusy || !selected.publishedDraft"
           @click="center.prepare('Unpublish')"
           >预览停用</el-button
         >
@@ -415,6 +460,10 @@ async function openContent() {
         {{ approvalDraft.routing.isDefault ? '默认站点' : '按域名匹配' }}
       </p>
       <p>监听：{{ approvalDraft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
+      <WebsiteTlsSummary :tls="approval.tls" />
+      <p v-if="!approvalTlsMatches" role="alert">
+        无法核对本次 HTTPS 证书修订，请关闭预览并重新查询站点。
+      </p>
       <p>
         到期时间：{{ new Date(approval.expiresAtUtc).toLocaleString() }}
         <strong v-if="expired">（已过期）</strong>

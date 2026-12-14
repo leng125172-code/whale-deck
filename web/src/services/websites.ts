@@ -10,10 +10,19 @@ export interface WebsiteRouting {
   hostnames: string[]
   isDefault: boolean
 }
+export interface WebsiteTlsChange {
+  certificateId: string
+  certificateVersion: number
+  listeners: WebsiteListener[]
+}
+export interface WebsiteTlsSnapshot extends WebsiteTlsChange {
+  publicSha256: string
+}
 export interface WebsiteDraft {
   siteId: string
   displayName: string
   contentRootId: string
+  tls?: WebsiteTlsSnapshot | null
   routing: WebsiteRouting
   version: number
   catalogRevision: number
@@ -43,6 +52,7 @@ export interface WebsiteStatus {
 }
 export interface WebsiteRuntime {
   enabled: boolean
+  supportsTls?: boolean
   allocation: WebsiteListener[]
 }
 export interface WebsitePage {
@@ -50,6 +60,7 @@ export interface WebsitePage {
   nextAfter: string | null
 }
 export interface WebsiteChange {
+  tls?: WebsiteTlsChange | null
   displayName: string
   listeners: WebsiteListener[]
   hostnames: string[]
@@ -69,6 +80,7 @@ export interface WebsitePlan extends WebsitePlanCommand {
   expiresAtUtc: string
   confirmation: string
   notice: string
+  tls?: WebsiteTlsSnapshot | null
 }
 export interface WebsiteRegistration {
   state: string

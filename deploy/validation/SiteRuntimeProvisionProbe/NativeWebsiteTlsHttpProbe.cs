@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Runtime.Versioning;
+using System.Security.Authentication;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using WhaleDeck.Api.Controllers;
+using WhaleDeck.Api.Middleware;
+using WhaleDeck.Api.Security;
+using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Infrastructure.Agent;
+using WhaleDeck.Infrastructure.Identity;
+using WhaleDeck.Infrastructure.Persistence;
+using WhaleDeck.Worker;
+
+[SupportedOSPlatform("linux")]
+internal static class NativeWebsiteTlsHttpProbe
+{
+    private static readonly string[] Names = ["http-tls.example"];
+
+    internal static async Task RunAsync(IServiceProvider workerProvider, RegisteredWebsiteRpcProbe rpc, WebsitePublicationPolicy policy,
+        Guid siteId, string lab, MemoryBffSessionStorage sessions, Action<bool> setAdministrator)
+    {
+        var applies = rpc.ApplyCalls; var stages = rpc.StageCalls;
+        var protection = new EphemeralDataProtectionProvider();
+        var keyProtector = new WebsiteCertificateKeyProtector(protection);
+        var signer = new WebsitePublicationPlanProtector(protection);
+        var sealer = new WebsiteCertificateRuntimeSealer(keyProtector, new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Agent:CapabilityKeyFile"] = rpc.CapabilityKeyFile }).Build());
+        var store = new ServerSideTicketStore(sessions, protection, TimeProvider.System);
+        var ticketFormat = new TicketDataFormat(protection.CreateProtector("native-tls-http-cookie"));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        builder.Logging.ClearProviders(); builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddAuthentication("Cookies").AddCookie(options =>
+        {
+            options.Cookie.Name = "whaledeck.session"; options.SessionStore = store; options.TicketDataFormat = ticketFormat;
+            options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
+            options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+        });
+        builder.Services.AddAuthorization(options => options.AddPolicy("Administrator", policy => policy.RequireAuthenticatedUser().RequireClaim("groups", "administrators")));
+        builder.Services.AddAntiforgery(options => options.HeaderName = "X-XSRF-TOKEN");
+        builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute())).AddApplicationPart(typeof(WebsitesController).Assembly);
+        builder.Services.AddSingleton<TerminalCookieIdentity>();
+        builder.Services.AddDbContext<PlatformDbContext>(options => options.UseNpgsql(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_WORKER_CONNECTION"), pg => pg.EnableRetryOnFailure(3)));
+        builder.Services.AddSingleton(workerProvider.GetRequiredService<WebsiteAuthorization>());
+        builder.Services.AddScoped(provider => new WebsiteManagement(new(true), provider.GetRequiredService<WebsiteAuthorization>(),
+            new WebsiteDraftRepository(provider.GetRequiredService<PlatformDbContext>(), TimeProvider.System, keyProtector),
+            new WebsitePublicationRepository(provider.GetRequiredService<PlatformDbContext>(), TimeProvider.System, keyProtector, sealer),
+            new WebsitePublicationRepository(provider.GetRequiredService<PlatformDbContext>(), TimeProvider.System, keyProtector, sealer),
+            new WebsitePublicationRepository(provider.GetRequiredService<PlatformDbContext>(), TimeProvider.System, keyProtector, sealer), signer, rpc.Gateway));
+        builder.Services.AddScoped(provider => new WebsiteCertificateManagement(provider.GetRequiredService<WebsiteAuthorization>(),
+            new WebsiteCertificateRepository(provider.GetRequiredService<PlatformDbContext>(), keyProtector, TimeProvider.System), keyProtector, TimeProvider.System));
+        await using var app = builder.Build();
+        app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
+        app.UseAuthentication(); app.Use(SameOriginWriteProtection.InvokeAsync); app.UseAuthorization(); app.UseAntiforgery(); app.MapControllers();
+        app.MapGet("/test/csrf", (HttpContext context, IAntiforgery antiforgery) => new CsrfToken(antiforgery.GetAndStoreTokens(context).RequestToken!));
+        await app.StartAsync(); var address = new Uri(app.Urls.Single());
+        using var anonymous = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = address };
+        using (var denied = await anonymous.GetAsync("/api/v1/websites/runtime")) Require(denied.StatusCode == HttpStatusCode.Unauthorized, "anonymous HTTP cannot read runtime");
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("sub", "synthetic-worker-owner"), new Claim(ClaimTypes.NameIdentifier, "synthetic-worker-owner"), new Claim("groups", "administrators")], "Cookies")),
+            new() { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(10) }, "Cookies");
+        var login = await store.StoreAsync(ticket);
+        var reference = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim("Microsoft.AspNetCore.Authentication.Cookies-SessionId", login)], "Cookies")), new(), "Cookies");
+        var cookies = new CookieContainer(); cookies.Add(address, new Cookie("whaledeck.session", ticketFormat.Protect(reference), "/"));
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, UseCookies = true, CookieContainer = cookies, AllowAutoRedirect = false }) { BaseAddress = address };
+        var csrf = (await client.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Value;
+        var runtime = (await client.GetFromJsonAsync<WebsiteRuntimeView>("/api/v1/websites/runtime"))!;
+        Require(runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
+        var certificateId = Guid.NewGuid();
+        var certificate = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
+            new { displayName = "HTTP TLS 测试", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
+        var listeners = runtime.Allocation.Where(item => item.Address is "127.0.0.1" or "::1").ToArray();
+        var previous = await Status();
+        var change = new { displayName = "实际 HTTP TLS", expectedVersion = previous.Draft.Version, listeners,
+            hostnames = Names, isDefault = false,
+            tls = new { certificateId, certificateVersion = certificate.Certificate.Version, listeners } };
+        using (var bad = Request(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(), new
+        { change.displayName, change.expectedVersion, change.listeners, change.hostnames, change.isDefault,
+            tls = new { certificateId, certificateVersion = 1, listeners, privateKeyPem = "synthetic-refused" } }))
+        using (var rejected = await client.SendAsync(bad)) Require(rejected.StatusCode == HttpStatusCode.BadRequest, "TLS body cannot carry a key");
+        using (var missingCsrf = Request(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(), change))
+        {
+            missingCsrf.Headers.Remove("X-XSRF-TOKEN");
+            using var rejected = await client.SendAsync(missingCsrf); Require(rejected.StatusCode == HttpStatusCode.BadRequest, "TLS write requires CSRF");
+        }
+        _ = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(), change, HttpStatusCode.OK);
+        var plan = await Plan("Publish"); Require(plan.Tls?.CertificateId == certificateId && plan.Tls.CertificateVersion == 1 && plan.Tls.Listeners.SequenceEqual(listeners), "HTTP approval exposes the frozen public TLS revision");
+        var queued = await Confirm(plan);
+        setAdministrator(false);
+        try
+        {
+            using var refused = Worker();
+            try { await refused.DispatchOnceAsync(default); throw new InvalidOperationException("Revoked HTTP owner reached Worker."); }
+            catch (UnauthorizedAccessException) { }
+        }
+        finally { setAdministrator(true); }
+        Require(rpc.ApplyCalls == applies && rpc.StageCalls == stages, "current authorization refused before TLS dispatch");
+        await RunWorker(plan.Id);
+        var generation = await Generation(plan.Id);
+        await Https(SslProtocols.Tls12); await Https(SslProtocols.Tls13);
+        Require(rpc.ApplyCalls == applies + 1 && rpc.StageCalls == stages + 1, "HTTP confirmed work physically applied exactly once");
+        var replay = await Confirm(plan); Require(replay.Replayed, "HTTP confirmation replay resolved original operation");
+        using (var idle = Worker()) Require(await idle.DispatchOnceAsync(default) is null, "HTTP replay did not execute again");
+        var stop = await Plan("Unpublish"); _ = await Confirm(stop); await RunWorker(stop.Id);
+        Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 2 && rpc.StageCalls == stages + 1, "HTTP stop released site without key delivery");
+        await store.RemoveAsync(login);
+        using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
+        await app.StopAsync();
+        File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
+            passed = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
+            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 2, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
+            originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
+            controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));
+
+        WebsitePublicationWorker Worker() => new(workerProvider.GetRequiredService<IServiceScopeFactory>(), NullLogger<WebsitePublicationWorker>.Instance);
+        Task<WebsitePublicationStatus> Status() => Read<WebsitePublicationStatus>($"/api/v1/websites/{siteId:D}");
+        async Task<T> Read<T>(string path) => (await client.GetFromJsonAsync<T>(path))!;
+        HttpRequestMessage Request(HttpMethod method, string path, Guid key, object body)
+        {
+            var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+            request.Headers.Add("Origin", address.GetLeftPart(UriPartial.Authority)); request.Headers.Add("X-XSRF-TOKEN", csrf);
+            request.Headers.Add("Idempotency-Key", key.ToString("D")); return request;
+        }
+        async Task<T> Call<T>(HttpMethod method, string path, Guid key, object body, HttpStatusCode expected)
+        {
+            using var request = Request(method, path, key, body); using var response = await client.SendAsync(request);
+            Require(response.StatusCode == expected, "actual HTTP status for " + path + ": " + (int)response.StatusCode);
+            var text = await response.Content.ReadAsStringAsync();
+            Require(!text.Contains("privateKey", StringComparison.OrdinalIgnoreCase) && !text.Contains("ciphertext", StringComparison.OrdinalIgnoreCase) && !text.Contains("BEGIN CERTIFICATE", StringComparison.Ordinal), "HTTP response has only public metadata");
+            return (await response.Content.ReadFromJsonAsync<T>())!;
+        }
+        async Task<WebsitePublicationPlanView> Plan(string action)
+        {
+            var status = await Status(); return await Call<WebsitePublicationPlanView>(HttpMethod.Post, $"/api/v1/websites/{siteId:D}/publication-plans", Guid.NewGuid(),
+                new { draftVersion = status.Draft.Version, publishedVersion = status.PublishedVersion, hostVersion = status.HostVersion, action }, HttpStatusCode.OK);
+        }
+        Task<WebsitePublicationView> Confirm(WebsitePublicationPlanView value) => Call<WebsitePublicationView>(HttpMethod.Post, $"/api/v1/websites/publication-plans/{value.Id:D}/confirm", value.Id,
+            new { confirmation = value.Confirmation, confirmed = true }, HttpStatusCode.Accepted);
+        async Task RunWorker(Guid id)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45)); using var worker = Worker(); await worker.StartAsync(default);
+            while (true)
+            {
+                await using var scope = workerProvider.CreateAsyncScope();
+                if (await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().WebsitePublicationIntents.AsNoTracking().AnyAsync(row => row.Id == id && row.State == "Applied", timeout.Token)) break;
+                await Task.Delay(100, timeout.Token);
+            }
+            await worker.StopAsync(default);
+        }
+        async Task<string> Generation(Guid id)
+        { await using var scope = workerProvider.CreateAsyncScope(); return (await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == id)).TargetGeneration; }
+        async Task Https(SslProtocols protocol)
+        {
+            var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+            handler.ConnectCallback = async (_, token) => {
+                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                try { await socket.ConnectAsync(IPAddress.Loopback, listeners.Single(item => item.Address == "127.0.0.1").Port, token); return new NetworkStream(socket, ownsSocket: true); }
+                catch { socket.Dispose(); throw; }
+            };
+            handler.SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = protocol,
+                CertificateChainPolicy = new X509ChainPolicy { DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.NoCheck },
+                RemoteCertificateValidationCallback = (_, cert, _, errors) => cert is not null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None &&
+                    cert.GetCertHashString(HashAlgorithmName.SHA256).Equals(certificate.Certificate.Information.Sha256, StringComparison.OrdinalIgnoreCase) };
+            using var httpsClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            using var response = await httpsClient.GetAsync("https://http-tls.example/");
+            Require(response.StatusCode == HttpStatusCode.OK && response.Headers.GetValues("X-WhaleDeck-Site-Generation").Single() == generation &&
+                (await response.Content.ReadAsStringAsync()).Contains("synthetic-site-one", StringComparison.Ordinal), "HTTP approval reached actual pinned TLS content and generation");
+        }
+    }
+    private sealed record CsrfToken(string Value);
+    private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException("Native TLS HTTP proof failed: " + message); }
+}

@@ -79,6 +79,7 @@
     "e2e/release-audits.spec.ts",
     "e2e/telemetry.spec.ts",
     "e2e/websites.spec.ts",
-    "e2e/website-certificates.spec.ts"
+    "e2e/website-certificates.spec.ts",
+    "e2e/website-tls.spec.ts"
   ]
 }

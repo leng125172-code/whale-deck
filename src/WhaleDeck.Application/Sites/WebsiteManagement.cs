@@ -2,7 +2,7 @@ using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Sites;
 
-public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation);
+public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation, bool SupportsTls = false);
 public sealed record WebsiteDraftChange(string DisplayName, IReadOnlyList<SiteListener> Listeners,
     IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null);
 public sealed record WebsitePublicationStatus(WebsiteDraftSnapshot Draft, long PublishedVersion, long HostVersion,
@@ -27,7 +27,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         await authorization.RequireAdministratorAsync(actor, token);
         if (!settings.Enabled) return new(false, []);
         var policy = await Policy(actor, token);
-        return new(true, policy.Runtime.Allocation);
+        return new(true, policy.Runtime.Allocation, policy.SupportsTls);
     }
 
     public async Task<WebsiteDraftPage> ListAsync(TerminalActor actor, Guid? after, int take, CancellationToken token)
@@ -65,6 +65,8 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         if (action == "Save") action = change.ExpectedVersion == 0 ? "Create" : "Replace";
         if (action is not ("Create" or "Replace" or "DeleteDraft")) throw new ArgumentException("WEBSITE_DRAFT_INPUT_INVALID");
         var policy = await Policy(actor, token);
+        if (change.Tls is not null && action != "DeleteDraft" && !policy.SupportsTls)
+            throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
         var routing = new StaticSiteDefinition(siteId, change.Listeners, change.Hostnames, change.IsDefault);
         var command = WebsiteDraftWrite.Create(actor, key, action, change.ExpectedVersion, change.DisplayName,
             policy.Runtime.ContentRootId, routing, change.Tls);

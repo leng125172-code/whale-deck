@@ -4,6 +4,7 @@ import { authSession } from './authSession'
 import {
   websites,
   websitePublicationTerminal,
+  websiteListenerLabel,
   type WebsiteChange,
   type WebsiteDraft,
   type WebsitePlan,
@@ -68,6 +69,20 @@ export function createWebsiteCenter() {
       !Number.isFinite(Date.parse(approval.value.expiresAtUtc)) ||
       Date.parse(approval.value.expiresAtUtc) <= now.value,
   )
+  const approvalTlsMatches = computed(() => {
+    const expected = approvalDraft.value?.tls
+    const actual = approval.value?.tls
+    if (!expected) return !actual
+    return (
+      runtime.value?.supportsTls === true &&
+      !!actual &&
+      actual.certificateId === expected.certificateId &&
+      actual.certificateVersion === expected.certificateVersion &&
+      actual.publicSha256 === expected.publicSha256 &&
+      actual.listeners.map(websiteListenerLabel).sort().join('|') ===
+        expected.listeners.map(websiteListenerLabel).sort().join('|')
+    )
+  })
   const canConfirm = computed(
     () =>
       administrator.value &&
@@ -75,6 +90,7 @@ export function createWebsiteCenter() {
       !!approval.value &&
       registration.value === 'Preview' &&
       checked.value &&
+      approvalTlsMatches.value &&
       !expired.value &&
       !busy.value,
   )
@@ -186,6 +202,10 @@ export function createWebsiteCenter() {
 
   async function save(siteId: string, change: WebsiteChange) {
     if (!canWrite.value) return false
+    if (change.tls && runtime.value?.supportsTls !== true) {
+      error.value = '当前运行环境不支持 HTTPS，请更新宿主组件后刷新。'
+      return false
+    }
     const current = generation
     busy.value = true
     clearError()
@@ -217,6 +237,10 @@ export function createWebsiteCenter() {
     )
       return
     const value = selected.value
+    if ((value.draft.tls || value.publishedDraft?.tls) && runtime.value?.supportsTls !== true) {
+      error.value = '当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。'
+      return
+    }
     pendingPreview = {
       siteId: value.draft.siteId,
       key: createIdempotencyKey(),
@@ -437,6 +461,7 @@ export function createWebsiteCenter() {
     canWrite,
     expired,
     canConfirm,
+    approvalTlsMatches,
     previewUncertain,
     load,
     open,

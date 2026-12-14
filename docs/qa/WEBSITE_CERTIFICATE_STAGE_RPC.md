@@ -1,6 +1,6 @@
 # 加密证书包的私有传递
 
-Worker 现在可以读取已确认发布计划中的加密证书包，通过本机 Unix Socket 交给 Agent，保存到对应的私有证书目录。这个操作只保存证书，不切换 Nginx 配置。[后台 TLS 发布](WEBSITE_TLS_WORKER.md)已接入这项传递服务，API 和页面尚未开放。
+Worker 现在可以读取已确认发布计划中的加密证书包，通过本机 Unix Socket 交给 Agent，保存到对应的私有证书目录。这个操作只保存证书，不切换 Nginx 配置。[后台 TLS 发布](WEBSITE_TLS_WORKER.md)已接入这项传递服务，[API 和页面](WEBSITE_TLS_API_UI.md)已另行测试，新版完整包尚未验收。
 
 ## 传递时检查什么
 
@@ -28,4 +28,4 @@ Agent 使用独立的 `StageCertificate` RPC。能力令牌绑定整个请求，
 
 ## 后续工作
 
-证书传递和[实际 HTTPS 检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已接入[后台发布任务](WEBSITE_TLS_WORKER.md)，完成首次发布、换证书、回复丢失恢复和停用的实际测试。API、页面、新包实装和实体工作站仍待完成。证书信任、吊销、ACME 和续期继续开发。
+证书传递和[实际 HTTPS 检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已接入[后台发布任务](WEBSITE_TLS_WORKER.md)，完成首次发布、换证书、回复丢失恢复和停用的实际测试。[API 和页面](WEBSITE_TLS_API_UI.md)已通过受控接口及浏览器测试，新包实装、真实登录业务和实体工作站仍待完成。证书信任、吊销、ACME 和续期继续开发。

@@ -1,6 +1,6 @@
 # HTTPS 发布计划中的固定证书引用
 
-草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放，[加密包已随计划保存](WEBSITE_TLS_PLAN_DELIVERY.md)；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，[证书传递 RPC](WEBSITE_CERTIFICATE_STAGE_RPC.md)已实现，[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已有组件，[已确认计划的后台 TLS 执行](WEBSITE_TLS_WORKER.md)已接通，API 和页面仍未开放。旧的直接入队接口继续返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
+草稿中的证书编号、版本、公开摘要和 TLS 监听已进入五分钟签名计划。计划可以准备和重放，[加密包已随计划保存](WEBSITE_TLS_PLAN_DELIVERY.md)；[加密传递及 Agent 缓存](WEBSITE_CERTIFICATE_DELIVERY.md)已有组件实现，[证书传递 RPC](WEBSITE_CERTIFICATE_STAGE_RPC.md)已实现，[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已有组件，[已确认计划的后台 TLS 执行](WEBSITE_TLS_WORKER.md)已接通，[API 和页面](WEBSITE_TLS_API_UI.md)已另行通过受控接口及浏览器测试，新版完整包尚未验收。旧的直接入队接口继续返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`。
 
 ## 计划与配置
 
@@ -28,4 +28,4 @@
 
 加密包已与计划一起保存，确认前会复核。[证书传递](WEBSITE_CERTIFICATE_STAGE_RPC.md)和[HTTPS 运行检查](WEBSITE_TLS_RUNTIME_CHECKS.md)已接入[后台发布任务](WEBSITE_TLS_WORKER.md)，[过期包回收](WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)也已实现。API 的 Data Protection 密钥库继续留在 API 服务中。
 
-接下来开放 API 和页面。证书信任、吊销、ACME、续期和到期告警仍待开发。
+[API 和页面](WEBSITE_TLS_API_UI.md)已另行测试；接下来完成真实登录业务和新版整包安装。证书信任、吊销、ACME、续期和到期告警仍待开发。

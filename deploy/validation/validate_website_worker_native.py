@@ -159,6 +159,12 @@ def main():
         assert tls_worker['physicalTlsApplyCalls'] == 3 and tls_worker['physicalCertificateStageCalls'] == 2
         assert tls_worker['tls12AndTls13ExternalRequests'] == 4 and tls_worker['freshTlsWorkerOnlyInspectedOriginalReceipt']
         assert tls_worker['lastTlsSiteUnpublishedWithoutKeyDelivery'] and tls_worker['latestCertificateReplacementDidNotForceKeyRedelivery']
+        tls_http = json.loads((lab / 'tls-http-scenarios.json').read_text())
+        assert tls_http['passed'] and tls_http['actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql']
+        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 2
+        assert tls_http['physicalApplyCalls'] == 2 and tls_http['physicalStageCalls'] == 1
+        assert tls_http['originalConfirmReplayNoWork'] and tls_http['currentAdministratorRefusedBeforeRoot']
+        assert tls_http['anonymousCsrfPrivateKeyAndLogoutRefused']
         certificate_stage = json.loads((lab / 'certificate-stage-scenarios.json').read_text())
         assert certificate_stage['passed'] and certificate_stage['actualEncryptedSqlWorkerUdsAgentCache']
         assert certificate_stage['actualNginxSyntaxWithStagedKey'] and certificate_stage['transportRefusals'] == 8
@@ -172,6 +178,7 @@ def main():
         evidence.update(ownedRuntimeContainerId=cid, ownedNetworkId=receipt['NetworkId'], scenariosSha256=sha(lab / 'worker-scenarios.json'),
             actualOwnerRoleAndFormalMigrations=True, actualBackgroundWorkerRootAndSql=True,
             certificateStageSha256=sha(lab / 'certificate-stage-scenarios.json'), tlsWorkerSha256=sha(lab / 'tls-worker-scenarios.json'),
+            tlsHttpSha256=sha(lab / 'tls-http-scenarios.json'), actualPublicHttpTls=True,
             actualCertificateStage=True, actualConfirmedTlsWorker=True, status='passed')
     except Exception as error:
         evidence['failure'] = {'type': type(error).__name__, 'detail': str(error)[:1600]}
@@ -199,7 +206,7 @@ def main():
         assert evidence['sourceUnchanged'], 'Frozen Worker sources changed during native execution.'
     assert evidence.get('status') == 'passed'
     print(json.dumps({'lab': str(lab), 'status': 'passed', 'actualSqlWorkerUdsRootSql': True,
-        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2}), flush=True)
+        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2, 'publicHttpTlsApplyCalls': 2, 'publicHttpTlsRequests': 2}), flush=True)
 
 
 if __name__ == '__main__':

@@ -8,7 +8,8 @@ namespace WhaleDeck.Application.Sites;
 public sealed record WebsitePublicationPlanClaims(Guid Id, string ActorSubject, string LoginBinding,
     string PlanSha256, DateTimeOffset ExpiresAtUtc);
 public sealed record WebsitePublicationPlanView(Guid Id, Guid SiteId, string Action, long DraftVersion,
-    long PublishedVersion, long HostVersion, string State, DateTimeOffset ExpiresAtUtc, string Confirmation, string Notice);
+    long PublishedVersion, long HostVersion, string State, DateTimeOffset ExpiresAtUtc, string Confirmation, string Notice,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteDraftTlsSnapshot? Tls = null);
 public sealed record WebsitePublicationRegistrationView(string State, WebsitePublicationView? Publication);
 
 public interface IWebsitePublicationPlanProtector
@@ -54,10 +55,11 @@ public sealed class WebsitePublicationPlanning(WebsiteAuthorization authorizatio
         await authorization.RequireAdministratorAsync(actor, token);
         var command = WebsitePublicationCommand.Create(actor, key, siteId, draftVersion, publishedVersion, hostVersion, action, policy.Runtime);
         var row = await repository.PrepareAsync(command, policy.ProtectedListeners, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        var approval = WebsitePublicationApproval.Read(row);
         var signature = protector.Sign(new(row.Id, row.ActorSubject, row.LoginBinding, row.PlanSha256, row.ExpiresAtUtc));
         return new(row.Id, row.SiteId, action, draftVersion, publishedVersion, hostVersion, row.State, row.ExpiresAtUtc, signature,
             action == "Publish" ? "将批准的草稿发布到本机监听地址，替换当前网站配置；其他已发布站点保留。结果未知时保持发布锁，不会自动重做。" :
-                "将本站从本机监听配置中停用；草稿、内容和历史保留，其他已发布站点保留。结果未知时保持发布锁，不会自动重做。");
+                "将本站从本机监听配置中停用；草稿、内容和历史保留，其他已发布站点保留。结果未知时保持发布锁，不会自动重做。", approval.Tls);
     }
 
     public async Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, string confirmation, bool confirmed, CancellationToken token)

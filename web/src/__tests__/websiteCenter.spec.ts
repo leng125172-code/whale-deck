@@ -423,3 +423,78 @@ describe('website confirmation and identity lifecycle', () => {
     expect(center.notice.value).toContain('内容文件和历史保留')
   })
 })
+
+describe('HTTPS selection and server approval', () => {
+  const tls = {
+    certificateId: '33333333-3333-4333-8333-333333333333',
+    certificateVersion: 2,
+    publicSha256: 'd'.repeat(64),
+    listeners: [listener],
+  }
+  async function tlsPreview(actual: typeof tls | undefined = tls) {
+    vi.mocked(websites.runtime).mockResolvedValue({
+      enabled: true,
+      allocation: [listener],
+      supportsTls: true,
+    })
+    vi.mocked(websites.get).mockResolvedValue({
+      ...structuredClone(status),
+      draft: { ...draft, tls },
+    })
+    vi.mocked(websites.prepare).mockResolvedValue({ ...preview, tls: actual })
+    await start()
+    await prepare()
+    center.checked.value = true
+  }
+  it('requires the explicitly advertised TLS capability before saving or preparing', async () => {
+    vi.mocked(websites.get).mockResolvedValue({
+      ...structuredClone(status),
+      draft: { ...draft, tls },
+    })
+    await start()
+    await center.open(siteId)
+    await center.prepare('Publish')
+    expect(websites.prepare).not.toHaveBeenCalled()
+    expect(
+      await center.save(siteId, {
+        displayName: 'HTTPS',
+        listeners: [listener],
+        hostnames: ['site.example'],
+        isDefault: false,
+        expectedVersion: 3,
+        tls,
+      }),
+    ).toBe(false)
+    expect(websites.save).not.toHaveBeenCalled()
+  })
+  it('cannot confirm when the server omitted the TLS revision', async () => {
+    await tlsPreview()
+    center.approval.value!.tls = undefined
+    expect(center.canConfirm.value).toBe(false)
+    await center.confirm()
+    expect(websites.confirm).not.toHaveBeenCalled()
+  })
+  it.each(['certificateVersion', 'publicSha256', 'listeners'] as const)(
+    'cannot confirm a different server %s',
+    async (field) => {
+      await tlsPreview()
+      center.approval.value!.tls = {
+        ...tls,
+        [field]: field === 'certificateVersion' ? 3 : field === 'listeners' ? [] : 'e'.repeat(64),
+      }
+      expect(center.canConfirm.value).toBe(false)
+      await center.confirm()
+      expect(websites.confirm).not.toHaveBeenCalled()
+    },
+  )
+  it('confirms the exact server revision once and disables confirmation on capability loss', async () => {
+    await tlsPreview()
+    expect(center.canConfirm.value).toBe(true)
+    center.runtime.value!.supportsTls = false
+    expect(center.canConfirm.value).toBe(false)
+    center.runtime.value!.supportsTls = true
+    await center.confirm()
+    expect(websites.confirm).toHaveBeenCalledTimes(1)
+    expect(center.registration.value).toBe('Registered')
+  })
+})

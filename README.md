@@ -16,9 +16,9 @@ WhaleDeck 是运行在单台 Linux 主机上的管理面板，用来部署应用
 
 安装后已测试网站上传、发布、停用和删除草稿，以及采购单安装、更新重装、启动失败后的手动修复。重启后，网站可访问，采购单数据和 Excel 导出正常。证书管理支持 PEM 导入、自签名、加密保存、查看、替换和删除，在线与离线副本均已实际操作。
 
-网站 HTTPS 的后台发布已接通。在隔离环境中，实际 Worker 已完成首次发布、换证书、回复丢失后的恢复和停用，外部 TLS 1.2、1.3 请求通过。证书版本变化或发布计划过期时，任务会在调用 Agent 前被拒绝。
+当前源码已支持选择 HTTPS 证书、配置监听地址、预览和确认发布。公开 HTTP 接口已在实际数据库、Worker、Agent 和 Nginx 上完成发布与停用测试，页面的保存请求和确认操作也通过了浏览器测试。换证书、回复丢失恢复和过期拒绝继续保留。
 
-HTTPS 的 API 和页面还没开放，这些改动也没有打入新安装包。证书信任、吊销和自动续期仍待开发。详情见[后台 TLS 发布测试](docs/qa/WEBSITE_TLS_WORKER.md)和[证书管理](docs/qa/WEBSITE_CERTIFICATE_MATERIAL.md)。
+这些改动还没有打入新安装包，真实 Authentik 登录后的 HTTPS 页面业务也待测试。证书信任、吊销和自动续期仍待开发。详情见[HTTPS API 与页面测试](docs/qa/WEBSITE_TLS_API_UI.md)和[后台 TLS 发布测试](docs/qa/WEBSITE_TLS_WORKER.md)。
 
 上表只说明列出的配置和功能已测过，最低配置、持续负载、其他系统或架构、实体机验收仍未完成。测试条件和原失败记录见[网站与采购单测试](docs/qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)。
 

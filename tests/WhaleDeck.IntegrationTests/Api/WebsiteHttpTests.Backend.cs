@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Grpc.Core;
 using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Sites;
@@ -20,6 +21,7 @@ public sealed partial class WebsiteHttpTests
         public WebsitePublicationCommand? LastPlan { get; private set; }
         public WebsiteDraftSnapshot? Draft { get; private set; }
         public bool Unavailable { get; set; }
+        public bool SupportsTls { get; set; }
         public Func<Task>? DuringPolicy { get; set; }
         public Func<Task>? DuringWrite { get; set; }
         private WebsitePublicationPlan? _plan;
@@ -31,7 +33,7 @@ public sealed partial class WebsiteHttpTests
             if (Unavailable) throw new RpcException(new(StatusCode.Unavailable, "private-agent-detail-must-not-leak"));
             var plan = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), [new("127.0.0.1", 18981)]);
             return new(WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new('f', 64),
-                plan.TopologySha256, plan.Bindings.Select(binding => binding.Host).ToArray()), [new("0.0.0.0", 18080)]);
+                plan.TopologySha256, plan.Bindings.Select(binding => binding.Host).ToArray()), [new("0.0.0.0", 18080)], SupportsTls);
         }
         public async Task<WebsiteDraftWriteResult> WriteAsync(WebsiteDraftWrite command, IReadOnlyList<SiteListener> reserved,
             Func<CancellationToken, Task> authorize, CancellationToken token)
@@ -41,7 +43,8 @@ public sealed partial class WebsiteHttpTests
             await authorize(token);
             Writes++; LastWrite = command;
             Draft = new(command.Routing.Id, command.DisplayName, command.ContentRootId, command.Routing, command.ExpectedVersion + 1,
-                command.ExpectedVersion + 1, "Draft", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+                command.ExpectedVersion + 1, "Draft", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+                command.Tls is null ? null : new(command.Tls.CertificateId, command.Tls.CertificateVersion, new('d', 64), command.Tls.Listeners));
             return new(Draft, Guid.NewGuid(), false);
         }
         public Task<WebsiteDraftSnapshot?> FindOwnedAsync(string subject, Guid siteId, CancellationToken token) =>
@@ -62,9 +65,15 @@ public sealed partial class WebsiteHttpTests
             Func<CancellationToken, Task> authorize, CancellationToken token)
         {
             await authorize(token); LastPlan = command;
+            var runtime = command.Runtime;
+            var approval = new WebsitePublicationApproval(command.Id, command.SiteId, command.IdempotencyKey, command.ActorSubject, command.LoginBinding,
+                command.DraftVersion, command.ExpectedPublishedVersion, command.ExpectedHostVersion, command.Action, runtime.HostResourceId,
+                runtime.ContentRootId, runtime.InstanceId, runtime.TopologySha256, runtime.Allocation, Guid.NewGuid(), new('a', 64), new('b', 64),
+                new('c', 64), new('d', 64), Draft?.Tls);
+            var json = JsonSerializer.Serialize(approval, WebsitePublicationData.Json);
             _plan = new() { Id = command.Id, SiteId = command.SiteId, IdempotencyKey = command.IdempotencyKey,
                 ActorSubject = command.ActorSubject, LoginBinding = command.LoginBinding, RequestSha256 = command.RequestSha256,
-                PlanJson = "{}", PlanSha256 = new('c', 64), CreatedAtUtc = DateTimeOffset.UtcNow, ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5) };
+                PlanJson = json, PlanSha256 = WebsiteDraftWrite.Hash(json), CreatedAtUtc = DateTimeOffset.UtcNow, ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5) };
             return _plan;
         }
         public async Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, WebsitePublicationPlanClaims claims, WebsiteRuntimeBinding runtime,

@@ -129,6 +129,7 @@ internal static class NativeWebsiteWorkerProbe
             wholeGoalComplete = false };
         File.WriteAllText(Path.Combine(lab, "worker-scenarios.json"), JsonSerializer.Serialize(result));
         await NativeWebsiteTlsWorkerProbe.RunAsync(provider, rpc, actor, policy, siteId, root, lab);
+        await NativeWebsiteTlsHttpProbe.RunAsync(provider, rpc, policy, siteId, lab, sessions, administrator => directory.Administrator = administrator);
         await NativeWebsiteCertificateStageProbe.RunAsync(provider, rpc, actor, policy, siteId, root, lab, sessions,
             administrator => directory.Administrator = administrator);
 

@@ -6,8 +6,13 @@ namespace WhaleDeck.Api.Sites;
 public sealed record WebsiteListenerBody([property: JsonRequired] string Address, [property: JsonRequired] int Port);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteTlsBody([property: JsonRequired] Guid CertificateId, [property: JsonRequired] long CertificateVersion,
+    [property: JsonRequired] WebsiteListenerBody[] Listeners);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteDraftBody([property: JsonRequired] string DisplayName, [property: JsonRequired] WebsiteListenerBody[] Listeners,
-    [property: JsonRequired] string[] Hostnames, [property: JsonRequired] bool IsDefault, [property: JsonRequired] long ExpectedVersion);
+    [property: JsonRequired] string[] Hostnames, [property: JsonRequired] bool IsDefault, [property: JsonRequired] long ExpectedVersion,
+    WebsiteTlsBody? Tls = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteVersionBody([property: JsonRequired] long ExpectedVersion);

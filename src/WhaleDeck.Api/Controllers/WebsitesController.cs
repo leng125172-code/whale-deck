@@ -27,9 +27,10 @@ public sealed class WebsitesController(WebsiteManagement websites, TerminalCooki
     public async Task<ActionResult<WebsiteDraftWriteResult>> SaveDraft(Guid siteId, WebsiteDraftBody command, CancellationToken token)
     {
         if (!TryKey(out var key)) return BadRequest();
-        if (command.Listeners.Any(listener => listener is null)) return BadRequest();
+        if (command.Listeners.Any(listener => listener is null) || command.Tls?.Listeners.Any(listener => listener is null) == true) return BadRequest();
         var change = new WebsiteDraftChange(command.DisplayName, command.Listeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray(),
-            command.Hostnames, command.IsDefault, command.ExpectedVersion);
+            command.Hostnames, command.IsDefault, command.ExpectedVersion, command.Tls is null ? null :
+                new(command.Tls.CertificateId, command.Tls.CertificateVersion, command.Tls.Listeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray()));
         return Ok(await websites.WriteAsync((await identity.ReadAsync(HttpContext)).Actor, key, siteId, "Save", change, token));
     }
 
