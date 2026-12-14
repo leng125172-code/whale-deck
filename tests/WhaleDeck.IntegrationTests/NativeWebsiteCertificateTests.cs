@@ -48,9 +48,7 @@ public sealed class NativeWebsiteCertificateTests
         }
         await using (var db = new PlatformDbContext(options))
         {
-            var migrations = db.GetService<IMigrationsAssembly>().Migrations.Keys.Order().ToArray();
-            Assert.EndsWith("_WebsiteCertificateStorage", migrations[^1]);
-            await db.GetService<IMigrator>().MigrateAsync(migrations[^2]);
+            await db.GetService<IMigrator>().MigrateAsync(PreviousCertificateMigration(db));
             db.PlatformSettings.Add(new() { Key = "certificate-upgrade-marker", ValueJson = "{\"kept\":true}", Version = 7, UpdatedBySubject = "certificate-qa" });
             await db.SaveChangesAsync();
             await db.Database.MigrateAsync(); Assert.False(db.Database.HasPendingModelChanges());
@@ -132,6 +130,19 @@ public sealed class NativeWebsiteCertificateTests
                     CreatedAtUtc = seed.CreatedAtUtc }));
                 await db.SaveChangesAsync();
             }
+            await using (var db = new PlatformDbContext(options))
+            {
+                var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+                var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(PreviousCertificateMigration(db)));
+                Assert.Equal("P0001", error.SqlState);
+                Assert.Contains("website_certificate_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
+                var certificateIndex = Array.FindIndex(applied, name => name.EndsWith("_WebsiteCertificateStorage", StringComparison.Ordinal));
+                Assert.True(certificateIndex > 0);
+                Assert.Equal(applied.Take(certificateIndex + 1), await db.Database.GetAppliedMigrationsAsync());
+                await db.Database.MigrateAsync();
+                Assert.Equal(applied, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
+            }
+            Assert.Equal(beforeCipher, await Cipher());
             await Assert.ThrowsAsync<InvalidOperationException>(() => WithService(service => service.SelfSignedAsync(actor, Guid.NewGuid(), id, 3,
                 "已满不可保存", ["full.test"], WebsiteCertificateKeyAlgorithm.EcdsaP256, 30, default)));
             Assert.Equal(beforeCipher, await Cipher());
@@ -165,6 +176,14 @@ public sealed class NativeWebsiteCertificateTests
             { await using var db = new PlatformDbContext(options); return (await db.WebsiteCertificates.AsNoTracking().SingleAsync()).ProtectedKey!; }
         }
         finally { keys.Delete(recursive: true); }
+    }
+
+    private static string PreviousCertificateMigration(PlatformDbContext db)
+    {
+        var migrations = db.Database.GetMigrations().ToArray();
+        var certificate = Assert.Single(migrations, name => name.EndsWith("_WebsiteCertificateStorage", StringComparison.Ordinal));
+        var index = Array.IndexOf(migrations, certificate); Assert.True(index > 0);
+        return migrations[index - 1];
     }
 
     private static void Same(WebsiteCertificateSnapshot expected, WebsiteCertificateSnapshot actual) =>

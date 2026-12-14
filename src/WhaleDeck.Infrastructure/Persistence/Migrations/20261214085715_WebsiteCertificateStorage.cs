@@ -82,6 +82,13 @@ public partial class WebsiteCertificateStorage : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.Sql("""
+            DO $$ BEGIN
+                IF EXISTS (SELECT 1 FROM website_certificates) OR EXISTS (SELECT 1 FROM website_certificate_changes) THEN
+                    RAISE EXCEPTION 'website_certificate_downgrade_requires_empty_history';
+                END IF;
+            END $$;
+            """);
         migrationBuilder.DropTable(
             name: "website_certificate_changes");
 

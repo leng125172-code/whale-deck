@@ -211,11 +211,19 @@ public sealed class NativeWebsitePublicationPlanningTests
         await SqlRefuses("UPDATE website_publication_plans SET state='Registered',settled_at_utc=created_at_utc WHERE id=@id", loser.Id);
         await using (var db = new PlatformDbContext(options))
         {
-            var migrations = db.Database.GetMigrations().ToArray(); Assert.EndsWith("_WebsitePublicationPlans", migrations[^1], StringComparison.Ordinal);
-            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[^2]));
+            var migrations = db.Database.GetMigrations().ToArray();
+            var planning = Assert.Single(migrations, name => name.EndsWith("_WebsitePublicationPlans", StringComparison.Ordinal));
+            var planningIndex = Array.IndexOf(migrations, planning); Assert.True(planningIndex > 0);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[planningIndex - 1]));
             Assert.Equal("P0001", error.SqlState); Assert.Contains("website_publication_plan_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
-            Assert.Contains(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+            Assert.Contains(planning, await db.Database.GetAppliedMigrationsAsync());
+            // EF Core 10 commits each migration separately. Empty later schemas can already be removed
+            // before the history guard refuses this downgrade; explicitly restore them in this test database.
+            Assert.Equal(migrations.Take(planningIndex + 1), await db.Database.GetAppliedMigrationsAsync());
+            await db.Database.MigrateAsync();
+            Assert.Equal(migrations, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
         }
+        await Counts(2, null);
 
         // Read the actual committed metadata, with production retries and a consistent snapshot.
         WebsitePublicationStatus originalStatus;

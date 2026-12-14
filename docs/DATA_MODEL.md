@@ -6,6 +6,8 @@
 
 `DM-WEBSITE-CERTIFICATE-CHANGE`（`website_certificate_changes`）保存操作编号、证书编号、所属用户、原登录绑定、请求摘要和公开结果快照。所属用户与操作编号唯一，并以复合外键约束证书归属。快照和审计不保存私钥、私钥密文或原始导入请求。
 
+证书迁移的降级入口要求两表为空，避免有证书或历史时直接删表。多条迁移不保证整体回滚；旧网站测试保留了拒绝后的状态检查和显式向前恢复过程。
+
 两表随 `20261214085715_WebsiteCertificateStorage` 正式迁移创建。证书变更、操作记录和审计同事务提交，预期版本冲突或提交前撤权会一起回滚。每用户限 200 张活动证书、16 MiB 留存证书链，普通操作历史限 2,048 条及 16 MiB；另保留删除空间，总记录最多 2,248 条及 48 MiB。站点 TLS 绑定和自动续期数据尚未实现。验证记录见[证书功能与测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)。
 
 2026-11-04 b880208覆盖无新schema，迁移1/18CHECK/11fence/1guard保持；生产递归ACL总10意图为8Succeeded/1Expired/1Canceled，实际执行仍8，活动0。新取消仅增加规划意图，无执行回执/历史；认证-only补验不新增意图且原SQL完整快照不变，旧153/98HDD保持。[覆盖、真实取消和认证补验及边界](qa/CONTAINER_RECURSIVE_ACL_AUTH_RELEASE.md)。
