@@ -117,7 +117,7 @@ def main():
     assert image['Id'] == args.image and image['Os'] == 'linux'
     repo = Path(__file__).resolve().parents[2]
     names = ['StaticSiteConfiguration.cs', 'StaticSiteRuntimePlan.cs', 'StaticSiteTlsConfiguration.cs',
-             'StaticSiteNginxConfiguration.cs', 'WebsiteCertificateMaterial.cs']
+             'StaticSiteNginxConfiguration.cs', 'WebsiteCertificateMaterial.cs', 'WebsiteDraftTls.cs', 'SiteTlsReferenceBinding.cs']
     paths = [f'src/WhaleDeck.Application/Sites/{name}' for name in names] + [
         'deploy/validation/StaticSiteTlsProbe.cs', 'deploy/sites/run-nginx.sh', 'Directory.Build.props', 'global.json']
     frozen = {name: sha(repo / name) for name in paths}

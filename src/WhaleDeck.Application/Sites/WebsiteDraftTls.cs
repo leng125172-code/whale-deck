@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace WhaleDeck.Application.Sites;
 
 public sealed record WebsiteDraftTlsChange(Guid CertificateId, long CertificateVersion, IReadOnlyList<SiteListener> Listeners);
@@ -30,6 +32,13 @@ public static class WebsiteDraftTls
 
     public static WebsiteDraftTlsChange? Change(WebsiteDraftTlsSnapshot? value) => value is null ? null :
         new(value.CertificateId, value.CertificateVersion, value.Listeners);
+
+    public static string RevisionDirectory(Guid id, long version, string publicSha256)
+    {
+        if (id == Guid.Empty || version < 1 || publicSha256 is null || publicSha256.Length != 64 ||
+            publicSha256.Any(c => !char.IsAsciiHexDigitLower(c))) throw Invalid();
+        return "/runtime/tls/" + id.ToString("N") + "/" + version.ToString(CultureInfo.InvariantCulture) + "-" + publicSha256;
+    }
 
     private static ArgumentException Invalid() => new("WEBSITE_DRAFT_TLS_INVALID");
 }

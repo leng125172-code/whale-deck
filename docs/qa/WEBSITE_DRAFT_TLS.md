@@ -14,13 +14,13 @@
 
 ## 发布限制
 
-发布清单的序列化保留固定 TLS 引用。现有 Agent 协议尚不能传递证书修订和密钥，携带 TLS 的清单会在准备计划或入队前返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`，不创建任务或占用发布锁。HTTP 流程继续工作。
+发布清单的序列化保留固定 TLS 引用，并已接入[签名计划准备](WEBSITE_TLS_PUBLICATION_PLANS.md)。现有 Agent 协议尚不能传递证书修订和密钥，确认计划或直接入队仍返回 `WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE`，不创建任务或占用持久发布锁。HTTP 流程继续工作。
 
 后续需接上证书材料解析、固定修订的发布计划、受控私钥下发、Agent 文件权限和 HTTPS 探测，再开放页面操作。证书信任、吊销、ACME、续期与到期告警仍未完成。
 
 ## 验证记录
 
-独立、无网络的 PostgreSQL 中，证书、草稿、发布元数据和 HTTP 回归共 41 条通过、零跳过。六个数据库由非超级用户应用角色持有；记录为 `website-certificates-native.zalg0lbs`。实际测试进程退出 0，1,930 份源码摘要保持，自有容器已删除。代码见[数据库用例](../../tests/WhaleDeck.IntegrationTests/NativeWebsiteDraftTlsTests.cs)和[原生运行脚本](../../deploy/validation/validate_website_certificates_native.py)。
+草稿存储首次在独立、无网络的 PostgreSQL 中，连同证书、发布元数据和 HTTP 回归共 41 条通过、零跳过。六个数据库由非超级用户应用角色持有；记录为 `website-certificates-native.zalg0lbs`。实际测试进程退出 0，1,930 份源码摘要保持，自有容器已删除。签名计划的后续改动单独记录。代码见[数据库用例](../../tests/WhaleDeck.IntegrationTests/NativeWebsiteDraftTlsTests.cs)和[原生运行脚本](../../deploy/validation/validate_website_certificates_native.py)。
 
 新用例实际检查了合成旧 HTTP 记录升级后原文保持、TLS 改回 HTTP、旧请求重放、跨用户与版本拒绝、损坏密文、域名及时间拒绝，以及提交前撤权和过期回滚。时间边界使用受控时钟。两个并发顺序均在 `pg_stat_activity` 中观察到实际阻塞，再放行原事务：先替换证书时，旧版本保存被拒绝；先保存草稿时，删除等待草稿提交，之后草稿仍保留原引用。数据库直接拒绝跨用户引用和无对应修订的监听修改。当前引用已清空但历史仍有 TLS 时，降级也被拒绝。
 

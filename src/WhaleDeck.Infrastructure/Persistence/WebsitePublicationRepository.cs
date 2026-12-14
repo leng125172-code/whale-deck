@@ -7,7 +7,8 @@ using WhaleDeck.Domain.Entities;
 namespace WhaleDeck.Infrastructure.Persistence;
 
 /// <summary>Single-host publication metadata. No listener, file write or Agent call happens here.</summary>
-public sealed partial class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock) : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository
+public sealed partial class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock,
+    IWebsiteCertificateKeyProtector? certificateProtector = null) : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository
 {
     public Task<WebsitePublicationView> EnqueueAsync(WebsitePublicationCommand command, IReadOnlyList<SiteListener> protectedListeners,
         Func<CancellationToken, Task> authorize, CancellationToken token)
@@ -50,16 +51,17 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
         if ((published?.Version ?? 0) != command.ExpectedPublishedVersion || command.Action == "Unpublish" && published?.IsActive != true)
             throw Unavailable();
         var before = await Published(token);
-        var beforePlan = WebsitePublicationData.Plan(before, runtime.Allocation, reserved);
+        var beforePlan = WebsitePublicationData.ApprovalPlan(before, runtime.Allocation, reserved);
         if (host.PublishedVersion == 0 ? host.Generation != WebsitePublicationData.Bootstrap || before.Length != 0 : host.Generation != beforePlan.Generation)
             throw new InvalidOperationException("WEBSITE_PUBLICATION_HOST_INCONSISTENT");
         var revision = command.Action == "Publish"
             ? await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.SiteId == draft.Id && row.SiteVersion == current.Version, token)
             : await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.Id == published!.DraftRevisionId, token);
         var selected = new WebsitePublicationSite(revision.Id, WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256));
+        if (command.Action == "Publish") await ValidateSelectedTls(command.ActorSubject, selected.Draft, token);
         var target = before.Where(site => site.Draft.SiteId != command.SiteId).ToList();
         if (command.Action == "Publish") target.Add(selected);
-        var plan = WebsitePublicationData.Plan(target, runtime.Allocation, reserved);
+        var plan = WebsitePublicationData.ApprovalPlan(target, runtime.Allocation, reserved);
         if (target.Any(site => site.Draft.ContentRootId != runtime.ContentRootId)) throw new InvalidOperationException("WEBSITE_PUBLICATION_ROOT_CHANGED");
         if (command.Action == "Publish")
         {
@@ -88,6 +90,9 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
 
     private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent)
     {
+        if (WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256).Concat(
+                WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)).Any(site => site.Draft.Tls is not null))
+            throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
         var runtime = command.Runtime; var key = command.IdempotencyKey.ToString("D"); var now = intent.CreatedAtUtc;
         db.WebsitePublicationIntents.Add(intent);
         host.HostResourceId = runtime.HostResourceId; host.ContentRootId = runtime.ContentRootId;
@@ -298,10 +303,12 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     private Task<int> CompleteOutbox(Guid id, DateTimeOffset now, CancellationToken token) => db.Database.ExecuteSqlInterpolatedAsync(
         $"UPDATE outbox_messages SET processed_at_utc={now} WHERE message_type='WebsitePublicationRequested' AND payload_json->>'jobId'={id.ToString("D")}", token);
 
-    private Task<T> Transaction<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync<T>(_ => TransactionOnce(action, authorize, token), token);
+    private Task<T> Transaction<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token,
+        Func<CancellationToken, Task>? beforeCommit = null) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync<T>(_ => TransactionOnce(action, authorize, beforeCommit, token), token);
 
-    private async Task<T> TransactionOnce<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize, CancellationToken token)
+    private async Task<T> TransactionOnce<T>(Func<Task<T>> action, Func<CancellationToken, Task> authorize,
+        Func<CancellationToken, Task>? beforeCommit, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(authorize);
         if (db.ChangeTracker.HasChanges() || db.ChangeTracker.Entries().Any(entry => entry.Entity is WebsitePublicationHost or
@@ -316,6 +323,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             var result = await action();
             await db.SaveChangesAsync(token);
             await authorize(token); token.ThrowIfCancellationRequested();
+            if (beforeCommit is not null) await beforeCommit(token);
             await transaction.CommitAsync(token);
             return result;
         }
@@ -330,4 +338,12 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     private static WebsitePublicationView View(WebsitePublicationIntent row, bool replayed) => new(row.Id, row.SiteId, row.Action,
         row.State, row.Version, row.ExpectedPublishedVersion, row.ExpectedHostVersion, row.ResultCode, replayed);
     private static InvalidOperationException Unavailable() => new("WEBSITE_PUBLICATION_VERSION_OR_STATE_CHANGED");
+
+    private async Task ValidateSelectedTls(string owner, WebsiteDraftSnapshot selected, CancellationToken token)
+    {
+        if (selected.Tls is null) return;
+        var resolved = await new WebsiteDraftRepository(db, clock, certificateProtector).ValidateTlsAsync(owner, selected.Routing,
+            WebsiteDraftTls.Change(selected.Tls), token);
+        if (resolved?.PublicSha256 != selected.Tls.PublicSha256) throw new InvalidOperationException("WEBSITE_DRAFT_CERTIFICATE_UNAVAILABLE");
+    }
 }

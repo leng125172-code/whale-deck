@@ -9,16 +9,20 @@ namespace WhaleDeck.Infrastructure.Persistence;
 public sealed partial class WebsiteDraftRepository
 {
     private async Task<WebsiteDraftTlsSnapshot?> ResolveTls(WebsiteDraftWrite command, CancellationToken token)
+        => await ValidateTlsAsync(command.ActorSubject, command.Routing, command.Tls, token);
+
+    internal async Task<WebsiteDraftTlsSnapshot?> ValidateTlsAsync(string owner, StaticSiteDefinition routing,
+        WebsiteDraftTlsChange? selected, CancellationToken token)
     {
-        if (command.Tls is not { } tls) return null;
+        if (selected is not { } tls) return null;
         // Certificate writes use this same owner lock. Hold it until the draft commits.
         await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'", token);
-        var lockName = "whaledeck:website-certificates:" + command.ActorSubject;
+        var lockName = "whaledeck:website-certificates:" + owner;
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName},0))", token);
         var row = await db.WebsiteCertificates.AsNoTracking().SingleOrDefaultAsync(row => row.Id == tls.CertificateId &&
-            row.OwnerSubject == command.ActorSubject && row.State == "Active" && row.Version == tls.CertificateVersion, token);
+            row.OwnerSubject == owner && row.State == "Active" && row.Version == tls.CertificateVersion, token);
         if (row?.ProtectedKey is null || WebsiteDraftWrite.Hash(row.CertificateChainPem + "\n" + row.InformationJson) != row.PublicSha256 ||
-            certificateProtector?.State(new(command.ActorSubject, row.Id, row.Version, row.PublicSha256), row.ProtectedKey) != "stored")
+            certificateProtector?.State(new(owner, row.Id, row.Version, row.PublicSha256), row.ProtectedKey) != "stored")
             throw new InvalidOperationException("WEBSITE_DRAFT_CERTIFICATE_UNAVAILABLE");
         try
         {
@@ -26,7 +30,7 @@ public sealed partial class WebsiteDraftRepository
             var now = clock.GetUtcNow();
             if (now < new DateTimeOffset(leaf.NotBefore.ToUniversalTime())) throw new InvalidOperationException("WEBSITE_CERTIFICATE_NOT_YET_VALID");
             if (now >= new DateTimeOffset(leaf.NotAfter.ToUniversalTime())) throw new InvalidOperationException("WEBSITE_CERTIFICATE_EXPIRED");
-            foreach (var hostname in command.Routing.Hostnames)
+            foreach (var hostname in routing.Hostnames)
             {
                 var name = hostname.StartsWith('[') ? hostname[1..^1] : hostname;
                 if (!leaf.MatchesHostname(name, allowWildcards: true, allowCommonName: false))
@@ -35,7 +39,7 @@ public sealed partial class WebsiteDraftRepository
         }
         catch (Exception error) when (error is CryptographicException or ArgumentException)
         { throw new InvalidOperationException("WEBSITE_DRAFT_CERTIFICATE_UNAVAILABLE"); }
-        return WebsiteDraftTls.Normalize(new WebsiteDraftTlsSnapshot(row.Id, row.Version, row.PublicSha256, tls.Listeners), command.Routing);
+        return WebsiteDraftTls.Normalize(new WebsiteDraftTlsSnapshot(row.Id, row.Version, row.PublicSha256, tls.Listeners), routing);
     }
 
     private static WebsiteDraftTlsSnapshot? ReadTls(WebsiteDraftRecord row, IReadOnlyCollection<WebsiteDraftListener> listeners,

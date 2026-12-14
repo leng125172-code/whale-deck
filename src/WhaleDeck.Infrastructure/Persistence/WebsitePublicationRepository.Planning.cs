@@ -13,8 +13,10 @@ public sealed partial class WebsitePublicationRepository
     {
         ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(protectedListeners);
         var reserved = protectedListeners.ToArray();
+        WebsiteDraftSnapshot? selectedTls = null;
         return Transaction(async () =>
         {
+            selectedTls = null;
             var prior = await db.WebsitePublicationPlans.SingleOrDefaultAsync(row => row.ActorSubject == command.ActorSubject && row.IdempotencyKey == command.IdempotencyKey, token);
             if (prior is not null)
             {
@@ -29,6 +31,8 @@ public sealed partial class WebsitePublicationRepository
             if (await db.WebsitePublicationPlans.CountAsync(row => row.ActorSubject == command.ActorSubject && row.State == "Ready" && row.ExpiresAtUtc > now, token) >= 128)
                 throw new InvalidOperationException("WEBSITE_PUBLICATION_PLAN_LIMIT");
             var (_, intent) = await BuildIntent(command, reserved, token);
+            if (command.Action == "Publish") selectedTls = WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)
+                .Single(site => site.Draft.SiteId == command.SiteId).Draft;
             var json = WebsitePublicationApproval.From(command, intent).Serialize();
             if (System.Text.Encoding.UTF8.GetByteCount(json) > 32768) throw WebsitePublicationData.Invalid();
             var row = new WebsitePublicationPlan { Id = command.Id, SiteId = command.SiteId, IdempotencyKey = command.IdempotencyKey,
@@ -36,7 +40,10 @@ public sealed partial class WebsitePublicationRepository
                 PlanJson = json, PlanSha256 = WebsiteDraftWrite.Hash(json), CreatedAtUtc = now, ExpiresAtUtc = now.AddMinutes(5) };
             db.WebsitePublicationPlans.Add(row); PlanAudit(command, row, "Prepared", now);
             return row;
-        }, authorize, token);
+        }, authorize, token, async ct =>
+        {
+            if (selectedTls is not null) await ValidateSelectedTls(command.ActorSubject, selectedTls, ct);
+        });
     }
 
     public Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,

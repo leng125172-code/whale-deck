@@ -111,8 +111,17 @@ public static class WebsitePublicationData
     {
         // Fail before queueing; the existing Agent contract cannot carry TLS key revisions yet.
         if (sites.Any(site => site.Draft.Tls is not null)) throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
-        return StaticSiteRuntimePlan.CreateAllocated(
+        return ApprovalPlan(sites, allocation, protectedListeners);
+    }
+    public static StaticSiteRuntimePlan ApprovalPlan(IReadOnlyList<WebsitePublicationSite> sites, IReadOnlyList<SiteListener> allocation,
+        IReadOnlyList<SiteListener> protectedListeners)
+    {
+        // Compile public references without decrypting keys. Execution remains a separate guarded path.
+        _ = Serialize(sites);
+        var runtime = StaticSiteRuntimePlan.CreateAllocated(
             StaticSiteConfiguration.Create(sites.Select(site => site.Draft.Routing).ToArray(), protectedListeners), allocation);
+        return runtime.WithTlsReferences(sites.Where(site => site.Draft.Tls is not null)
+            .Select(site => new SiteTlsReferenceBinding(site.Draft.SiteId, site.Draft.Tls!)).ToArray());
     }
     public static SiteListener[] Allocation(WebsitePublicationIntent intent)
     {

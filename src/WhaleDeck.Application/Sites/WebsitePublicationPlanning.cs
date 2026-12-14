@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Models;
 using WhaleDeck.Domain.Entities;
 
@@ -86,13 +87,19 @@ public sealed class WebsitePublicationPlanning(WebsiteAuthorization authorizatio
 public sealed record WebsitePublicationApproval(Guid Id, Guid SiteId, Guid Key, string ActorSubject, string LoginBinding,
     long DraftVersion, long PublishedVersion, long HostVersion, string Action, string HostResourceId, string ContentRootId,
     string InstanceId, string TopologySha256, IReadOnlyList<SiteListener> Allocation, Guid RevisionId,
-    string PreviousGeneration, string TargetGeneration, string BeforeSha256, string TargetSha256)
+    string PreviousGeneration, string TargetGeneration, string BeforeSha256, string TargetSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteDraftTlsSnapshot? Tls = null)
 {
-    public static WebsitePublicationApproval From(WebsitePublicationCommand command, WebsitePublicationIntent intent) =>
-        new(command.Id, command.SiteId, command.IdempotencyKey, command.ActorSubject, command.LoginBinding, command.DraftVersion,
+    public static WebsitePublicationApproval From(WebsitePublicationCommand command, WebsitePublicationIntent intent)
+    {
+        var selected = WebsitePublicationData.Read(command.Action == "Publish" ? intent.TargetJson : intent.BeforeJson,
+                command.Action == "Publish" ? intent.TargetSha256 : intent.BeforeSha256)
+            .Single(site => site.Draft.SiteId == command.SiteId);
+        return new(command.Id, command.SiteId, command.IdempotencyKey, command.ActorSubject, command.LoginBinding, command.DraftVersion,
             command.ExpectedPublishedVersion, command.ExpectedHostVersion, command.Action, command.Runtime.HostResourceId,
             command.Runtime.ContentRootId, command.Runtime.InstanceId, command.Runtime.TopologySha256, command.Runtime.Allocation,
-            intent.DraftRevisionId, intent.PreviousGeneration, intent.TargetGeneration, intent.BeforeSha256, intent.TargetSha256);
+            intent.DraftRevisionId, intent.PreviousGeneration, intent.TargetGeneration, intent.BeforeSha256, intent.TargetSha256, selected.Draft.Tls);
+    }
     public string Serialize() => JsonSerializer.Serialize(this, WebsitePublicationData.Json);
     public static WebsitePublicationApproval Read(WebsitePublicationPlan row)
     {
@@ -106,6 +113,17 @@ public sealed record WebsitePublicationApproval(Guid Id, Guid SiteId, Guid Key, 
                 !WebsitePublicationData.Hex(result.BeforeSha256) || !WebsitePublicationData.Hex(result.TargetSha256)) throw WebsitePublicationData.Invalid();
             var command = result.Command(new(row.ActorSubject, null, [], row.LoginBinding, "plan-validation", null));
             if (command.Id != row.Id || command.RequestSha256 != row.RequestSha256) throw WebsitePublicationData.Invalid();
+            if (result.Tls is { } tls)
+            {
+                _ = WebsiteDraftTls.RevisionDirectory(tls.CertificateId, tls.CertificateVersion, tls.PublicSha256);
+                if (tls.Listeners is null || tls.Listeners.Count is < 1 or > 16) throw WebsitePublicationData.Invalid();
+                var listeners = tls.Listeners.Select(StaticSiteConfiguration.NormalizeListener)
+                    .OrderBy(listener => listener.Address, StringComparer.Ordinal).ThenBy(listener => listener.Port).ToArray();
+                if (listeners.Distinct().Count() != listeners.Length || listeners.Any(listener => !result.Allocation.Contains(listener)))
+                    throw WebsitePublicationData.Invalid();
+                result = result with { Tls = tls with { Listeners = Array.AsReadOnly(listeners) } };
+                if (result.Serialize() != row.PlanJson) throw WebsitePublicationData.Invalid();
+            }
             return result;
         }
         catch (JsonException) { throw WebsitePublicationData.Invalid(); }

@@ -36,7 +36,11 @@ File.WriteAllText(Path.Combine(root, "public.json"), JsonSerializer.Serialize(ne
 
 void Write(StaticSiteTlsConfiguration plan, IReadOnlyList<SiteTlsSelection> source, string include)
 {
-    File.WriteAllText(Path.Combine(root, include), plan.Include);
+    var references = plan.Runtime.WithTlsReferences(plan.Bindings.Select(binding => new SiteTlsReferenceBinding(binding.SiteId,
+        new(binding.Certificate.Id, binding.Certificate.Version, binding.Certificate.PublicSha256, binding.Listeners))).ToArray());
+    if (references.Generation != plan.Generation || references.Include != plan.Include)
+        throw new InvalidOperationException("Public references must reproduce the material-validated configuration exactly.");
+    File.WriteAllText(Path.Combine(root, include), references.Include);
     foreach (var binding in plan.Bindings)
     {
         var directory = Path.Combine(root, binding.Certificate.Directory["/runtime/".Length..]);

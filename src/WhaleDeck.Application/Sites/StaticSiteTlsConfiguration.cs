@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,8 +19,7 @@ public sealed class StaticSiteTlsCertificate
     public string PublicSha256 { get; }
     public string LeafSha256 { get; }
     public string ChainPem { get; }
-    public string Directory => "/runtime/tls/" + Id.ToString("N") + "/" +
-        Version.ToString(CultureInfo.InvariantCulture) + "-" + PublicSha256;
+    public string Directory => WebsiteDraftTls.RevisionDirectory(Id, Version, PublicSha256);
 
     internal StaticSiteTlsCertificate(Guid id, long version, WebsiteCertificateMaterial material)
     {
@@ -63,6 +61,7 @@ public sealed class StaticSiteTlsConfiguration
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(selections);
+        if (runtime.TlsReferences is not null) throw Invalid();
         if (selections.Count > 512) throw Invalid();
         var bindings = new List<StaticSiteTlsBinding>();
         var ids = new HashSet<Guid>();

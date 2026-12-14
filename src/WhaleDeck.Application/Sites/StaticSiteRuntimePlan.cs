@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace WhaleDeck.Application.Sites;
 
@@ -15,16 +16,32 @@ public sealed class StaticSiteRuntimePlan
     public string TopologySha256 { get; }
     public string Generation { get; }
     public string Include { get; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SiteTlsReferenceBinding>? TlsReferences { get; }
 
-    private StaticSiteRuntimePlan(SitePortBinding[] bindings, StaticSiteConfiguration configuration, StaticSiteConfiguration hostConfiguration)
+    private StaticSiteRuntimePlan(SitePortBinding[] bindings, StaticSiteConfiguration configuration, StaticSiteConfiguration hostConfiguration,
+        IReadOnlyList<SiteTlsReferenceBinding>? references = null)
     {
         HostConfiguration = hostConfiguration;
         Bindings = Array.AsReadOnly(bindings);
         ContainerConfiguration = configuration;
+        TlsReferences = references;
         TopologySha256 = Hash(string.Join('\n', bindings.Select(binding =>
             $"{binding.Host.Address}|{binding.Host.Port.ToString(CultureInfo.InvariantCulture)}|{binding.ContainerPort.ToString(CultureInfo.InvariantCulture)}")));
-        Generation = Hash(TopologySha256 + "\n" + StaticSiteNginxConfiguration.Render(configuration));
-        Include = StaticSiteNginxConfiguration.Render(configuration, Generation);
+        Generation = Hash(TopologySha256 + "\n" + StaticSiteNginxConfiguration.RenderTlsPlan(this));
+        Include = StaticSiteNginxConfiguration.RenderTlsPlan(this, Generation);
+        if (Encoding.UTF8.GetByteCount(Include) > 4 * 1024 * 1024) throw new ArgumentException("SITE_TLS_BINDING_INVALID");
+    }
+
+    public StaticSiteRuntimePlan WithTlsReferences(IReadOnlyList<SiteTlsReferenceBinding> references) =>
+        new(Bindings.ToArray(), ContainerConfiguration, HostConfiguration, SiteTlsReferences.Normalize(this, references));
+
+    internal string? CertificateDirectoryFor(Guid siteId, SiteListener socket)
+    {
+        if (TlsReferences is null) return null;
+        var host = Bindings.Single(binding => binding.ContainerPort == socket.Port).Host;
+        var selected = TlsReferences.SingleOrDefault(binding => binding.SiteId == siteId && binding.Selection.Listeners.Contains(host))?.Selection;
+        return selected is null ? null : WebsiteDraftTls.RevisionDirectory(selected.CertificateId, selected.CertificateVersion, selected.PublicSha256);
     }
 
     public static StaticSiteRuntimePlan Create(StaticSiteConfiguration hostConfiguration, StaticSiteRuntimePlan? allocatedRuntime = null)

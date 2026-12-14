@@ -10,15 +10,23 @@ namespace WhaleDeck.Application.Sites;
 public static class StaticSiteNginxConfiguration
 {
     public static string Render(StaticSiteConfiguration configuration, string? generation = null)
-        => RenderCore(configuration, generation, null);
+        => RenderCore(configuration, generation, null, false);
 
     public static string RenderTls(StaticSiteTlsConfiguration configuration, string? generation = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        return RenderCore(configuration.Runtime.ContainerConfiguration, generation, configuration);
+        return RenderCore(configuration.Runtime.ContainerConfiguration, generation,
+            (id, socket) => configuration.CertificateFor(id, socket)?.Directory, configuration.Bindings.Count > 0);
     }
 
-    private static string RenderCore(StaticSiteConfiguration configuration, string? generation, StaticSiteTlsConfiguration? tls)
+    public static string RenderTlsPlan(StaticSiteRuntimePlan plan, string? generation = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return RenderCore(plan.ContainerConfiguration, generation, plan.CertificateDirectoryFor, plan.TlsReferences is not null);
+    }
+
+    private static string RenderCore(StaticSiteConfiguration configuration, string? generation,
+        Func<Guid, SiteListener, string?>? certificateDirectory, bool hasTls)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if (generation is not null && (generation.Length != 64 || generation.Any(c => !char.IsAsciiHexDigitLower(c))))
@@ -32,7 +40,7 @@ public static class StaticSiteNginxConfiguration
               keepalive_timeout 15s;
             """);
         text.Append('\n');
-        if (tls?.Bindings.Count > 0)
+        if (hasTls)
         {
             // Protocol negotiation starts with the default server, before SNI selects a site.
             text.AppendLine("  ssl_protocols TLSv1.2 TLSv1.3;");
@@ -46,7 +54,7 @@ public static class StaticSiteNginxConfiguration
             var sites = configuration.Sites.Where(site => site.Listeners.Contains(socket))
                 .OrderByDescending(site => site.IsDefault).ToArray();
             var firstListen = true;
-            var encrypted = tls?.CertificateFor(sites[0].Id, socket) is not null;
+            var encrypted = certificateDirectory?.Invoke(sites[0].Id, socket) is not null;
             // Never let the first named site become nginx's implicit catch-all.
             if (!sites.Any(site => site.IsDefault))
             {
@@ -66,10 +74,10 @@ public static class StaticSiteNginxConfiguration
                 AppendListen(text, socket, site.IsDefault, firstListen, encrypted);
                 firstListen = false;
                 text.Append("    server_name ").Append(site.Hostnames.Count == 0 ? "_" : string.Join(' ', site.Hostnames)).AppendLine(";");
-                if (tls?.CertificateFor(site.Id, socket) is { } certificate)
+                if (certificateDirectory?.Invoke(site.Id, socket) is { } directory)
                 {
-                    text.Append("    ssl_certificate ").Append(certificate.Directory).AppendLine("/fullchain.pem;");
-                    text.Append("    ssl_certificate_key ").Append(certificate.Directory).AppendLine("/privkey.pem;");
+                    text.Append("    ssl_certificate ").Append(directory).AppendLine("/fullchain.pem;");
+                    text.Append("    ssl_certificate_key ").Append(directory).AppendLine("/privkey.pem;");
                 }
                 text.Append("    set $site_id ").Append(site.Id.ToString("N")).AppendLine(";");
                 text.Append("    root /srv/whaledeck/sites/").Append(site.Id.ToString("N")).AppendLine("/public;");
