@@ -90,6 +90,18 @@
 
 这轮只确认上述配置下的在线实例业务。无网卡离线环境的完整页面业务、其他主机配置、实体机及整个网站功能仍待验收。
 
+## 无网卡离线页面测试：重启后测试长连接未关闭
+
+第一轮离线页面测试完成了网站上传、发布、停用和再次发布，以及采购单的安装、数据保存、更新重装和启动失败后的手动修复。实际重启后，独立只读检查确认 boot ID 改变、面板健康、仍无网卡和默认路由，产品策略文件保持不变。
+
+随后测试浏览器未能退出。现场检查发现其子进程已结束，但到串口代理的一条 HTTP 连接仍在；测试代理没有随下游关闭请求，串口通道也没有通知宿主关闭上次启动的连接。保存连接状态和重启后检查结果后，明确终止了这个自有测试浏览器。控制器退出 1，来宾正常关机并退出 0，整轮保留为失败。
+
+测试通道现已补上来宾启动标识：新启动关闭旧连接，同一标识重复到达则保留新连接。浏览器代理也会随下游关闭其上游请求。新增回归在修复前失败，修复后九条协议检查通过，包括二进制传输、并发、重启断流、重复标识和固定操作限制。产品文件、Agent 单元及权限配置没有修改。
+
+通道源码为 [offline_vm_transport.py](../../deploy/validation/offline_vm_transport.py)，协议回归为 [test_offline_vm_transport.py](../../deploy/validation/test_offline_vm_transport.py)。它只供自有无网卡来宾测试，转发来宾回环面板和身份入口，并执行固定 QA 操作；不安装为产品服务。专用 CI 运行协议检查，完整应用和重启结果仍须从实际来宾取得。
+
+新的完整测试使用已验收离线安装盘的另一副本，重新生成合成账号。原失败盘、网站、应用数据和任务保留；新整轮尚未取得结果，不能据组件检查补签离线业务。
+
 ## 版本与原始记录
 
 原失败发布的主 CI 13/13 作业和七个专用工作流全部成功。在线、离线首次安装均在核心服务、11 个容器配额和五缓存检查通过后失败；控制器及 runner 退出 1，没有执行重复安装和重启。失败盘、33 份控制输入和基础镜像均保留。
@@ -118,5 +130,7 @@
 原站点发布与重启记录在 `site-business-upload-resume.9iw0wvaz`，删除后的只读复核在 `site-postdelete-audit.4bv_5xtb`。65 条回归记录在 `site-files-root-regressions.37kgqfct`，独立复核结果为 `site-files-root-regressions-independent.json`。新包为 `release-site-files-preflight.po6czf2t`，新安装测试为 `full-site-files-preflight-8x16.z7no0sxi`。
 
 本轮 CI 日志核对结果为 `site-files-fixture-all-ci-rehashed.json`。六阶段安装总复核为 `site-files-preflight-matrix-independent.json`；先前的在线阶段复核 `site-files-preflight-online-partial-independent.json` 保留。新包页面测试记录在 `site-files-preflight-business.37ik1jch`，独立复核为 `site-files-preflight-business-independent.json`。
+
+离线页面失败盘为 `site-files-offline-business.gsu082h6`，观察与停止原因保留在其中的 `qa-observer-stop.json`，失败汇总为 `site-files-offline-business-failure-kept.json`。修复后的新测试记录在 `site-files-offline-reset-repair.nx1jg68x`。
 
 最初的双系统盘只读诊断受重复文件系统标识影响，没有运行预期脚本。该日志也保留；后续通过用户态读取镜像分区和 journal 完成取证，未修改原失败盘。

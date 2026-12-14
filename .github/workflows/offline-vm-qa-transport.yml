@@ -1,0 +1,26 @@
+name: offline-vm-qa-transport
+
+on:
+  push:
+    branches: [dev, master]
+    paths:
+      - deploy/validation/offline_vm_transport.py
+      - deploy/validation/test_offline_vm_transport.py
+      - .github/workflows/offline-vm-qa-transport.yml
+  pull_request:
+    paths:
+      - deploy/validation/offline_vm_transport.py
+      - deploy/validation/test_offline_vm_transport.py
+      - .github/workflows/offline-vm-qa-transport.yml
+
+permissions:
+  contents: read
+
+jobs:
+  protocol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check stream integrity, reboot disconnection and fixed QA verbs
+        run: python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p test_offline_vm_transport.py -v
