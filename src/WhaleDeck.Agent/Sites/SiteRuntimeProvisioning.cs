@@ -16,7 +16,7 @@ public sealed record SiteRuntimeResumePlan(Guid OperationId, string ContainerId,
 
 /// <summary>Owned single-host runtime creation. Not registered as an HTTP/RPC capability.</summary>
 [SupportedOSPlatform("linux")]
-public sealed class SiteRuntimeProvisioning
+public sealed partial class SiteRuntimeProvisioning
 {
     private static readonly string Bootstrap = new('0', 64);
     private readonly RegisteredResource _resource;
@@ -197,24 +197,31 @@ public sealed class SiteRuntimeProvisioning
         try
         {
             using var locked = _files.Lock(existingOnly: true);
-            await authorize(token); token.ThrowIfCancellationRequested();
-            if (_files.Exists("runtime-intent.json") || _files.Exists("pending.json"))
-                throw new InvalidOperationException("SITE_RUNTIME_RESUME_UNRESOLVED");
-            var receipt = _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-receipt.json");
-            if (receipt.OperationId != operationId || receipt.Outcome != "Ready")
-                throw new InvalidOperationException("SITE_RUNTIME_RESUME_RECEIPT_MISMATCH");
-            var publication = StaticSitePublication.CheckStoppedResumeState(_files, allocation.TopologySha256);
-            var runtime = Bind(receipt, allocation);
-            var stopped = await runtime.StoppedIdentityStampAsync(token);
-            await SiteHostPortGuard.CheckStoppedResumeAsync(_runner, allocation, protectedListeners, runtime, token);
-            var state = _files.Read("state.json", 256 * 1024);
-            var current = _files.Read("current.conf", 256 * 1024);
-            var stamp = Hash(JsonSerializer.Serialize(new { receipt, stopped, state, current, publication, protectedListeners,
-                content = _content.Fingerprint, image = _imageId, user = _user }));
-            await authorize(token); token.ThrowIfCancellationRequested(); _content.RequireCurrent();
-            return new(operationId, receipt.ContainerId!, receipt.NetworkId!, allocation.TopologySha256, stamp);
+            return await PlanStoppedResumeLockedAsync(operationId, allocation, protectedListeners, authorize, token);
         }
         finally { SitePublicationFiles.ProcessGate.Release(); }
+    }
+
+    private async Task<SiteRuntimeResumePlan> PlanStoppedResumeLockedAsync(Guid operationId, StaticSiteRuntimePlan allocation,
+        IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        if (_content is null || operationId == Guid.Empty) throw new InvalidOperationException("SITE_RUNTIME_RESUME_NOT_REGISTERED");
+        await authorize(token); token.ThrowIfCancellationRequested();
+        if (_files.Exists("runtime-intent.json") || _files.Exists("pending.json"))
+            throw new InvalidOperationException("SITE_RUNTIME_RESUME_UNRESOLVED");
+        var receipt = _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-receipt.json");
+        if (receipt.OperationId != operationId || receipt.Outcome != "Ready")
+            throw new InvalidOperationException("SITE_RUNTIME_RESUME_RECEIPT_MISMATCH");
+        var publication = StaticSitePublication.CheckStoppedResumeState(_files, allocation.TopologySha256);
+        var runtime = Bind(receipt, allocation);
+        var stopped = await runtime.StoppedIdentityStampAsync(token);
+        await SiteHostPortGuard.CheckStoppedResumeAsync(_runner, allocation, protectedListeners, runtime, token);
+        var state = _files.Read("state.json", 256 * 1024);
+        var current = _files.Read("current.conf", 256 * 1024);
+        var stamp = Hash(JsonSerializer.Serialize(new { receipt, stopped, state, current, publication, protectedListeners,
+            content = _content.Fingerprint, image = _imageId, user = _user }));
+        await authorize(token); token.ThrowIfCancellationRequested(); _content.RequireCurrent();
+        return new(operationId, receipt.ContainerId!, receipt.NetworkId!, allocation.TopologySha256, stamp);
     }
 
     /// <summary>Installed server configuration only; never creates or adopts a runtime or a private content fallback.</summary>

@@ -27,13 +27,15 @@ internal static class ProvisionProbe
 
     internal static async Task RunAsync(string[] args)
     {
-        if (args.Length == 1 && (args[0] is "policy-observe" or "policy-plan-stopped"))
+        if (args.Length == 1 && (args[0] is "policy-observe" or "policy-plan-stopped") ||
+            args.Length == 2 && (args[0] is "policy-resume-confirmed" or "policy-resume-observe" or "policy-resume-complete"))
         {
             var observationConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Agent:RequireResourceRegistry"] = "true" }).Build();
             using var observedRegistration = WebsiteRuntimeRegistration.Load(observationConfiguration)
                 ?? throw new InvalidOperationException("Enabled policy required for read-only observation.");
             var observedPolicyBytes = File.ReadAllBytes("/etc/whaledeck/site-runtime.json");
+            var observedResourcesBytes = File.ReadAllBytes("/etc/whaledeck/resources.json");
             using var observedDocument = JsonDocument.Parse(observedPolicyBytes);
             var observedRoot = observedDocument.RootElement;
             using var observedContent = RegisteredSiteContent.Open("/etc/whaledeck/file-roots.json", "/etc/whaledeck/managed-paths.json");
@@ -46,20 +48,41 @@ internal static class ProvisionProbe
                 observedRoot.GetProperty("resourceId").GetString()!, observedRoot.GetProperty("imageId").GetString()!,
                 observedRoot.GetProperty("runtimeUser").GetString()!, observedContent, existingOnly: true);
             using var observedTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            Task ObservedAuthorize(CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!File.ReadAllBytes("/etc/whaledeck/site-runtime.json").AsSpan().SequenceEqual(observedPolicyBytes) ||
+                    !File.ReadAllBytes("/etc/whaledeck/resources.json").AsSpan().SequenceEqual(observedResourcesBytes))
+                    throw new InvalidOperationException("WEBSITE_RUNTIME_REGISTRATION_CHANGED");
+                using var checkedRegistration = WebsiteRuntimeRegistration.Load(observationConfiguration)
+                    ?? throw new InvalidOperationException("Enabled policy required.");
+                return Task.CompletedTask;
+            }
             try
             {
+                if (args.Length == 2)
+                {
+                    using var confirmation = JsonDocument.Parse(File.ReadAllBytes(args[1]));
+                    var confirmedPlan = confirmation.RootElement.GetProperty("stoppedResumePlan").Deserialize<SiteRuntimeResumePlan>()
+                        ?? throw new InvalidOperationException("Confirmed maintenance plan required.");
+                    if (args[0] == "policy-resume-observe")
+                    {
+                        var observation = await observedManager.ObserveResumeAsync(confirmedPlan, observedAllocation, ObservedAuthorize, observedTimeout.Token);
+                        Console.WriteLine(JsonSerializer.Serialize(new { resumeObservation = observation }));
+                    }
+                    else
+                    {
+                        var completion = args[0] == "policy-resume-confirmed"
+                            ? await observedManager.ResumeStoppedAsync(confirmedPlan, observedAllocation, observedReserved, ObservedAuthorize, observedTimeout.Token)
+                            : await observedManager.ConfirmResumeAsync(confirmedPlan, observedAllocation, ObservedAuthorize, observedTimeout.Token);
+                        Console.WriteLine(JsonSerializer.Serialize(new { resumeReceipt = completion }));
+                    }
+                    return;
+                }
                 if (args[0] == "policy-plan-stopped")
                 {
                     var stoppedPlan = await observedManager.PlanStoppedResumeAsync(Guid.ParseExact(observedRoot.GetProperty("operationId").GetString()!, "N"),
-                        observedAllocation, observedReserved, token =>
-                        {
-                            token.ThrowIfCancellationRequested();
-                            if (!File.ReadAllBytes("/etc/whaledeck/site-runtime.json").AsSpan().SequenceEqual(observedPolicyBytes))
-                                throw new InvalidOperationException("WEBSITE_RUNTIME_REGISTRATION_CHANGED");
-                            using var checkedRegistration = WebsiteRuntimeRegistration.Load(observationConfiguration)
-                                ?? throw new InvalidOperationException("Enabled policy required.");
-                            return Task.CompletedTask;
-                        }, observedTimeout.Token);
+                        observedAllocation, observedReserved, ObservedAuthorize, observedTimeout.Token);
                     Console.WriteLine(JsonSerializer.Serialize(new { stoppedResumePlan = stoppedPlan, noRuntimeStarted = true }));
                     return;
                 }

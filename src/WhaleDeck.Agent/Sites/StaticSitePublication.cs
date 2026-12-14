@@ -254,6 +254,16 @@ public sealed partial class StaticSitePublication
         return Hash(System.Text.Json.JsonSerializer.Serialize(value));
     }
 
+    internal static async Task VerifyResumedStateAsync(SitePublicationFiles files, DockerStaticSiteRuntime runtime,
+        string expectedState, CancellationToken token)
+    {
+        if (CheckStoppedResumeState(files, runtime.TopologySha256) != expectedState)
+            throw new InvalidOperationException("SITE_RUNTIME_RESUME_PUBLICATION_CHANGED");
+        var current = files.ReadJson<SiteManifest>("state.json");
+        await runtime.ValidateAsync(current.Generation, token);
+        await runtime.VerifyAsync(current.Generation, current.Probes, token);
+    }
+
     private void CheckManifest(SiteManifest value) => CheckManifest(_files, value);
 
     private static void CheckManifest(SitePublicationFiles files, SiteManifest value)

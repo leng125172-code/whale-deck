@@ -53,6 +53,6 @@ SITE_RUNTIME_RESUME_UNRESOLVED、损坏generation为SITE_PUBLICATION_ARTIFACT_CH
 
 ## 后续
 
-实现Root明确确认、冻结计划复核、仅原实例的启动、持久操作意图及异常后只读核对；
-不能以计划摘要代替这条执行链。准确新提交CI、旧实例真正恢复、真实身份和全部
+后续批次已补[库内明确恢复与真实中断核对](WEBSITE_STOPPED_RUNTIME_RESUME.md)，
+生产Root明确确认入口仍待；不能以计划摘要代替这条执行链。准确新提交CI、真实身份和全部
 安装/业务矩阵继续，最终master保持待交付。

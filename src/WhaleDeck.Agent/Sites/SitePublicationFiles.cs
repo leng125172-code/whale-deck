@@ -37,7 +37,7 @@ internal sealed class SitePublicationFiles
         }
     }
 
-    internal FileStream Lock(bool existingOnly = false)
+    internal FileStream Lock(bool existingOnly = false, bool allowResumeIntent = false)
     {
         var path = Resolve("publication.lock");
         if (!File.Exists(path))
@@ -49,11 +49,32 @@ internal sealed class SitePublicationFiles
         }
         CheckFile(path, 0);
         var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-        try { file.Lock(0, 1); return file; }
+        try { file.Lock(0, 1); }
         catch { file.Dispose(); throw new InvalidOperationException("SITE_PUBLICATION_BUSY"); }
+        try
+        {
+            if (!allowResumeIntent && Exists("resume-intent.json"))
+                throw new InvalidOperationException("SITE_RUNTIME_RESUME_UNRESOLVED");
+            return file;
+        }
+        catch { file.Dispose(); throw; }
     }
 
-    internal bool Exists(string relative) => File.Exists(Resolve(relative));
+    internal bool Exists(string relative)
+    {
+        var path = Resolve(relative);
+        if (Directory.Exists(path)) throw Invalid();
+        return File.Exists(path);
+    }
+
+    internal void PrepareResumeReceipts()
+    {
+        EnsureDirectory("resume-receipts");
+        if (Directory.EnumerateFileSystemEntries(Resolve("resume-receipts")).Take(1024).Count() >= 1024)
+            throw new InvalidOperationException("SITE_RUNTIME_RESUME_RETENTION_REQUIRED");
+    }
+
+    internal void SyncResumeReceipts() => SyncDirectory(Resolve("resume-receipts"));
 
     internal void EnsureContentDirectory() => EnsureDirectory("content");
 
