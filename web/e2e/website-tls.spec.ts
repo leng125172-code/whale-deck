@@ -27,7 +27,12 @@ const initial = {
 }
 async function fixture(
   page: Page,
-  options: { existingTls?: boolean; unsupported?: boolean; mismatch?: boolean } = {},
+  options: {
+    existingTls?: boolean
+    unsupported?: boolean
+    mismatch?: boolean
+    certificateDelay?: Promise<void>
+  } = {},
 ) {
   const errors: string[] = []
   errorsByPage.set(page, errors)
@@ -43,7 +48,8 @@ async function fixture(
       return route.fulfill({
         json: { enabled: true, allocation: [http, https], supportsTls: !options.unsupported },
       })
-    if (path === 'websites/certificates')
+    if (path === 'websites/certificates') {
+      if (options.certificateDelay) await options.certificateDelay
       return route.fulfill({
         json: {
           items: [
@@ -94,6 +100,7 @@ async function fixture(
           nextAfter: null,
         },
       })
+    }
     if (request.method() === 'GET') {
       if (path === 'websites') return route.fulfill({ json: { items: [current], nextAfter: null } })
       if (path === `websites/${siteId}`)
@@ -187,6 +194,7 @@ async function fixture(
 }
 async function chooseCurrent(page: Page) {
   const editor = page.getByRole('region', { name: 'HTTPS 设置' })
+  await expect(editor.getByRole('combobox', { name: 'HTTPS 证书', exact: true })).toBeEnabled()
   await editor.locator('.el-select').click()
   await expect(page.getByRole('option', { name: '无密钥证书', exact: false })).toHaveCount(0)
   await page.getByRole('option', { name: '小站证书 · v2' }).click()
@@ -265,4 +273,35 @@ test('a mismatched server revision cannot be confirmed', async ({ page }) => {
   await expect(approval.getByRole('checkbox')).toBeChecked()
   await expect(page.getByRole('button', { name: '确认执行', exact: true })).toBeDisabled()
   expect(mutations.filter((entry) => entry.path.endsWith('/confirm'))).toHaveLength(0)
+})
+
+// A wrapper click can finish while ElSelect's inner input is still disabled.
+// Wait for the control to be usable before choosing a certificate.
+test('certificate loading keeps selection disabled until the list is ready', async ({ page }) => {
+  let release: () => void = () => {}
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  try {
+    const mutations = await fixture(page, { certificateDelay: delayed })
+    await page.getByRole('button', { name: '编辑草稿', exact: true }).click()
+    const editor = page.getByRole('region', { name: 'HTTPS 设置' })
+    await editor.getByText('启用 HTTPS', { exact: true }).click()
+    const input = editor.getByRole('combobox', { name: 'HTTPS 证书', exact: true })
+    await expect(input).toBeDisabled()
+    await editor.locator('.el-select').click()
+    release()
+    await expect(input).toBeEnabled()
+    await expect(page.getByRole('option', { name: '小站证书 · v2', exact: true })).toHaveCount(0)
+    await chooseCurrent(page)
+    await expect(editor.locator('.el-select')).toContainText('小站证书 · v2')
+    await editor.getByText('127.0.0.1:8088', { exact: true }).click()
+    await editor.getByText('127.0.0.1:8443', { exact: true }).click()
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    await expect(page.getByRole('region', { name: '网站详情' })).toBeVisible()
+    const save = mutations.find((entry) => entry.path.endsWith('/draft'))!
+    expect(save.body.tls).toEqual({ certificateId, certificateVersion: 2, listeners: [https] })
+  } finally {
+    release()
+  }
 })
