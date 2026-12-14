@@ -54,6 +54,14 @@ JSON 仅包含公开信息，异常不附带原始输入或私钥。服务端可
 
 修正后的合并测试包含原四项网站草稿/发布元数据与 36 项证书、HTTP、输入检查。`website-certificates-native.74mgfzny` 和最终 `website-certificates-native.e2yfqlzr` 均为 40 条通过、零跳过，控制器和实际测试进程退出 0。五个数据库各由非超级用户角色所有，使用同一个无网络的自有 PostgreSQL；原失败记录 `sbvax4js` 及 GitHub 作业日志保留。此轮仍不代表安装态或 HTTPS 发布已验收。
 
+## 浏览器 CI：清空输入早于请求记录
+
+`ee4f8014` 的主 CI 另有一条证书浏览器测试失败：页面已清空私钥，测试随即要求请求数为一，但夹具当时尚未记录请求。原日志只能确认这个先后顺序，没有记录当时 CSRF Token 的具体状态。
+
+修正后的测试显式等待 CSRF 前置，先检查私钥已清空且请求数仍为零，再放行前置步骤。看到页面进入“结果未知”后，才检查请求数为一；原有结果查询、禁止重复提交和私钥不入浏览器存储的检查保留。没有增加固定等待、生产超时或自动重试。
+
+本机生产构建的证书与网站 20 条测试重新通过。原 GitHub 失败作业日志为 `certificate-ee4-browser-ci-failure.log`，本机重测为 `certificate-csrf-final-browser.log`。`502a8cea` 的八个专项 CI 已全部通过，其主 CI 和后续修正提交的结果分别核对。
+
 首轮编译遇到分析器错误，修正了常量属性的写法。首轮 TLS 探针因拒绝连接后未关闭客户端而超时，保留退出 134；修正探针的关闭顺序后通过，15 秒超时未调整。首次完整单测使用仓库外输出目录，三个旧测试因此找不到相对路径下的 Python 文件，结果为 6650 通过、3 失败；该记录保留。随后使用仓库常规输出目录，完整 6,653 条通过，测试进程退出 0，原三个测试未修改。
 
 私有原始记录为 `certificate-material-{first,second,third,full-unit}.log`、`certificate-material-standard-full-unit.log`、`certificate-native-tls-{first,second}.log` 和 `certificate-native-tls-second.json`。

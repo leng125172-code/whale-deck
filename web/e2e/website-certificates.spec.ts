@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { configurationResponse } from './fixtures/configuration.mjs'
 import type { CertificateEntry, CertificateResult } from '../src/services/websiteCertificates'
 
-async function fixture(page: Page, lost = false) {
+async function fixture(page: Page, lost = false, csrfReady?: Promise<void>) {
   const entries: CertificateEntry[] = []
   const writes: { method: string; body: Record<string, unknown>; key: string }[] = []
   const receipts = new Map<string, CertificateResult>()
@@ -12,6 +12,7 @@ async function fixture(page: Page, lost = false) {
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+    if (path === 'auth/csrf' && csrfReady) await csrfReady
     if (path === 'websites/runtime')
       return route.fulfill({ json: { enabled: false, allocation: [] } })
     if (path === 'websites') return route.fulfill({ json: { items: [], nextAfter: null } })
@@ -141,7 +142,11 @@ for (const width of [320, 1440])
 test('lost import clears private input and queries the original receipt without another write', async ({
   page,
 }) => {
-  const backend = await fixture(page, true)
+  let releaseCsrf!: () => void
+  const csrfReady = new Promise<void>((resolve) => {
+    releaseCsrf = resolve
+  })
+  const backend = await fixture(page, true, csrfReady)
   await page.goto('/websites')
   const panel = page.getByRole('region', { name: '网站证书', exact: true })
   await panel.getByRole('button', { name: '添加证书', exact: true }).click()
@@ -150,9 +155,15 @@ test('lost import clears private input and queries the original receipt without 
   await panel.getByLabel('PEM 证书链', { exact: true }).fill('synthetic-public-input')
   const secret = 'synthetic-private-key-never-in-storage'
   await panel.getByLabel('PEM 私钥', { exact: true }).fill(secret)
-  await panel.getByRole('button', { name: '保存证书', exact: true }).click()
-  await expect(panel.getByLabel('PEM 私钥', { exact: true })).toHaveValue('')
-  await expect(panel.getByRole('button', { name: '添加证书', exact: true })).toBeDisabled()
+  try {
+    await panel.getByRole('button', { name: '保存证书', exact: true }).click()
+    await expect(panel.getByLabel('PEM 私钥', { exact: true })).toHaveValue('')
+    await expect(panel.getByRole('button', { name: '添加证书', exact: true })).toBeDisabled()
+    expect(backend.writes).toHaveLength(0)
+  } finally {
+    releaseCsrf()
+  }
+  await expect(panel.getByRole('button', { name: '核对证书操作结果' })).toBeVisible()
   expect(backend.writes).toHaveLength(1)
   await panel.getByRole('button', { name: '核对证书操作结果' }).click()
   await expect(panel).toContainText('暂未查到这次操作')
