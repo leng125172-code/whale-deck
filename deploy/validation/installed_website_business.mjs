@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { writeFile, readFile } from 'node:fs/promises'
+
+const displayName = '本机网站验证'
+const hostname = 'website-qa.test'
+const body = Buffer.from('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>WhaleDeck website QA</title><p>whaledeck-website-business-proof-v1</p></html>\n')
+const bodySha256 = createHash('sha256').update(body).digest('hex')
+const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
+const requestIs = (response, method, path) => response.request().method() === method && new URL(response.url()).pathname === path
+
+async function openSite(page, expect) {
+  await page.goto(new URL('/websites', page.url()).href)
+  const row = page.locator('tr.el-table__row').filter({ has: page.getByText(displayName, { exact: true }) })
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button', { name: '查看', exact: true }).click()
+  await expect(page.getByRole('region', { name: '网站详情' })).toContainText(displayName)
+}
+
+export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, login }) {
+  const jobs = [], authorization = []
+  let phase = 'setup'
+  async function savePhase() {
+    await writeFile(lab + '/website-ui-phase.json', JSON.stringify({ phase, jobs, authorization }, null, 2) + '\n', { mode: 0o600 })
+  }
+  async function status(id, path, successful, terminals) {
+    let current
+    await expect.poll(async () => {
+      const result = await read(page, path + id)
+      assert.equal(result.status, 200)
+      current = result.data
+      return terminals.includes(current.state)
+    }, { timeout: 150000, intervals: [1500] }).toBe(true)
+    assert.equal(current.state, successful, 'Real website or content operation did not succeed')
+    return current
+  }
+  assert.equal(JSON.parse(guest('website-setup')).prepared, true)
+  phase = 'draft'; await savePhase()
+  await page.goto(new URL('/websites', page.url()).href)
+  await page.getByRole('button', { name: '创建静态网站', exact: true }).click()
+  const editor = page.getByRole('region', { name: '编辑网站草稿' })
+  await editor.getByLabel('网站名称', { exact: true }).fill(displayName)
+  await editor.getByLabel('域名（最多 32 个）', { exact: true }).fill(hostname)
+  const saved = page.waitForResponse(response => response.request().method() === 'PUT' && /^\/api\/v1\/websites\/[a-f0-9-]+\/draft$/.test(new URL(response.url()).pathname))
+  await editor.getByRole('button', { name: '保存草稿', exact: true }).click()
+  const savedResponse = await saved; assert.equal(savedResponse.status(), 200)
+  const draft = (await savedResponse.json()).draft
+  assert.ok(uuid(draft.siteId)); assert.equal(draft.displayName, displayName)
+  assert.equal(draft.contentRootId, 'whaledeck.files.sites')
+  assert.deepEqual(draft.routing.listeners, [{ address: '127.0.0.1', port: 19087 }])
+  assert.deepEqual(draft.routing.hostnames, [hostname])
+  const publicPath = draft.siteId.replaceAll('-', '') + '/public'
+  const paths = ['/api/v1/websites', '/api/v1/websites/runtime', '/api/v1/websites/' + draft.siteId]
+  for (const path of paths) {
+    const result = await read(page, path, 'omit'); assert.equal(result.status, 401)
+    authorization.push({ role: 'anonymous', path, status: result.status })
+  }
+  for (const role of ['peer', 'denied']) {
+    const other = await login(role, role === 'peer', 1440, 'dark')
+    try {
+      for (const path of paths) {
+        const result = await read(other, path); assert.equal(result.status, 403)
+        authorization.push({ role, path, status: result.status })
+      }
+      await other.goto(new URL('/websites', other.url()).href)
+      await expect(other).toHaveURL(/\/forbidden$/)
+    } finally { await other.context().close() }
+  }
+  async function contentStep(label, mode, expectedPath) {
+    const panel = page.getByRole('region', { name: '内容准备' })
+    await panel.getByRole('button', { name: '核对内容准备', exact: true }).click()
+    await panel.getByRole('button', { name: '预览' + label, exact: true }).click()
+    const confirm = panel.getByRole('region', { name: '内容操作确认' })
+    await expect(confirm).toContainText('权限 ' + mode)
+    await expect(confirm).toContainText(expectedPath)
+    await confirm.getByText('确认只执行以上内容操作', { exact: true }).click()
+    const submitted = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/files/operations'))
+    await confirm.getByRole('button', { name: '确认内容操作', exact: true }).click()
+    const response = await submitted; assert.equal(response.status(), 202)
+    const intent = await response.json(); assert.ok(uuid(intent.id))
+    const result = await status(intent.id, '/api/v1/files/operations/', 'Succeeded', ['Succeeded', 'Failed', 'Interrupted', 'Canceled', 'Cancelled', 'Unknown'])
+    jobs.push({ id: intent.id, kind: label, state: result.state })
+    await expect(panel.getByRole('region', { name: '内容操作任务' })).toContainText('已完成')
+    await savePhase()
+  }
+  phase = 'create-directories'; await savePhase()
+  await contentStep('新建目录', '0755', draft.siteId.replaceAll('-', ''))
+  await contentStep('新建目录', '0755', publicPath)
+  const panel = page.getByRole('region', { name: '内容准备' })
+  await panel.getByRole('button', { name: '核对内容准备', exact: true }).click()
+  phase = 'upload-homepage'; await savePhase()
+  await panel.getByRole('button', { name: '打开网站内容目录', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '文件管理', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('public')
+  await page.getByLabel('选择上传文件', { exact: true }).setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: body })
+  const plannedUpload = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/files/uploads/plan'))
+  await page.getByRole('button', { name: '校验并上传', exact: true }).click()
+  const uploadPlan = await plannedUpload; assert.equal(uploadPlan.status(), 200)
+  const input = uploadPlan.request().postDataJSON()
+  assert.equal(input.rootId, draft.contentRootId); assert.equal(input.path, publicPath + '/index.html')
+  assert.equal(input.sha256.toLowerCase(), bodySha256); assert.equal(input.expectedVersion, 'ABSENT')
+  await page.getByRole('dialog').getByRole('button', { name: '确认并上传', exact: true }).click()
+  await expect(page.getByText('已发布', { exact: true })).toBeVisible({ timeout: 150000 })
+  await expect(page.getByText('index.html', { exact: true })).toBeVisible()
+  await openSite(page, expect)
+  phase = 'homepage-permission'; await savePhase()
+  await contentStep('修改权限', '0644', publicPath + '/index.html')
+  const content = JSON.parse(guest('website-content')); assert.equal(content.siteId, draft.siteId)
+  async function publish(action, verb) {
+    phase = action; await savePhase()
+    await openSite(page, expect)
+    const planned = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/' + draft.siteId + '/publication-plans'))
+    await page.getByRole('button', { name: action === 'Publish' ? '预览发布' : '预览停用', exact: true }).click()
+    const response = await planned; assert.equal(response.status(), 200)
+    const plan = await response.json(); assert.ok(uuid(plan.id)); assert.equal(plan.action, action)
+    const confirm = page.getByRole('region', { name: '发布确认' })
+    await confirm.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
+    const queued = page.waitForResponse(value => requestIs(value, 'POST', '/api/v1/websites/publication-plans/' + plan.id + '/confirm'))
+    await confirm.getByRole('button', { name: '确认执行', exact: true }).click()
+    const submitted = await queued; assert.equal(submitted.status(), 202)
+    const payload = submitted.request().postDataJSON()
+    assert.equal(payload.confirmation, plan.confirmation); assert.equal(payload.confirmed, true)
+    assert.equal(submitted.request().headers()['idempotency-key'], plan.id)
+    const intent = await submitted.json(); assert.equal(intent.id, plan.id)
+    const result = await status(intent.id, '/api/v1/websites/publications/', 'Applied', ['Applied', 'Restored', 'Unknown', 'Cancelled'])
+    jobs.push({ id: intent.id, kind: action, state: result.state }); await savePhase()
+    await expect(page.getByRole('region', { name: '发布任务' })).toContainText('配置已发布', { timeout: 30000 })
+    const native = JSON.parse(guest(verb)); assert.equal(native.siteId, draft.siteId)
+    await page.screenshot({ path: lab + '/website-ui-' + verb + '.png', fullPage: false, animations: 'disabled' })
+    return native
+  }
+  await publish('Publish', 'website-published')
+  await publish('Unpublish', 'website-unpublished')
+  const final = await publish('Publish', 'website-republished')
+  phase = 'awaiting-real-reboot'; await savePhase()
+  const receipt = { source: final.source, siteId: draft.siteId, bodySha256, authorization, jobs, realWebsiteUiWorkflow: true,
+    actualBffWorkerAgentNativeHttp: true, originalRuntimeKept: true, postbootAccepted: false, wholeWebsiteFeatureAccepted: false }
+  await writeFile(lab + '/website-ui-preboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+  return receipt
+}
+
+export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, lab }) {
+  const before = JSON.parse(await readFile(lab + '/website-ui-preboot-receipt.json', 'utf8'))
+  await openSite(page, expect)
+  const result = await read(page, '/api/v1/websites/' + before.siteId)
+  assert.equal(result.status, 200); assert.equal(result.data.draft.displayName, displayName)
+  assert.ok(result.data.publishedDraft)
+  const native = JSON.parse(guest('website-postboot')); assert.equal(native.siteId, before.siteId)
+  await page.screenshot({ path: lab + '/website-ui-postboot.png', fullPage: false, animations: 'disabled' })
+  const planned = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/' + before.siteId + '/publication-plans'))
+  await page.getByRole('button', { name: '预览停用', exact: true }).click()
+  const planResponse = await planned; assert.equal(planResponse.status(), 200)
+  const plan = await planResponse.json(); assert.equal(plan.action, 'Unpublish')
+  const confirm = page.getByRole('region', { name: '发布确认' })
+  await confirm.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
+  const queued = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/publication-plans/' + plan.id + '/confirm'))
+  await confirm.getByRole('button', { name: '确认执行', exact: true }).click()
+  const response = await queued; assert.equal(response.status(), 202)
+  const intent = await response.json(); assert.equal(intent.id, plan.id)
+  let final
+  await expect.poll(async () => {
+    const value = await read(page, '/api/v1/websites/publications/' + intent.id)
+    assert.equal(value.status, 200); final = value.data
+    return ['Applied', 'Restored', 'Unknown', 'Cancelled'].includes(final.state)
+  }, { timeout: 150000, intervals: [1500] }).toBe(true)
+  assert.equal(final.state, 'Applied')
+  assert.equal(JSON.parse(guest('website-retiring')).publication.active, false)
+  await openSite(page, expect)
+  await page.getByText('仅删除草稿，保留内容文件和历史记录', { exact: true }).click()
+  const removed = page.waitForResponse(value => requestIs(value, 'POST', '/api/v1/websites/' + before.siteId + '/draft/delete'))
+  await page.getByRole('button', { name: '删除草稿', exact: true }).click()
+  const deletion = await removed; assert.equal(deletion.status(), 200)
+  assert.equal((await deletion.json()).draft.state, 'DeletedDraft')
+  const deleted = await read(page, '/api/v1/websites/' + before.siteId)
+  assert.equal(deleted.status, 200)
+  assert.equal(deleted.data.draft.state, 'DeletedDraft')
+  assert.equal(deleted.data.draft.siteId, before.siteId)
+  assert.equal(deleted.data.publishedDraft, null)
+  const listing = await read(page, '/api/v1/websites')
+  assert.equal(listing.status, 200)
+  assert.ok(listing.data.items.every(item => item.siteId !== before.siteId))
+  await expect(page.getByRole('button', { name: '刷新列表', exact: true })).toBeEnabled()
+  const retained = JSON.parse(guest('website-deleted'))
+  await expect(page.locator('tr.el-table__row').filter({ has: page.getByText(displayName, { exact: true }) })).toHaveCount(0)
+  const receipt = { ...before, postbootAccepted: true, actualDifferentGuestBoot: true, native,
+    deletionAfterUnpublishAccepted: true, contentAndHistoryRetainedAfterDeletion: true,
+    deletionNative: retained, postbootUnpublishIntent: intent.id }
+  await writeFile(lab + '/website-ui-postboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+  return receipt
+}
