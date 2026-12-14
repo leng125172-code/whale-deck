@@ -10,6 +10,7 @@ public sealed partial class WebsitePublicationRepository
     {
         if (selected.Tls is null) return null;
         if (runtimeSealer is null) throw new InvalidOperationException("WEBSITE_CERTIFICATE_DELIVERY_UNAVAILABLE");
+        _ = await new WebsitePublicationDeliveryRetentionRepository(db).RetireAsync(256, token);
         if (await db.WebsitePublicationDeliveries.CountAsync(token) >= 4096)
             throw new InvalidOperationException("WEBSITE_PUBLICATION_DELIVERY_RETENTION_REQUIRED");
         // BuildIntent already holds the catalogue and this certificate owner's advisory lock.

@@ -9408,11 +9408,51 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.HasKey("PlanId");
 
+                    b.HasIndex("ExpiresAtUtc", "PlanId");
+
                     b.ToTable("website_publication_deliveries", null, t =>
                         {
                             t.HasCheckConstraint("ck_website_publication_delivery_json", "octet_length(envelope_json) BETWEEN 2 AND 2097152 AND jsonb_typeof(envelope_json::jsonb) = 'object' AND envelope_sha256 = encode(sha256(convert_to(envelope_json,'UTF8')),'hex')");
 
                             t.HasCheckConstraint("ck_website_publication_delivery_time", "expires_at_utc = created_at_utc + interval '5 minutes'");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationDeliveryRetirement", b =>
+                {
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<Guid>("AuditEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("audit_event_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("EnvelopeSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("envelope_sha256");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<DateTimeOffset>("RetiredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at_utc");
+
+                    b.HasKey("PlanId");
+
+                    b.HasIndex("AuditEventId");
+
+                    b.ToTable("website_publication_delivery_retirements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_delivery_retirement", "envelope_sha256 ~ '^[a-f0-9]{64}$' AND expires_at_utc = created_at_utc + interval '5 minutes' AND retired_at_utc >= expires_at_utc");
                         });
                 });
 
@@ -12669,6 +12709,21 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Domain.Entities.WebsitePublicationPlan", null)
                         .WithOne()
                         .HasForeignKey("WhaleDeck.Domain.Entities.WebsitePublicationDelivery", "PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsitePublicationDeliveryRetirement", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.AuditEvent", null)
+                        .WithMany()
+                        .HasForeignKey("AuditEventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsitePublicationPlan", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WebsitePublicationDeliveryRetirement", "PlanId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

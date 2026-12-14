@@ -26,4 +26,4 @@
 
 ## 下一步
 
-加密包已经与计划一起保存，确认前会复核。继续接通 Worker、RPC、当前授权检查及真实 HTTPS 探测，补上过期包回收，再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。
+加密包已经与计划一起保存，确认前会复核。继续接通 Worker、RPC、当前授权检查及真实 HTTPS 探测，[过期包回收](WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)已实现，完成执行流程后再开放 API 和页面。API 的 Data Protection 密钥库继续留在 API 服务中。证书信任、吊销、ACME、续期和到期告警仍按原目标实施。

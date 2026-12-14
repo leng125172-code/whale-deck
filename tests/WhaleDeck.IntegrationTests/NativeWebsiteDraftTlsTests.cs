@@ -217,6 +217,7 @@ public sealed class NativeWebsiteDraftTlsTests
                 Assert.Equal(PostgresErrorCodes.CheckViolation, immutable.SqlState);
                 var downgrade = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync("20261214130145_WebsiteDraftTlsSelection"));
                 Assert.Contains("website_publication_delivery_downgrade_requires_empty_history", downgrade.MessageText, StringComparison.Ordinal);
+                await db.Database.MigrateAsync(); Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 Assert.Null((await db.WebsitePublicationHosts.AsNoTracking().SingleAsync()).ActiveIntentId);
                 var badOwner = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
                     $"UPDATE website_drafts SET certificate_id={peerCert},version=version+1,catalog_revision=catalog_revision+1 WHERE id={site}"));
@@ -324,6 +325,7 @@ public sealed class NativeWebsiteDraftTlsTests
             {
                 var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
                 Assert.Contains("website_publication_delivery_downgrade_requires_empty_history", error.MessageText, StringComparison.Ordinal);
+                await db.Database.MigrateAsync(); Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 Assert.False(db.Database.HasPendingModelChanges());
                 Assert.Equal(1, (await db.WebsiteDraftRevisions.AsNoTracking().SingleAsync(row => row.Id == first.RevisionId)).SiteVersion);
                 Assert.Contains(await db.Database.GetAppliedMigrationsAsync(), name => name.EndsWith("_WebsiteDraftTlsSelection", StringComparison.Ordinal));

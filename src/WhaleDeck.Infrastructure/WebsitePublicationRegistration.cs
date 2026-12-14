@@ -24,6 +24,7 @@ public static class WebsitePublicationRegistration
 
     public static IServiceCollection AddWebsitePublicationExecution(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<IWebsitePublicationDeliveryRetention, WebsitePublicationDeliveryRetentionRepository>();
         services.AddSingleton(new WebsitePublicationWorkerPolicy(configuration.GetValue<bool>("Websites:Enabled")));
         services.AddScoped<IWebsitePublicationRepository, WebsitePublicationRepository>();
         services.AddScoped<IWebsitePublicationPlanningRepository, WebsitePublicationRepository>();

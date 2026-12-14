@@ -38,6 +38,7 @@ jobs:
           CREATE ROLE wd_certificate_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
           CREATE DATABASE wdv_cert_0000000000000001 OWNER wd_certificate_app;
           CREATE DATABASE wdv_tls_0000000000000001 OWNER wd_certificate_app;
+          CREATE DATABASE wdv_delivery_0000000000000001 OWNER wd_certificate_app;
           CREATE DATABASE wdv_sites_0000000000000001 OWNER wd_certificate_app;
           CREATE DATABASE wdv_sites_0000000000000002 OWNER wd_certificate_app;
           CREATE DATABASE wdv_sites_0000000000000003 OWNER wd_certificate_app;
@@ -45,6 +46,8 @@ jobs:
           SQL
       - name: Verify storage, migrations, key isolation and HTTP behavior
         env:
+          WHALEDECK_NATIVE_DELIVERY_RETENTION_EVIDENCE: ${{ github.workspace }}/tests/WhaleDeck.IntegrationTests/TestResults/delivery-retention.json
+          WHALEDECK_NATIVE_DELIVERY_RETENTION_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_delivery_0000000000000001;Username=wd_certificate_app
           WHALEDECK_NATIVE_DRAFT_TLS_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_tls_0000000000000001;Username=wd_certificate_app
           WHALEDECK_NATIVE_CERTIFICATE_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_cert_0000000000000001;Username=wd_certificate_app
           WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_sites_0000000000000001;Username=wd_certificate_app
@@ -54,20 +57,24 @@ jobs:
         run: >-
           dotnet test tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj
           --configuration Release --logger "trx;LogFileName=website-certificates.trx"
-          --filter "FullyQualifiedName~NativeWebsiteDraftTlsTests|FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests|FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests"
+          --filter "FullyQualifiedName~NativeWebsiteDeliveryRetentionTests|FullyQualifiedName~NativeWebsiteDraftTlsTests|FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests|FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests"
       - name: Require the native case and all HTTP cases without skips
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
+          import json
           reports = list(Path('tests/WhaleDeck.IntegrationTests/TestResults').glob('website-certificates.trx'))
           assert len(reports) == 1
+          retention=json.loads(Path('tests/WhaleDeck.IntegrationTests/TestResults/delivery-retention.json').read_text())
+          assert retention['passed'] and retention['actual4096CapacityAndRejected4097'] and retention['automaticRetirementRestoredCapacity']
+          assert retention['rollbackAndConcurrentSingleRetirement'] and retention['queuedExecutingUnknownProtectedAndSettledRetired'] and retention['repeatableReadRefusedBeforeCleanup']
           root = ET.parse(reports[0]).getroot()
           counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
-          assert counters['total'] == counters['executed'] == counters['passed'] == '43'
+          assert counters['total'] == counters['executed'] == counters['passed'] == '44'
           assert counters.get('failed', '0') == counters.get('notExecuted', '0') == '0'
           results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
-          assert len(results) == 43 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert len(results) == 44 and all(item.attrib['outcome'] == 'Passed' for item in results)
           assert any('ApiStoredKeyBecomesAnOperationBoundEnvelopeWithoutSharingItsProtectionProvider' in item.attrib['testName'] for item in results)
           assert any('RuntimeSealerUsesOnlyItsBoundedConfiguredCapabilityFileAndNeverRenewsTheBinding' in item.attrib['testName'] for item in results)
           assert any('FixedCertificateDraftsPreserveHttpHistoryAndRejectStaleKeysPublicationAndConcurrentReplacement' in item.attrib['testName'] for item in results)

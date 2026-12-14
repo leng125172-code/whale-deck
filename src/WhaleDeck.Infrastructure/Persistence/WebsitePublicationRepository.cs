@@ -313,7 +313,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     {
         ArgumentNullException.ThrowIfNull(authorize);
         if (db.ChangeTracker.HasChanges() || db.ChangeTracker.Entries().Any(entry => entry.Entity is WebsitePublicationHost or
-            WebsitePublicationIntent or WebsitePublicationPlan or WebsitePublicationDelivery or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
+            WebsitePublicationIntent or WebsitePublicationPlan or WebsitePublicationDelivery or WebsitePublicationDeliveryRetirement or WebsitePublishedSite or WebsitePublicationEvent or OperationJob))
             throw new InvalidOperationException("WEBSITE_PUBLICATION_CONTEXT_NOT_CLEAN");
         var prior = db.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
