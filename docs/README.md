@@ -16,6 +16,7 @@
 | [FEATURES.md](FEATURES.md) | 产品范围、已确认决策、功能状态和边界 |
 | [WEBSITE_HOSTING.md](WEBSITE_HOSTING.md) | 网站当前功能、安装和页面测试，以及后续工作 |
 | [证书功能与测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md) | PEM 导入、自签名及加密保存与管理；网站 HTTPS 绑定和自动续期待实现 |
+| [TLS 配置测试](qa/WEBSITE_TLS_CONFIGURATION.md) | HTTPS 配置、实际握手与换证书测试；页面发布和私钥下发尚未接通 |
 | [DEVELOPMENT_WORKSPACES.md](DEVELOPMENT_WORKSPACES.md) | P3-13–P3-18：多语言开发空间、代码导入、远程调试/测试、报告、隔离及验收 |
 | [PAGES.md](PAGES.md) | 页面、路由、受众、主要状态和操作入口 |
 | [UI_STYLE_GUIDE.md](UI_STYLE_GUIDE.md) | 用户指定的明暗卡片参考图、指标/变更摘要规范、P0-08实施顺序与真实页面验收要求 |

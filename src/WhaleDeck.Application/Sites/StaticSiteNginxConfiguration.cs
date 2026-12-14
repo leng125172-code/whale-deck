@@ -10,6 +10,15 @@ namespace WhaleDeck.Application.Sites;
 public static class StaticSiteNginxConfiguration
 {
     public static string Render(StaticSiteConfiguration configuration, string? generation = null)
+        => RenderCore(configuration, generation, null);
+
+    public static string RenderTls(StaticSiteTlsConfiguration configuration, string? generation = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return RenderCore(configuration.Runtime.ContainerConfiguration, generation, configuration);
+    }
+
+    private static string RenderCore(StaticSiteConfiguration configuration, string? generation, StaticSiteTlsConfiguration? tls)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if (generation is not null && (generation.Length != 64 || generation.Any(c => !char.IsAsciiHexDigitLower(c))))
@@ -23,6 +32,13 @@ public static class StaticSiteNginxConfiguration
               keepalive_timeout 15s;
             """);
         text.Append('\n');
+        if (tls?.Bindings.Count > 0)
+        {
+            // Protocol negotiation starts with the default server, before SNI selects a site.
+            text.AppendLine("  ssl_protocols TLSv1.2 TLSv1.3;");
+            text.AppendLine("  ssl_session_tickets off;");
+            text.AppendLine("  ssl_session_cache off;");
+        }
         var sockets = configuration.Sites.SelectMany(site => site.Listeners).Distinct()
             .OrderBy(socket => socket.Address, StringComparer.Ordinal).ThenBy(socket => socket.Port);
         foreach (var socket in sockets)
@@ -30,24 +46,31 @@ public static class StaticSiteNginxConfiguration
             var sites = configuration.Sites.Where(site => site.Listeners.Contains(socket))
                 .OrderByDescending(site => site.IsDefault).ToArray();
             var firstListen = true;
+            var encrypted = tls?.CertificateFor(sites[0].Id, socket) is not null;
             // Never let the first named site become nginx's implicit catch-all.
             if (!sites.Any(site => site.IsDefault))
             {
                 text.AppendLine("  server {");
-                AppendListen(text, socket, true, firstListen);
+                AppendListen(text, socket, true, firstListen, encrypted);
                 firstListen = false;
                 text.AppendLine("    server_name _;");
                 text.AppendLine("    set $site_id unmatched;");
                 AppendGeneration(text, generation);
+                if (encrypted) text.AppendLine("    ssl_reject_handshake on;");
                 text.AppendLine("    return 404;");
                 text.AppendLine("  }");
             }
             foreach (var site in sites)
             {
                 text.AppendLine("  server {");
-                AppendListen(text, socket, site.IsDefault, firstListen);
+                AppendListen(text, socket, site.IsDefault, firstListen, encrypted);
                 firstListen = false;
                 text.Append("    server_name ").Append(site.Hostnames.Count == 0 ? "_" : string.Join(' ', site.Hostnames)).AppendLine(";");
+                if (tls?.CertificateFor(site.Id, socket) is { } certificate)
+                {
+                    text.Append("    ssl_certificate ").Append(certificate.Directory).AppendLine("/fullchain.pem;");
+                    text.Append("    ssl_certificate_key ").Append(certificate.Directory).AppendLine("/privkey.pem;");
+                }
                 text.Append("    set $site_id ").Append(site.Id.ToString("N")).AppendLine(";");
                 text.Append("    root /srv/whaledeck/sites/").Append(site.Id.ToString("N")).AppendLine("/public;");
                 text.AppendLine("    index index.html;");
@@ -71,12 +94,13 @@ public static class StaticSiteNginxConfiguration
             text.Append("    add_header X-WhaleDeck-Site-Generation ").Append(generation).AppendLine(" always;");
     }
 
-    private static void AppendListen(StringBuilder text, SiteListener socket, bool isDefault, bool firstListen)
+    private static void AppendListen(StringBuilder text, SiteListener socket, bool isDefault, bool firstListen, bool encrypted)
     {
         text.Append("    listen ");
         if (socket.Address.Contains(':', StringComparison.Ordinal)) text.Append('[').Append(socket.Address).Append(']');
         else text.Append(socket.Address);
         text.Append(':').Append(socket.Port.ToString(CultureInfo.InvariantCulture));
+        if (encrypted) text.Append(" ssl");
         if (isDefault) text.Append(" default_server");
         if (firstListen && socket.Address.Contains(':', StringComparison.Ordinal)) text.Append(" ipv6only=on");
         text.AppendLine(";");

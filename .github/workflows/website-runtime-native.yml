@@ -9,6 +9,42 @@ permissions:
   contents: read
 
 jobs:
+  website-tls-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Load the immutable Nginx fixture
+        run: docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+      - name: Verify real TLS, SNI, certificate rotation and process restart
+        run: |
+          install -d -m 0700 "$HOME/whaledeck-site-tls-qa"
+          site_tls_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          python3 deploy/validation/validate_site_tls_native.py --image "$site_tls_image" --output-parent "$HOME/whaledeck-site-tls-qa"
+      - name: Require actual requests, refusals, cleanup and unchanged source
+        run: |
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          reports=list((Path.home()/'whaledeck-site-tls-qa').glob('site-tls-native.*/result.json'))
+          assert len(reports)==1
+          result=json.loads(reports[0].read_text())
+          assert result['status']=='passed' and result['buildExitCode']==result['generatorExitCode']==0
+          assert len(result['requests'])==10 and len(result['refusals'])==6
+          assert result['networklessUnprivilegedReadOnly'] and result['httpStillUsableWithoutRedirect']
+          assert result['wrongPrivateKeyCandidateRejectedWithoutActiveChange'] and result['actualSameContainerRestartKeptRotation']
+          assert result['syntheticPrivateKeyFilesPrivate'] and result['syntheticPrivateKeyFilesRemoved']==4
+          assert result['structuredLogsExcludePrivateInput'] and result['sourceUnchanged'] and result['exactOwnedContainerRemoved']
+          assert not result['installedHostAccepted'] and not result['privateKeyDeliveryAccepted'] and not result['siteApiOrUiAccepted']
+          for name,expected in result['sourceSha256'].items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected,name
+          assert hashlib.sha256(Path('deploy/validation/validate_site_tls_native.py').read_bytes()).hexdigest()==result['driverSha256']
+          assert not list(reports[0].parent.glob('runtime/tls/*/*/privkey.pem'))
+          print('SITE_TLS_REAL_HANDSHAKES10_REFUSALS6_ROTATION_RESTART_AND_PRIVATE_KEY_CLEANUP_PASSED')
+          PY
   website-runtime-native:
     runs-on: ubuntu-latest
     timeout-minutes: 15

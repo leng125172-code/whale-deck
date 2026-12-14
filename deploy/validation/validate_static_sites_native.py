@@ -39,7 +39,8 @@ def main():
         parser.error('--output-parent must already exist')
     repo = Path(__file__).resolve().parents[2]
     sources = [repo / 'src/WhaleDeck.Application/Sites' / name for name in
-               ['StaticSiteConfiguration.cs', 'StaticSiteNginxConfiguration.cs']]
+               ['StaticSiteConfiguration.cs', 'StaticSiteNginxConfiguration.cs', 'StaticSiteRuntimePlan.cs',
+                'StaticSiteTlsConfiguration.cs', 'WebsiteCertificateMaterial.cs']]
     bridge = repo / 'deploy/sites/run-nginx.sh'
     sources.append(bridge)
     run(['/bin/sh', '-n', str(bridge)])

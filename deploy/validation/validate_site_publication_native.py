@@ -67,7 +67,8 @@ def main():
     repo = Path(__file__).resolve().parents[2]
     paths = ['src/WhaleDeck.Application/Sites/StaticSiteConfiguration.cs',
         'src/WhaleDeck.Application/Sites/StaticSiteNginxConfiguration.cs',
-        'src/WhaleDeck.Application/Sites/StaticSiteRuntimePlan.cs',
+        'src/WhaleDeck.Application/Sites/StaticSiteRuntimePlan.cs', 'src/WhaleDeck.Application/Sites/StaticSiteTlsConfiguration.cs',
+        'src/WhaleDeck.Application/Sites/WebsiteCertificateMaterial.cs',
         'src/WhaleDeck.Agent/WhaleDeck.Agent.csproj',
         'src/WhaleDeck.Agent/Services/BoundedProcessRunner.cs',
         'src/WhaleDeck.Agent/Services/ResourceRegistry.cs', 'src/WhaleDeck.Agent/Services/NativeImagePlatform.cs',
