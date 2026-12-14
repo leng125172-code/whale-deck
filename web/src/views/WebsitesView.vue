@@ -192,7 +192,7 @@ async function openContent() {
         >
       </div>
     </header>
-    <el-alert v-if="!administrator" title="需要当前管理员登录" type="warning" :closable="false" />
+    <el-alert v-if="!administrator" title="请使用管理员账号登录" type="warning" :closable="false" />
     <el-alert
       v-if="error"
       :title="error"
@@ -218,13 +218,13 @@ async function openContent() {
     <el-alert v-if="notice" :title="notice" type="info" :closable="false" />
     <el-alert
       v-if="previewUncertain"
-      title="预览响应未核实，尚未发送发布确认"
-      description="恢复会使用原请求核对同一预览，不会发布网站。"
+      title="未能确认预览结果"
+      description="还未发送发布确认。请重新查询本次预览；查询不会发布网站。"
       type="warning"
       :closable="false"
     >
-      <el-button :disabled="busy" @click="center.recoverPreview()">恢复同一预览</el-button>
-      <el-button :disabled="busy" @click="center.dismissPreview()">放弃未确认预览</el-button>
+      <el-button :disabled="busy" @click="center.recoverPreview()">重新查询预览</el-button>
+      <el-button :disabled="busy" @click="center.dismissPreview()">放弃本次预览</el-button>
     </el-alert>
 
     <section class="panel" v-loading="loading" aria-label="网站列表">
@@ -259,11 +259,9 @@ async function openContent() {
 
     <section v-if="editing && administrator" class="panel website-editor" aria-label="编辑网站草稿">
       <h2>{{ editor.expectedVersion ? '编辑草稿' : '创建静态网站' }}</h2>
-      <p>
-        保存不会发布。域名支持国际化名称，由服务端统一规范化；每行一个，不填写协议、端口或路径。
-      </p>
+      <p>保存后仍是草稿。域名每行一个，可填写中文域名；不要包含协议、端口或路径。</p>
       <p v-if="saveNeedsQuery" role="status">
-        保存响应未核实。先查询原站点，核对已保存内容；本页不会自动重新提交。
+        未能确认是否保存成功。请先查询原站点，核对内容后再继续；页面不会自动重新提交。
       </p>
       <el-form label-position="top" @submit.prevent="save">
         <el-form-item label="网站名称"
@@ -314,7 +312,7 @@ async function openContent() {
         <h2>{{ selected.draft.displayName }}</h2>
         <el-tag effect="plain">静态网站</el-tag>
       </div>
-      <p v-if="selected.hostBusy" role="status">本机有尚未结算的发布任务，暂不能预览新发布。</p>
+      <p v-if="selected.hostBusy" role="status">本机还有发布任务未确认结果，请先处理该任务。</p>
       <div class="website-versions">
         <article>
           <h3>当前草稿 · v{{ selected.draft.version }}</h3>
@@ -341,7 +339,7 @@ async function openContent() {
           </p>
         </article>
       </div>
-      <p>发布记录表示已确认的配置，不代表网站此刻可访问。</p>
+      <p>这里显示上次发布的配置。网站当前是否可访问，请打开网站检查。</p>
       <div class="website-actions">
         <el-button :disabled="!canWrite" @click="edit(selected.draft)">编辑草稿</el-button>
         <el-button
@@ -368,8 +366,8 @@ async function openContent() {
         }}</code>
       </p>
       <p>
-        先核对内容准备，再逐级确认创建公开目录；上传 index.html 后重新核对首页权限。
-        每次目录创建、上传和权限修改都分别预览确认。
+        点击“核对内容准备”检查目录，再按提示逐级创建。上传 index.html 后，再检查一次首页权限。
+        创建目录、上传文件和修改权限都需要分别预览并确认。
       </p>
       <el-button
         :loading="contentBusy"
@@ -419,12 +417,13 @@ async function openContent() {
         <strong v-if="expired">（已过期）</strong>
       </p>
       <p v-if="['Submitting', 'Uncertain', 'Ready'].includes(registration)" role="status">
-        原确认尚未结算，请查询原登记。“尚未登记”只表示查询当时的状态，不能据此重新发布；等待原登记完成或明确过期。本页保留原确认直到离开页面或退出登录。
+        还不能确定这次确认是否已提交，请点击“查询提交结果”，不要再次发布。
+        即使暂时查不到任务，也要等本次确认完成或过期。离开页面或退出登录后，不再保留本次确认。
       </p>
       <p v-if="registration === 'Registered'" role="status">
-        原发布任务已登记，下面的任务状态决定执行结果。
+        发布任务已提交，请在下方查看执行结果。
       </p>
-      <p v-if="registration === 'Expired'" role="status">原计划已明确过期，不能再登记。</p>
+      <p v-if="registration === 'Expired'" role="status">发布计划已过期，请重新预览。</p>
       <el-checkbox v-if="registration === 'Preview'" v-model="checked" :disabled="busy || expired"
         >我已核对以上配置，确认在本机执行</el-checkbox
       >
@@ -438,7 +437,7 @@ async function openContent() {
           >确认执行</el-button
         >
         <el-button v-if="registration !== 'Preview'" :disabled="busy" @click="center.resolve()"
-          >查询原登记</el-button
+          >查询提交结果</el-button
         >
         <el-button
           v-if="['Preview', 'Registered', 'Expired'].includes(registration)"

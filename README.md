@@ -1,60 +1,75 @@
 # WhaleDeck
 
-Whale Deck is a containerized control plane for the Precision 7920 workstation, with a host-side Agent and maintenance entry point. The current MVP/P1 backend, Vue management UI and workstation integration are deployed. The active [P0–P5 scope](docs/GOAL_P0_P5.md) now targets a practical single-workstation panel: 59 retained tasks, with 17 former tasks explicitly removed by the user-authorized [scope revision](docs/SCOPE_SINGLE_WORKSTATION.md). It does not build a multi-node, enterprise-tenant, subscription, mail/DNS-hosting or virtualization platform. Retained features still require complete implementation and real acceptance.
+WhaleDeck 是运行在单台 Linux 主机上的管理面板，用来部署应用、管理容器和文件，并提供数据库、备份、开发空间和网站等功能。每台符合支持要求的主机都可以独立安装，不需要 Precision 7920 硬件，也不需要连接开发机。采购单生成器随发布包提供。
 
-See [implementation status](docs/IMPLEMENTATION_STATUS.md) for the distinction between implemented code, placeholders and pending workstation acceptance. A passing build does not mean the complete backend is ready for production.
+项目仍在开发，`dev` 用于持续集成，`master` 用于正式发布。当前不能把 `dev` 当作已经完成全部验收的稳定版。
 
-## Technology
+## 当前进度
 
-- ASP.NET Core 10 Web API and .NET Worker Service
-- EF Core 10 with Npgsql for PostgreSQL 18
-- Valkey 9 for expiring cache and authorization snapshots via the Redis-compatible distributed-cache interface
-- Vue 3, TypeScript, Vite, Pinia, Vue Router, and Element Plus
-- Nginx gateway serving the Vue build and proxying API and Authentik traffic
+截至 2026-12-14，正在验证网站运行环境的完整安装。在线和无网卡离线来宾都发现了托管目录权限问题；修复后的 6,624 条单元测试通过，虚拟机验证和新发布包测试继续进行。详见[问题记录](docs/qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)。
 
-The repository is a modular monolith. `Domain` has no infrastructure dependency, `Application` contains use cases and ports, `Infrastructure` implements persistence and external integrations, and `Api` owns HTTP/OIDC concerns.
+完整目标包括 59 项主任务，以及酒馆、供应商和 Live2D 的子项。已有功能分别记录实现和测试情况，尚未完成整套验收。需求以 [P0–P5 目标第 1 节](docs/GOAL_P0_P5.md)为准，其他功能文档见[文档索引](docs/README.md)。旧版[实施记录](docs/IMPLEMENTATION_STATUS.md)保留了历次操作，不代表最新版本已全部通过。
 
-WhaleDeck has no local password store and does not duplicate Authentik user profiles. Interactive login uses Authentik through the backend OIDC authorization-code flow. Authentik subject IDs and group claims are mapped to platform-specific permissions and immutable audit events; Authentik remains the source of truth for names, email addresses, groups, credentials, MFA, and account state.
+## 安装
 
-## Product scope
+正式交付提供在线和离线两种入口，两者使用同一个发布包和 SHA-256。安装前应先核对发布包支持的系统、版本和架构，以及所需资源。当前的完整依赖包含要求 amd64 和 AVX 的数据库镜像，不能据此宣称支持所有 Linux 或 ARM 主机。
 
-The product baseline starts in [docs/FEATURES.md](docs/FEATURES.md). The complete page, use-case, Agent RPC, permission, data-model, and delivery breakdown is indexed in [docs/README.md](docs/README.md).
+下面是发布包的安装方式；地址、文件名、校验值和访问地址需要替换为该版本提供的值：
 
-The retained scope includes [multi-language development workspaces](docs/DEVELOPMENT_WORKSPACES.md): Git/upload source import, remote editing/debugging/testing, private previews and automatically collected diagnostic reports. Resource limits and per-user/workspace authorization remain mandatory without enterprise tenants. These environments are for development/testing, not automatic production deployment. Their design is recorded; runtime implementation remains pending.
+```bash
+sudo bash whaledeck-install.sh --online "$release_url" \
+  --release-sha256 "$release_checksum" --host "$panel_host"
+sudo bash whaledeck-install.sh --offline /path/to/whaledeck-release.tar \
+  --release-sha256 "$release_checksum" --host "$panel_host"
+```
 
-The current goal also includes the [C# Tavern port and complete acceptance ledger](docs/AI_TAVERN_MASCOT.md), [central model-provider configuration and AI-driven Live2D chat](docs/AI_PROVIDERS_LIVE2D.md), and [compact light/dark UI style](docs/UI_STYLE_GUIDE.md). These are planned additions within the 59 stable main-task IDs; they are not implemented or deployed yet. Tavern-scoped model/extension compatibility does not restore a general plugin marketplace or billing platform.
+安装器会检查主机、校验发布包、载入镜像、安装宿主服务并启动应用。访问地址和存储位置可以配置；已有实例保留登记的路径和私有配置，变更路径需要单独迁移。单盘安装可以保留历史版本，独立备份仍需另外的存储。
 
-## Repository layout
+开发者可先预览源码安装流程，不会联网或修改系统：
+
+```bash
+bash install.sh --dry-run
+bash install.sh --dry-run --dependencies-only
+```
+
+详细参数、前置要求、安装中断后的处理及已测试配置见[安装指南](deploy/install/README.md)和[主机安装测试](docs/PORTABLE_HOST_INSTALLATION.md)。当前候选版本的完整安装尚未通过，不能用上述示例代替发布验收。
+
+## 登录与访问
+
+用户登录由 Authentik 处理，WhaleDeck 不另外保存人类用户密码或复制用户资料。首次安装会生成管理员初始凭据，安装器只显示私有文件的位置；已有账号不会被重置。
+
+默认入口：
+
+- 面板：`http://<主机可达地址>:8080`
+- Authentik：`http://<主机可达地址>:8081`
+
+正常登录使用 Authentik 根地址。`/setup` 仅用于首次设置。合法域名和 HTTPS 可以另行配置，不要求修改所有客户端的 hosts 文件。
+
+宿主 MaintenanceHost 提供对外入口，网关上游只监听回环地址 `18080/18081`。API、Worker、数据库、缓存和 Authentik 容器不直接发布主机端口；API 和 Worker 通过 Agent 的 Unix Socket 执行获准操作，不挂载 Docker Socket。
+
+## 开发
+
+后端使用 .NET 10、ASP.NET Core、EF Core 和 PostgreSQL；缓存使用 Valkey。前端使用 Vue 3、TypeScript、Vite、Pinia 和 Element Plus，由 Nginx 提供页面和反向代理。
+
+代码目录：
 
 ```text
 src/
-  WhaleDeck.Api/
-  WhaleDeck.Application/
-  WhaleDeck.Contracts/
-  WhaleDeck.Domain/
-  WhaleDeck.Infrastructure/
-  WhaleDeck.Worker/
-  WhaleDeck.Agent/
-  WhaleDeck.MaintenanceHost/
-  WhaleDeck.Migrator/
-web/
-tests/
-deploy/gateway/
-deploy/host/
-deploy/install/
-install.sh
+  WhaleDeck.Domain/           领域模型
+  WhaleDeck.Application/      用例和接口
+  WhaleDeck.Infrastructure/   数据库与外部服务
+  WhaleDeck.Api/              HTTP、BFF 与 OIDC
+  WhaleDeck.Worker/           后台任务
+  WhaleDeck.Agent/            宿主操作
+  WhaleDeck.MaintenanceHost/  独立维护入口
+  WhaleDeck.Migrator/         数据库迁移
+  WhaleDeck.Contracts/        通信契约
+web/                         管理页面
+tests/                       后端测试
+deploy/                      安装、镜像和验证工具
 ```
 
-## Branch model
-
-- `master`: stable, deployable releases only
-- `dev`: integration branch for active development
-- Feature branches start from `dev` and merge back into `dev`
-- Release changes move from `dev` to `master` through a pull request
-
-Direct feature work must not be committed to `master`.
-
-## Local verification
+在 `dev` 或功能分支开发，通过测试和实际部署验证后，再将正式版本合入 `master`。不要直接在 `master` 提交功能改动。
 
 ```bash
 dotnet restore
@@ -68,37 +83,8 @@ corepack pnpm test:unit
 corepack pnpm build
 ```
 
-If the workstation exports a SOCKS URL through `HTTP_PROXY` or `HTTPS_PROXY`, Node/Corepack may reject it. Clear those variables only for the current install process or provide the local proxy using an `http://127.0.0.1:<port>` URL. Do not change the system proxy as part of the project scripts.
+若 Node/Corepack 不接受环境中的 SOCKS 代理地址，为当前命令提供 HTTP 代理或临时清除相关变量即可，不要修改系统代理。
 
-## Runtime configuration
+本地配置从 `.env.example` 复制到 `.env`，Linux 权限设为 `0600`，并替换占位值。正式构建从 `.images.env.example` 准备固定镜像摘要；凭据和私有配置均不能提交到 Git。数据库结构变更使用 EF Core migration。
 
-Copy `.env.example` to `.env`, set mode `0600` on Linux, and replace every placeholder. Secrets are never committed. Infrastructure settings come from environment variables, dynamic platform settings live in PostgreSQL, and public Vue settings are written to `/tmp/runtime-config.js` when the gateway starts.
-
-The current workstation entry points are:
-
-- Whale Deck: `http://<reachable-workstation-address>:8080`
-- Authentik: `http://<reachable-workstation-address>:8081`
-
-Use the Authentik root address for normal login, not `/setup`. Initial setup is a one-time flow. The installer finalizes an already configured administrator and Whale Deck OIDC instance with a guarded, idempotent setup-completion check; it never resets the administrator password. `deploy/validation/inspect_authentik_setup.py` reports non-secret setup state through `ak shell` for troubleshooting.
-- GitLab: included in P4, not yet deployed; no port is currently published
-
-The host-side MaintenanceHost binds `0.0.0.0` on ports `8080/8081`, so wired, USB and future workstation interfaces can use the same service without hard-coded interface addresses. The gateway publishes only loopback upstream ports (`18080` and `18081`). API, Worker, databases, cache and Authentik do not publish host ports. API and Worker must never mount `/var/run/docker.sock`; container operations use the Agent Unix socket and an allow-listed resource registry.
-
-The desired friendly LAN entry is `http://precision-7920-tower.local` for Whale Deck, with other services separated by explicit ports. This is not yet the active no-port endpoint: switching the stable entry from 8080 to 80 requires a final port-conflict and client-resolution check.
-
-## Staged installation
-
-The [installation guide](deploy/install/README.md) describes the seven-stage Linux workflow: tool/source checks, optional Docker accelerator configuration, dependency repository deployment, then source build and deployment. `bash install.sh --dry-run` previews the workflow without network or system changes. `--dependencies-only` excludes the Whale Deck build/deployment stage.
-
-Agent、MaintenanceHost、UDS 权限/对端身份、受限 helper、动态全网卡入口、容器桥隔离以及 Docker 重启韧性已在目标工作站验收通过。API、Worker 与 Gateway 已构建并部署，数据库、备份、应用、身份、治理和主机管理流程已完成多项真实依赖验收，不能据此判为全量功能完成；旧 `dcfs*` 运行时对象已清理。2026-10-13 按用户新授权重新启用并保留宿主 user 的开发期全量 sudo，由用户之后自行撤销并改密码，产品 Agent 的受限规则未扩大。准确边界与后续发布项见 [实施状态](docs/IMPLEMENTATION_STATUS.md)。
-
-## Container boundaries
-
-- `whaledeck-gateway`: `whaledeck-app-ui` and `database-platform-app-authentik`
-- `whaledeck-api`: `whaledeck-app-ui`, `database-platform-app-authentik`, `database-platform-db-postgres`, and `database-platform-cache-general`
-- `whaledeck-worker`: `database-platform-db-postgres` and `database-platform-cache-general`
-- `migrator`: one-shot tool on `database-platform-db-postgres`, run before API/Worker start
-
-Docker uses the `local` logging driver with a maximum of five compressed 10 MiB files per container. Application request logs below server errors are emitted at debug level to avoid repeating the previous log-volume incident.
-
-The Dockerfiles provide pinned development tag defaults. Before a formal installation, create `.images.env` from `.images.env.example` with immutable base-image digests. The installer rejects missing digests before the image-build stage. Record approved digests in release configuration; never mix credentials into image-version files.
+容器日志使用 Docker `local` 驱动，每个容器最多保留 5 份压缩的 10 MiB 日志。请求日志默认不逐条打印，以免长期运行时占满磁盘。
