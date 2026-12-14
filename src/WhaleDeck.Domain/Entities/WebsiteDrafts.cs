@@ -8,6 +8,9 @@ public sealed class WebsiteDraftRecord
     public required string ContentRootId { get; init; }
     public required string DisplayName { get; set; }
     public bool IsDefault { get; set; }
+    public Guid? CertificateId { get; set; }
+    public long? CertificateVersion { get; set; }
+    public string? CertificatePublicSha256 { get; set; }
     public string State { get; set; } = "Draft";
     public long Version { get; set; }
     public long CatalogRevision { get; set; }
@@ -21,6 +24,7 @@ public sealed class WebsiteDraftListener
     public Guid SiteId { get; init; }
     public required string Address { get; init; }
     public int Port { get; init; }
+    public bool UsesTls { get; init; }
 }
 
 public sealed class WebsiteDraftHostname

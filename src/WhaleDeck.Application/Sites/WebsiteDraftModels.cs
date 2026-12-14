@@ -1,13 +1,15 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Sites;
 
 public sealed record WebsiteDraftSnapshot(Guid SiteId, string DisplayName, string ContentRootId,
     StaticSiteDefinition Routing, long Version, long CatalogRevision, string State,
-    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteDraftTlsSnapshot? Tls = null);
 
 public sealed record WebsiteDraftWriteResult(WebsiteDraftSnapshot Draft, Guid RevisionId, bool Replayed);
 
@@ -24,20 +26,23 @@ public sealed class WebsiteDraftWrite
     public string DisplayName { get; }
     public string ContentRootId { get; }
     public StaticSiteDefinition Routing { get; }
+    public WebsiteDraftTlsChange? Tls { get; }
     public string RequestSha256 { get; }
 
     private WebsiteDraftWrite(TerminalActor actor, Guid key, string action, long version, string name,
-        string root, StaticSiteDefinition routing)
+        string root, StaticSiteDefinition routing, WebsiteDraftTlsChange? tls)
     {
         ActorSubject = actor.Subject; LoginBinding = actor.LoginBinding; TraceId = actor.TraceId;
         IdempotencyKey = key; Action = action; ExpectedVersion = version; DisplayName = name;
         ContentRootId = root; Routing = routing;
-        RequestSha256 = Hash(JsonSerializer.Serialize(new { ActorSubject, LoginBinding, IdempotencyKey,
-            Action, ExpectedVersion, DisplayName, ContentRootId, Routing }, Json));
+        Tls = tls;
+        RequestSha256 = Hash(tls is null
+            ? JsonSerializer.Serialize(new { ActorSubject, LoginBinding, IdempotencyKey, Action, ExpectedVersion, DisplayName, ContentRootId, Routing }, Json)
+            : JsonSerializer.Serialize(new { ActorSubject, LoginBinding, IdempotencyKey, Action, ExpectedVersion, DisplayName, ContentRootId, Routing, Tls }, Json));
     }
 
     public static WebsiteDraftWrite Create(TerminalActor actor, Guid idempotencyKey, string action,
-        long expectedVersion, string displayName, string contentRootId, StaticSiteDefinition routing)
+        long expectedVersion, string displayName, string contentRootId, StaticSiteDefinition routing, WebsiteDraftTlsChange? tls = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(routing);
@@ -51,7 +56,8 @@ public sealed class WebsiteDraftWrite
         var normalized = StaticSiteConfiguration.Create([routing], []).Sites[0];
         normalized = normalized with { Listeners = Array.AsReadOnly(normalized.Listeners
             .OrderBy(listener => listener.Address, StringComparer.Ordinal).ThenBy(listener => listener.Port).ToArray()) };
-        return new(actor, idempotencyKey, action, expectedVersion, displayName, contentRootId, normalized);
+        return new(actor, idempotencyKey, action, expectedVersion, displayName, contentRootId, normalized,
+            tls is null ? null : WebsiteDraftTls.Normalize(tls, normalized));
     }
 
     public static string SerializeSnapshot(WebsiteDraftSnapshot snapshot) => JsonSerializer.Serialize(snapshot, Json);
@@ -67,7 +73,7 @@ public sealed class WebsiteDraftWrite
             snapshot.UpdatedAtUtc < snapshot.CreatedAtUtc || !Text(snapshot.DisplayName, 96) || !Root(snapshot.ContentRootId))
             throw Invalid();
         var routing = StaticSiteConfiguration.Create([snapshot.Routing], []).Sites[0];
-        return snapshot with { Routing = routing };
+        return snapshot with { Routing = routing, Tls = snapshot.Tls is null ? null : WebsiteDraftTls.Normalize(snapshot.Tls, routing) };
     }
 
     public static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

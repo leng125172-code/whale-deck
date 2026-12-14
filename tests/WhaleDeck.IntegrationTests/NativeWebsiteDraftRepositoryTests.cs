@@ -224,7 +224,7 @@ public sealed class NativeWebsiteDraftRepositoryTests
         {
             var old = Assert.Single(db.Database.GetMigrations(), name => name.EndsWith("_WebsiteDraftCatalog", StringComparison.Ordinal));
             await db.GetService<IMigrator>().MigrateAsync(old);
-            Assert.Empty(await db.WebsiteDrafts.ToArrayAsync());
+            Assert.Empty(await db.WebsiteDrafts.Select(row => row.Id).ToArrayAsync());
         }
         var legacy = Write(Actor("owner"), Guid.NewGuid(), "Create", 0, "旧会话原件", "legacy.example");
         WebsiteDraftWriteResult original;
@@ -241,9 +241,13 @@ public sealed class NativeWebsiteDraftRepositoryTests
             var revisionId = Guid.NewGuid();
             db.ManagedResources.Add(new ManagedResource { Id = snapshot.SiteId, ResourceType = "Website", ExternalId = "site:" + snapshot.SiteId.ToString("N"),
                 DisplayName = snapshot.DisplayName, ProtectionLevel = "Managed", Source = "WebsiteDraft", LastSeenAtUtc = now, Version = 1 });
-            db.WebsiteDrafts.Add(new WebsiteDraftRecord { Id = snapshot.SiteId, OwnerSubject = legacy.ActorSubject, ContentRootId = snapshot.ContentRootId,
-                DisplayName = snapshot.DisplayName, IsDefault = snapshot.Routing.IsDefault, Version = 1, CatalogRevision = 1, CreatedAtUtc = now, UpdatedAtUtc = now });
-            db.WebsiteDraftListeners.AddRange(snapshot.Routing.Listeners.Select(value => new WebsiteDraftListener { SiteId = snapshot.SiteId, Address = value.Address, Port = value.Port }));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO website_drafts(id,owner_subject,content_root_id,display_name,is_default,state,version,catalog_revision,created_at_utc,updated_at_utc)
+                    VALUES ({snapshot.SiteId},{legacy.ActorSubject},{snapshot.ContentRootId},{snapshot.DisplayName},{snapshot.Routing.IsDefault},'Draft',1,1,{now},{now})
+                """);
+            foreach (var value in snapshot.Routing.Listeners)
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO website_draft_listeners(site_id,address,port) VALUES ({snapshot.SiteId},{value.Address},{value.Port})");
             db.WebsiteDraftHostnames.AddRange(snapshot.Routing.Hostnames.Select(value => new WebsiteDraftHostname { SiteId = snapshot.SiteId, Name = value }));
             db.WebsiteDraftRevisions.Add(new WebsiteDraftRevision { Id = revisionId, SiteId = snapshot.SiteId, IdempotencyKey = legacy.IdempotencyKey,
                 ActorSubject = legacy.ActorSubject, LoginBinding = legacy.LoginBinding, TraceId = legacy.TraceId, Action = "Create", PreviousVersion = 0,

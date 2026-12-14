@@ -6,7 +6,8 @@ using WhaleDeck.Domain.Entities;
 namespace WhaleDeck.Infrastructure.Persistence;
 
 /// <summary>Unpublished-site persistence only. No filesystem, network listener or deployment RPC is invoked.</summary>
-public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider clock) : IWebsiteDraftRepository
+public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimeProvider clock,
+    IWebsiteCertificateKeyProtector? certificateProtector = null) : IWebsiteDraftRepository
 {
     public Task<WebsiteDraftWriteResult> WriteAsync(WebsiteDraftWrite command,
         IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> revalidateAuthorization,
@@ -74,15 +75,19 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                 var previous = snapshots.Single(row => row.SiteId == command.Routing.Id);
                 if (previous.DisplayName != command.DisplayName ||
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([previous.Routing], [])) !=
-                    StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([command.Routing], []))) throw Unavailable();
+                    StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([command.Routing], [])) ||
+                    System.Text.Json.JsonSerializer.Serialize(WebsiteDraftTls.Change(previous.Tls)) !=
+                    System.Text.Json.JsonSerializer.Serialize(command.Tls)) throw Unavailable();
             }
+            var tls = command.Action == "DeleteDraft" ? snapshots.Single(row => row.SiteId == command.Routing.Id).Tls :
+                await ResolveTls(command, cancellationToken);
             var now = Now();
             if (existing is not null && now < existing.UpdatedAtUtc) throw new InvalidOperationException("WEBSITE_DRAFT_CLOCK_INVALID");
             var version = command.ExpectedVersion + 1;
             var catalogRevision = state.Revision + 1;
             var resultState = command.Action == "DeleteDraft" ? "DeletedDraft" : "Draft";
             var snapshot = new WebsiteDraftSnapshot(command.Routing.Id, command.DisplayName, command.ContentRootId,
-                command.Routing, version, catalogRevision, resultState, existing?.CreatedAtUtc ?? now, now);
+                command.Routing, version, catalogRevision, resultState, existing?.CreatedAtUtc ?? now, now, tls);
             if (existing is null)
             {
                 db.ManagedResources.Add(new ManagedResource { Id = snapshot.SiteId, ResourceType = "Website",
@@ -90,7 +95,8 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                     ProtectionLevel = "Managed", Source = "WebsiteDraft", LastSeenAtUtc = now, Version = version });
                 db.WebsiteDrafts.Add(new WebsiteDraftRecord { Id = snapshot.SiteId, OwnerSubject = command.ActorSubject,
                     ContentRootId = snapshot.ContentRootId, DisplayName = snapshot.DisplayName, IsDefault = snapshot.Routing.IsDefault,
-                    State = resultState, Version = version, CatalogRevision = catalogRevision, CreatedAtUtc = now, UpdatedAtUtc = now });
+                    State = resultState, Version = version, CatalogRevision = catalogRevision, CreatedAtUtc = now, UpdatedAtUtc = now,
+                    CertificateId = tls?.CertificateId, CertificateVersion = tls?.CertificateVersion, CertificatePublicSha256 = tls?.PublicSha256 });
             }
             else
             {
@@ -98,6 +104,9 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                     row.OwnerSubject == command.ActorSubject && row.State == "Draft").ExecuteUpdateAsync(setters => setters
                     .SetProperty(row => row.DisplayName, snapshot.DisplayName).SetProperty(row => row.IsDefault, snapshot.Routing.IsDefault)
                     .SetProperty(row => row.State, resultState).SetProperty(row => row.Version, version)
+                    .SetProperty(row => row.CertificateId, tls == null ? null : (Guid?)tls.CertificateId)
+                    .SetProperty(row => row.CertificateVersion, tls == null ? null : (long?)tls.CertificateVersion)
+                    .SetProperty(row => row.CertificatePublicSha256, tls == null ? null : tls.PublicSha256)
                     .SetProperty(row => row.CatalogRevision, catalogRevision).SetProperty(row => row.UpdatedAtUtc, now)
                     .SetProperty(row => row.DeletedAtUtc, resultState == "DeletedDraft" ? (DateTimeOffset?)now : null), cancellationToken);
                 if (changed != 1) throw Unavailable();
@@ -115,7 +124,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
             if (command.Action != "DeleteDraft")
             {
                 db.WebsiteDraftListeners.AddRange(command.Routing.Listeners.Select(listener => new WebsiteDraftListener
-                    { SiteId = snapshot.SiteId, Address = listener.Address, Port = listener.Port }));
+                    { SiteId = snapshot.SiteId, Address = listener.Address, Port = listener.Port, UsesTls = tls != null && tls.Listeners.Contains(listener) }));
                 db.WebsiteDraftHostnames.AddRange(command.Routing.Hostnames.Select(name => new WebsiteDraftHostname { SiteId = snapshot.SiteId, Name = name }));
             }
             var json = WebsiteDraftWrite.SerializeSnapshot(snapshot);
@@ -130,6 +139,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
             if (epochChanged != 1) throw Unavailable();
             await db.SaveChangesAsync(cancellationToken);
             await revalidateAuthorization(cancellationToken);
+            if (command.Action != "DeleteDraft" && tls is not null) _ = await ResolveTls(command, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new(snapshot, revision.Id, false);
         }
@@ -197,7 +207,7 @@ public sealed class WebsiteDraftRepository(PlatformDbContext db, TimeProvider cl
                 names.Where(item => item.SiteId == row.Id).Select(item => item.Name).Order(StringComparer.Ordinal).ToArray(), row.IsDefault);
             routing = StaticSiteConfiguration.Create([routing], []).Sites[0];
             var snapshot = new WebsiteDraftSnapshot(row.Id, row.DisplayName, row.ContentRootId, routing, row.Version,
-                row.CatalogRevision, row.State, row.CreatedAtUtc, row.UpdatedAtUtc);
+                row.CatalogRevision, row.State, row.CreatedAtUtc, row.UpdatedAtUtc, ReadTls(row, listeners, routing));
             if (!revisions.TryGetValue(row.Id, out var revision) ||
                 revision.SnapshotSha256 != WebsiteDraftWrite.Hash(WebsiteDraftWrite.SerializeSnapshot(snapshot)))
                 throw new InvalidOperationException("WEBSITE_DRAFT_CATALOG_INCONSISTENT");

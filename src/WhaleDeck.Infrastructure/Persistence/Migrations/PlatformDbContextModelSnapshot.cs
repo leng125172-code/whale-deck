@@ -9184,6 +9184,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("port");
 
+                    b.Property<bool>("UsesTls")
+                        .HasColumnType("boolean")
+                        .HasColumnName("uses_tls");
+
                     b.HasKey("SiteId", "Address", "Port");
 
                     b.HasIndex("Address", "Port");
@@ -9203,6 +9207,19 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.Property<long>("CatalogRevision")
                         .HasColumnType("bigint")
                         .HasColumnName("catalog_revision");
+
+                    b.Property<Guid?>("CertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("certificate_id");
+
+                    b.Property<string>("CertificatePublicSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("certificate_public_sha256");
+
+                    b.Property<long?>("CertificateVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("certificate_version");
 
                     b.Property<string>("ContentRootId")
                         .IsRequired()
@@ -9253,6 +9270,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OwnerSubject", "CertificateId");
+
                     b.HasIndex("OwnerSubject", "CreatedAtUtc", "Id");
 
                     b.ToTable("website_drafts", null, t =>
@@ -9262,6 +9281,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_website_draft_name", "length(btrim(display_name)) > 0 AND display_name !~ '[[:cntrl:]]'");
 
                             t.HasCheckConstraint("ck_website_draft_state", "(updated_at_utc >= created_at_utc AND\n  ((state = 'Draft' AND deleted_at_utc IS NULL) OR\n   (state = 'DeletedDraft' AND deleted_at_utc = updated_at_utc))) IS TRUE");
+
+                            t.HasCheckConstraint("ck_website_draft_tls", "((certificate_id IS NULL AND certificate_version IS NULL AND certificate_public_sha256 IS NULL) OR\n (certificate_id IS NOT NULL AND certificate_id <> '00000000-0000-0000-0000-000000000000'::uuid\n  AND certificate_version >= 1 AND certificate_public_sha256 ~ '^[a-f0-9]{64}$')) IS TRUE");
 
                             t.HasCheckConstraint("ck_website_draft_version", "version >= 1 AND catalog_revision >= 1");
                         });
@@ -12591,6 +12612,12 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WhaleDeck.Domain.Entities.WebsiteDraftRecord", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteCertificateRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "CertificateId")
+                        .HasPrincipalKey("OwnerSubject", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftRevision", b =>

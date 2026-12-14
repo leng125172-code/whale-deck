@@ -37,6 +37,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
           CREATE ROLE wd_certificate_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
           CREATE DATABASE wdv_cert_0000000000000001 OWNER wd_certificate_app;
+          CREATE DATABASE wdv_tls_0000000000000001 OWNER wd_certificate_app;
           CREATE DATABASE wdv_sites_0000000000000001 OWNER wd_certificate_app;
           CREATE DATABASE wdv_sites_0000000000000002 OWNER wd_certificate_app;
           CREATE DATABASE wdv_sites_0000000000000003 OWNER wd_certificate_app;
@@ -44,6 +45,7 @@ jobs:
           SQL
       - name: Verify storage, migrations, key isolation and HTTP behavior
         env:
+          WHALEDECK_NATIVE_DRAFT_TLS_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_tls_0000000000000001;Username=wd_certificate_app
           WHALEDECK_NATIVE_CERTIFICATE_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_cert_0000000000000001;Username=wd_certificate_app
           WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_sites_0000000000000001;Username=wd_certificate_app
           WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION: Host=127.0.0.1;Port=15435;Database=wdv_sites_0000000000000002;Username=wd_certificate_app
@@ -52,7 +54,7 @@ jobs:
         run: >-
           dotnet test tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj
           --configuration Release --logger "trx;LogFileName=website-certificates.trx"
-          --filter "FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests|FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests"
+          --filter "FullyQualifiedName~NativeWebsiteDraftTlsTests|FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests|FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests"
       - name: Require the native case and all HTTP cases without skips
         run: |
           python3 - <<'PY'
@@ -62,9 +64,10 @@ jobs:
           assert len(reports) == 1
           root = ET.parse(reports[0]).getroot()
           counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
-          assert counters['total'] == counters['executed'] == counters['passed'] == '40'
+          assert counters['total'] == counters['executed'] == counters['passed'] == '41'
           assert counters.get('failed', '0') == counters.get('notExecuted', '0') == '0'
           results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
-          assert len(results) == 40 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert len(results) == 41 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert any('FixedCertificateDraftsPreserveHttpHistoryAndRejectStaleKeysPublicationAndConcurrentReplacement' in item.attrib['testName'] for item in results)
           assert any('EncryptedCertificatesSurviveReopenAndSerializeReplayReplacementRevocationAndDeletion' in item.attrib['testName'] for item in results)
           PY

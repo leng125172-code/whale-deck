@@ -42,9 +42,10 @@ def main():
     socket_dir = socket_parent / 's'; socket_dir.mkdir(mode=0o777); socket_dir.chmod(0o777)
     nonce = uuid.uuid4().hex; database = 'wdv_cert_' + nonce[:16]
     site_databases = ['wdv_sites_' + uuid.uuid4().hex[:16] for _ in range(4)]
+    tls_database = 'wdv_tls_' + uuid.uuid4().hex[:16]
     evidence = {'sourceSha256': frozen, 'image': args.postgres_image,
                 'database': database, 'scope': 'certificate metadata, encrypted storage and HTTP contracts; no website HTTPS deployment',
-                'passed': False, 'ownershipToken': nonce, 'siteDatabases': site_databases}
+                'passed': False, 'ownershipToken': nonce, 'siteDatabases': site_databases, 'tlsDatabase': tls_database}
     cid = None
     (lab / 'source-manifest.json').write_text(json.dumps(frozen, indent=2) + '\n')
     print(json.dumps({'lab': str(lab), 'status': 'starting'}), flush=True)
@@ -79,16 +80,17 @@ def main():
         evidence['nativePostgresExecutable'] = run(['docker', 'exec', cid, 'readlink', '/proc/1/exe']).stdout.decode().strip()
         assert evidence['nativePostgresExecutable'].endswith('/postgres')
         sql = 'CREATE ROLE wd_certificate_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;\n'
-        sql += ''.join(f'CREATE DATABASE {name} OWNER wd_certificate_app;\n' for name in [database, *site_databases])
+        sql += ''.join(f'CREATE DATABASE {name} OWNER wd_certificate_app;\n' for name in [database, *site_databases, tls_database])
         run(['docker', 'exec', '-i', cid, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-h', '/var/run/postgresql', '-U', 'postgres', '-d', 'postgres'], input=sql.encode())
         env = dict(os.environ, DOTNET_PROCESSOR_COUNT='2',
                    WHALEDECK_NATIVE_CERTIFICATE_CONNECTION=f'Host={socket_dir};Database={database};Username=wd_certificate_app;Pooling=false')
         for name, dbname in zip(['WHALEDECK_NATIVE_SITE_DRAFT_CONNECTION', 'WHALEDECK_NATIVE_SITE_DRAFT_UPGRADE_CONNECTION',
                                 'WHALEDECK_NATIVE_SITE_PUBLICATION_CONNECTION', 'WHALEDECK_NATIVE_SITE_PLANNING_CONNECTION'], site_databases):
             env[name] = f'Host={socket_dir};Database={dbname};Username=wd_certificate_app;Pooling=false'
+        env['WHALEDECK_NATIVE_DRAFT_TLS_CONNECTION'] = f'Host={socket_dir};Database={tls_database};Username=wd_certificate_app;Pooling=false'
         argv = ['dotnet', 'test', 'tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj', '-c', 'Release',
                 '--no-restore', '--disable-build-servers', '-m:1', '--filter',
-                'FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests|FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests',
+                'FullyQualifiedName~NativeWebsiteDraftTlsTests|FullyQualifiedName~NativeWebsiteCertificateTests|FullyQualifiedName~WebsiteHttpTests|FullyQualifiedName~WebsiteCertificateProtectionTests|FullyQualifiedName~WebsiteJsonInputMemoryTests|FullyQualifiedName~NativeWebsiteDraftRepositoryTests|FullyQualifiedName~NativeWebsitePublicationRepositoryTests|FullyQualifiedName~NativeWebsitePublicationPlanningTests',
                 '--results-directory', str(lab / 'results'), '--logger', 'trx;LogFileName=certificates.trx', '--verbosity', 'minimal']
         with (lab / 'test.log').open('wb') as output:
             child = subprocess.Popen(argv, cwd=repo, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
@@ -105,7 +107,7 @@ def main():
         counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
         evidence['counters'] = counters
         assert evidence['actualTestExitCode'] == 0
-        assert counters['total'] == counters['executed'] == counters['passed'] == '40'
+        assert counters['total'] == counters['executed'] == counters['passed'] == '41'
         assert counters.get('notExecuted', '0') == counters.get('failed', '0') == '0'
         assert all(sha(repo / path) == digest for path, digest in frozen.items())
         evidence['assemblySha256'] = {p.name: sha(p) for p in assembly_root.glob('WhaleDeck.*.dll')}

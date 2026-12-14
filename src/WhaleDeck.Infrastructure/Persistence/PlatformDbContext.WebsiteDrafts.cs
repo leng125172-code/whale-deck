@@ -28,6 +28,11 @@ public sealed partial class PlatformDbContext
                 table.HasCheckConstraint("ck_website_draft_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(owner_subject)) > 0 AND content_root_id ~ '^[a-z0-9][a-z0-9._-]{0,95}$'");
                 table.HasCheckConstraint("ck_website_draft_name", "length(btrim(display_name)) > 0 AND display_name !~ '[[:cntrl:]]'");
                 table.HasCheckConstraint("ck_website_draft_version", "version >= 1 AND catalog_revision >= 1");
+                table.HasCheckConstraint("ck_website_draft_tls", """
+                    ((certificate_id IS NULL AND certificate_version IS NULL AND certificate_public_sha256 IS NULL) OR
+                     (certificate_id IS NOT NULL AND certificate_id <> '00000000-0000-0000-0000-000000000000'::uuid
+                      AND certificate_version >= 1 AND certificate_public_sha256 ~ '^[a-f0-9]{64}$')) IS TRUE
+                    """);
                 table.HasCheckConstraint("ck_website_draft_state", """
                     (updated_at_utc >= created_at_utc AND
                       ((state = 'Draft' AND deleted_at_utc IS NULL) OR
@@ -40,9 +45,12 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.ContentRootId).HasMaxLength(96).UseCollation("C");
             entity.Property(row => row.DisplayName).HasMaxLength(96);
             entity.Property(row => row.State).HasMaxLength(16);
+            entity.Property(row => row.CertificatePublicSha256).HasMaxLength(64);
             entity.Property(row => row.Version).IsConcurrencyToken();
             entity.HasIndex(row => new { row.OwnerSubject, row.CreatedAtUtc, row.Id });
             entity.HasOne<ManagedResource>().WithOne().HasForeignKey<WebsiteDraftRecord>(row => row.Id).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<WebsiteCertificateRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.CertificateId })
+                .HasPrincipalKey(row => new { row.OwnerSubject, row.Id }).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<WebsiteDraftListener>(entity =>
         {

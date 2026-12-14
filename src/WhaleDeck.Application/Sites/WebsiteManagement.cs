@@ -4,7 +4,7 @@ namespace WhaleDeck.Application.Sites;
 
 public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation);
 public sealed record WebsiteDraftChange(string DisplayName, IReadOnlyList<SiteListener> Listeners,
-    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion);
+    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null);
 public sealed record WebsitePublicationStatus(WebsiteDraftSnapshot Draft, long PublishedVersion, long HostVersion,
     WebsiteDraftSnapshot? PublishedDraft, bool HostBusy, WebsitePublicationView? ActivePublication, WebsitePublicationView? LatestPublication);
 public sealed record WebsiteDraftPage(IReadOnlyList<WebsiteDraftSnapshot> Items, Guid? NextAfter);
@@ -45,7 +45,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         var current = await drafts.FindOwnedAsync(actor.Subject, siteId, token) ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
         await Require(actor, token);
         return await WriteAsync(actor, key, siteId, "DeleteDraft", new(current.DisplayName, current.Routing.Listeners,
-            current.Routing.Hostnames, current.Routing.IsDefault, version), token);
+            current.Routing.Hostnames, current.Routing.IsDefault, version, WebsiteDraftTls.Change(current.Tls)), token);
     }
 
     public async Task<WebsitePublicationStatus> GetAsync(TerminalActor actor, Guid siteId, CancellationToken token)
@@ -67,7 +67,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         var policy = await Policy(actor, token);
         var routing = new StaticSiteDefinition(siteId, change.Listeners, change.Hostnames, change.IsDefault);
         var command = WebsiteDraftWrite.Create(actor, key, action, change.ExpectedVersion, change.DisplayName,
-            policy.Runtime.ContentRootId, routing);
+            policy.Runtime.ContentRootId, routing, change.Tls);
         _ = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([command.Routing], policy.ProtectedListeners), policy.Runtime.Allocation);
         return await drafts.WriteAsync(command, policy.ProtectedListeners, ct => Require(actor, ct), token);
     }

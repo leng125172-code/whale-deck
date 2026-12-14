@@ -107,8 +107,13 @@ public static class WebsitePublicationData
         catch (JsonException) { throw Invalid(); }
     }
     public static StaticSiteRuntimePlan Plan(IReadOnlyList<WebsitePublicationSite> sites, IReadOnlyList<SiteListener> allocation,
-        IReadOnlyList<SiteListener> protectedListeners) => StaticSiteRuntimePlan.CreateAllocated(
+        IReadOnlyList<SiteListener> protectedListeners)
+    {
+        // Fail before queueing; the existing Agent contract cannot carry TLS key revisions yet.
+        if (sites.Any(site => site.Draft.Tls is not null)) throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
+        return StaticSiteRuntimePlan.CreateAllocated(
             StaticSiteConfiguration.Create(sites.Select(site => site.Draft.Routing).ToArray(), protectedListeners), allocation);
+    }
     public static SiteListener[] Allocation(WebsitePublicationIntent intent)
     {
         var result = JsonSerializer.Deserialize<SiteListener[]>(intent.AllocationJson, Json) ?? throw Invalid();

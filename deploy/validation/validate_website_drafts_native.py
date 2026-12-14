@@ -79,6 +79,12 @@ def main():
     paths += ['src/WhaleDeck.Application/Sites/WebsitePublicationJobDispatcher.cs', 'src/WhaleDeck.Application/Services/JobRetryService.cs',
         'src/WhaleDeck.Infrastructure/Persistence/JobRepository.cs', 'tests/WhaleDeck.UnitTests/Application/JobRetryServiceTests.cs']
     assert len(paths) == len(set(paths)) == 61
+    # Include newly referenced TLS/certificate types and every formal migration as well.
+    paths += sorted(str(path.relative_to(repo)) for base in ['src', 'tests'] for path in (repo / base).rglob('*')
+                    if path.suffix in ('.cs', '.csproj') and not {'bin', 'obj'}.intersection(path.relative_to(repo).parts)
+                    and str(path.relative_to(repo)) not in paths)
+    assert len(paths) == len(set(paths))
+    assert 'src/WhaleDeck.Infrastructure/Persistence/Migrations/WebsiteDraftTlsSql.cs' in paths
     frozen = {name: sha(repo / name) for name in paths}
     driver_sha = sha(Path(__file__).resolve())
     lab = Path(tempfile.mkdtemp(prefix='website-drafts-native.', dir=args.output_parent.resolve()))
