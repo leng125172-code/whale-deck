@@ -25,6 +25,7 @@ public sealed class WebsitePublicationDispatch
     public string BeforeJson { get; }
     public string BeforeSha256 { get; }
     public StaticSiteRuntimePlan Plan { get; }
+    public DateTimeOffset StartedAtUtc { get; }
 
     private WebsitePublicationDispatch(WebsitePublicationLease lease, WebsitePublicationPolicy policy, StaticSiteRuntimePlan plan, long draftVersion)
     {
@@ -35,9 +36,16 @@ public sealed class WebsitePublicationDispatch
         IdempotencyKey = row.IdempotencyKey; SiteId = row.SiteId; DraftRevisionId = row.DraftRevisionId; Action = row.Action;
         DraftVersion = draftVersion; ExpectedPublishedVersion = row.ExpectedPublishedVersion; ExpectedHostVersion = row.ExpectedHostVersion;
         BeforeJson = row.BeforeJson; BeforeSha256 = row.BeforeSha256;
+        StartedAtUtc = row.RootStartedAtUtc!.Value;
     }
 
     public static WebsitePublicationDispatch Create(TerminalActor actor, WebsitePublicationLease lease, WebsitePublicationPolicy policy)
+        => CreateCore(actor, lease, policy, false);
+
+    internal static WebsitePublicationDispatch ForCertificateStage(TerminalActor actor, WebsitePublicationLease lease, WebsitePublicationPolicy policy)
+        => CreateCore(actor, lease, policy, true);
+
+    private static WebsitePublicationDispatch CreateCore(TerminalActor actor, WebsitePublicationLease lease, WebsitePublicationPolicy policy, bool certificateStage)
     {
         ArgumentNullException.ThrowIfNull(lease); ArgumentNullException.ThrowIfNull(policy);
         WebsitePublicationData.Actor(actor);
@@ -59,8 +67,10 @@ public sealed class WebsitePublicationDispatch
         var selected = (row.Action == "Publish" ? target : before).SingleOrDefault(site => site.Draft.SiteId == row.SiteId);
         if (selected is null || selected.DraftRevisionId != row.DraftRevisionId ||
             row.Action == "Unpublish" && target.Any(site => site.Draft.SiteId == row.SiteId)) throw WebsitePublicationData.Invalid();
-        var previous = WebsitePublicationData.Plan(before, runtime.Allocation, policy.ProtectedListeners);
-        var plan = WebsitePublicationData.Plan(target, runtime.Allocation, policy.ProtectedListeners);
+        var previous = certificateStage ? WebsitePublicationData.ApprovalPlan(before, runtime.Allocation, policy.ProtectedListeners) :
+            WebsitePublicationData.Plan(before, runtime.Allocation, policy.ProtectedListeners);
+        var plan = certificateStage ? WebsitePublicationData.ApprovalPlan(target, runtime.Allocation, policy.ProtectedListeners) :
+            WebsitePublicationData.Plan(target, runtime.Allocation, policy.ProtectedListeners);
         if (plan.Generation != row.TargetGeneration || plan.TopologySha256 != runtime.TopologySha256 ||
             (row.ExpectedHostVersion == 0 ? before.Length != 0 || row.PreviousGeneration != WebsitePublicationData.Bootstrap :
                 previous.Generation != row.PreviousGeneration)) throw WebsitePublicationData.Invalid();

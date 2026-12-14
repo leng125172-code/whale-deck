@@ -58,9 +58,34 @@ message WebsitePublicationBindingReply {
   repeated WebsitePublicationListener allocation = 6;
   repeated WebsitePublicationListener protected_listeners = 7;
 }
+// Encrypted, operation-bound material only. Never part of Apply/Inspect or a browser response.
+message WebsiteCertificateStageRequest {
+  uint32 schema_version = 1;
+  WebsitePublicationRequest publication = 2;
+  string plan_json = 3;
+  string plan_sha256 = 4;
+  int64 created_at_utc_ticks = 5;
+  int64 expires_at_utc_ticks = 6;
+  int64 confirmed_at_utc_ticks = 7;
+  int64 started_at_utc_ticks = 8;
+  int64 lease_expires_at_utc_ticks = 9;
+  string delivery_json = 10;
+  string delivery_sha256 = 11;
+}
+message WebsiteCertificateStageReply {
+  string request_body_sha256 = 1;
+  string operation_id = 2;
+  string runtime_instance_id = 3;
+  string target_generation = 4;
+  string certificate_id = 5;
+  int64 certificate_version = 6;
+  string public_sha256 = 7;
+  string state = 8;
+}
 // Registered only when installed runtime, protected listeners and content policy are valid.
 service WebsitePublicationService {
   rpc GetBinding(WebsitePublicationBindingQuery) returns (WebsitePublicationBindingReply);
   rpc Apply(WebsitePublicationRequest) returns (WebsitePublicationApplyReply);
   rpc Inspect(WebsitePublicationRequest) returns (WebsitePublicationInspectReply);
+  rpc StageCertificate(WebsiteCertificateStageRequest) returns (WebsiteCertificateStageReply);
 }

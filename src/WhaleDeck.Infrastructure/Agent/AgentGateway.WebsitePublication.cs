@@ -85,7 +85,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
 }
 
 /// <summary>Copies immutable application facts before transport. It grants no permission.</summary>
-public static class WebsitePublicationWire
+public static partial class WebsitePublicationWire
 {
     public static Rpc.WebsitePublicationRequest Request(WebsitePublicationDispatch dispatch)
     {

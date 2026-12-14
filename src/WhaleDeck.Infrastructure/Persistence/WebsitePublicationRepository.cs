@@ -9,7 +9,7 @@ namespace WhaleDeck.Infrastructure.Persistence;
 /// <summary>Single-host publication metadata. No listener, file write or Agent call happens here.</summary>
 public sealed partial class WebsitePublicationRepository(PlatformDbContext db, TimeProvider clock,
     IWebsiteCertificateKeyProtector? certificateProtector = null, IWebsiteCertificateRuntimeSealer? runtimeSealer = null)
-    : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository
+    : IWebsitePublicationRepository, IWebsitePublicationPlanningRepository, IWebsitePublicationStatusRepository, IWebsitePublicationCertificateSource
 {
     public Task<WebsitePublicationView> EnqueueAsync(WebsitePublicationCommand command, IReadOnlyList<SiteListener> protectedListeners,
         Func<CancellationToken, Task> authorize, CancellationToken token)

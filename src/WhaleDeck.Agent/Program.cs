@@ -62,7 +62,7 @@ var grpc = builder.Services.AddGrpc(options =>
     });
 if (OperatingSystem.IsLinux()) grpc.AddServiceOptions<WebsitePublicationGrpcService>(options =>
 {
-    options.MaxReceiveMessageSize = WebsitePublicationBinding.MaximumRequestBytes;
+    options.MaxReceiveMessageSize = WebsiteCertificateStageBinding.MaximumRequestBytes;
     options.MaxSendMessageSize = WebsitePublicationBinding.MaximumReplyBytes;
 });
 builder.Services.AddSingleton<CapabilityValidator>();

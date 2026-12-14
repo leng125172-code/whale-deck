@@ -63,6 +63,24 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
         _content.RequireReadable(_user);
     }
 
+    internal async Task<WebsiteCertificateStageReceipt> StageCertificateAsync(WebsitePublicationCertificateStage stage,
+        WebsiteCertificateDeliveryCipher cipher, TimeProvider clock, CancellationToken token)
+    {
+        var dispatch = stage.Dispatch;
+        RequireRuntimeBinding(dispatch);
+        var store = new SiteTlsCertificateStore(_files.Root, Binding.HostResourceId, Binding.ContentRootId, Binding.InstanceId);
+        var result = await store.StageAsync(stage.Expected, stage.Envelope, dispatch.Plan, cipher, clock, async ct =>
+        {
+            await Authorize(dispatch, ct);
+            stage.RequireCurrent(clock);
+            StaticSitePublication.RequireCertificateStageState(_files, dispatch.PreviousGeneration, Binding.TopologySha256);
+        }, token);
+        var receipt = new WebsiteCertificateStageReceipt(result.OperationId, result.InstanceId, result.TargetGeneration,
+            result.CertificateId, result.CertificateVersion, result.PublicSha256, result.State);
+        stage.RequireReceipt(receipt);
+        return receipt;
+    }
+
     private sealed record DispatchBinding(int SchemaVersion, Guid OperationId, string ActorSubject, string LoginBinding,
         string RequestSha256, string BodySha256);
 
@@ -90,14 +108,19 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
 
     private void RequireBinding(WebsitePublicationDispatch dispatch)
     {
-        ArgumentNullException.ThrowIfNull(dispatch);
-        if (dispatch.Runtime.HostResourceId != Binding.HostResourceId || dispatch.Runtime.ContentRootId != Binding.ContentRootId ||
-            dispatch.Runtime.InstanceId != Binding.InstanceId || dispatch.Runtime.TopologySha256 != Binding.TopologySha256 ||
-            !dispatch.Runtime.Allocation.SequenceEqual(Binding.Allocation)) throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
+        RequireRuntimeBinding(dispatch);
         var sites = WebsitePublicationData.Read(dispatch.TargetJson, dispatch.TargetSha256);
         if (sites.Any(site => site.Draft.ContentRootId != Binding.ContentRootId) ||
             WebsitePublicationData.Plan(sites, Binding.Allocation, _policy.ProtectedListeners).Generation != dispatch.TargetGeneration)
             throw WebsitePublicationData.Invalid();
+    }
+
+    private void RequireRuntimeBinding(WebsitePublicationDispatch dispatch)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        if (dispatch.Runtime.HostResourceId != Binding.HostResourceId || dispatch.Runtime.ContentRootId != Binding.ContentRootId ||
+            dispatch.Runtime.InstanceId != Binding.InstanceId || dispatch.Runtime.TopologySha256 != Binding.TopologySha256 ||
+            !dispatch.Runtime.Allocation.SequenceEqual(Binding.Allocation)) throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
     }
 
     private async Task Authorize(WebsitePublicationDispatch dispatch, CancellationToken token)

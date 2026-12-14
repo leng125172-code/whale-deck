@@ -153,6 +153,10 @@ def main():
         assert scenarios['executingSqlFenceRetainedOnLostResponse'] and scenarios['freshWorkerOnlyInspectedPermanentReceipt']
         assert scenarios['rootBytesKeptOnReconcile'] and scenarios['rawUnconfirmedIntentIgnored']
         assert scenarios['disabledAndCurrentAdminAndBffRefusedBeforeApply'] and scenarios['productionRetryPolicyEnabled']
+        certificate_stage = json.loads((lab / 'certificate-stage-scenarios.json').read_text())
+        assert certificate_stage['passed'] and certificate_stage['actualEncryptedSqlWorkerUdsAgentCache']
+        assert certificate_stage['actualNginxSyntaxWithStagedKey'] and certificate_stage['transportRefusals'] == 8
+        assert certificate_stage['currentAuthorityAndLeaseAndCertificateRefusals'] and certificate_stage['publicTlsExecutionStillRefused']
         assert content_before == sha(content / 'index.html') and all(sha(lab / n) == h for n, h in metadata_before.items())
         receipt = json.loads((lab / 'worker-runtime-receipt.json').read_text()); cid = receipt['ContainerId']
         actual = json.loads(run(['docker', 'inspect', cid]).stdout)[0]
@@ -160,7 +164,8 @@ def main():
         assert actual['Config']['Labels']['io.whaledeck.site-host.resource'] == 'qa.site-worker'
         assert actual['Config']['Labels']['io.whaledeck.site-host.provision'] == operation.hex
         evidence.update(ownedRuntimeContainerId=cid, ownedNetworkId=receipt['NetworkId'], scenariosSha256=sha(lab / 'worker-scenarios.json'),
-            actualOwnerRoleAndFormalMigrations=True, actualBackgroundWorkerRootAndSql=True, status='passed')
+            actualOwnerRoleAndFormalMigrations=True, actualBackgroundWorkerRootAndSql=True,
+            certificateStageSha256=sha(lab / 'certificate-stage-scenarios.json'), actualCertificateStage=True, status='passed')
     except Exception as error:
         evidence['failure'] = {'type': type(error).__name__, 'detail': str(error)[:1600]}
         raise

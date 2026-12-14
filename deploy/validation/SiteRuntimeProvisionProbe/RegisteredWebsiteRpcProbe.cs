@@ -32,6 +32,7 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
     private RegisteredWebsiteRpcProbe(WebApplication app, GrpcChannel channel, byte[] key, string keyFile, string socket, AgentGateway gateway, FaultControl faults)
     { _app = app; _channel = channel; _key = key; _keyFile = keyFile; _socket = socket; Gateway = gateway; Client = new(channel); _faults = faults; }
     internal int ApplyCalls => Volatile.Read(ref _faults.ApplyCalls);
+    internal string CapabilityKeyFile => _keyFile;
     internal Task AbortedResponse => _faults.Aborted.Task;
     internal void AbortNextApplyReply() => Interlocked.Exchange(ref _faults.AbortNextApply, 1);
 
@@ -53,7 +54,7 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
             options.Interceptors.Add<CapabilityInterceptor>(); options.Interceptors.Add<AgentErrorInterceptor>();
             options.Interceptors.Add<HoldReply>();
         }).AddServiceOptions<WebsitePublicationGrpcService>(options =>
-        { options.MaxReceiveMessageSize = WebsitePublicationBinding.MaximumRequestBytes; options.MaxSendMessageSize = WebsitePublicationBinding.MaximumReplyBytes; });
+        { options.MaxReceiveMessageSize = WebsiteCertificateStageBinding.MaximumRequestBytes; options.MaxSendMessageSize = WebsitePublicationBinding.MaximumReplyBytes; });
         builder.Services.AddSingleton(host); builder.Services.AddSingleton<IWebsitePublicationHostResolver>(host);
         builder.Services.AddSingleton<CapabilityValidator>(); builder.Services.AddSingleton<PeerCredentialPolicy>();
         builder.Services.AddSingleton(new AgentGrpcService(null!, host));
@@ -112,13 +113,45 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
         }
     }
 
-    private Metadata Headers(Rpc.WebsitePublicationRequest request, string method, bool legacy = false)
+    private Metadata Headers(Google.Protobuf.IMessage request, string method, bool legacy = false)
     {
         var expires = DateTimeOffset.UtcNow.AddSeconds(45).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var nonce = Guid.NewGuid().ToString("N");
         var payload = legacy ? expires + "." + nonce + "." + method : WebsitePublicationBinding.Payload(expires, nonce, method, WebsitePublicationBinding.Hash(request));
         var signature = Convert.ToHexString(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(payload)));
         return new() { { "x-whaledeck-capability", expires + "." + nonce + "." + signature } };
+    }
+
+    internal async Task<int> CheckCertificateGuardsAsync(WebsitePublicationCertificateStage stage)
+    {
+        var request = WebsitePublicationWire.CertificateStage(stage); var refused = 0;
+        async Task Reject(Rpc.WebsiteCertificateStageRequest body, Metadata headers)
+        {
+            try { await Client.StageCertificateAsync(body, headers); }
+            catch (RpcException error) when (error.StatusCode is StatusCode.PermissionDenied or StatusCode.FailedPrecondition or StatusCode.InvalidArgument)
+            { refused++; return; }
+            throw new InvalidOperationException("Expected certificate stage refusal.");
+        }
+        await Reject(request, Headers(request, WebsiteCertificateStageBinding.Method, legacy: true));
+        await Reject(request, Headers(request, WebsitePublicationBinding.Inspect));
+        var changed = request.Clone(); changed.DeliverySha256 = new('a', 64);
+        await Reject(changed, Headers(request, WebsiteCertificateStageBinding.Method));
+        var duplicates = Headers(request, WebsiteCertificateStageBinding.Method); duplicates.Add(duplicates[0]);
+        await Reject(request, duplicates);
+        var reused = Headers(request, WebsiteCertificateStageBinding.Method);
+        _ = await Client.StageCertificateAsync(request, reused);
+        await Reject(request, reused);
+        changed = request.Clone(); changed.Publication.RuntimeInstanceId = new('b', 64);
+        await Reject(changed, Headers(changed, WebsiteCertificateStageBinding.Method));
+        changed = request.Clone(); changed.LeaseExpiresAtUtcTicks = DateTimeOffset.UtcNow.AddSeconds(-1).UtcTicks;
+        await Reject(changed, Headers(changed, WebsiteCertificateStageBinding.Method));
+        changed = request.Clone();
+        var envelope = System.Text.Json.Nodes.JsonNode.Parse(changed.DeliveryJson)!.AsObject();
+        envelope["binding"]!["owner"] = "different-owner";
+        changed.DeliveryJson = envelope.ToJsonString(WebsitePublicationData.Json);
+        changed.DeliverySha256 = WebsiteDraftWrite.Hash(changed.DeliveryJson);
+        await Reject(changed, Headers(changed, WebsiteCertificateStageBinding.Method));
+        return refused;
     }
 
     internal async Task RequirePeerDeniedAsync(WebsitePublicationDispatch dispatch)

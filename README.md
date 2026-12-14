@@ -18,7 +18,7 @@ WhaleDeck 是运行在单台 Linux 主机上的管理面板，用来部署应用
 
 网站 HTTPS 发布仍在开发，页面暂时不能配置。后台已能固定证书版本，并保存发布计划和加密证书包。私钥传递、Agent 缓存、过期包回收和存储满额处理已通过组件测试。
 
-发布所需的 Worker、RPC 和页面尚未接完。这些改动还没有打入安装包，证书信任、吊销及自动续期也待开发。详情见[证书管理](docs/qa/WEBSITE_CERTIFICATE_MATERIAL.md)和[HTTPS 发布计划](docs/qa/WEBSITE_TLS_PUBLICATION_PLANS.md)。
+证书传递服务与私有 RPC 已通过实际测试，后台发布任务、HTTPS 检查和页面尚未接完。这些改动还没有打入安装包，证书信任、吊销及自动续期也待开发。详情见[证书管理](docs/qa/WEBSITE_CERTIFICATE_MATERIAL.md)和[HTTPS 发布计划](docs/qa/WEBSITE_TLS_PUBLICATION_PLANS.md)。
 
 上表只说明列出的配置和功能已测过，最低配置、持续负载、其他系统或架构、实体机验收仍未完成。测试条件和原失败记录见[网站与采购单测试](docs/qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)。
 

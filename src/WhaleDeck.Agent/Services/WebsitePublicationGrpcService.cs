@@ -66,12 +66,12 @@ public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
     { await _registrationGuard(token); await _registration.CheckReadyAsync(token); await _registrationGuard(token); return _registration.Policy; }
 
     internal async Task<RegisteredWebsitePublicationGateway> OpenRequestAsync(WebsitePublicationCapabilityGrant grant,
-        WebsitePublicationRequest request, ServerCallContext context)
+        WebsitePublicationRequest request, ServerCallContext context, IMessage? boundBody = null)
     {
         await _registrationGuard(context.CancellationToken);
         return await _manager.OpenRegisteredPublicationAsync(_allocation, _protected, async (dispatch, ct) =>
         {
-            ct.ThrowIfCancellationRequested(); await _registrationGuard(ct); grant.Require(context, request);
+            ct.ThrowIfCancellationRequested(); await _registrationGuard(ct); grant.Require(context, boundBody ?? request);
             if (dispatch.OperationId.ToString("N") != request.OperationId || dispatch.ActorSubject != request.ActorSubject ||
                 dispatch.LoginBinding != request.LoginBinding || dispatch.RequestSha256 != request.RequestSha256 || dispatch.LeaseToken.ToString("N") != request.LeaseToken)
                 throw new UnauthorizedAccessException("WEBSITE_PUBLICATION_REQUEST_CONTEXT_CHANGED");
@@ -80,7 +80,7 @@ public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
 }
 
 [SupportedOSPlatform("linux")]
-public sealed class WebsitePublicationGrpcService(IWebsitePublicationHostResolver resolver) : WebsitePublicationService.WebsitePublicationServiceBase
+public sealed partial class WebsitePublicationGrpcService(IWebsitePublicationHostResolver resolver, IConfiguration configuration) : WebsitePublicationService.WebsitePublicationServiceBase
 {
     private WebsitePublicationRpcHost Host => resolver.CurrentHost ?? throw new RpcException(new(StatusCode.Unavailable, "WEBSITE_RUNTIME_NOT_READY"));
     private static readonly SemaphoreSlim ApplySlots = new(1, 1);
@@ -152,6 +152,13 @@ public sealed class WebsitePublicationGrpcService(IWebsitePublicationHostResolve
 
     private static WebsitePublicationDispatch Dispatch(WebsitePublicationRequest request, WebsitePublicationPolicy policy)
     {
+        var lease = Lease(request, policy);
+        var row = lease.Intent;
+        return WebsitePublicationDispatch.Create(new(row.ActorSubject, null, [], row.LoginBinding, row.TraceId, null), lease, policy);
+    }
+
+    private static WebsitePublicationLease Lease(WebsitePublicationRequest request, WebsitePublicationPolicy policy, DateTimeOffset? created = null)
+    {
         var runtime = policy.Runtime;
         if (request.HostResourceId != runtime.HostResourceId || request.ContentRootId != runtime.ContentRootId ||
             request.RuntimeInstanceId != runtime.InstanceId || request.TopologySha256 != runtime.TopologySha256)
@@ -169,11 +176,10 @@ public sealed class WebsitePublicationGrpcService(IWebsitePublicationHostResolve
             PreviousGeneration = request.PreviousGeneration, TargetGeneration = request.TargetGeneration,
             AllocationJson = JsonSerializer.Serialize(runtime.Allocation, WebsitePublicationData.Json), BeforeJson = request.BeforeJson,
             BeforeSha256 = request.BeforeSha256, TargetJson = request.TargetJson, TargetSha256 = request.TargetSha256,
-            State = "Executing", LeaseToken = Guid.ParseExact(request.LeaseToken, "N"), CreatedAtUtc = DateTimeOffset.UnixEpoch,
+            State = "Executing", LeaseToken = Guid.ParseExact(request.LeaseToken, "N"), CreatedAtUtc = created ?? DateTimeOffset.UnixEpoch,
             RootStartedAtUtc = DateTimeOffset.UnixEpoch
         };
-        var actor = new TerminalActor(row.ActorSubject, null, [], row.LoginBinding, row.TraceId, null);
-        return WebsitePublicationDispatch.Create(actor, new(row, row.LeaseToken.Value, request.DraftVersion), policy);
+        return new(row, row.LeaseToken.Value, request.DraftVersion);
     }
 
     private static WebsitePublicationRpcReceipt Receipt(WebsitePublicationReceipt receipt) => new()

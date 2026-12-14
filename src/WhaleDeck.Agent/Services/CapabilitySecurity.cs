@@ -118,6 +118,10 @@ public sealed class CapabilityValidator(IConfiguration configuration)
         method == WebsitePublicationBinding.GetBinding && WebsitePublicationBinding.IsValid(request) &&
         ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
 
+    public bool ValidateWebsiteCertificateStage(string? token, string method, WebsiteCertificateStageRequest request) =>
+        method == WebsiteCertificateStageBinding.Method && WebsiteCertificateStageBinding.IsValid(request) &&
+        ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
+
     public bool ValidateDevelopmentRunner(string? token, string method, WorkspaceRunRequest request) =>
         method is DevelopmentRunnerBinding.Start or DevelopmentRunnerBinding.Observe or
             DevelopmentRunnerBinding.Cancel or DevelopmentRunnerBinding.Reclaim or DevelopmentRunnerBinding.ReadLiveResources &&
@@ -272,6 +276,7 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
             {
                 WebsitePublicationRequest command when validator.ValidateWebsitePublication(tokens[0].Value, context.Method, command) => command,
                 WebsitePublicationBindingQuery query when validator.ValidateWebsitePublicationBinding(tokens[0].Value, context.Method, query) => query,
+                WebsiteCertificateStageRequest stage when validator.ValidateWebsiteCertificateStage(tokens[0].Value, context.Method, stage) => stage,
                 _ => null
             };
             if (publication is null) throw Denied();

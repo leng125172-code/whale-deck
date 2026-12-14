@@ -128,6 +128,8 @@ internal static class NativeWebsiteWorkerProbe
             currentBffUsesProductionStorageWithControlledIdentityDirectory = true, notAuthentikLoginOrInstalledPublicUi = true,
             wholeGoalComplete = false };
         File.WriteAllText(Path.Combine(lab, "worker-scenarios.json"), JsonSerializer.Serialize(result));
+        await NativeWebsiteCertificateStageProbe.RunAsync(provider, rpc, actor, policy, siteId, root, lab, sessions,
+            administrator => directory.Administrator = administrator);
 
         WebsitePublicationWorker NewWorker() => new(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<WebsitePublicationWorker>.Instance);
         async Task Denied(Func<Task> action)

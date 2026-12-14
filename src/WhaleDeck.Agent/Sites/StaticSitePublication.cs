@@ -254,6 +254,15 @@ public sealed partial class StaticSitePublication
         return Hash(System.Text.Json.JsonSerializer.Serialize(value));
     }
 
+    internal static void RequireCertificateStageState(SitePublicationFiles files, string previousGeneration, string topology)
+    {
+        if (files.Exists("pending.json") || files.Exists("runtime-intent.json")) throw new InvalidOperationException("SITE_PUBLICATION_UNRESOLVED");
+        var current = files.ReadJson<SiteManifest>("state.json");
+        CheckManifest(files, current);
+        if (current.Generation != previousGeneration || current.TopologySha256 != topology ||
+            files.Read("current.conf") != MainConfiguration(previousGeneration)) throw new InvalidOperationException("SITE_PUBLICATION_STALE");
+    }
+
     internal static async Task VerifyResumedStateAsync(SitePublicationFiles files, DockerStaticSiteRuntime runtime,
         string expectedState, CancellationToken token)
     {
