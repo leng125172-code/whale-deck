@@ -17,7 +17,10 @@ public sealed record WebsiteCertificateChainReport(string LeafSha256, DateTimeOf
 /// This does not change a trust store, fetch issuer/CRL/OCSP URLs, or establish client trust.</summary>
 public sealed class WebsiteCertificateChainCheck(TimeProvider clock)
 {
-    public WebsiteCertificateChainReport Check(string certificateChainPem, CancellationToken token = default)
+    public WebsiteCertificateChainReport Check(string certificateChainPem, CancellationToken token = default) =>
+        BuildPath(certificateChainPem, out _, token);
+
+    internal WebsiteCertificateChainReport BuildPath(string certificateChainPem, out byte[][] path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var certificates = new List<X509Certificate2>();
@@ -39,6 +42,7 @@ public sealed class WebsiteCertificateChainCheck(TimeProvider clock)
             var flags = revocation.ChainStatus.Aggregate(X509ChainStatusFlags.NoError, (value, status) => value | status.Status);
             var revocationStatus = flags.HasFlag(X509ChainStatusFlags.Revoked) ? "Revoked" :
                 !trusted || !cachedResult ? "Unknown" : revocation.ChainElements.Count <= 1 ? "NotChecked" : "GoodFromCache";
+            path = trusted ? trust.ChainElements.Select(item => item.Certificate.RawData).ToArray() : [];
             return new(information.Sha256, now, trusted, Errors(trust), revocationStatus, Errors(revocation),
                 Array.AsReadOnly(trust.ChainElements.Select(element =>
                     element.Certificate.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()).ToArray()));

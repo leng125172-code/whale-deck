@@ -161,3 +161,54 @@ for (const status of [403, 409])
     )
     expect(backend.writes()).toBe(0)
   })
+
+for (const status of ['Revoked', 'Unknown', 'NotListed'])
+  test('online inspection requires confirmation and shows ' + status, async ({ page }) => {
+    await fixture(page)
+    let calls = 0
+    await page.route('**/api/v1/auth/csrf', (route) =>
+      route.fulfill({ json: { headerName: 'X-XSRF-TOKEN', token: 'fixture' } }),
+    )
+    await page.route('**/inspection/online', (route) => {
+      calls++
+      const request = route.request()
+      expect(request.method()).toBe('POST')
+      expect(request.postDataJSON()).toEqual({ expectedVersion: 1, confirmed: true })
+      expect(request.headers()['x-xsrf-token']).toBe('fixture')
+      const value = inspection()
+      return route.fulfill({
+        json: {
+          ...value,
+          report: {
+            local: value.report,
+            status,
+            entries: [
+              {
+                certificateSha256: value.report.leafSha256,
+                result: {
+                  status,
+                  errorCode: null,
+                  crlSha256: 'd'.repeat(64),
+                  thisUpdateUtc: '2026-12-14T00:00:00Z',
+                  nextUpdateUtc: '2026-12-16T00:00:00Z',
+                },
+              },
+            ],
+          },
+        },
+      })
+    })
+    const panel = await open(page)
+    const start = panel.getByRole('button', { name: '联网检查吊销状态' })
+    await start.click()
+    await panel.getByRole('button', { name: '取消', exact: true }).click()
+    expect(calls).toBe(0)
+    await start.click()
+    await panel.getByRole('button', { name: '确认联网检查' }).click()
+    const result = panel.getByRole('region', { name: '本机证书检查结果' })
+    await expect(result).toContainText(
+      status === 'Revoked' ? '已撤销' : status === 'Unknown' ? '未能核实' : '均未列出',
+    )
+    await expect(result).not.toContainText('没有联网检查')
+    expect(calls).toBe(1)
+  })

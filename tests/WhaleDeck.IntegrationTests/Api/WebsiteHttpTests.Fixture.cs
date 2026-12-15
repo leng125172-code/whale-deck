@@ -77,6 +77,9 @@ public sealed partial class WebsiteHttpTests
                 builder.Services.AddScoped(provider => new WebsiteCertificateInspection(new(fixture.Directory, sessions, TimeProvider.System),
                     new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new(TimeProvider.System)));
             }
+            builder.Services.AddSingleton<IWebsiteCertificateCrlSource, WhaleDeck.Infrastructure.Sites.WebsiteCertificateCrlSource>();
+            builder.Services.AddSingleton(provider => new WebsiteCrlPathCheck(new(TimeProvider.System), new(TimeProvider.System),
+                provider.GetRequiredService<IWebsiteCertificateCrlSource>(), TimeProvider.System));
             fixture._app = builder.Build();
             fixture._app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
             fixture._app.UseAuthentication(); fixture._app.Use(SameOriginWriteProtection.InvokeAsync);

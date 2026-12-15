@@ -40,8 +40,13 @@ def main():
 
     def run(command, name):
         trace = lab / (name + '.network.trace')
+        environment = os.environ.copy()
+        if name == 'probe':
+            environment['SSL_CERT_FILE'] = str(fixtures / 'isolated-root.pem')
+            environment['SSL_CERT_DIR'] = str(lab / 'empty-ca')
+            (lab / 'empty-ca').mkdir()
         result = subprocess.run(['strace', '-f', '-e', 'trace=network', '-o', str(trace), '--', *command],
-                                capture_output=True, timeout=30, check=False)
+                                env=environment, capture_output=True, timeout=30, check=False)
         assert len(result.stdout) + len(result.stderr) <= 128 * 1024
         (lab / (name + '.stdout')).write_bytes(result.stdout)
         (lab / (name + '.stderr')).write_bytes(result.stderr)
@@ -53,7 +58,7 @@ def main():
     generated = run(['dotnet', str(publish / 'CertificateCrlCheckProbe.dll'), str(fixtures)], 'probe')
     assert generated.returncode == 0
     result = json.loads(generated.stdout)
-    assert result['publicFilesOnly'] and not result['privateKeysPersisted'] and not result['networkChecksPerformed'] and not result['trustStoreChanged']
+    assert result['pathCases'] == 6 and result['publicFilesOnly'] and not result['privateKeysPersisted'] and not result['networkChecksPerformed'] and not result['trustStoreChanged']
     cases = result['cases']; assert len(cases) == 12 and len({case['name'] for case in cases}) == 12
     expected_names = {key + '-' + suffix for key in ['rsa', 'ecdsa'] for suffix in
                       ['not-listed', 'revoked', 'bad-signature', 'expired', 'wrong-key', 'bad-certificate']}
@@ -73,7 +78,7 @@ def main():
     assert all(b'PRIVATE KEY' not in path.read_bytes() for path in fixtures.iterdir())
     assert before == {str(path.relative_to(repo)): digest(path) for path in sources}
     assert binaries == {path.name: digest(path) for path in publish.glob('*') if path.is_file()}
-    report = {'passed': True, 'cases': independent, 'sourceSha256': before, 'binariesSha256': binaries,
+    report = {'passed': True, 'pathCases': result['pathCases'], 'cases': independent, 'sourceSha256': before, 'binariesSha256': binaries,
               'fixtureSha256': {path.name: digest(path) for path in fixtures.iterdir()}, 'networkSyscallsHadNoInternetSockets': True,
               'privateKeysPersisted': False, 'hostTrustStoreChanged': False, 'newReleaseInstalled': False,
               'opensslVersion': subprocess.check_output(['openssl', 'version'], text=True).strip()}

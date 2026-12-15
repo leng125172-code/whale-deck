@@ -44,7 +44,8 @@ foreach (var rsa in new[] { false, true })
         reports.Add(new { name = caseName, expected, report, issuer = prefix + "-issuer.pem", certificate = caseName + ".pem", crl = caseName + ".crl" });
     }
 }
-Console.WriteLine(JsonSerializer.Serialize(new { cases = reports, publicFilesOnly = true, privateKeysPersisted = false,
+await PathProbe.RunAsync(directory);
+Console.WriteLine(JsonSerializer.Serialize(new { pathCases = 6, cases = reports, publicFilesOnly = true, privateKeysPersisted = false,
     networkChecksPerformed = false, trustStoreChanged = false }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
 static X509Certificate2 Root(bool rsa, DateTimeOffset now)

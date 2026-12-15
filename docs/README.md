@@ -22,8 +22,8 @@
 | [证书加密传递与缓存](qa/WEBSITE_CERTIFICATE_DELIVERY.md)                | 短时加密包与 Agent 私有证书文件 |
 | [计划中的加密证书包](qa/WEBSITE_TLS_PLAN_DELIVERY.md)                   | 计划与证书包一同保存、重复请求及拒绝测试 |
 | [过期证书包回收](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)          | 自动回收、任务保护、审计、4096 份容量测试及两种安装模式的定时回收检查 |
-| [证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)                    | 系统信任与吊销缓存、只读 API 和页面测试；新版实装及联网吊销待完成 |
-| [吊销列表核验](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md) | 完整 CRL 的签名、有效期和撤销状态核验；OpenSSL 对照，网络获取尚未接入 |
+| [证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)                    | 系统信任与吊销缓存、只读 API 和页面测试；新版实装待完成 |
+| [吊销列表核验](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md) | 完整 CRL 的签名、有效期和撤销状态核验；联网检查、路径判断和 OpenSSL 对照 |
 | [证书私有传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)                 | Worker 读取原包、Agent 私有缓存和拒绝检查                            |
 | [HTTPS 运行检查](qa/WEBSITE_TLS_RUNTIME_CHECKS.md)                      | 实际证书、配置版本、换证书和恢复检查                                 |
 | [TLS 后台发布](qa/WEBSITE_TLS_WORKER.md) | 实际 Worker 首次发布、换证书、丢失回复恢复和停用 |

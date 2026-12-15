@@ -48,6 +48,7 @@ export interface CertificateChainReport {
   hostnameChecked: false
 }
 export interface CertificateInspection {
+  onlineStatus?: 'Revoked' | 'NotListed' | 'Unknown'
   certificateId: string
   certificateVersion: number
   publicSha256: string
@@ -63,7 +64,9 @@ const errors = (value: unknown): value is string[] =>
   value.every((item) => typeof item === 'string' && /^[A-Za-z0-9_, ]{1,512}$/.test(item))
 
 async function readInspection(response: Response): Promise<CertificateInspection> {
-  const value: unknown = await response.json()
+  return parseInspection(await response.json())
+}
+function parseInspection(value: unknown): CertificateInspection {
   if (!record(value) || !record(value.report))
     throw new Error('CERTIFICATE_INSPECTION_RESPONSE_INVALID')
   const report = value.report
@@ -80,9 +83,8 @@ async function readInspection(response: Response): Promise<CertificateInspection
     typeof report.systemChainTrusted !== 'boolean' ||
     !errors(report.trustErrors) ||
     !errors(report.revocationErrors) ||
-    !['GoodFromCache', 'Revoked', 'Unknown', 'NotChecked'].includes(
-      String(report.revocationStatus),
-    ) ||
+    typeof report.revocationStatus !== 'string' ||
+    !['GoodFromCache', 'Revoked', 'Unknown', 'NotChecked'].includes(report.revocationStatus) ||
     !Array.isArray(report.builtChainSha256) ||
     report.builtChainSha256.length > 256 ||
     !report.builtChainSha256.every(hash) ||
@@ -95,10 +97,62 @@ async function readInspection(response: Response): Promise<CertificateInspection
     (report.revocationStatus === 'GoodFromCache' && !report.systemChainTrusted)
   )
     throw new Error('CERTIFICATE_INSPECTION_RESPONSE_INVALID')
+  if ('onlineStatus' in value) throw new Error('CERTIFICATE_INSPECTION_RESPONSE_INVALID')
   return value as unknown as CertificateInspection
 }
 const base = 'websites/certificates'
 export const websiteCertificates = {
+  inspectOnline: (id: string, expectedVersion: number, signal: AbortSignal) =>
+    apiRequest<CertificateInspection>(
+      `${base}/${encodeURIComponent(id)}/inspection/online`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion, confirmed: true }),
+        signal,
+        timeoutMs: 25000,
+      },
+      async (response) => {
+        const value: unknown = await response.json()
+        if (!record(value) || !record(value.report))
+          throw new Error('CERTIFICATE_INSPECTION_RESPONSE_INVALID')
+        const { local, status, entries } = value.report
+        const result = parseInspection({ ...value, report: local })
+        const chain = result.report.builtChainSha256
+        if (
+          !Array.isArray(entries) ||
+          entries.length > 15 ||
+          (status !== 'NotListed' && status !== 'Revoked' && status !== 'Unknown') ||
+          entries.some(
+            (item, index) =>
+              !record(item) ||
+              !hash(item.certificateSha256) ||
+              item.certificateSha256 !== chain[index] ||
+              !record(item.result) ||
+              typeof item.result.status !== 'string' ||
+              !['NotListed', 'Revoked', 'Unknown'].includes(item.result.status),
+          ) ||
+          (status === 'Revoked' &&
+            result.report.revocationStatus !== 'Revoked' &&
+            !entries.some((item) => item.result.status === 'Revoked')) ||
+          (status !== 'Revoked' &&
+            (result.report.revocationStatus === 'Revoked' ||
+              entries.some((item) => item.result.status === 'Revoked'))) ||
+          (status === 'NotListed' &&
+            (!result.report.systemChainTrusted ||
+              entries.length === 0 ||
+              entries.length !== chain.length - 1 ||
+              entries.some(
+                (item) =>
+                  item.result.status !== 'NotListed' ||
+                  item.result.errorCode !== null ||
+                  !hash(item.result.crlSha256) ||
+                  !(Date.parse(item.result.nextUpdateUtc) > Date.parse(result.report.checkedAtUtc)),
+              )))
+        )
+          throw new Error('CERTIFICATE_INSPECTION_RESPONSE_INVALID')
+        return { ...result, onlineStatus: status }
+      },
+    ),
   inspect: (id: string, version: number, signal: AbortSignal) =>
     apiRequest<CertificateInspection>(
       `${base}/${encodeURIComponent(id)}/inspection?${new URLSearchParams({ expectedVersion: String(version) })}`,

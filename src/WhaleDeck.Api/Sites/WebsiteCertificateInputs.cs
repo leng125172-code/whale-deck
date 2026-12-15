@@ -19,3 +19,6 @@ public sealed record WebsiteCertificateSelfSignedBody([property: JsonRequired] s
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteCertificateDeleteBody([property: JsonRequired] long ExpectedVersion, [property: JsonRequired] bool Confirmed);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteCertificateOnlineBody([property: JsonRequired] long ExpectedVersion, [property: JsonRequired] bool Confirmed);

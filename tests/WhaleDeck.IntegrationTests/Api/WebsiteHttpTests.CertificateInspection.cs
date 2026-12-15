@@ -27,6 +27,24 @@ public sealed partial class WebsiteHttpTests
             Assert.Equal("Unknown", value.Report.RevocationStatus); Assert.False(value.Report.NetworkChecksPerformed);
         }
         Assert.Same(write, fixture.Certificates.LastWrite); Assert.Equal(2, fixture.Certificates.PublicReads);
+        var online = path + "/inspection/online";
+        using (var check = Write(client, HttpMethod.Post, online, csrf, JsonContent.Create(new { expectedVersion = 1, confirmed = true })))
+        using (var response = await client.SendAsync(check))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            var result = await response.Content.ReadFromJsonAsync<WebsiteOnlineInspectionResult>();
+            Assert.Equal(id, result!.CertificateId);
+            Assert.Equal("Unknown", result.Report.Status);
+            Assert.Empty(result.Report.Entries);
+        }
+        foreach (var body in new object[] { new { expectedVersion = 1, confirmed = false },
+            new { expectedVersion = 1, confirmed = true, names = "ignored" }, new { expectedVersion = 1 } })
+        {
+            using var invalid = Write(client, HttpMethod.Post, online, csrf, JsonContent.Create(body));
+            using var refused = await client.SendAsync(invalid);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
         using var peer = await fixture.Client("peer");
         Assert.Equal(HttpStatusCode.NotFound, (await peer.GetAsync(path + "/inspection?expectedVersion=1")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync(path + "/inspection?expectedVersion=2")).StatusCode);

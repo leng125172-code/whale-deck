@@ -20,6 +20,7 @@ const deleting = ref<CertificateEntry | null>(null)
 const details = ref<CertificateEntry | null>(null)
 const inspection = ref<CertificateInspection | null>(null)
 const checking = ref(false)
+const confirmOnline = ref(false)
 const inspectionError = ref('')
 let inspectionSequence = 0
 let inspectionController: AbortController | null = null
@@ -64,6 +65,7 @@ const revocationText = computed(() => {
 })
 
 function clearInspection() {
+  confirmOnline.value = false
   inspectionSequence++
   inspectionController?.abort()
   inspectionController = null
@@ -71,7 +73,8 @@ function clearInspection() {
   inspectionError.value = ''
   checking.value = false
 }
-async function inspect() {
+async function inspect(online = false) {
+  if (online && !confirmOnline.value) return
   if (!details.value || locked.value || loading.value || checking.value) return
   clearInspection()
   const selected = details.value.certificate
@@ -81,7 +84,7 @@ async function inspect() {
   inspectionController = controller
   checking.value = true
   try {
-    const result = await websiteCertificates.inspect(
+    const result = await (online ? websiteCertificates.inspectOnline : websiteCertificates.inspect)(
       selected.id,
       selected.version,
       controller.signal,
@@ -442,10 +445,18 @@ onBeforeUnmount(() => {
       <p>
         SHA-256：<code class="certificate-names">{{ details.certificate.information.sha256 }}</code>
       </p>
-      <p>尚未验证客户端信任。下面使用面板服务的信任库检查签发链和吊销缓存。</p>
-      <el-button :loading="checking" :disabled="locked || loading" @click="inspect"
+      <p>尚未验证客户端信任。本机检查使用面板服务的信任库。</p>
+      <el-button :loading="checking" :disabled="locked || loading" @click="inspect()"
         >检查本机信任</el-button
       >
+      <el-button :disabled="checking || locked || loading" @click="confirmOnline = true"
+        >联网检查吊销状态</el-button
+      >
+      <div v-if="confirmOnline">
+        <p>面板将从受信任证书链中列出的地址下载吊销列表。签发机构可能会记录面板的出口 IP。</p>
+        <el-button @click="confirmOnline = false">取消</el-button>
+        <el-button type="primary" @click="inspect(true)">确认联网检查</el-button>
+      </div>
       <p v-if="inspectionError" role="alert">{{ inspectionError }}</p>
       <section v-if="inspection" aria-label="本机证书检查结果" aria-live="polite">
         <p>检查版本：v{{ inspection.certificateVersion }}</p>
@@ -453,10 +464,24 @@ onBeforeUnmount(() => {
         <p>
           本机签发链：{{ inspection.report.systemChainTrusted ? '受信任' : '不受信任或链无效' }}
         </p>
-        <p :role="inspection.report.revocationStatus === 'Revoked' ? 'alert' : undefined">
-          吊销状态：{{ revocationText }}
-        </p>
-        <p>本次只读取本地吊销缓存，没有联网检查，也未核对网站域名。</p>
+        <template v-if="inspection.onlineStatus">
+          <p :role="inspection.onlineStatus === 'Revoked' ? 'alert' : undefined">
+            吊销状态：{{
+              inspection.onlineStatus === 'Revoked'
+                ? '已撤销'
+                : inspection.onlineStatus === 'NotListed'
+                  ? '各级吊销列表均未列出这张证书及其上级证书（不含根证书）'
+                  : '未知，未能核实整条证书链'
+            }}
+          </p>
+          <p>未核对网站域名。</p>
+        </template>
+        <template v-else>
+          <p :role="inspection.report.revocationStatus === 'Revoked' ? 'alert' : undefined">
+            吊销状态：{{ revocationText }}
+          </p>
+          <p>本次只读取本地吊销缓存，没有联网检查，也未核对网站域名。</p>
+        </template>
         <details
           v-if="inspection.report.trustErrors.length || inspection.report.revocationErrors.length"
         >

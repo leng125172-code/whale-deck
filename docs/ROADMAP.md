@@ -2,7 +2,7 @@
 
 ## 当前网站与证书工作
 
-本机信任与吊销缓存检查已接入只读 API 和页面，源码测试通过，新版尚未实装。完整 CRL 的签名与撤销状态核验已通过组件测试。接下来接入受控网络获取和整条路径检查，再完成 ACME、续期、提醒及对应发布包验证。全部任务仍按[最新目标](GOAL_P0_P5.md)执行；当前结果见[开发进度](PROGRESS_ESTIMATE.md)和[证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)。
+本机信任与吊销缓存检查已接入只读 API 和页面，源码测试通过，新版尚未实装。手动联网检查已接入，支持逐级核验完整 CRL。接下来验证公网签发机构的列表，完成 ACME、续期、提醒及对应发布包验证。全部任务仍按[最新目标](GOAL_P0_P5.md)执行；当前结果见[开发进度](PROGRESS_ESTIMATE.md)和[证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)。
 
 ## 历史实施记录
 

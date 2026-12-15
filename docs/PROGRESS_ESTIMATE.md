@@ -35,13 +35,13 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 新增证书加载回归 1 项及受影响的 4 项浏览器复验均已通过。实装业务结果与在线控制进程中断见[页面业务测试](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
 
-`cb024a76` 的 CI 曾发现范围链接遗漏和 TLS 配置版本检查失败，已修正。后续 `1222b93c` 和 `134e2025` 均已通过全部 10 个工作流，主 CI 的 13 个任务全部成功；`fef23d34` 的 8 个工作流通过，主 CI 与 Worker 测试失败；已定位并修正分片清单遗漏、随机签名误报和测试宿主漏注册，修正后分片检查、真实 Worker 链路与 69 项证书回归通过，新提交的 CI 仍待验证。原失败见[页面业务测试](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
+`cb024a76` 的 CI 曾发现范围链接遗漏和 TLS 配置版本检查失败，已修正。后续 `1222b93c` 和 `134e2025` 均已通过全部 10 个工作流，主 CI 的 13 个任务全部成功；`fef23d34` 的 8 个工作流通过，主 CI 与 Worker 测试失败；已定位并修正分片清单遗漏、随机签名误报和测试宿主漏注册，修正后 `d3743d5e` 的 10 个工作流全部通过。原失败见[页面业务测试](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
 
 过期证书包回收和 4,096 份容量测试已通过。原在线、离线安装实例的只读检查均通过：分别有一份包在 Worker 连续运行期间、到期后约 31 秒和 38 秒回收，其余包按原重启后的记录单列。观察失败及其修正见[回收测试记录](qa/WEBSITE_CERTIFICATE_DELIVERY_RETENTION.md)。
 
-[证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)已接入只读 API 和证书详情，区分系统信任与吊销缓存结果。5 项原生容器检查及 API、页面、数据库回归通过；新版还没有打包实装，联网吊销也未实现。
+[证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)已接入只读 API 和证书详情，区分系统信任与吊销缓存结果。5 项原生容器检查及 API、页面、数据库回归通过；新版还没有打包实装。
 
-新增[完整 CRL 核验组件](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)，51 项单测及 12 项 OpenSSL 独立对照通过；网络获取、API 和页面尚未接入，不计作联网吊销完成。
+新增[完整 CRL 核验组件](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)，51 项单测及 12 项 OpenSSL 独立对照通过；手动联网检查已接入 API 和页面，公网 CA 与安装后操作待验。
 
 ## 整体还差多少
 
@@ -62,6 +62,6 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 ## 接下来
 
-接下来完成受控联网吊销、标准 ACME、续期和到期提醒，并用准确的新发布包验证安装后的操作。
+接下来验证公网 CA 的吊销列表，完成标准 ACME、续期和到期提醒，并用准确的新发布包验证安装后的操作。
 
 其他功能、实体工作站验收和最终可部署 `master` 的要求仍按[完整目标第 1 节](GOAL_P0_P5.md)执行。功能说明见[文档索引](README.md)；历次记录见[实施记录](IMPLEMENTATION_STATUS.md)和[旧进度](PROGRESS_ESTIMATE_HISTORY_20261109.md)。

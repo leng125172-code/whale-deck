@@ -22,7 +22,7 @@
 
 结果包含检查时间、证书指纹、系统链是否受信任、链错误、吊销结果及构建出的链指纹。没有足够的吊销缓存时返回 `Unknown`；链受信任不能代替吊销结论。报告明确标记未检查主机名、未执行联网检查，不能据此宣称所有客户端都信任该证书。
 
-链构建关闭 AIA 下载，吊销使用 `Offline` 模式。微软文档分别说明了 [AIA 下载开关](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509chainpolicy.disablecertificatedownloads?view=net-10.0)和[只使用缓存的吊销模式](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509revocationmode?view=net-10.0)。受控联网吊销检查仍须实现。
+链构建关闭 AIA 下载，吊销使用 `Offline` 模式。微软文档分别说明了 [AIA 下载开关](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509chainpolicy.disablecertificatedownloads?view=net-10.0)和[只使用缓存的吊销模式](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509revocationmode?view=net-10.0)。手动联网检查另走 POST 接口。
 
 全量后端单测 6,760 项通过、零跳过；集成回归 1,339 项通过、66 项需专用依赖而跳过。解决方案构建零警告、零错误。独立检查确认数据库测试的 1,979 份源码及七个受测程序集保持不变，前端源码、测试和产物共 768 份文件记录校验值。`134e2025` 的 10 个工作流、主 CI 13 个任务已通过；`fef23d34` 的 8 个工作流通过，Worker 与主 CI 失败：新增浏览器文件漏加分片清单；TLS 测试把随机签名中偶然出现的 `pem` 当成泄露；独立 Worker HTTP 测试宿主漏注册新增服务，构造控制器时失败。已补清单与测试宿主注册，并改为递归检查 JSON 字段名及实际 PEM 标记，修正后，10 项分片契约测试及 1,277 项浏览器收集通过，分片无遗漏或重复；真实 SQL/Worker/UDS/Nginx 链路、附加的只读检查接口和 69 项原生证书回归均通过，原超时与权限保持。新提交的 CI 尚待验证。
 
@@ -56,8 +56,8 @@ python3 deploy/validation/validate_certificate_chain_native.py \
 
 首次构建因四个常量属性及一个返回类型的分析规则失败，修正后通过。首轮测试有一项夹具缺少 PEM 分隔换行，45 项通过、1 项失败；补上换行后 46 项通过，输入检查未放宽。首次容器使用 UID 0 且去除了所有 capabilities，无法读取 UID 1000 的私有构建目录；改为文件所属 UID 1000 后通过，目录权限未改。原失败记录均保留。
 
-另已新增[完整 CRL 核验组件](WEBSITE_CERTIFICATE_CRL_CHECK.md)，验证签名、适用范围和序列号，但尚未用于联网检查。
+另已新增[完整 CRL 核验组件](WEBSITE_CERTIFICATE_CRL_CHECK.md)，验证签名、适用范围和序列号，已接入手动联网检查。
 
 ## 尚未完成
 
-新版安装包及安装后的登录业务尚未验证。受控联网吊销、实际撤销证书的拒绝、ACME、续期及到期提醒仍待实现。
+新版安装包及安装后的登录业务尚未验证。公网 CA 测试、发布时拒绝已撤销证书、ACME、续期及到期提醒仍待实现。

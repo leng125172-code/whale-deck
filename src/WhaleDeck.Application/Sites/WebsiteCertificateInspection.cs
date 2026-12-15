@@ -18,6 +18,9 @@ public interface IWebsiteCertificatePublicReader
 public sealed record WebsiteCertificateInspectionResult(Guid CertificateId, long CertificateVersion,
     string PublicSha256, WebsiteCertificateChainReport Report);
 
+public sealed record WebsiteOnlineInspectionResult(Guid CertificateId, long CertificateVersion,
+    string PublicSha256, WebsiteCrlPathReport Report);
+
 public sealed class WebsiteCertificateInspection(WebsiteAuthorization authorization,
     IWebsiteCertificatePublicReader reader, WebsiteCertificateChainCheck checker)
 {
@@ -41,6 +44,35 @@ public sealed class WebsiteCertificateInspection(WebsiteAuthorization authorizat
         if (before != after) throw Changed();
         token.ThrowIfCancellationRequested();
         return new(id, expectedVersion, before.PublicSha256, report);
+    }
+
+    public async Task<WebsiteOnlineInspectionResult> CheckOnlineAsync(TerminalActor actor, Guid id,
+        long expectedVersion, WebsiteCrlPathCheck online, CancellationToken token)
+    {
+        var snapshot = await CheckAsync(actor, id, expectedVersion, token);
+        var material = await Current(token);
+        WebsiteCrlPathReport report;
+        try
+        {
+            report = await online.CheckAsync(material.CertificateChainPem, async ct =>
+            {
+                if (await Current(ct) != material) throw Changed();
+            }, token);
+        }
+        catch (WebsiteCertificateException) { throw InvalidMaterial(); }
+        if (await Current(token) != material || report.Local.LeafSha256 != snapshot.Report.LeafSha256) throw Changed();
+        token.ThrowIfCancellationRequested();
+        return new(id, expectedVersion, snapshot.PublicSha256, report);
+
+        async Task<WebsiteCertificatePublicMaterial> Current(CancellationToken ct)
+        {
+            await authorization.RequireAdministratorAsync(actor, ct);
+            var value = await reader.ReadAsync(actor.Subject, id, ct);
+            await authorization.RequireAdministratorAsync(actor, ct);
+            if (value is null || value.Owner != actor.Subject || value.Id != id || value.Version != expectedVersion ||
+                value.PublicSha256 != snapshot.PublicSha256 || Information(value).Sha256 != snapshot.Report.LeafSha256) throw Changed();
+            return value;
+        }
     }
 
     private static WebsiteCertificateInformation Information(WebsiteCertificatePublicMaterial material)

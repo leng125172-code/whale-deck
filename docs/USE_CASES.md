@@ -2,6 +2,8 @@
 
 ## 网站证书
 
+- `UC-SITE-CERT-006` 使用 `POST /api/v1/websites/certificates/{id}/inspection/online`，正文仅接受 `expectedVersion` 和 `confirmed: true`。分发地址来自系统验证的证书链。核对身份、证书和版本后返回路径及各级结果。
+
 - `UC-SITE-CERT-001`：当前管理员读取本人的活动证书及公开信息。读取前后复核身份与登录，不返回私钥或密文。
 - `UC-SITE-CERT-002`：导入匹配的 PEM 材料或生成自签名证书，按预期版本保存。私钥加密，证书、公开操作记录和审计同事务提交；重复请求返回原结果，冲突请求拒绝。
 - `UC-SITE-CERT-003`：明确确认后删除本人证书，移除私钥密文并保留公开历史；旧创建请求重放不得恢复密钥。

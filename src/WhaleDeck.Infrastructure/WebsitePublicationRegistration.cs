@@ -19,6 +19,9 @@ public static class WebsitePublicationRegistration
         services.AddScoped<IWebsiteCertificatePublicReader, WebsiteCertificatePublicReader>();
         services.AddScoped<WebsiteCertificateInspection>();
         services.AddSingleton<WebsiteCertificateChainCheck>();
+        services.AddSingleton<IWebsiteCertificateCrlSource, Sites.WebsiteCertificateCrlSource>();
+        services.AddSingleton<WebsiteCertificateCrlCheck>();
+        services.AddSingleton<WebsiteCrlPathCheck>();
         services.AddSingleton<WebsiteCertificateKeyProtector>();
         services.AddSingleton<IWebsiteCertificateKeyProtector>(provider => provider.GetRequiredService<WebsiteCertificateKeyProtector>());
         services.AddSingleton<IWebsiteCertificateRuntimeSealer, WebsiteCertificateRuntimeSealer>();
