@@ -27,6 +27,7 @@ using WhaleDeck.Api.Security;
 using WhaleDeck.Api.Sites;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Sites;
+using WhaleDeck.Infrastructure;
 using WhaleDeck.Infrastructure.Agent;
 using WhaleDeck.Infrastructure.Identity;
 using WhaleDeck.Infrastructure.Persistence;
@@ -61,6 +62,13 @@ internal static class NativeWebsiteTlsHttpProbe
         builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute())).AddApplicationPart(typeof(WebsitesController).Assembly);
         builder.Services.AddSingleton<TerminalCookieIdentity>();
         builder.Services.AddDbContext<PlatformDbContext>(options => options.UseNpgsql(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_SITE_WORKER_CONNECTION"), pg => pg.EnableRetryOnFailure(3)));
+        // Resolve the API's own gateway per the production registrations, including request disposal.
+        builder.Configuration["Agent:SocketPath"] = rpc.SocketPath;
+        builder.Configuration["Agent:CapabilityKeyFile"] = rpc.CapabilityKeyFile;
+        builder.Configuration["Websites:Enabled"] = "true";
+        builder.Services.AddSingleton<AgentGateway>();
+        builder.Services.AddWebsiteManagement(builder.Configuration);
+        builder.Services.AddSingleton(workerProvider.GetRequiredService<IPrivilegedIdentityDirectory>());
         builder.Services.AddSingleton(workerProvider.GetRequiredService<WebsiteAuthorization>());
         builder.Services.AddScoped(provider => new WebsiteManagement(new(true), provider.GetRequiredService<WebsiteAuthorization>(),
             new WebsiteDraftRepository(provider.GetRequiredService<PlatformDbContext>(), TimeProvider.System, keyProtector),
@@ -74,19 +82,8 @@ internal static class NativeWebsiteTlsHttpProbe
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
         builder.Services.AddScoped<IWebsiteHomepageSource>(sp =>
             new WebsitePublicationRepository(sp.GetRequiredService<PlatformDbContext>(), TimeProvider.System));
-        builder.Services.AddScoped(sp => new WebsiteHomepage(sp.GetRequiredService<WebsiteAuthorization>(),
-            sp.GetRequiredService<IWebsiteTrafficReader>(), sp.GetRequiredService<IWebsiteHomepageSource>(),
-            rpc.Gateway, new(true), TimeProvider.System));
-        builder.Services.AddScoped<IWebsiteTrafficReader, WebsiteTrafficReader>();
         builder.Services.AddScoped<IWebsiteAvailabilityStore>(sp => new WebsiteAvailabilityStore(
             sp.GetRequiredService<PlatformDbContext>(), protection, sp.GetRequiredService<IWebsiteTrafficReader>(), TimeProvider.System));
-        builder.Services.AddScoped(sp => new WebsiteAvailability(sp.GetRequiredService<WebsiteAuthorization>(),
-            workerProvider.GetRequiredService<IPrivilegedIdentityDirectory>(), sp.GetRequiredService<IWebsiteAvailabilityStore>(),
-            sp.GetRequiredService<IWebsiteTrafficReader>(), sp.GetRequiredService<WebsiteHomepage>(), new(true), TimeProvider.System));
-        builder.Services.AddScoped(provider => new WebsiteTraffic(provider.GetRequiredService<WebsiteAuthorization>(),
-            provider.GetRequiredService<IWebsiteTrafficReader>(), rpc.Gateway, new(true), TimeProvider.System));
-        builder.Services.AddScoped<IWebsiteExpiryReader, WebsiteExpiryReader>();
-        builder.Services.AddScoped<WebsiteCertificateExpiry>();
         await using var app = builder.Build();
         app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
         app.UseAuthentication(); app.Use(SameOriginWriteProtection.InvokeAsync); app.UseAuthorization(); app.UseAntiforgery(); app.MapControllers();

@@ -36,6 +36,7 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
     internal void DelayNextCapabilities() => Interlocked.Exchange(ref _faults.DelayCapabilities, 1);
     internal void OmitNextTlsCapability() => Interlocked.Exchange(ref _faults.OmitTls, 1);
     internal int ApplyCalls => Volatile.Read(ref _faults.ApplyCalls);
+    internal string SocketPath => _socket;
     internal string CapabilityKeyFile => _keyFile;
     internal Task AbortedResponse => _faults.Aborted.Task;
     internal int StageCalls => Volatile.Read(ref _faults.StageCalls);

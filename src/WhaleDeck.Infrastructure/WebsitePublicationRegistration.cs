@@ -18,10 +18,11 @@ public static class WebsitePublicationRegistration
         services.AddScoped<WebsiteAvailability>();
         services.AddScoped<IWebsiteAvailabilityStore, WebsiteAvailabilityStore>();
         services.AddScoped<IWebsiteHomepageSource, WebsitePublicationRepository>();
-        services.AddScoped<IWebsiteHomepageGateway>(sp => sp.GetRequiredService<AgentGateway>());
         services.AddScoped<WebsiteTraffic>();
         services.AddScoped<IWebsiteTrafficReader, WebsiteTrafficReader>();
-        services.AddScoped<IWebsiteTrafficGateway>(sp => sp.GetRequiredService<AgentGateway>());
+        // A scoped alias would dispose the shared Agent channel when the first request ends.
+        services.AddSingleton<IWebsiteHomepageGateway>(sp => sp.GetRequiredService<AgentGateway>());
+        services.AddSingleton<IWebsiteTrafficGateway>(sp => sp.GetRequiredService<AgentGateway>());
         services.AddScoped<WebsiteCertificateManagement>();
         services.AddScoped<IWebsiteCertificateRepository, WebsiteCertificateRepository>();
         services.AddScoped<IWebsiteCertificatePublicReader, WebsiteCertificatePublicReader>();
