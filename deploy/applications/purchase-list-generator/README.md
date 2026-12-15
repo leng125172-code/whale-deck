@@ -103,14 +103,16 @@ python3 -W error::ResourceWarning -m unittest discover -s tests -p test_platform
 在Whale Deck仓库根目录准备一个全新输出目录，再交给核心发布器：
 
 ```bash
+purchase_image=$(git -C "$whaledeck_checkout" show "$whaledeck_revision:src/WhaleDeck.Contracts/Applications/purchase-list-generator.json" | jq -er '.image')
+python3 -B deploy/runtime-images/site-examples/build.py /path/to/core-staging/images/site-examples
 python3 deploy/applications/purchase-list-generator/package.py \
   --source "$HOME/GitRepos/采购单生成器" \
-  --image sha256:221d69131819daf506b14819760eae006909b521277b20af364fb6928cc5b7a4 \
+  --image "$purchase_image" \
   --output /path/to/new-purchase-payload
 python3 deploy/install/verify-release.py create /path/to/core-staging /path/to/new-release.tar \
   --distribution ubuntu --version 26.04 --architecture amd64 \
   --source "$whaledeck_revision" --database "$database_revision" \
-  --source-repository "$whaledeck_checkout" \
+  --source-repository "$whaledeck_checkout" --database-repository "$database_checkout" \
   --purchase-payload /path/to/new-purchase-payload
 ```
 

@@ -106,6 +106,14 @@ Before creating an archive, build the four Whale Deck images with the release so
 bash deploy/install/prepare-release-images.sh "$payload/images" "$database_checkout/.images.env.example" "$source_revision" amd64
 ```
 
+When packaging the procurement app with a revision that includes the [site examples](../../docs/qa/SITE_RUNTIME_EXAMPLES.md), also build the three Linux amd64 archives in the staging directory. Install the locked web dependencies first. Add `--local` if the four base images are already available by digest.
+
+```bash
+python3 -B deploy/runtime-images/site-examples/build.py "$payload/images/site-examples"
+```
+
+Pass the exact commit and its repository to the packager. It reads the catalog from that commit and checks all three archives. Both installer modes import the images without starting any examples.
+
 The generated lock records the registry digest and native image manifest for each dependency. The installer checks both against the archive and the pinned database configuration, then starts services with pulls and builds disabled. Only the registry digest references and manifest identities belong in the archive. Package files come from the target distribution's verified package sources. Keep credentials, application data and workstation configuration outside the archive.
 
 To include development Runner images, place the native OCI archives under `runtimes/` in the payload. Add `runtimes/references.lock` as a JSON object mapping every archive path to its approved image reference. This example pins the PostgreSQL archive.
