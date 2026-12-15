@@ -17,6 +17,10 @@ public sealed class WebsiteCertificatesController(WebsiteCertificateManagement c
     public async Task<WebsiteCertificatePage> List([FromQuery] Guid? after = null, [FromQuery] int take = 30, CancellationToken token = default) =>
         await certificates.ListAsync((await identity.ReadAsync(HttpContext)).Actor, after, take, token);
 
+    [HttpGet("expiry")]
+    public async Task<WebsiteExpiryReport> Expiry([FromServices] WebsiteCertificateExpiry expiry, CancellationToken token) =>
+        await expiry.ReadAsync((await identity.ReadAsync(HttpContext)).Actor, token);
+
     [HttpGet("{id:guid}")]
     public async Task<WebsiteCertificateEntry> Get(Guid id, CancellationToken token) =>
         await certificates.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);

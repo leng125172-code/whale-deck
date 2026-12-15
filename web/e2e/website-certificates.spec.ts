@@ -16,6 +16,8 @@ async function fixture(page: Page, lost = false, csrfReady?: Promise<void>) {
     if (path === 'websites/runtime')
       return route.fulfill({ json: { enabled: false, allocation: [] } })
     if (path === 'websites') return route.fulfill({ json: { items: [], nextAfter: null } })
+    if (path === 'websites/certificates/expiry')
+      return route.fulfill({ json: { checkedAtUtc: new Date().toISOString(), items: [] } })
     if (path === 'websites/certificates')
       return denied
         ? route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
@@ -214,3 +216,78 @@ test('explicit retry reuses the original operation and requires reentering the p
   expect(backend.writes).toHaveLength(2)
   expect(backend.writes[0]).toEqual(backend.writes[1])
 })
+
+for (const width of [320, 1440])
+  test(`${width}px: personal expiry notification opens the published certificate revision`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 1050 })
+    await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' })
+    await fixture(page)
+    const now = new Date().toISOString()
+    let stopped = false
+    await page.route('**/api/v1/notifications/summary', (route) =>
+      route.fulfill({ json: { unreadCount: 1, totalCount: 1, snapshotSequence: 1 } }),
+    )
+    await page.route('**/api/v1/notifications?*', (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: 'notice',
+              sequence: 1,
+              sourceKind: 'Certificate',
+              messageCode: 'WEBSITE_EXPIRY_DAY',
+              title: '网站证书将在 24 小时内到期',
+              severity: 'Critical',
+              summary: '请尽快换证。',
+              occurredAtUtc: now,
+              publishedAtUtc: now,
+              readAtUtc: null,
+              targetPath: '/websites',
+            },
+          ],
+          nextBefore: null,
+          snapshotSequence: 1,
+        },
+      }),
+    )
+    await page.route('**/api/v1/websites/certificates/expiry', (route) =>
+      route.fulfill({
+        json: {
+          checkedAtUtc: now,
+          items: stopped
+            ? []
+            : [
+                {
+                  certificateId: '11111111-1111-4111-8111-111111111111',
+                  version: 1,
+                  displayName: '旧版网站证书',
+                  isCurrent: false,
+                  stage: 'Day',
+                  notAfterUtc: new Date(Date.now() + 3600000).toISOString(),
+                  publishedSites: [
+                    { siteId: '22222222-2222-4222-8222-222222222222', displayName: '采购单网站' },
+                  ],
+                },
+              ],
+        },
+      }),
+    )
+    await page.goto('/host/logs')
+    await page.getByRole('button', { name: '通知', exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: '消息中心' })
+    await expect(drawer).toContainText('网站证书将在 24 小时内到期')
+    await drawer.getByRole('button', { name: '查看详情' }).click()
+    const due = page.getByRole('region', { name: '证书到期提醒' })
+    await expect(due).toContainText('旧版网站证书 · v1')
+    await expect(due).toContainText('仍使用旧版的网站：采购单网站')
+    await expect(due).toContainText('24 小时内到期')
+    await due.screenshot({ path: info.outputPath('expiry.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    )
+    stopped = true
+    await page.getByRole('button', { name: '刷新证书' }).click()
+    await expect(due).toHaveCount(0)
+  })

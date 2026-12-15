@@ -10,7 +10,7 @@ public sealed class NotificationRepository(PlatformDbContext db) : INotification
 {
     private IQueryable<NotificationEvent> Visible(NotificationContext context, DateTimeOffset now) => db.NotificationEvents.AsNoTracking()
         .Where(item => item.ExpiresAtUtc > now && ((item.Audience == "Administrator" && context.IsAdministrator) ||
-            (item.Audience == "Subject" && item.RecipientSubject == context.Subject)));
+            (item.Audience == "Subject" && item.RecipientSubject == context.Subject && (context.IsAdministrator || item.SourceKind != "Certificate"))));
 
     public async Task<NotificationPageDto> ListAsync(NotificationContext context, NotificationQuery query, CancellationToken cancellationToken)
     {
@@ -32,6 +32,7 @@ public sealed class NotificationRepository(PlatformDbContext db) : INotification
             var target = !context.IsAdministrator ? null : item.Event.SourceKind switch
             {
                 "Alert" => "/alerts",
+                "Certificate" => "/websites",
                 "Job" => $"/jobs?jobId={item.Event.SourceId:D}",
                 "NotificationTest" => "/settings/notifications",
                 _ => null
@@ -59,7 +60,7 @@ public sealed class NotificationRepository(PlatformDbContext db) : INotification
             var visible = await db.Database.SqlQuery<Guid>($"""
                 SELECT id AS "Value" FROM notification_events
                 WHERE id={id} AND expires_at_utc>{now}
-                  AND ((audience='Administrator' AND {context.IsAdministrator}) OR (audience='Subject' AND recipient_subject={context.Subject}))
+                  AND ((audience='Administrator' AND {context.IsAdministrator}) OR (audience='Subject' AND recipient_subject={context.Subject} AND ({context.IsAdministrator} OR source_kind<>'Certificate')))
                 FOR KEY SHARE
                 """).ToArrayAsync(cancellationToken);
             if (visible.Length == 0) throw new KeyNotFoundException("Notification was not found.");
@@ -95,7 +96,7 @@ public sealed class NotificationRepository(PlatformDbContext db) : INotification
                 INSERT INTO notification_read_snapshot_items (snapshot_id,notification_id,is_processed)
                 SELECT {id},n.id,false FROM notification_events n
                 WHERE n.expires_at_utc>{now}
-                  AND ((n.audience='Administrator' AND {context.IsAdministrator}) OR (n.audience='Subject' AND n.recipient_subject={context.Subject}))
+                  AND ((n.audience='Administrator' AND {context.IsAdministrator}) OR (n.audience='Subject' AND n.recipient_subject={context.Subject} AND ({context.IsAdministrator} OR n.source_kind<>'Certificate')))
                   AND NOT EXISTS (SELECT 1 FROM notification_read_states r WHERE r.notification_id=n.id AND r.subject={context.Subject})
                 ORDER BY n.sequence DESC FOR KEY SHARE OF n
                 """, cancellationToken);
@@ -120,7 +121,7 @@ public sealed class NotificationRepository(PlatformDbContext db) : INotification
                 SELECT n.id AS "Value" FROM notification_read_snapshot_items m
                 JOIN notification_events n ON n.id=m.notification_id
                 WHERE m.snapshot_id={snapshotId} AND NOT m.is_processed AND n.expires_at_utc>{now}
-                  AND ((n.audience='Administrator' AND {context.IsAdministrator}) OR (n.audience='Subject' AND n.recipient_subject={context.Subject}))
+                  AND ((n.audience='Administrator' AND {context.IsAdministrator}) OR (n.audience='Subject' AND n.recipient_subject={context.Subject} AND ({context.IsAdministrator} OR n.source_kind<>'Certificate')))
                 ORDER BY n.sequence DESC LIMIT 1000 FOR KEY SHARE OF n
                 """).ToArrayAsync(cancellationToken);
             var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""

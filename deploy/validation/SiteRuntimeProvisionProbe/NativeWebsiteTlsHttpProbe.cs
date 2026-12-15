@@ -70,6 +70,9 @@ internal static class NativeWebsiteTlsHttpProbe
             new WebsiteCertificateRepository(provider.GetRequiredService<PlatformDbContext>(), keyProtector, TimeProvider.System), keyProtector, TimeProvider.System));
         builder.Services.AddScoped(provider => new WebsiteCertificateInspection(provider.GetRequiredService<WebsiteAuthorization>(),
             new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new WebsiteCertificateChainCheck(TimeProvider.System)));
+        builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        builder.Services.AddScoped<IWebsiteExpiryReader, WebsiteExpiryReader>();
+        builder.Services.AddScoped<WebsiteCertificateExpiry>();
         await using var app = builder.Build();
         app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
         app.UseAuthentication(); app.Use(SameOriginWriteProtection.InvokeAsync); app.UseAuthorization(); app.UseAntiforgery(); app.MapControllers();
@@ -77,6 +80,8 @@ internal static class NativeWebsiteTlsHttpProbe
         await app.StartAsync(); var address = new Uri(app.Urls.Single());
         using var anonymous = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { BaseAddress = address };
         using (var denied = await anonymous.GetAsync("/api/v1/websites/runtime")) Require(denied.StatusCode == HttpStatusCode.Unauthorized, "anonymous HTTP cannot read runtime");
+        const string expiryPath = "/api/v1/websites/certificates/expiry";
+        using (var denied = await anonymous.GetAsync(expiryPath)) Require(denied.StatusCode == HttpStatusCode.Unauthorized, "expiry is private");
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([
             new Claim("sub", "synthetic-worker-owner"), new Claim(ClaimTypes.NameIdentifier, "synthetic-worker-owner"), new Claim("groups", "administrators")], "Cookies")),
             new() { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(10) }, "Cookies");
@@ -182,14 +187,48 @@ internal static class NativeWebsiteTlsHttpProbe
         Require(rpc.ApplyCalls == applies + 1 && rpc.StageCalls == stages + 1, "HTTP confirmed work physically applied exactly once");
         var replay = await Confirm(plan); Require(replay.Replayed, "HTTP confirmation replay resolved original operation");
         using (var idle = Worker()) Require(await idle.DispatchOnceAsync(default) is null, "HTTP replay did not execute again");
+        using (var response = await client.GetAsync(expiryPath))
+        {
+            Require(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true, "expiry is not cached");
+            var report = (await response.Content.ReadFromJsonAsync<WebsiteExpiryReport>())!;
+            var due = report.Items.Single(row => row.CertificateId == certificateId);
+            Require(due.IsCurrent && due.Version == 1 && due.Stage == "Day" && due.PublishedSites.Single().SiteId == siteId &&
+                due.NotAfterUtc == certificate.Certificate.Information.NotAfterUtc, "one combined current and published alert");
+        }
+        _ = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
+            new { displayName = "长期新证书", expectedVersion = 1, names = Names, algorithm = "EcdsaP256", days = 90 }, HttpStatusCode.OK);
+        var older = (await Read<WebsiteExpiryReport>(expiryPath)).Items.Single(row => row.CertificateId == certificateId);
+        Require(!older.IsCurrent && older.Version == 1 && older.PublishedSites.Single().SiteId == siteId, "old published version still expires");
+        await Https(SslProtocols.Tls12);
+        using (var expiry = new WebsiteExpiryWorker(workerProvider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
+            NullLogger<WebsiteExpiryWorker>.Instance))
+        {
+            Require(await expiry.CheckOnceAsync(default) > 0 && await expiry.CheckOnceAsync(default) == 0, "durable notification deduplication");
+        }
+        await using (var scope = workerProvider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var inbox = new NotificationRepository(db);
+            var owner = new WhaleDeck.Application.Models.NotificationContext("synthetic-worker-owner", true, "expiry");
+            var query = new WhaleDeck.Application.Models.NotificationQuery(Kind: "Certificate");
+            var notice = (await inbox.ListAsync(owner, query, default)).Items.Single(row => row.SourceId == certificateId);
+            Require(notice.MessageCode == "WEBSITE_EXPIRY_DAY" && notice.TargetPath == "/websites" &&
+                notice.Title.Contains("24", StringComparison.Ordinal), "specific expiry message");
+            Require((await inbox.ListAsync(owner with { IsAdministrator = false }, query, default)).Items.Count == 0 &&
+                (await inbox.ListAsync(owner with { Subject = "other" }, query, default)).Items.Count == 0, "expiry requires owner and administrator");
+            Require((await new WebsiteExpiryReader(db).ReadAsync("other", DateTimeOffset.UtcNow, default)).Items.Count == 0, "owner only");
+            Require(await db.NotificationEvents.CountAsync(row => row.SourceKind == "Certificate" && row.SourceId == certificateId &&
+                row.Audience == "Subject" && row.RecipientSubject == owner.Subject) == 1, "one private notification");
+        }
         var stop = await Plan("Unpublish"); _ = await Confirm(stop); await RunWorker(stop.Id);
         Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 2 && rpc.StageCalls == stages + 1, "HTTP stop released site without key delivery");
+        Require(!(await Read<WebsiteExpiryReport>(expiryPath)).Items.Any(row => row.CertificateId == certificateId), "stop clears retired version");
         await store.RemoveAsync(login);
         using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
-            passed = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
-            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 2, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
+            passed = true, expiryTracksPublishedVersionAndOwnerInbox = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
+            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 3, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
             originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
             controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));
 

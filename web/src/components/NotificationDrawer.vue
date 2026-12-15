@@ -20,7 +20,8 @@ const status = computed({
 })
 const kind = computed({
   get: () => props.inbox.state.kind,
-  set: (value: 'all' | 'Alert' | 'Job') => props.inbox.setFilters(props.inbox.state.status, value),
+  set: (value: 'all' | 'Alert' | 'Job' | 'Certificate') =>
+    props.inbox.setFilters(props.inbox.state.status, value),
 })
 
 watch(visible, (open) => {
@@ -55,7 +56,13 @@ function severity(value: string) {
 }
 async function openSource(item: InboxMessage) {
   // Only known local management routes, never an arbitrary server-supplied redirect.
-  if (!props.administrator || !item.targetPath || !/^\/(alerts|jobs)(\?|$)/.test(item.targetPath))
+  if (
+    !props.administrator ||
+    !item.targetPath ||
+    (item.sourceKind === 'Certificate'
+      ? item.targetPath !== '/websites'
+      : !/^\/(alerts|jobs)(\?|$)/.test(item.targetPath))
+  )
     return
   visible.value = false
   await router.push(item.targetPath)
@@ -94,6 +101,7 @@ async function openAlerts() {
           >
             <el-option label="全部类型" value="all" />
             <el-option label="告警" value="Alert" />
+            <el-option v-if="administrator" label="网站证书" value="Certificate" />
             <el-option label="任务" value="Job" />
           </el-select>
           <el-button
@@ -133,11 +141,13 @@ async function openAlerts() {
             <div class="inbox-message__heading">
               <strong>{{ item.title }}</strong>
               <el-tag size="small" :type="severity(item.severity)">{{
-                item.sourceKind === 'Alert'
-                  ? '告警'
-                  : item.sourceKind === 'NotificationTest'
-                    ? '通知测试'
-                    : '任务'
+                item.sourceKind === 'Certificate'
+                  ? '网站证书'
+                  : item.sourceKind === 'Alert'
+                    ? '告警'
+                    : item.sourceKind === 'NotificationTest'
+                      ? '通知测试'
+                      : '任务'
               }}</el-tag>
             </div>
             <p>{{ item.summary }}</p>

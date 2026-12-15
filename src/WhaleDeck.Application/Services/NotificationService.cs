@@ -8,7 +8,7 @@ public sealed class NotificationService(INotificationRepository repository)
     public Task<NotificationPageDto> ListAsync(NotificationContext context, NotificationQuery query, CancellationToken cancellationToken)
     {
         Validate(context);
-        if (query.Status is not ("all" or "unread") || query.Kind is not ("all" or "Alert" or "Job") || query.Before <= 0)
+        if (query.Status is not ("all" or "unread") || query.Kind is not ("all" or "Alert" or "Job" or "Certificate") || query.Before <= 0)
             throw new ArgumentException("Notification filter or cursor is invalid.");
         return repository.ListAsync(context, query with { Take = Math.Clamp(query.Take, 1, 100) }, cancellationToken);
     }

@@ -8,6 +8,10 @@
 
 外部投递基础见 [投递记录](NOTIFICATION_DELIVERY.md)。低序号晚提交缺陷已单独复现、修复并在冻结 dac41f0 的实体集合快照原生用例通过；不沿用旧序号方案证据。后续有界清理/完整消费新增路径尚待原生签收；bc39f46 发布断线后最终结果未知，见 [快照记录](qa/NOTIFICATION_READ_SNAPSHOTS.md)。
 
+## 网站证书提醒
+
+在消息中心选“网站证书”，点“查看详情”可以打开网站页。消息记录发出时的状态，网站页显示当前仍需处理的证书。只有证书所有者具备管理员权限时才能查看和标记这类消息。提醒不发往外部渠道。详见[到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。
+
 ## 站内事件与权限
 
 - 不使用活动告警数量假装未读数量。新增 typed `notification_events` 与每个 Authentik subject 独立的 `notification_read_states`，不复制密码或用户资料。
@@ -18,7 +22,7 @@
 
 ## API 与前端
 
-- `GET /api/v1/notifications?take=50&before=<sequence>&status=all|unread&kind=all|Alert|Job`，稳定顺序分页，上限 100。
+- `GET /api/v1/notifications?take=50&before=<sequence>&status=all|unread&kind=all|Alert|Job|Certificate`，稳定顺序分页，上限 100。
 - `GET /api/v1/notifications/summary`，返回个人未读/总数和 snapshotSequence。
 - `POST /api/v1/notifications/{id}/read-state` `{isRead:true|false}`；同一 subject 串行锁、重复操作幂等。
 - 新版源码新增 `POST /api/v1/notifications/read-all-snapshot` 准备当时已提交且本人可见的未读 ID 集合；再以 `POST /api/v1/notifications/read-all` `{snapshotId}` 跨批次消费。主体/权限范围及有效期绑定，新到消息即使序号更小也不包含；旧 throughSequence 请求拒绝。尚待本轮生产发布，当前 `4aa036b` 为旧协议，详见 [已读快照修复](qa/NOTIFICATION_READ_SNAPSHOTS.md)。

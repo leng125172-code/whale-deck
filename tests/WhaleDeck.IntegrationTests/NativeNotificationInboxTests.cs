@@ -144,6 +144,34 @@ public sealed class NativeNotificationInboxTests
         Assert.Equal(0, await NotificationRetention.PruneAsync(db, now, default));
         Assert.False(await db.NotificationReadStates.AnyAsync(item => item.NotificationId == expired[0].Id));
         Assert.Equal(1008, await db.NotificationEvents.CountAsync());
+        var certificate = new NotificationEvent
+        {
+            SourceKey = "website-expiry:test:1:Week", SourceKind = "Certificate", SourceId = Guid.NewGuid(),
+            Audience = "Subject", RecipientSubject = adminA.Subject, MessageCode = "WEBSITE_EXPIRY_WEEK",
+            Severity = "Warning", OccurredAtUtc = now
+        };
+        db.NotificationEvents.Add(certificate);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var demoted = adminA with { IsAdministrator = false };
+        var query = new NotificationQuery(Kind: "Certificate");
+        var message = Assert.Single((await service.ListAsync(adminA, query, default)).Items);
+        Assert.Equal("/websites", message.TargetPath);
+        Assert.Empty((await service.ListAsync(adminB, query, default)).Items);
+        Assert.Empty((await service.ListAsync(demoted, new(), default)).Items);
+        Assert.Equal(0, (await service.SummaryAsync(demoted, default)).UnreadCount);
+        Assert.Equal(0, (await service.PrepareReadAllAsync(demoted, default)).ItemCount);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.SetReadAsync(demoted, certificate.Id, true, default));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.SetReadAsync(adminB, certificate.Id, true, default));
+        var ownerSnapshot = await service.PrepareReadAllAsync(adminA, default);
+        await Assert.ThrowsAsync<NotificationSnapshotUnavailableException>(() =>
+            service.MarkAllReadAsync(demoted, ownerSnapshot.SnapshotId, default));
+        await service.MarkAllReadAsync(adminA, ownerSnapshot.SnapshotId, default);
+        Assert.NotNull(Assert.Single((await service.ListAsync(adminA, query, default)).Items).ReadAtUtc);
+        await service.SetReadAsync(adminA, certificate.Id, false, default);
+        Assert.Null(Assert.Single((await service.ListAsync(adminA, query, default)).Items).ReadAtUtc);
+        await db.NotificationEvents.Where(row => row.Id == certificate.Id).ExecuteDeleteAsync();
+        Assert.Equal(1008, await db.NotificationEvents.CountAsync());
         Console.WriteLine("INBOX_PHASE=retained");
     }
 }

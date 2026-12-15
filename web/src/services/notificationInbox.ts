@@ -4,7 +4,7 @@ import { ApiError, apiRequest } from '@/services/apiClient'
 export interface InboxMessage {
   id: string
   sequence: number
-  sourceKind: 'Alert' | 'Job' | 'NotificationTest'
+  sourceKind: 'Alert' | 'Job' | 'Certificate' | 'NotificationTest'
   sourceId: string
   messageCode: string
   severity: string
@@ -36,7 +36,7 @@ export function createNotificationInbox(request: Request = apiRequest) {
     snapshotSequence: 0,
     nextBefore: null as number | null,
     status: 'all' as 'all' | 'unread',
-    kind: 'all' as 'all' | 'Alert' | 'Job',
+    kind: 'all' as 'all' | 'Alert' | 'Job' | 'Certificate',
     loading: false,
     writing: false,
     error: '',

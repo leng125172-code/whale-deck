@@ -161,8 +161,9 @@ def main():
         assert tls_worker['lastTlsSiteUnpublishedWithoutKeyDelivery'] and tls_worker['latestCertificateReplacementDidNotForceKeyRedelivery']
         tls_http = json.loads((lab / 'tls-http-scenarios.json').read_text())
         assert tls_http['passed'] and tls_http['actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql']
+        assert tls_http['expiryTracksPublishedVersionAndOwnerInbox']
         assert tls_http['queuedRevocationCancelledBeforeStageAndReplacementPublished']
-        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 2
+        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 3
         assert tls_http['physicalApplyCalls'] == 2 and tls_http['physicalStageCalls'] == 1
         assert tls_http['originalConfirmReplayNoWork'] and tls_http['currentAdministratorRefusedBeforeRoot']
         assert tls_http['anonymousCsrfPrivateKeyAndLogoutRefused']

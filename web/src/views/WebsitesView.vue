@@ -257,7 +257,10 @@ async function openContent() {
       <el-button :disabled="busy" @click="center.dismissPreview()">放弃本次预览</el-button>
     </el-alert>
 
-    <WebsiteCertificatesPanel v-if="administrator" />
+    <WebsiteCertificatesPanel
+      v-if="administrator"
+      :publication-revision="publication ? `${publication.id}:${publication.version}` : undefined"
+    />
     <section class="panel" v-loading="loading" aria-label="网站列表">
       <h2>我的网站</h2>
       <el-empty v-if="!loading && !items.length" description="还没有保存的网站草稿" />

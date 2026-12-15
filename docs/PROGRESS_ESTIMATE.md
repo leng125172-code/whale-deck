@@ -19,7 +19,9 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 现在可以在证书详情里[检查本机信任](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以手动[联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)。如果证书或签发链中的证书已被撤销，面板会记住网站证书的指纹。[同一账号重新导入这张证书也无法发布](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#已撤销证书的发布限制)。还在排队的发布会被取消。已经上线的网站会继续运行，需要换证后重新发布。
 
-[公网测试](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)中，WhaleDeck 正确区分了 Let’s Encrypt 提供的有效证书和已撤销证书。安装包 `94971aec` 不含这些改动，还要用新版安装包验证页面操作。自动申请证书（ACME）、续期和到期提醒也还没做完。
+[公网测试](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)中，WhaleDeck 正确区分了 Let’s Encrypt 提供的有效证书和已撤销证书。安装包 `94971aec` 不含这些改动，还要用新版安装包验证页面操作。
+
+开发版已加上[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。如果你换了证书却忘了重新发布，网站页会列出仍在使用旧版的网站。自动申请证书（ACME）和续期仍在开发。
 
 ## 整体还差多少
 

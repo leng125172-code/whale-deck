@@ -18,6 +18,7 @@ public static class WebsitePublicationRegistration
         services.AddScoped<IWebsiteCertificateRepository, WebsiteCertificateRepository>();
         services.AddScoped<IWebsiteCertificatePublicReader, WebsiteCertificatePublicReader>();
         services.AddScoped<WebsiteCertificateInspection>();
+        services.AddScoped<WebsiteCertificateExpiry>();
         services.AddScoped<IWebsiteCertificateRevocationStore, WebsiteCertificateRevocationStore>();
         services.AddSingleton<WebsiteCertificateChainCheck>();
         services.AddSingleton<IWebsiteCertificateCrlSource, Sites.WebsiteCertificateCrlSource>();
@@ -31,6 +32,7 @@ public static class WebsitePublicationRegistration
 
     public static IServiceCollection AddWebsitePublicationExecution(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<IWebsiteExpiryReader, WebsiteExpiryReader>();
         services.AddScoped<IWebsitePublicationDeliveryRetention, WebsitePublicationDeliveryRetentionRepository>();
         services.AddScoped<IWebsitePublicationCertificateSource, WebsitePublicationRepository>();
         services.AddScoped<WebsitePublicationCertificateStaging>();

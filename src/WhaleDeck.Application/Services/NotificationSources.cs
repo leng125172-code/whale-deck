@@ -31,6 +31,10 @@ public static class NotificationSources
 
     public static (string Title, string Summary) Text(NotificationEvent item) => item.MessageCode switch
     {
+        "WEBSITE_EXPIRY_MONTH" => ("网站证书将在 30 天内到期", "请在网站页面查看到期时间，提前准备新证书。"),
+        "WEBSITE_EXPIRY_WEEK" => ("网站证书将在 7 天内到期", "请检查受影响的网站，换证后重新发布。"),
+        "WEBSITE_EXPIRY_DAY" => ("网站证书将在 24 小时内到期", "请尽快换证。已发布的网站需要重新发布才能使用新证书。"),
+        "WEBSITE_EXPIRY_EXPIRED" => ("网站证书已过期", "请检查网站使用的证书版本，换证后重新发布。"),
         "ALERT_ACTIVE" => ("告警触发", "工作站发现新的风险，请查看告警详情。"),
         "ALERT_SEVERITYCHANGED" => ("告警级别变更", "风险级别发生变化，请重新检查。"),
         "ALERT_RECOVERED" => ("告警已恢复", "风险已恢复或规则已明确关闭，详情保留在告警历史。"),

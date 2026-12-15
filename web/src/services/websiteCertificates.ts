@@ -100,8 +100,21 @@ function parseInspection(value: unknown): CertificateInspection {
   if ('onlineStatus' in value) throw new Error('CERTIFICATE_INSPECTION_RESPONSE_INVALID')
   return value as unknown as CertificateInspection
 }
+export interface CertificateExpiry {
+  checkedAtUtc: string
+  items: {
+    certificateId: string
+    version: number
+    displayName: string
+    notAfterUtc: string
+    isCurrent: boolean
+    stage: 'Expired' | 'Day' | 'Week' | 'Month'
+    publishedSites: { siteId: string; displayName: string }[]
+  }[]
+}
 const base = 'websites/certificates'
 export const websiteCertificates = {
+  expiry: (signal: AbortSignal) => apiRequest<CertificateExpiry>(`${base}/expiry`, { signal }),
   inspectOnline: (id: string, expectedVersion: number, signal: AbortSignal) =>
     apiRequest<CertificateInspection>(
       `${base}/${encodeURIComponent(id)}/inspection/online`,

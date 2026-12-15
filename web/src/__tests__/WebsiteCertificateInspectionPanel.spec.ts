@@ -7,6 +7,7 @@ import type { CertificateEntry, CertificateInspection } from '@/services/website
 
 const controls = vi.hoisted(() => ({
   identity: null as null | ((subject: string | null, admin?: boolean) => void),
+  expiry: vi.fn<(signal: AbortSignal) => Promise<unknown>>(),
   list: vi.fn<(after?: string) => Promise<unknown>>(),
   inspect:
     vi.fn<(id: string, version: number, signal: AbortSignal) => Promise<CertificateInspection>>(),
@@ -77,6 +78,7 @@ const result = (certificate = entry().certificate): CertificateInspection => ({
 const wrappers: VueWrapper[] = []
 beforeEach(() => {
   for (const mock of [
+    controls.expiry,
     controls.list,
     controls.inspect,
     controls.save,
@@ -85,6 +87,7 @@ beforeEach(() => {
   ])
     mock.mockReset()
   controls.identity!('owner')
+  controls.expiry.mockResolvedValue({ items: [] })
   controls.list.mockResolvedValue({
     items: [entry(), entry('22222222-2222-4222-8222-222222222222', '另一张证书')],
     nextAfter: null,
@@ -233,4 +236,41 @@ it.each([403, 409])('clears an existing report on HTTP %s', async (status) => {
   await flushPromises()
   expect(wrapper.find('[aria-label="本机证书检查结果"]').exists()).toBe(false)
   expect(wrapper.text()).toContain(status === 403 ? '登录或管理权限已失效' : '证书已变化或已删除')
+})
+
+it('aborts the expiry query on account change and ignores the old reply', async () => {
+  let finish!: (value: unknown) => void
+  controls.expiry.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve
+    }),
+  )
+  const wrapper = await create()
+  const signal = controls.expiry.mock.calls[0]![0]
+  controls.identity!('another')
+  await flushPromises()
+  expect(signal.aborted).toBe(true)
+  finish({
+    items: [
+      {
+        certificateId: 'old',
+        displayName: '上个账号的证书',
+        version: 1,
+        stage: 'Expired',
+        publishedSites: [],
+        notAfterUtc: '2026-01-01T00:00:00Z',
+      },
+    ],
+  })
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('上个账号的证书')
+})
+
+it('does not retain certificate data after the expiry endpoint denies access', async () => {
+  controls.expiry.mockRejectedValue(new ApiError('Refused', 403, {}))
+  const wrapper = mount(WebsiteCertificatesPanel, { global: { plugins: [ElementPlus] } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  expect(wrapper.text()).toContain('管理权限已失效')
+  expect(wrapper.findAll('.certificate-cards article')).toHaveLength(0)
 })

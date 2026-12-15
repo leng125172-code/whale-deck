@@ -5,9 +5,55 @@ import { authSession } from '@/services/authSession'
 import {
   websiteCertificates,
   type CertificateEntry,
+  type CertificateExpiry,
   type CertificateResult,
   type CertificateInspection,
 } from '@/services/websiteCertificates'
+
+const props = defineProps<{ publicationRevision?: string }>()
+const expiry = ref<CertificateExpiry | null>(null)
+const expiryError = ref(false)
+const stages = { Expired: '已过期', Day: '24 小时内到期', Week: '7 天内到期', Month: '30 天内到期' }
+let expiryController: AbortController | null = null
+
+function clearExpiry() {
+  expiryController?.abort()
+  expiryController = null
+  expiry.value = null
+  expiryError.value = false
+}
+async function checkExpiry() {
+  clearExpiry()
+  const request = new AbortController()
+  expiryController = request
+  try {
+    const result = await websiteCertificates.expiry(request.signal)
+    if (request.signal.aborted) return
+    if (
+      !Array.isArray(result?.items) ||
+      result.items.some(
+        (item) =>
+          !Object.prototype.hasOwnProperty.call(stages, item.stage) ||
+          !Array.isArray(item.publishedSites) ||
+          !Number.isFinite(Date.parse(item.notAfterUtc)),
+      )
+    )
+      throw new Error('WEBSITE_EXPIRY_INVALID')
+    expiry.value = result
+  } catch (failure) {
+    if (request.signal.aborted) return
+    if (failure instanceof ApiError && [401, 403].includes(failure.status))
+      error.value = message(failure)
+    else expiryError.value = true
+  }
+}
+watch(
+  () => props.publicationRevision,
+  () => {
+    if (!denied.value && !loading.value && authSession.user.value?.isAdministrator)
+      void checkExpiry()
+  },
+)
 
 const entries = ref<CertificateEntry[]>([])
 const after = ref<string | null>(null)
@@ -133,6 +179,8 @@ function message(failure: unknown) {
   if (failure instanceof ApiError) {
     if (failure.status === 401 || failure.status === 403) {
       epoch++
+      clearExpiry()
+      clearInspection()
       busy.value = false
       loading.value = false
       denied.value = true
@@ -155,6 +203,7 @@ async function load(more = false) {
   const current = epoch
   details.value = null
   clearInspection()
+  clearExpiry()
   loading.value = true
   error.value = ''
   try {
@@ -169,6 +218,7 @@ async function load(more = false) {
         ]
       : result.items
     after.value = result.nextAfter
+    void checkExpiry()
     details.value = null
   } catch (failure) {
     if (current === epoch) error.value = message(failure)
@@ -320,6 +370,7 @@ watch(
   ],
   () => {
     epoch++
+    clearExpiry()
     clearInspection()
     entries.value = []
     notice.value = ''
@@ -344,6 +395,7 @@ watch(
 )
 onBeforeUnmount(() => {
   epoch++
+  clearExpiry()
   clearInspection()
   details.value = null
   clearForm()
@@ -358,6 +410,28 @@ onBeforeUnmount(() => {
       <el-button :disabled="loading || busy" @click="load()">刷新证书</el-button>
       <el-button :disabled="locked || editing" @click="edit()">添加证书</el-button>
     </div>
+    <p v-if="expiryError" role="status">暂时无法查询证书到期时间。请刷新证书列表再试。</p>
+    <section v-if="expiry?.items.length" class="expiry" aria-label="证书到期提醒">
+      <h3>证书到期提醒（{{ expiry.items.length }}）</h3>
+      <p>换证后，请重新发布使用旧证书的网站。</p>
+      <ul>
+        <li v-for="item in expiry.items" :key="`${item.certificateId}:${item.version}`">
+          <el-tag :type="item.stage === 'Expired' || item.stage === 'Day' ? 'danger' : 'warning'">{{
+            stages[item.stage]
+          }}</el-tag>
+          <strong>{{ item.displayName }} · v{{ item.version }}</strong>
+          <time :datetime="item.notAfterUtc">{{
+            new Date(item.notAfterUtc).toLocaleString()
+          }}</time>
+          <p v-if="item.publishedSites.length">
+            {{ item.isCurrent ? '已发布网站' : '仍使用旧版的网站' }}：{{
+              item.publishedSites.map((site) => site.displayName).join('、')
+            }}
+          </p>
+          <p v-else>没有已发布的网站使用此版本。</p>
+        </li>
+      </ul>
+    </section>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <div v-if="pending" role="status">
@@ -608,6 +682,26 @@ onBeforeUnmount(() => {
 }
 .certificate-panel section > .el-button {
   justify-self: start;
+}
+.expiry ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 18rem;
+  overflow: auto;
+}
+.expiry li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.expiry li p {
+  flex-basis: 100%;
+  color: var(--el-text-color-secondary);
 }
 .certificate-names {
   overflow-wrap: anywhere;
