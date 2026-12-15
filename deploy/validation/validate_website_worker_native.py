@@ -201,10 +201,12 @@ def main():
         evidence['siteTraffic'] = traffic
         assert tls_http['expiryTracksPublishedVersionAndOwnerInbox']
         assert tls_http['queuedRevocationCancelledBeforeStageAndReplacementPublished']
-        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 5
-        assert tls_http['physicalApplyCalls'] == 4 and tls_http['physicalStageCalls'] == 2
+        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 6
+        assert tls_http['physicalApplyCalls'] == 7 and tls_http['physicalStageCalls'] == 4
         redirect = tls_http['httpsRedirect']
-        assert redirect['forwarded'] == redirect['missing'] == 2 and redirect['encrypted'] == 200 and redirect['status'] == 308
+        assert redirect['forwarded'] == 4 and redirect['missing'] == 3
+        assert redirect['temporary'] == 307 and redirect['plainRestored'] == 200
+        assert redirect['encrypted'] == 200 and redirect['status'] == 308
         assert all(redirect[k] for k in ('preservedQuery', 'fixedPort', 'unsupportedAgentRefused', 'previousClientRefused', 'cleared'))
         evidence['httpsRedirect'] = redirect
         assert tls_http['originalConfirmReplayNoWork'] and tls_http['currentAdministratorRefusedBeforeRoot']
@@ -250,7 +252,7 @@ def main():
         assert evidence['sourceUnchanged'], 'Frozen Worker sources changed during native execution.'
     assert evidence.get('status') == 'passed'
     print(json.dumps({'lab': str(lab), 'status': 'passed', 'actualSqlWorkerUdsRootSql': True,
-        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2, 'publicHttpTlsApplyCalls': 4, 'publicHttpTlsRequests': 5, 'redirectRequests': 4}), flush=True)
+        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2, 'publicHttpTlsApplyCalls': 7, 'publicHttpTlsRequests': 6, 'redirectRequests': 8}), flush=True)
 
 
 if __name__ == '__main__':

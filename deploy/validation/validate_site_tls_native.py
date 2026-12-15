@@ -160,7 +160,7 @@ def main():
     image = json.loads(run(['docker', 'image', 'inspect', args.image]).stdout)[0]
     assert image['Id'] == args.image and image['Os'] == 'linux'
     repo = Path(__file__).resolve().parents[2]
-    names = ['StaticSiteConfiguration.cs', 'StaticSiteRuntimePlan.cs', 'StaticSiteTlsConfiguration.cs',
+    names = ['StaticSiteConfiguration.cs', 'WebsiteHttpsRedirect.cs', 'StaticSiteRuntimePlan.cs', 'StaticSiteTlsConfiguration.cs',
              'StaticSiteNginxConfiguration.cs', 'WebsiteCertificateMaterial.cs', 'WebsiteDraftTls.cs', 'SiteTlsReferenceBinding.cs',
              'WebsiteCertificateDelivery.cs']
     agent_names = ['SitePublicationFiles.cs', 'SitePublicationFiles.Tls.cs', 'SiteTlsCertificateStore.cs']

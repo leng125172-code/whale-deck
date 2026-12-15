@@ -24,7 +24,7 @@ MAX_CONTROL = 2 * 1024**2
 MAX_FRAME = 3 * 1024**2
 PORTS = {8080, 8081}
 VERBS = {'bridge-readiness', 'bridge-reboot', 'bridge-shutdown', 'website-retiring', 'website-deleted', 'website-setup', 'website-content',
-         'website-published', 'website-unpublished', 'website-republished', 'website-postboot',
+         'website-published', 'website-unpublished', 'website-republished', 'website-postboot', 'website-examples',
          'finish', 'purchase-inspect', 'purchase-write', 'purchase-business', 'purchase-failure',
          'purchase-reboot', 'purchase-ready', 'purchase-resources-before', 'purchase-resources-after'}
 

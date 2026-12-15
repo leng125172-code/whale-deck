@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
+import { readFile, writeFile } from 'node:fs/promises'
 
 export async function verifyBundledApplicationInstallation({ page, read, expect, guest, lab }) {
   const slug = 'portable-host-proof'
@@ -125,7 +126,8 @@ export async function verifyBundledApplicationInstallation({ page, read, expect,
 }
 
 // Runs after the purchase and website reboot checks, only on a disposable QA installation.
-export async function verifyInstalledSiteExamples({ page, read, expect, lab }) {
+export async function verifyInstalledSiteExamples({ page, read, expect, guest, lab }) {
+  assert.equal(typeof guest, 'function')
   const installed = []
   for (const [runtime, port] of [['dotnet', 18771], ['node', 18772], ['python', 18773]]) {
     const id = 'packing-' + runtime
@@ -182,4 +184,29 @@ export async function verifyInstalledSiteExamples({ page, read, expect, lab }) {
     installed.push({ id, templateId, port, version: item.version, image: item.image, jobId: job.id, state: 'Succeeded' })
     await writeFile(lab + '/site-examples-installed.json', JSON.stringify(installed, null, 2) + '\n', { mode: 0o600 })
   }
+  const postboot = JSON.parse(await readFile(lab + '/website-ui-postboot-receipt.json', 'utf8'))
+  const proof = verifyPackingCalculations(JSON.parse(guest('website-examples')), postboot)
+  await writeFile(lab + '/site-example-calculations.json', JSON.stringify(proof, null, 2) + '\n',
+    { mode: 0o600, flag: 'wx' })
+}
+
+export function verifyPackingCalculations(value, postboot) {
+  assert.equal(postboot.postbootAccepted, true)
+  assert.match(postboot.source, /^[a-f0-9]{40}$/)
+  assert.equal(postboot.source, postboot.native.source)
+  assert.match(postboot.native.bootId, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/)
+  const expected = {
+    source: postboot.source,
+    bootId: postboot.native.bootId,
+    calculations: ['dotnet', 'node', 'python'].map((name, i) => ({
+      id: 'packing-' + name,
+      port: 18771 + i,
+      capacity: 25,
+      samples: [{ pieces: 125, boxes: 5, lastBox: 25 }, { pieces: 126, boxes: 6, lastBox: 1 }],
+      invalidQuantityStatus: 400,
+    })),
+  }
+  // Keep unvalidated payloads out of browser logs.
+  if (!isDeepStrictEqual(value, expected)) throw new Error('Installed site example results differ from the selected settings')
+  return expected
 }

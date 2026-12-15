@@ -6,9 +6,9 @@
 
 ## 哪个版本装过？
 
-[`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上通过了在线和离线安装。两台都测过首装、重复安装和重启，离线虚拟机没有网卡。包内有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。在线版已通过网站发布、HTTPS 换证、采购单重启后导出和三个示例的安装。离线版正在复测登录后的操作。
+[`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上都通过了首装、重复安装和重启。一台联网，另一台没有虚拟网卡。
 
-最近一次两种安装方式都测完网站发布、HTTPS 换证、采购单更新、故障修复和重启后导出 Excel 的版本是 [`94971aec`](docs/qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
+两台机器都能发布网站、更换 HTTPS 证书，并从面板安装[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。采购单生成器更新、重装和系统重启后，原清单仍能导出 Excel。
 
 [历次安装记录](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)列出了各版结果，包括[重复安装失败](docs/PORTABLE_HOST_INSTALLATION.md#重复安装时主机检查失败)、[查询网站返回 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md)、[示例安装返回 400](docs/qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)和[重启后检查暂停](docs/qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。
 

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { verifyPackingCalculations } from './installed_bundled_application.mjs'
+
+const source = 'c'.repeat(40)
+const bootId = '12345678-0000-4000-8000-abcdef123456'
+const receipt = { postbootAccepted: true, source, native: { source, bootId } }
+const calculations = ['dotnet', 'node', 'python'].map((name, i) => ({
+  id: 'packing-' + name, port: 18771 + i, capacity: 25, invalidQuantityStatus: 400,
+  samples: [{ pieces: 125, boxes: 5, lastBox: 25 }, { pieces: 126, boxes: 6, lastBox: 1 }],
+}))
+const valid = { source, bootId, calculations }
+
+test('bind the calculations to this build and boot', () => {
+  assert.deepEqual(verifyPackingCalculations(valid, receipt), valid)
+  for (const before of [{ ...receipt, postbootAccepted: false }, { ...receipt, source: 'd'.repeat(40) },
+    { ...receipt, native: { source, bootId: 'not-a-boot' } }])
+    assert.throws(() => verifyPackingCalculations(valid, before))
+})
+
+test('reject stale, incomplete, duplicate, incorrect or unsolicited fields', () => {
+  const [a, b, c] = calculations
+  for (const wrong of [{ ...valid, source: 'b'.repeat(40) }, { ...valid, bootId: bootId.replace('1', 'a') },
+    { ...valid, extra: 'private' }, ...[[a, b], [a, b, c, a], [a, a, c], [a, b, { ...c, port: 18771 }],
+      [a, { ...b, samples: [] }, c], [{ ...a, capacity: 12 }, b, c], [a, b, { ...c, invalidQuantityStatus: 200 }]]
+      .map(rows => ({ ...valid, calculations: rows }))]) {
+    assert.throws(() => verifyPackingCalculations(wrong, receipt),
+      error => error.message === 'Installed site example results differ from the selected settings')
+  }
+})

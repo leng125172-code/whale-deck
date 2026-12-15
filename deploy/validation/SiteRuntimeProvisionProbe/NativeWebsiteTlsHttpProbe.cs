@@ -529,23 +529,27 @@ internal static class NativeWebsiteTlsHttpProbe
         _ = await Confirm(redirectPlan);
         await RunWorker(redirectPlan.Id);
         Require((await Status()).PublishedDraft?.Routing.HttpsRedirect == redirect, "redirect published");
-        using (var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-            { Timeout = TimeSpan.FromSeconds(10) })
+        using var plainClient = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+            { Timeout = TimeSpan.FromSeconds(10) };
+        async Task<int> VerifyHttp(string host, string path, HttpStatusCode status)
         {
-            async Task VerifyHttp(string host, string path, HttpStatusCode status)
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{plain.Address}:{plain.Port}{path}");
-                request.Headers.Host = host;
-                using var reply = await http.SendAsync(request);
-                Require(reply.StatusCode == status, "HTTP status at redirect listener");
-                var expected = status == HttpStatusCode.PermanentRedirect ? $"https://{Names[0]}:{destination.Port}{path}" : null;
-                Require(reply.Headers.Location?.OriginalString == expected, "fixed public authority, path and query");
-            }
-            await VerifyHttp(Names[0], "/", HttpStatusCode.PermanentRedirect);
-            await VerifyHttp(Names[0] + ":1234", "/docs/a%20b?x=1&y=2", HttpStatusCode.PermanentRedirect);
-            await VerifyHttp("other.example", "/", HttpStatusCode.NotFound);
-            await VerifyHttp(Names[0], "/.hidden", HttpStatusCode.NotFound);
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{plain.Address}:{plain.Port}{path}");
+            request.Headers.Host = host;
+            request.Headers.ConnectionClose = true;
+            using var reply = await plainClient.SendAsync(request);
+            Require(reply.StatusCode == status, "HTTP status at redirect listener");
+            var expected = status is HttpStatusCode.PermanentRedirect or HttpStatusCode.TemporaryRedirect
+                ? $"https://{Names[0]}:{destination.Port}{path}" : null;
+            Require(reply.Headers.Location?.OriginalString == expected, "fixed public authority, path and query");
+            if (status == HttpStatusCode.OK)
+                Require(await reply.Content.ReadAsStringAsync() == "synthetic-site-one\n", "HTTP files restored after redirect removal");
+            return (int)reply.StatusCode;
         }
+        const string pathWithQuery = "/docs/a%20b?x=1&y=2";
+        var permanent = await VerifyHttp(Names[0], "/", HttpStatusCode.PermanentRedirect);
+        await VerifyHttp(Names[0] + ":1234", pathWithQuery, HttpStatusCode.PermanentRedirect);
+        await VerifyHttp("other.example", "/", HttpStatusCode.NotFound);
+        await VerifyHttp(Names[0], "/.hidden", HttpStatusCode.NotFound);
         certificate = renewed;
         using (var secure = CreateTlsClient(SslProtocols.Tls13))
         using (var page = await secure.GetAsync($"https://{Names[0]}:{destination.Port}/"))
@@ -556,9 +560,37 @@ internal static class NativeWebsiteTlsHttpProbe
         await RunWorker(stopRedirect.Id);
         Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 4 && rpc.StageCalls == stages + 2,
             "redirect unpublish released listeners");
+        async Task<WebsiteDraftWriteResult> PublishRule(long version, WebsiteHttpsRedirect rule)
+        {
+            var updated = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, draftPath, Guid.NewGuid(),
+                redirectChange with { expectedVersion = version, httpsRedirect = rule }, HttpStatusCode.OK);
+            Require(updated.Draft.Routing.HttpsRedirect == rule, "redirect revision saved");
+            var preview = await Plan("Publish");
+            Require(preview.HttpsRedirect == rule, "redirect revision approved");
+            _ = await Confirm(preview);
+            await RunWorker(preview.Id);
+            Require((await Status()).PublishedDraft?.Routing.HttpsRedirect == rule, "redirect revision published");
+            return updated;
+        }
+        var temporaryDraft = await PublishRule(savedRedirect.Draft.Version, redirect with { StatusCode = 307 });
+        var temporary = await VerifyHttp(Names[0], "/", HttpStatusCode.TemporaryRedirect);
+        await VerifyHttp(Names[0] + ":1234", pathWithQuery, HttpStatusCode.TemporaryRedirect);
+        var reset = new WebsiteHttpsRedirect("", 0, 0);
+        var restoredDraft = await PublishRule(temporaryDraft.Draft.Version, reset);
+        var plainRestored = await VerifyHttp(Names[0], "/", HttpStatusCode.OK);
+        await VerifyHttp(Names[0], pathWithQuery, HttpStatusCode.NotFound);
+        using (var tlsAfterReset = CreateTlsClient(SslProtocols.Tls12))
+        using (var page = await tlsAfterReset.GetAsync($"https://{Names[0]}:{destination.Port}/"))
+            Require(page.StatusCode == HttpStatusCode.OK && page.Headers.Location is null, "clearing redirect retains HTTPS");
+        var stopRestored = await Plan("Unpublish");
+        Require(stopRestored.HttpsRedirect == reset, "stop identifies cleared rule");
+        _ = await Confirm(stopRestored);
+        await RunWorker(stopRestored.Id);
+        Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 7 && rpc.StageCalls == stages + 4,
+            "temporary redirect and plain HTTP replacement both applied");
         var cleared = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, draftPath, Guid.NewGuid(),
-            new { change.displayName, expectedVersion = savedRedirect.Draft.Version, change.listeners, change.hostnames,
-                change.isDefault, transferLimits = new WebsiteTransferLimits(0, 0), httpsRedirect = new WebsiteHttpsRedirect("", 0, 0) }, HttpStatusCode.OK);
+            new { change.displayName, expectedVersion = restoredDraft.Draft.Version, change.listeners, change.hostnames,
+                change.isDefault, transferLimits = new WebsiteTransferLimits(0, 0), httpsRedirect = reset }, HttpStatusCode.OK);
         Require((await Status()).Draft.Routing.HttpsRedirect == new WebsiteHttpsRedirect("", 0, 0), "explicit redirect removal persists");
         Require(cleared.Draft.Routing.TransferLimits == new WebsiteTransferLimits(0, 0) &&
             (await Status()).Draft.Routing.TransferLimits == cleared.Draft.Routing.TransferLimits, "explicit limit removal persists");
@@ -566,7 +598,7 @@ internal static class NativeWebsiteTlsHttpProbe
         using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
-            httpsRedirect = new { forwarded = 2, missing = 2, encrypted = 200, status = 308,
+            httpsRedirect = new { forwarded = 4, missing = 3, encrypted = 200, status = permanent, temporary, plainRestored,
                 preservedQuery = true, fixedPort = true, unsupportedAgentRefused = true, previousClientRefused = true, cleared = true },
             transfer = new { transferMs, bodyBytes = 262144, concurrentStatus = 429, restoredStatus = 200,
                 limits.MaxConcurrentRequests, limits.DownloadKiBPerSecond, oldClientRefused = true, unauthorizedRefused = true, cleared = true, crossListener = true, unsupportedAgentRefused = true },
@@ -579,7 +611,7 @@ internal static class NativeWebsiteTlsHttpProbe
             siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
                 redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true,
                 search = new { miss.BodyBytes, filtered.P95Ms, invalid = invalidQueries.Length, large.Requests, excluded = noHits.Requests } },
-            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 5, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
+            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 6, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
             originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
             controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));
 

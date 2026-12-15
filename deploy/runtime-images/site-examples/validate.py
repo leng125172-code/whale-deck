@@ -6,6 +6,7 @@ from http.client import HTTPConnection
 import json
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 from tempfile import TemporaryDirectory
 import time
@@ -35,6 +36,21 @@ def create(stack, name, capacity=None, port=''):
     container = docker('create', *options, TEMPLATES['images'][name]['manifest'])
     stack.callback(docker, 'rm', '-f', container)
     return container
+
+
+def start_group(stack, capacity=None):
+    # The panel binds a chosen port. An empty Docker host port is reassigned on restart.
+    assigned = {}
+    with ExitStack() as reservations:
+        for name in FILES:
+            listener = reservations.enter_context(socket.socket())
+            listener.bind(('127.0.0.1', 0))
+            assigned[name] = listener.getsockname()[1]
+        instances = {name: create(stack, name, capacity, port) for name, port in assigned.items()}
+    for name, instance in instances.items():
+        docker('start', instance)
+        check(ready(instance, name) == assigned[name], name + ' published port')
+    return instances, assigned
 
 
 def ready(container, name):
@@ -95,12 +111,8 @@ def validate(directory, screenshots):
             check(inspect_image(digest)['Id'] == digest, name + ' image identity')
 
     with ExitStack() as stack:
-        instances = {name: create(stack, name) for name in FILES}
-        for instance in instances.values():
-            docker('start', instance)
-        ports = {}
-        for name, instance in instances.items():
-            ports[name] = ready(instance, name)
+        instances, ports = start_group(stack)
+        for name in FILES:
             cases(ports[name], name, 12)
             print(name, 'healthy, limits and HTTP PASS', flush=True)
         check(len(set(ports.values())) == len(FILES), 'ports')
@@ -115,15 +127,22 @@ def validate(directory, screenshots):
             invalid = create(stack, name, 0)
             docker('start', invalid)
             check(docker('wait', invalid) == '2', name + ' invalid capacity')
-        separate = create(stack, 'node', 25)
-        docker('start', separate)
-        cases(ready(separate, 'node'), 'node', 25)
-        cases(ports['node'], 'node', 12)
+        configured, overrides = start_group(stack, 25)
+        check(len(set(ports.values()) | set(overrides.values())) == 2 * len(FILES), 'isolated loopback ports')
+        for name in FILES:
+            cases(overrides[name], name, 25)
+            cases(ports[name], name, 12)
         print('port conflict, invalid configuration and independent settings PASS', flush=True)
-        docker('restart', *instances.values())
-        for name, instance in instances.items():
-            cases(ready(instance, name), name, 12)
-        print('all three restarts PASS', flush=True)
+        docker('restart', *instances.values(), *configured.values())
+        for group, assigned, capacity in [(instances, ports, 12), (configured, overrides, 25)]:
+            for name, instance in group.items():
+                check(ready(instance, name) == assigned[name], name + ' restarted port')
+                cases(assigned[name], name, capacity)
+        print('three defaults and three overrides retained after restart PASS', flush=True)
+        after = screenshots / 'capacity-25-after-restart'
+        after.mkdir(mode=0o700)
+        subprocess.run(['node', str(ROOT / 'browser.mjs'), json.dumps(overrides), str(after), '25'],
+                       check=True, timeout=120)
 
 
 if __name__ == '__main__':

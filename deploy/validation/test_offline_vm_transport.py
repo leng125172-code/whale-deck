@@ -126,6 +126,24 @@ class Tests(unittest.TestCase):
         self.assertEqual(result['code'], 64)
         self.assertEqual(called, [])
 
+    def test_example_check_only_accepts_the_fixed_verb(self):
+        left, right = self.pair()
+        called = []
+
+        def execute(verb):
+            called.append(verb)
+            return {'ok': True, 'code': 0, 'data': ''}
+
+        self.start(lambda: bridge.guest_control(bridge.socket_wire(right), execute=execute))
+        wire = bridge.socket_wire(left)
+        responses = wire.messages()
+        for verb, code in [('website-examples 18771', 64), ('website-examples', 0)]:
+            message_id = uuid.uuid4().hex
+            wire.send({'kind': 'call', 'id': message_id, 'verb': verb})
+            result = next(responses)
+            self.assertEqual((result['id'], result['code'], result['ok']), (message_id, code, code == 0))
+        self.assertEqual(called, ['website-examples'])
+
     def test_control_delivers_native_result_without_changing_payload(self):
         left, right = self.pair()
         result = b'{"syntheticResult":true}\n'

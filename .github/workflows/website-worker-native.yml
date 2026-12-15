@@ -19,7 +19,8 @@ jobs:
           global-json-file: global.json
       - name: Check website traffic receipt validation
         run: |
-          node --test deploy/validation/test_installed_website_traffic.mjs
+          node --test deploy/validation/test_installed_website_traffic.mjs deploy/validation/test_installed_site_examples.mjs
+          python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p test_installed_site_examples.py
           python3 -m py_compile deploy/validation/installed_website_business.py
       - name: Load immutable actual runtime and database fixtures
         run: |
@@ -55,7 +56,8 @@ jobs:
           assert traffic['after404']==traffic['Requests']+1 and traffic['filtered']==traffic['exact404']==1
           assert traffic['BodyBytes']>0
           redirect=result['httpsRedirect']
-          assert redirect['forwarded']==redirect['missing']==2
+          assert redirect['forwarded']==4 and redirect['missing']==3
+          assert redirect['temporary']==307 and redirect['plainRestored']==200
           assert redirect['encrypted']==200 and redirect['status']==308
           assert all(redirect[k] for k in ['preservedQuery','fixedPort','previousClientRefused','unsupportedAgentRefused','cleared'])
           limits=result['transfer']

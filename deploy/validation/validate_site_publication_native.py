@@ -65,7 +65,7 @@ def main():
     assert shutil.disk_usage(args.output_parent).free > 20 * 1024**3
     assert run(['docker', 'image', 'inspect', '--format', '{{.Id}}', args.image]).stdout.decode().strip() == args.image
     repo = Path(__file__).resolve().parents[2]
-    paths = ['src/WhaleDeck.Application/Sites/StaticSiteConfiguration.cs',
+    paths = ['src/WhaleDeck.Application/Sites/StaticSiteConfiguration.cs', 'src/WhaleDeck.Application/Sites/WebsiteHttpsRedirect.cs',
         'src/WhaleDeck.Application/Sites/StaticSiteNginxConfiguration.cs',
         'src/WhaleDeck.Application/Sites/StaticSiteRuntimePlan.cs', 'src/WhaleDeck.Application/Sites/StaticSiteTlsConfiguration.cs',
         'src/WhaleDeck.Application/Sites/WebsiteCertificateMaterial.cs', 'src/WhaleDeck.Application/Sites/WebsiteDraftTls.cs',

@@ -94,10 +94,49 @@ def check_site(deleted=False):
  assert (root/site.hex/'public/index.html').read_bytes()==BODY
  return row,files
 
+def packing_calculations():
+ # Only the three examples installed by this QA workflow, on their fixed guest loopback ports.
+ def fetch(port,path,status):
+  client=http.client.HTTPConnection('127.0.0.1',port,timeout=3)
+  try:
+   client.request('GET',path)
+   response=client.getresponse()
+   data=response.read(4097)
+   if response.status!=status or len(data)>4096:
+    raise ValueError('UNEXPECTED_PACKING_RESPONSE')
+   return data
+  finally:
+   client.close()
+
+ result=[]
+ for name,port,label in [('dotnet',18771,'.NET / C#'),('node',18772,'Node / Vue'),('python',18773,'Python')]:
+  if fetch(port,'/healthz',200)!=b'ok':
+   raise ValueError('PACKING_NOT_HEALTHY')
+  samples=[]
+  for pieces,boxes,last in [(125,5,25),(126,6,1)]:
+   actual=json.loads(fetch(port,'/api/packing?pieces='+str(pieces),200))
+   expected={'runtime':label,'pieces':pieces,'capacity':25,'boxes':boxes,'lastBox':last}
+   if actual!=expected or any(type(actual[k]) is not type(v) for k,v in expected.items()):
+    raise ValueError('PACKING_CALCULATION_MISMATCH')
+   samples.append({'pieces':pieces,'boxes':boxes,'lastBox':last})
+  if json.loads(fetch(port,'/api/packing?pieces=0',400))!={'error':'invalid_quantity'}:
+   raise ValueError('PACKING_INVALID_QUANTITY_ACCEPTED')
+  result.append({'id':'packing-'+name,'port':port,'capacity':25,'samples':samples,'invalidQuantityStatus':400})
+ return result
+
+
 def main():
  assert os.geteuid()==0 and len(sys.argv)==2 and run(['systemd-detect-virt','--vm']).strip()==b'kvm'
  assert run(['git','--no-optional-locks','-C','/data/GitRepos/whale-deck','rev-parse','HEAD']).decode().strip()==SOURCE
  action=sys.argv[1]
+ if action=='examples':
+  boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+  before=context()
+  assert before['source']==SOURCE and before['bootId']!=boot
+  value={'source':SOURCE,'bootId':boot,'calculations':packing_calculations()}
+  write('examples.json',value)
+  print(json.dumps(value,separators=(',',':')))
+  return
  if action=='setup':
   assert not ROOT.exists() and rows()==[];ROOT.mkdir(mode=0o700);value={'source':SOURCE,'runtime':runtime(),'bootId':Path('/proc/sys/kernel/random/boot_id').read_text().strip()};write('setup.json',value);print(json.dumps({'prepared':True,'source':SOURCE}));return
  row,files=check_site(deleted=action=='deleted');actual=request();active=action in ('published','republished','postboot')

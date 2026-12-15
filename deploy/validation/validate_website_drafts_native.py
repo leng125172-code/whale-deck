@@ -44,7 +44,7 @@ def main():
     repo = Path(__file__).resolve().parents[2]
     paths = ['src/WhaleDeck.Domain/Entities/WebsiteDrafts.cs',
         'src/WhaleDeck.Application/Sites/IWebsiteDraftRepository.cs', 'src/WhaleDeck.Application/Sites/WebsiteDraftModels.cs',
-        'src/WhaleDeck.Application/Sites/StaticSiteConfiguration.cs', 'src/WhaleDeck.Application/Sites/StaticSiteNginxConfiguration.cs',
+        'src/WhaleDeck.Application/Sites/StaticSiteConfiguration.cs', 'src/WhaleDeck.Application/Sites/WebsiteHttpsRedirect.cs', 'src/WhaleDeck.Application/Sites/StaticSiteNginxConfiguration.cs',
         'src/WhaleDeck.Infrastructure/Persistence/WebsiteDraftRepository.cs',
         'src/WhaleDeck.Infrastructure/Persistence/PlatformDbContext.cs', 'src/WhaleDeck.Infrastructure/Persistence/PlatformDbContext.WebsiteDrafts.cs',
         'src/WhaleDeck.Infrastructure/Persistence/Migrations/WebsiteDraftSql.cs',
