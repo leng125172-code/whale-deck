@@ -28,11 +28,19 @@ public sealed class ManagedResourcePlanner(ResourceRegistry registry, PlanStore 
         var parameters = SanitizeParameters(request.Parameters);
         ValidateBounds(parameters);
 
+        var nginx = area == "applications" && action == "install" && NginxCatalogTemplate.Selected(parameters);
         var response = plans.Create(requestedResourceId, action, parameters);
         response.Changes.Clear();
         response.Changes.Add(area == "applications"
             ? $"{ApplicationPlanText.Action(action)}应用：{normalizedResourceId}"
             : $"{area}:{action}:{normalizedResourceId}");
+        if (area == "applications" && action == "install" && parameters.TryGetValue("image", out var image))
+        {
+            ManagedActionExecutor.ValidateImage(image);
+            response.Changes.Add($"镜像 {image}");
+        }
+        if (nginx)
+            response.Changes.Add("Nginx 使用用户 101 和只读根目录。缓存与运行文件存放在临时目录，重启后清空。");
         if (IsDestructive(action) && !string.Equals(resource.ProtectionLevel, "Managed", StringComparison.Ordinal))
             response.Warnings.Add($"The action changes protected resource {normalizedResourceId} and requires explicit confirmation.");
         return response;

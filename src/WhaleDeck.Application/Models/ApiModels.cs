@@ -255,6 +255,8 @@ public sealed record CatalogApplicationDto(
     bool Available = true, string? UnavailableReason = null, string? DefaultPorts = null,
     string? PersistentDataTarget = null, decimal? DefaultCpus = null, int? DefaultMemoryMiB = null, string Category = "其他");
 
+public sealed record CatalogTagPageDto(string Status, IReadOnlyList<string> Tags, bool HasMore = false);
+
 public sealed record CatalogResultDto(
     IReadOnlyCollection<CatalogApplicationDto> Applications,
     DateTimeOffset? FetchedAtUtc,

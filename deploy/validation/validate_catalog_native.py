@@ -11,7 +11,7 @@ IMAGE = "postgres:18.6-trixie@sha256:74935e72241653ca55e0414067e6d8763aceb8a810e
 PROBE = Path(__file__).resolve().parent / "CatalogSnapshotProbe"
 
 
-def check(socket: Path) -> None:
+def check(socket: Path, test_nginx: bool) -> None:
     password = secrets.token_hex(32)
     with (socket / "password").open("x", encoding="ascii") as stream:
         os.fchmod(stream.fileno(), 0o600)
@@ -42,6 +42,7 @@ def check(socket: Path) -> None:
         socket.chmod(0o700)
         subprocess.run([
             "dotnet", str(PROBE / "bin/Release/net10.0/CatalogSnapshotProbe.dll"), "--live",
+            *(["--test-nginx"] if test_nginx else []),
         ], input=f"{socket}\n{password}\n", text=True, timeout=240, check=True)
     finally:
         subprocess.run(["docker", "rm", "-f", container], check=True, stdout=subprocess.DEVNULL)
@@ -50,10 +51,11 @@ def check(socket: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", required=True, help="Fetch the public Xuanyuan ranking")
-    parser.parse_args()
+    parser.add_argument("--test-nginx", action="store_true", help="Check public tags and deploy the pinned local nginx:alpine on loopback")
+    args = parser.parse_args()
     if os.getuid() == 0:
         parser.error("Use an ordinary Linux user with local Docker access.")
     subprocess.run(["dotnet", "build", str(PROBE), "-c", "Release"], check=True)
     with tempfile.TemporaryDirectory(prefix="wd-catalog-", dir="/var/tmp") as folder:
-        check(Path(folder))
+        check(Path(folder), args.test_nginx)
     print("Temporary database removed.")

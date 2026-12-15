@@ -8,7 +8,8 @@ using WhaleDeck.Infrastructure.Catalog;
 using WhaleDeck.Infrastructure.Persistence;
 using WhaleDeck.Worker;
 
-if (args is not ["--live"] || !OperatingSystem.IsLinux())
+var install = args is ["--live", "--test-nginx"];
+if ((!install && args is not ["--live"]) || !OperatingSystem.IsLinux())
     throw new InvalidOperationException("Run the dedicated Linux test launcher.");
 var folder = await Console.In.ReadLineAsync() ?? "";
 if (!System.Text.RegularExpressions.Regex.IsMatch(folder, @"\A/var/tmp/wd-catalog-[a-z0-9_]{8}\z"))
@@ -65,6 +66,7 @@ await using (var scope = root.CreateAsyncScope())
         result.ExpiresAtUtc - result.FetchedAtUtc != TimeSpan.FromHours(1) || transport.Requests != 1)
         throw new InvalidOperationException("Live ranking not confirmed. Check source availability and parser.");
     Console.WriteLine($"Live worker refresh PASS: {result.Applications.Count} unique images, {transport.Requests} download.");
+    if (install) await CatalogInstallCheck.RunAsync(provider, ct);
     var fresh = await provider.RefreshAsync(ct);
     if (fresh != result.ExpiresAtUtc || transport.Requests != 1) throw new InvalidOperationException("Cache hit re-fetched.");
     transport.Offline = true;

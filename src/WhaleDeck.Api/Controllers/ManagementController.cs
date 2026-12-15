@@ -75,6 +75,21 @@ public sealed class ManagementController(
     [HttpGet("applications/popular")]
     public async Task<IActionResult> Popular(CancellationToken cancellationToken) => Ok(await catalog.GetPopularAsync(cancellationToken));
 
+    [HttpGet("applications/catalog-tags")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> CatalogTags([FromServices] ICatalogVersions versions,
+        [FromQuery] string id, [FromQuery] string repository, [FromQuery] string source,
+        [FromQuery] int page, [FromQuery] string? filter, CancellationToken cancellationToken)
+    {
+        var result = await versions.ListAsync(id, repository, source, page, filter, cancellationToken);
+        return result switch
+        {
+            null => NotFound(),
+            { Status: "invalid" } => BadRequest(),
+            _ => Ok(result)
+        };
+    }
+
     [HttpGet("applications/installations")]
     public async Task<IActionResult> ApplicationInstallations(CancellationToken cancellationToken) =>
         Ok(await applications.ListAsync(cancellationToken));

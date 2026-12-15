@@ -160,7 +160,11 @@ describe('WhaleDeck entry flow', () => {
     expect(installedApplication.text()).toContain('关闭')
     expect(installedApplication.text()).toContain('重启')
     expect(installedApplication.text()).toContain('管理')
-    expect(installedApplication.text()).not.toContain('安装')
+    expect(installedApplication.text()).toContain('已安装')
+    expect(installedApplication.find('.application-card__primary-action').text()).toBe('管理')
+    expect(installedApplication.findAll('button').map((button) => button.text())).not.toContain(
+      '安装',
+    )
   })
 
   it('keeps Docker virtual interfaces out of workstation telemetry', async () => {

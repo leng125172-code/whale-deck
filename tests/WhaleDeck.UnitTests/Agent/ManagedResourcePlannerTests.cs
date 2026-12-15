@@ -37,6 +37,34 @@ public sealed class ManagedResourcePlannerTests : IDisposable
         Assert.Contains("安装应用：whaledeck.apps", response.Changes);
     }
 
+    [Fact]
+    public void NginxPlanBindsExactTagAndExplainsTemporaryStorage()
+    {
+        var (planner, plans) = CreatePlanner();
+        var parameters = new Dictionary<string,string>
+        {
+            ["slug"] = "qa-nginx", ["image"] = "library/nginx:alpine",
+            ["templateId"] = NginxCatalogTemplate.Id, ["templateVersion"] = "1"
+        };
+        var response = planner.Create(Request("applications", "install", string.Empty, parameters));
+        Assert.Contains("镜像 library/nginx:alpine", response.Changes);
+        Assert.Contains(response.Changes, text => text.Contains("只读根目录", StringComparison.Ordinal));
+        plans.VerifyAndConsume(response.PlanHash, string.Empty, "install", parameters);
+    }
+
+    [Theory]
+    [InlineData("library/nginx:alpine", "2")]
+    [InlineData("other/nginx:alpine", "1")]
+    [InlineData("nginx-alpine", "1")]
+    [InlineData("docker.io/library/nginx:1.2/other", "1")]
+    [InlineData("nginx:", "1")]
+    public void NginxTemplateRejectsWrongImageOrVersionBeforeCreatingAPlan(string image, string version)
+    {
+        var (planner, _) = CreatePlanner();
+        Assert.Throws<InvalidOperationException>(() => planner.Create(Request("applications", "install", string.Empty,
+            new Dictionary<string, string> { ["image"] = image, ["templateId"] = NginxCatalogTemplate.Id, ["templateVersion"] = version })));
+    }
+
     [Theory]
     [InlineData("containers")]
     [InlineData("identity")]

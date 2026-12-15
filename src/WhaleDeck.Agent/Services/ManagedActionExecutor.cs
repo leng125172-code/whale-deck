@@ -692,7 +692,9 @@ public sealed partial class ManagedActionExecutor(
             }
         }
         builder.Append("    env_file:\n      - .env\n");
-        if (bundled?.SiteExample is { } defaults)
+        if (NginxCatalogTemplate.Selected(parameters))
+            builder.Append(NginxCatalogTemplate.Compose);
+        else if (bundled?.SiteExample is { } defaults)
         {
             var site = SiteExampleInstall.Parse(bundled, parameters);
             builder.Append("    user: \"1000:1000\"\n    read_only: true\n    tmpfs:\n      - /tmp:size=16m,mode=1777,nosuid,nodev,noexec\n")

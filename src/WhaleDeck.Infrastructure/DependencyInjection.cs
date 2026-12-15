@@ -27,6 +27,15 @@ public static class DependencyInjection
         services.AddScoped<AiProviderRegistryService>();
         return services;
     }
+    public static IHttpClientBuilder AddCatalogTagClient(this IServiceCollection services) =>
+        services.AddHttpClient("DockerHubTags", client =>
+        {
+            client.BaseAddress = new Uri("https://hub.docker.com/");
+            client.Timeout = TimeSpan.FromSeconds(12);
+            client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("WhaleDeck/0.1");
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -78,6 +87,7 @@ public static class DependencyInjection
             client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
             client.DefaultRequestHeaders.UserAgent.ParseAdd("WhaleDeck/0.1 (+internal-workstation)");
         });
+        services.AddCatalogTagClient();
         services.AddHttpClient("ServiceHealth", client => client.Timeout = TimeSpan.FromSeconds(5));
 
         services.AddScoped<IPortalRepository, PortalRepository>();
@@ -311,6 +321,9 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException("The identity directory does not support management operations."));
         services.AddScoped<XuanyuanCatalogProvider>();
         services.AddScoped<ICatalogRefresher>(provider => provider.GetRequiredService<XuanyuanCatalogProvider>());
+        services.AddScoped<ICatalogVersions>(provider => new CatalogVersions(
+            provider.GetRequiredService<XuanyuanCatalogProvider>(), provider.GetRequiredService<IAgentGateway>(),
+            provider.GetRequiredService<IHttpClientFactory>()));
         services.AddScoped<ICatalogProvider>(provider => new BundledCatalogProvider(
             provider.GetRequiredService<XuanyuanCatalogProvider>(), provider.GetRequiredService<IAgentGateway>()));
         services.AddSingleton<AgentGateway>();

@@ -59,6 +59,8 @@
     "e2e/ai-providers.spec.ts",
     "e2e/application-backups.spec.ts",
     "e2e/application-configuration.spec.ts",
+    "e2e/application-catalog.spec.ts",
+    "e2e/application-tags.spec.ts",
     "e2e/backup-capacity.spec.ts",
     "e2e/container-recursive-acl-restores.spec.ts",
     "e2e/container-recursive-acls.spec.ts",

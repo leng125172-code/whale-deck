@@ -13,6 +13,7 @@ import {
   invalidExampleSettings,
   type SiteExampleForm,
 } from '@/components/applications/siteExampleForm'
+import CatalogTagPicker from '@/components/applications/CatalogTagPicker.vue'
 import ApplicationCatalog from '@/components/applications/ApplicationCatalog.vue'
 import ApplicationBackups from '@/components/applications/ApplicationBackups.vue'
 import type {
@@ -166,11 +167,32 @@ async function load() {
   }
 }
 
+let inspection: AbortController | undefined
+let importedEnvironment = ''
+function invalidateMetadata() {
+  inspection?.abort()
+  inspection = undefined
+  inspectingImage.value = false
+  imageMetadata.value = null
+  if (form.environment === importedEnvironment) form.environment = ''
+  importedEnvironment = ''
+}
+watch(() => form.image, invalidateMetadata, { flush: 'sync' })
+watch(
+  installVisible,
+  (visible) => {
+    if (!visible) invalidateMetadata()
+  },
+  { flush: 'sync' },
+)
+onUnmounted(invalidateMetadata)
+
 function openInstall(item?: CatalogApplication) {
   if (item?.available === false) {
     ElMessage.error(item.unavailableReason || '此应用当前不可安装。')
     return
   }
+  invalidateMetadata()
   selectedCatalog.value = item ?? null
   if (siteExample.value) {
     Object.assign(example.value, {
@@ -196,27 +218,34 @@ function openInstall(item?: CatalogApplication) {
 }
 
 async function inspectImage() {
-  if (!form.image.trim()) return
+  if (!form.image.trim() || inspectingImage.value) return
+  const current = new AbortController()
+  inspection = current
   inspectingImage.value = true
   try {
-    imageMetadata.value = await apiRequest<ApplicationImageMetadata>(
-      'applications/image-metadata',
-      {
-        method: 'POST',
-        signal: AbortSignal.timeout(180_000),
-        body: JSON.stringify({ image: form.image.trim(), pullIfMissing: !bundledInstall.value }),
-      },
-    )
+    const metadata = await apiRequest<ApplicationImageMetadata>('applications/image-metadata', {
+      method: 'POST',
+      signal: AbortSignal.any([current.signal, AbortSignal.timeout(180_000)]),
+      body: JSON.stringify({ image: form.image.trim(), pullIfMissing: !bundledInstall.value }),
+    })
+    if (inspection !== current) return
+    imageMetadata.value = metadata
     if (
       !bundledInstall.value &&
       !form.environment.trim() &&
       imageMetadata.value.environment.length
     ) {
-      form.environment = imageMetadata.value.environment.join('\n')
+      importedEnvironment = imageMetadata.value.environment.join('\n')
+      form.environment = importedEnvironment
     }
     ElMessage.success('已读取 OCI 镜像声明')
+  } catch (error) {
+    if (!current.signal.aborted) throw error
   } finally {
-    inspectingImage.value = false
+    if (inspection === current) {
+      inspection = undefined
+      inspectingImage.value = false
+    }
   }
 }
 
@@ -565,6 +594,17 @@ watch(
         <template #title>{{ selectedCatalog?.name }} · {{ selectedCatalog?.version }}</template>
         示例只在本机运行。关闭页面后不保存计算记录。
       </el-alert>
+      <el-alert
+        v-else-if="selectedCatalog?.templateId === 'nginx-rootless'"
+        type="info"
+        :closable="false"
+        show-icon
+      >
+        <template #title>官方 Nginx 镜像</template>
+        容器使用用户
+        101，根目录只读。重启会清空缓存和运行文件。需要从本机访问时，可把本机端口映射到容器的 80
+        端口。
+      </el-alert>
       <el-alert v-else-if="bundledInstall" type="info" :closable="false" show-icon>
         <template #title>随包版本使用固定镜像，自动创建独立数据卷。</template>
         数据目录：{{
@@ -584,7 +624,12 @@ watch(
               ></template
             ></el-input
           ></el-form-item
-        ><el-alert
+        ><CatalogTagPicker
+          v-if="installVisible && selectedCatalog && !bundledInstall"
+          :item="selectedCatalog"
+          v-model="form.image"
+          :disabled="submitting"
+        /><el-alert
           v-if="imageMetadata"
           class="image-metadata"
           type="info"
@@ -644,7 +689,7 @@ watch(
         ><el-button
           type="primary"
           :loading="submitting"
-          :disabled="!form.slug || !form.image || invalidExample"
+          :disabled="!form.slug || !form.image || invalidExample || inspectingImage"
           @click="install"
           >预检并安装</el-button
         ></template

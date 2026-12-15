@@ -22,6 +22,25 @@ public sealed class ApplicationConfigurationPatchTests
             DirectoryPath, Registry(), new HashSet<string>(["ordinary-net"], StringComparer.Ordinal));
 
     [Fact]
+    public void NginxTemplateAllowsTagChangesButKeepsTheRepositoryFixed()
+    {
+        var manifest = Manifest();
+        manifest["templateId"] = NginxCatalogTemplate.Id;
+        manifest["templateVersion"] = "1";
+        ApplicationConfigurationCandidate Change(string image)
+        {
+            var patch = new JsonObject { ["services"] = new JsonObject { ["app"] = new JsonObject { ["image"] = image } } };
+            return ApplicationConfigurationPatch.Build(Model(), "", manifest, patch, DirectoryPath, Registry(),
+                new HashSet<string>(StringComparer.Ordinal));
+        }
+
+        var update = Change("library/nginx:stable-alpine");
+        Assert.Equal("library/nginx:stable-alpine", update.Manifest["image"]!.ToString());
+        Assert.Equal("nginx:alpine", manifest["image"]!.ToString());
+        Assert.Throws<InvalidOperationException>(() => Change("other/nginx:alpine"));
+    }
+
+    [Fact]
     public void ParameterOverlayPreservesUnrelatedSettingsAndDoesNotModifyItsSource()
     {
         var source = Model();

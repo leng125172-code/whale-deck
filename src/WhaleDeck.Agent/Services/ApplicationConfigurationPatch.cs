@@ -146,7 +146,12 @@ public static class ApplicationConfigurationPatch
             changes.Add("已修改应用依赖关系");
         }
         ValidateSafety(model, directory, slug);
-        if (nextManifest["templateId"]?.ToString().StartsWith("bundled-", StringComparison.Ordinal) == true)
+        if (nextManifest["templateId"]?.ToString() == NginxCatalogTemplate.Id)
+        {
+            NginxCatalogTemplate.Validate(services["app"]?["image"]?.ToString(), nextManifest["templateVersion"]?.ToString());
+            nextManifest["image"] = services["app"]?["image"]?.DeepClone();
+        }
+        else if (nextManifest["templateId"]?.ToString().StartsWith("bundled-", StringComparison.Ordinal) == true)
             nextManifest["image"] = services["app"]?["image"]?.DeepClone();
         if (BundledApplicationInstall.InstalledDefinition(JsonSerializer.SerializeToElement(nextManifest), slug) is { } bundled)
         {

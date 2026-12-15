@@ -60,6 +60,12 @@ public interface ICatalogRefresher
     Task<DateTimeOffset?> RefreshAsync(CancellationToken cancellationToken);
 }
 
+public interface ICatalogVersions
+{
+    Task<CatalogTagPageDto?> ListAsync(string id, string repository, string source, int page, string? filter,
+        CancellationToken cancellationToken);
+}
+
 public interface ICatalogProvider
 {
     Task<CatalogResultDto> GetPopularAsync(CancellationToken cancellationToken);

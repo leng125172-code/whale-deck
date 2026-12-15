@@ -23,7 +23,7 @@
 
 ## 开发版有什么变化
 
-[热门目录](qa/APPLICATION_CATALOG.md)可以按来源、分类和版本筛选。后台拿到了 20 个不同镜像，首页只显示前 6 个。这个改动和下面的参数页更新都在 `08ae407a` 打包之后。
+[热门目录](qa/APPLICATION_CATALOG.md)可以按来源、分类和版本筛选。首页只显示榜单前 6 项。安装时可以选[本机或 Docker Hub 的标签](qa/APPLICATION_CATALOG.md#怎么安装指定版本)。从本机选择 Nginx Alpine 安装后，默认首页可以打开。这些改动和下面的参数页更新都在 `08ae407a` 打包之后。
 
 [.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。开发版参数页会分别显示运行中的端口和资源上限，以及上次保存的配置。安装包还要在虚拟机上从面板操作一遍。
 

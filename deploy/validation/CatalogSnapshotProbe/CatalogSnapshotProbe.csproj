@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../src/WhaleDeck.Agent/WhaleDeck.Agent.csproj" />
     <ProjectReference Include="../../../src/WhaleDeck.Worker/WhaleDeck.Worker.csproj" />
   </ItemGroup>
 </Project>

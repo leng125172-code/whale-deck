@@ -96,6 +96,7 @@ public sealed partial class XuanyuanCatalogProvider(IHttpClientFactory httpClien
             }
             var name = image.StartsWith("library/", StringComparison.Ordinal) ? image[8..] : image;
             applications.Add(new(id, name, Description(image), image, "latest", null, false, null,
+                TemplateId: image is "library/nginx" or "nginx" ? "nginx-rootless" : "xuanyuan",
                 Category: Category(image)));
         }
         return applications.ToArray();

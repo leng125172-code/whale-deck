@@ -24,6 +24,8 @@ public sealed class XuanyuanCatalogProviderTests
         Assert.Equal("vllm/vllm-openai", parsed[0].Image);
         Assert.Equal("library/mysql", parsed[1].Image);
         Assert.Equal("library/nginx", parsed[2].Image);
+        Assert.Equal("nginx-rootless", parsed[2].TemplateId);
+        Assert.Equal("xuanyuan", parsed[1].TemplateId);
     }
 
     private static CatalogApplicationDto[] FromPage(string html)
