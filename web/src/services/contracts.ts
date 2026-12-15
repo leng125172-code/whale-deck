@@ -283,7 +283,16 @@ export interface ApplicationConfigurationMount {
   target: string
   readOnly: boolean
 }
+export interface SiteExampleConfiguration {
+  name: string
+  version: string
+  hostPort: number
+  state: string
+  running?: { hostPort: number; cpus: number; memoryMb: number; matchesSaved: boolean } | null
+}
 export interface ApplicationServiceConfiguration {
+  memoryLimitUnresolved?: boolean
+  memoryLimitRounded?: boolean
   name: string
   image: string
   cpus: number
@@ -298,6 +307,7 @@ export interface ApplicationServiceConfiguration {
   networkMode: string
 }
 export interface ApplicationConfiguration {
+  siteExample?: SiteExampleConfiguration | null
   resourceId: string
   fingerprint: string
   services: ApplicationServiceConfiguration[]

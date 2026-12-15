@@ -40,7 +40,7 @@ internal sealed partial record SiteExampleInstall(int HostPort, decimal Cpus, in
             throw new InvalidOperationException("装箱示例只接受 BOX_CAPACITY，取值为 1 到 999999 的整数。");
     }
 
-    internal static void ValidateModel(JsonObject model, string slug, BundledApplicationDefinition definition)
+    internal static SiteExampleInstall ValidateModel(JsonObject model, string slug, BundledApplicationDefinition definition)
     {
         var defaults = definition.SiteExample ?? throw Invalid();
         var project = "whaledeck-app-" + slug;
@@ -58,24 +58,16 @@ internal sealed partial record SiteExampleInstall(int HostPort, decimal Cpus, in
             port["protocol"]?.ToString() != "tcp" ||
             !int.TryParse(port["published"]?.ToString(), NumberStyles.None, Invariant, out var host) || !AllowedPort(host) ||
             !decimal.TryParse(app["cpus"]?.ToString(), NumberStyles.AllowDecimalPoint, Invariant, out var cpus) ||
-            !AllowedBudget(cpus, MemoryMiBFromCompose(app["mem_limit"]?.ToString())))
+            ComposeMemory.Bytes(app["mem_limit"]?.ToString()) is not long bytes ||
+            bytes % ComposeMemory.MiB != 0 || bytes > 4096 * ComposeMemory.MiB ||
+            !AllowedBudget(cpus, (int)(bytes / ComposeMemory.MiB)))
             throw Invalid();
         if (app["environment"] is { } environment)
         {
             if (environment is not JsonObject values || values.Any(pair => pair.Key != "BOX_CAPACITY")) throw Invalid();
             if (values.ContainsKey("BOX_CAPACITY")) ValidateEnvironment("BOX_CAPACITY=" + values["BOX_CAPACITY"]);
         }
-    }
-
-    // Compose preserves the suffix before interpolation and reports bytes in the resolved model.
-    private static int MemoryMiBFromCompose(string? text)
-    {
-        if (string.IsNullOrEmpty(text)) throw Invalid();
-        var inMiB = text.EndsWith('m');
-        if (!long.TryParse(inMiB ? text[..^1] : text, NumberStyles.None, Invariant, out var value)) throw Invalid();
-        if (!inMiB && value % 1048576 != 0) throw Invalid();
-        var result = inMiB ? value : value / 1048576;
-        return result <= int.MaxValue ? (int)result : throw Invalid();
+        return new(host, cpus, (int)(bytes / ComposeMemory.MiB));
     }
 
     private static bool AllowedPort(int value) => value is >= 1024 and <= 65535 and not (8080 or 8081 or 18080 or 18081);

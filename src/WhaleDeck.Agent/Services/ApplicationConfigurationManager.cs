@@ -28,8 +28,18 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
     {
         var source = await ReadSourceAsync(resourceId, cancellationToken);
         ApplicationConfigurationPatch.ValidateSafety(source.Model, source.Directory, source.Slug);
-        return Describe(source.Model, source.Manifest, source.Environment, resourceId, source.Fingerprint,
+        var response = Describe(source.Model, source.Manifest, source.Environment, resourceId, source.Fingerprint,
             source.Directory, source.Networks);
+        if (BundledApplicationInstall.InstalledDefinition(JsonSerializer.SerializeToElement(source.Manifest), source.Slug)
+            is { SiteExample: not null } example)
+        {
+            var saved = SiteExampleInstall.ValidateModel(source.Model, source.Slug, example);
+            SiteExampleInstall.ValidateEnvironment(source.Environment);
+            var container = source.Members is [var member]
+                ? await docker.InspectContainerAsync(member.ID, cancellationToken) : null;
+            response.SiteExample = saved.Describe(example, source.Slug, source.Environment, source.Members, container);
+        }
+        return response;
     }
 
     public async Task<ApplicationConfigurationPreview> PreviewAsync(RegisteredActionRequest request, CancellationToken cancellationToken)
@@ -158,7 +168,7 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
         if (files != ComposeProjectManager.ConfigurationFingerprint(directory)) throw Conflict();
         var identity = files + "\n" + string.Join('\n', members.OrderBy(item => item.ID, StringComparer.Ordinal)
             .Select(item => item.ID + ":" + item.State + ":" + ComposeProjectManager.Label(item, "com.docker.compose.config-hash")));
-        return new(directory, project, slug, Seal("source\n" + identity), model, manifest, environment, networks);
+        return new(directory, project, slug, Seal("source\n" + identity), model, manifest, environment, networks, members);
     }
 
     private async Task<string> CurrentFingerprintAsync(string resourceId, CancellationToken cancellationToken) =>
@@ -273,10 +283,13 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
         foreach (var (name, value) in model["services"]!.AsObject())
         {
             var service = value!.AsObject();
+            var memory = ComposeMemory.Bytes((service["mem_limit"] ?? service["deploy"]?["resources"]?["limits"]?["memory"])?.ToString());
             var snapshot = new ApplicationServiceConfiguration
             {
                 Name = name, Image = service["image"]?.ToString() ?? "", Cpus = Number(service["cpus"] ?? service["deploy"]?["resources"]?["limits"]?["cpus"]),
-                MemoryMb = (long)(Number(service["mem_limit"] ?? service["deploy"]?["resources"]?["limits"]?["memory"]) / (1024 * 1024)),
+                MemoryMb = memory is long bytes ? (long)Math.Ceiling((decimal)bytes / ComposeMemory.MiB) : 0,
+                MemoryLimitUnresolved = memory is null,
+                MemoryLimitRounded = memory is long size && size % ComposeMemory.MiB != 0,
                 RestartPolicy = service["restart"]?.ToString() ?? "no", CommandPresent = service["command"] is not null,
                 EntrypointPresent = service["entrypoint"] is not null, NetworkMode = service["network_mode"]?.ToString() ?? "bridge"
             };
@@ -322,5 +335,5 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
     private static InvalidOperationException Invalid() => new("Application configuration is outside the approved resource scope.");
     private static InvalidOperationException Conflict() => new("Application configuration changed. Reload and confirm a fresh plan.");
     private sealed record Source(string Directory, string Project, string Slug, string Fingerprint, JsonObject Model,
-        JsonObject Manifest, string Environment, string[] Networks);
+        JsonObject Manifest, string Environment, string[] Networks, ContainerListResponse[] Members);
 }

@@ -346,6 +346,22 @@ message ApplicationConfigurationResponse {
   repeated string dependencies = 8;
   repeated string approved_networks = 9;
   string owned_data_directory = 10;
+  SiteExampleConfiguration site_example = 11;
+}
+
+message SiteExampleConfiguration {
+  string name = 1;
+  string version = 2;
+  int32 host_port = 3;
+  string state = 4;
+  SiteExampleRunningSettings running = 5;
+}
+
+message SiteExampleRunningSettings {
+  int32 host_port = 1;
+  double cpus = 2;
+  int64 memory_mb = 3;
+  bool matches_saved = 4;
 }
 
 message ApplicationServiceConfiguration {
@@ -361,6 +377,8 @@ message ApplicationServiceConfiguration {
   repeated ApplicationConfigurationMount mounts = 10;
   repeated string networks = 11;
   string network_mode = 12;
+  bool memory_limit_unresolved = 13;
+  bool memory_limit_rounded = 14;
 }
 
 message ApplicationConfigurationMount {

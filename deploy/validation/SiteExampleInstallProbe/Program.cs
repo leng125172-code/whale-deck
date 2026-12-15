@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using WhaleDeck.Agent.Services;
+using WhaleDeck.Infrastructure.Agent;
 using WhaleDeck.Contracts.Agent.V1;
 using WhaleDeck.Contracts.Applications;
 
@@ -19,6 +20,9 @@ await File.WriteAllTextAsync(registryPath, JsonSerializer.Serialize(new[] { reso
 await File.WriteAllBytesAsync(bindingKey, RandomNumberGenerator.GetBytes(32));
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
+    ["Agent:SocketPath"] = Path.Combine(root.FullName, "agent.sock"),
+    ["Agent:AllowedPeerGid"] = File.ReadLines("/proc/self/status").Single(line =>
+        line.StartsWith("Gid:", StringComparison.Ordinal)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[2],
     ["Agent:ComposeHome"] = root.FullName,
     ["Agent:ConfigurationPreflightDirectory"] = Path.Combine(root.FullName, "preflight"),
     ["Agent:ResourceRegistryFile"] = registryPath,
@@ -39,6 +43,8 @@ var owned = new Stack<string>();
 var errors = new List<Exception>();
 try
 {
+    await using var rpc = await ConfigurationRpc.StartAsync(config, registry, docker, runner, manager, executor, ct);
+    using var gateway = new AgentGateway(config);
     var definitions = BundledApplications.All.Where(item => item.SiteExample is not null).ToArray();
     if (definitions.Length != 3) throw new InvalidOperationException("Unexpected example count.");
     foreach (var example in definitions)
@@ -71,21 +77,46 @@ try
         Console.WriteLine($"{example.Id} occupied port refusal, install and HTTP PASS");
         var id = "application:" + slug;
         var current = await manager.ReadAsync(id, ct);
+        await ConfigurationRpc.VerifyAsync(gateway, current, ct);
+        CheckSettings(current, port, 0.75, 256, port, 0.75, 256, true);
+        using var other = new TcpListener(IPAddress.Loopback, 0);
+        other.Start();
+        var updatedPort = ((IPEndPoint)other.LocalEndpoint).Port;
+        other.Stop();
+        var patch = new
+        {
+            services = new { app = new { cpus = 0.5, memoryMb = 192, ports = new[] { $"127.0.0.1:{updatedPort}:8080/tcp" } } },
+            environment = new { set = new { BOX_CAPACITY = "20" } }, apply = false
+        };
         var request = new RegisteredActionRequest
         {
             Action = "configure", Resource = new ResourceReference { ResourceType = "applications", ResourceId = id },
             Parameters =
             {
                 { "slug", slug }, { "expectedFingerprint", current.Fingerprint }, { "inputKind", "environment" },
-                { "environment", """{"services":{"app":{"cpus":0.5,"memoryMb":192}},"environment":{"set":{"BOX_CAPACITY":"20"}},"apply":true}""" }
+                { "environment", JsonSerializer.Serialize(patch) }
             }
         };
         var approved = await manager.PreviewAsync(request, ct);
         await manager.ExecuteAsync(request, approved, ct);
-        await CheckAsync(port, 20);
+        await CheckAsync(port, 25);
+        var pending = await manager.ReadAsync(id, ct);
+        await ConfigurationRpc.VerifyAsync(gateway, pending, ct);
+        CheckSettings(pending, updatedPort, 0.5, 192, port, 0.75, 256, false);
+        if (pending.Fingerprint == current.Fingerprint) throw new InvalidOperationException("Stale configuration fingerprint.");
+        Console.WriteLine($"{example.Id} saved separately from live settings PASS");
+
+        request.Parameters["expectedFingerprint"] = pending.Fingerprint;
+        request.Parameters["environment"] = """{"services":{},"apply":true}""";
+        var apply = await manager.PreviewAsync(request, ct);
+        await manager.ExecuteAsync(request, apply, ct);
+        await CheckAsync(updatedPort, 20);
+        CheckSettings(await manager.ReadAsync(id, ct), updatedPort, 0.5, 192, updatedPort, 0.5, 192, true);
         await executor.ExecuteAsync("Compose", resource, "reinstall", new Dictionary<string, string> { ["slug"] = slug }, ct);
-        await CheckAsync(port, 20);
-        Console.WriteLine($"{example.Id} configure, reinstall and HTTP PASS");
+        await CheckAsync(updatedPort, 20);
+        CheckSettings(await manager.ReadAsync(id, ct), updatedPort, 0.5, 192, updatedPort, 0.5, 192, true);
+        await ConfigurationRpc.VerifyAsync(gateway, await manager.ReadAsync(id, ct), ct);
+        Console.WriteLine($"{example.Id} configure, reinstall, HTTP and private RPC PASS");
     }
 }
 finally
@@ -114,4 +145,17 @@ async Task CheckAsync(int port, int capacity)
     if (result.GetProperty("capacity").GetInt32() != capacity ||
         result.GetProperty("boxes").GetInt32() != (125 + capacity - 1) / capacity)
         throw new InvalidOperationException("The running application did not use its own settings.");
+}
+
+static void CheckSettings(ApplicationConfigurationResponse snapshot, int storedPort, double storedCpus, int storedMemory,
+    int livePort, double liveCpus, int liveMemory, bool matches)
+{
+    var service = snapshot.Services.Single();
+    if (service.Cpus != storedCpus || service.MemoryMb != storedMemory || service.MemoryLimitRounded || service.MemoryLimitUnresolved)
+        throw new InvalidOperationException("Incorrect saved CPU or memory.");
+    var example = snapshot.SiteExample;
+    if (example is not { State: "Healthy", Running: { } running } ||
+        example.HostPort != storedPort || running.HostPort != livePort || running.Cpus != liveCpus ||
+        running.MemoryMb != liveMemory || running.MatchesSaved != matches)
+        throw new InvalidOperationException($"Incorrect site settings. State {example?.State}, settings present {example?.Running is not null}.");
 }

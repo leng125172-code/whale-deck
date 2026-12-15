@@ -336,8 +336,11 @@ public sealed partial class AgentGateway : IAgentGateway, IManagementQuery, IHos
             new ApplicationServiceConfigurationDto(item.Name, item.Image, item.Cpus, item.MemoryMb, item.RestartPolicy,
                 item.Ports, item.CommandPresent, item.EntrypointPresent, item.EnvironmentNames,
                 item.Mounts.Select(mount => new ApplicationConfigurationMountDto(mount.Type, mount.Source, mount.Target, mount.ReadOnly)).ToArray(),
-                item.Networks, item.NetworkMode)).ToArray(), response.EnvironmentNames, response.AutoUpdate, response.VersionPolicy,
-            response.MaintenanceWindow, response.Dependencies, response.ApprovedNetworks, response.OwnedDataDirectory);
+                item.Networks, item.NetworkMode, item.MemoryLimitUnresolved, item.MemoryLimitRounded)).ToArray(), response.EnvironmentNames, response.AutoUpdate, response.VersionPolicy,
+            response.MaintenanceWindow, response.Dependencies, response.ApprovedNetworks, response.OwnedDataDirectory,
+            response.SiteExample is { } site ? new SiteExampleConfigurationDto(site.Name, site.Version, site.HostPort,
+                site.State, site.Running is { } live ? new SiteExampleRunningSettingsDto(live.HostPort, live.Cpus,
+                    live.MemoryMb, live.MatchesSaved) : null) : null);
     }
 
     public async Task<IReadOnlyCollection<MetricValueDto>> GetMetricsSnapshotAsync(CancellationToken cancellationToken)

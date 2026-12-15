@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { configurationResponse } from './fixtures/configuration.mjs'
+import { configurationResponse, configurationSnapshot } from './fixtures/configuration.mjs'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
@@ -134,4 +134,161 @@ test('failed preflight remains editable, permission loss closes and clears', asy
   )
   await dialog.getByRole('button', { name: '重新读取配置', exact: true }).click()
   await expect(dialog).not.toBeVisible()
+})
+
+for (const width of [1440, 390, 320]) {
+  test(`${width}px site example shows live settings separately and stages only edits`, async ({
+    page,
+  }) => {
+    const saved = configurationSnapshot
+    const staged: Record<string, unknown>[] = []
+    const queued: Record<string, unknown>[] = []
+    await page.route('**/api/v1/applications/configuration?*', (route) =>
+      route.fulfill({
+        json: {
+          ...saved,
+          services: [
+            {
+              ...saved.services[0],
+              name: 'app',
+              image: 'sha256:' + 'a'.repeat(64),
+              cpus: 0.5,
+              memoryMb: 192,
+              ports: ['127.0.0.1:18772:8080/tcp'],
+            },
+          ],
+          environmentNames: ['BOX_CAPACITY'],
+          siteExample: {
+            name: '装箱计算器 · Node / Vue',
+            version: '24.15.0',
+            hostPort: 18772,
+            state: 'Healthy',
+            running: { hostPort: 29772, cpus: 0.75, memoryMb: 256, matchesSaved: false },
+          },
+        },
+      }),
+    )
+    await page.route('**/api/v1/secrets/stage', (route) => {
+      staged.push(JSON.parse(route.request().postDataJSON().value))
+      return route.fulfill({ json: configurationResponse(route.request().url()) })
+    })
+    await page.route('**/api/v1/applications/configure', (route) => {
+      queued.push(route.request().postDataJSON())
+      return route.fulfill({ json: configurationResponse(route.request().url()) })
+    })
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' })
+    await page.setViewportSize({ width, height: 960 })
+    await page.goto('/applications?configure=application%3Ademo')
+    const dialog = page.getByRole('dialog', { name: '应用参数' })
+    const status = dialog.getByRole('region', { name: '示例运行情况' })
+    await expect(status).toContainText('运行正常')
+    await expect(status).toContainText('29772')
+    await expect(status).toContainText('0.75 核')
+    await expect(status).toContainText('256 MiB')
+    await expect(status).toContainText('与已保存的配置不同')
+    await expect(dialog).not.toContainText('BOX_CAPACITY')
+    for (const label of [
+      '数据挂载',
+      '自动更新',
+      'Cmd 覆盖',
+      '环境覆盖',
+      'Entrypoint',
+      '批准网络',
+      'sha256:',
+    ])
+      await expect(dialog).not.toContainText(label)
+    const number = (name: string) => dialog.getByRole('spinbutton', { name, exact: true })
+    await expect(number('本机端口')).toHaveValue('18772')
+    await expect(number('每箱件数')).toHaveValue('')
+    await expect(number('内存上限')).toHaveValue('192')
+    await expect(number('CPU 上限')).toHaveValue('0.5')
+    expect(
+      await dialog
+        .locator('.configuration-editor')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBeTruthy()
+    await page.screenshot({ path: test.info().outputPath('settings.png'), scale: 'css' })
+    const submit = dialog.getByRole('button', { name: '预检并提交' })
+    await number('本机端口').fill('18080')
+    await number('本机端口').blur()
+    await expect(submit).toBeDisabled()
+    await number('本机端口').fill('28772')
+    await number('本机端口').blur()
+    if (width !== 320) {
+      await number('每箱件数').fill('37')
+      await number('每箱件数').blur()
+      await dialog.getByText('保存并重部署', { exact: true }).click()
+    }
+    await submit.click()
+    const confirmation = page.getByRole('dialog', {
+      name: width === 320 ? '仅保存配置' : '保存配置并重部署',
+    })
+    await expect(confirmation).toBeVisible()
+    expect(queued).toHaveLength(0)
+    expect(staged).toEqual([
+      {
+        services: { app: { ports: ['127.0.0.1:28772:8080/tcp'] } },
+        ...(width === 320 ? {} : { environment: { set: { BOX_CAPACITY: '37' } } }),
+        apply: width !== 320,
+      },
+    ])
+    await confirmation.getByRole('button', { name: '确认提交' }).click()
+    await expect(dialog).not.toBeVisible()
+    expect(queued).toHaveLength(1)
+    expect(JSON.stringify(queued)).not.toContain('BOX_CAPACITY')
+    expect(JSON.stringify(queued)).not.toContain('28772')
+  })
+}
+
+test('unresolved memory is blank and an unedited override is preserved', async ({ page }) => {
+  const staged: Record<string, unknown>[] = []
+  await page.route('**/api/v1/applications/configuration?*', (route) =>
+    route.fulfill({
+      json: {
+        ...configurationSnapshot,
+        services: configurationSnapshot.services.map((service) => ({
+          ...service,
+          memoryMb: 0,
+          memoryLimitUnresolved: true,
+        })),
+      },
+    }),
+  )
+  await page.route('**/api/v1/secrets/stage', (route) => {
+    staged.push(JSON.parse(route.request().postDataJSON().value))
+    return route.fulfill({ json: configurationResponse(route.request().url()) })
+  })
+  await page.goto('/applications?configure=application%3Ademo')
+  const dialog = page.getByRole('dialog', { name: '应用参数' })
+  await expect(dialog.getByRole('spinbutton', { name: 'app 内存上限' })).toHaveValue('')
+  await expect(dialog.getByText('无法换算当前内存上限。留空保留原设置。').first()).toBeVisible()
+  await dialog.getByRole('spinbutton', { name: 'app CPU 上限' }).fill('1.25')
+  await dialog.getByRole('button', { name: '预检并提交' }).click()
+  const confirmation = page.getByRole('dialog', { name: '仅保存配置' })
+  await expect(confirmation).toBeVisible()
+  expect(staged).toEqual([{ services: { app: { cpus: 1.25 } }, apply: false }])
+  await confirmation.getByRole('button', { name: '取消' }).click()
+})
+
+test('stopped site example does not show saved limits as live settings', async ({ page }) => {
+  await page.route('**/api/v1/applications/configuration?*', (route) =>
+    route.fulfill({
+      json: {
+        ...configurationSnapshot,
+        services: [configurationSnapshot.services[0]],
+        siteExample: {
+          name: '装箱计算器 · Python',
+          version: '3.12.16',
+          hostPort: 18773,
+          state: 'Stopped',
+          running: null,
+        },
+      },
+    }),
+  )
+  await page.goto('/applications?configure=application%3Ademo')
+  const status = page.getByRole('region', { name: '示例运行情况' })
+  await expect(status).toContainText('已停止')
+  await expect(status).not.toContainText('18773')
+  await expect(page.getByRole('spinbutton', { name: '本机端口' })).toHaveValue('18773')
 })

@@ -4,7 +4,7 @@
 
 ## 做到哪里了
 
-[`08ae407a`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 已打包，正在测全新安装。本地 6,923 个单元测试通过。集成测试通过 1,400 个，跳过 69 个。
+[`08ae407a`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 在线首装、重复安装和重启均已通过，正在测试无网卡安装。本地 6,923 个单元测试通过。集成测试通过 1,400 个，跳过 69 个。
 
 [`b33f89ec`](PORTABLE_HOST_INSTALLATION.md#b33f89ec-安装记录) 在联网和无网卡的 Ubuntu 虚拟机上都通过了首装、重复安装和重启。在线版通过网站发布、HTTPS 换证和采购单导出测试。无网卡版[查询运行环境返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#无网卡虚拟机重启后无法创建网站)，还没测到采购单。
 
@@ -23,7 +23,7 @@
 
 ## 开发版有什么变化
 
-[.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。安装包还要在虚拟机上从面板操作一遍。
+[.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。开发版参数页会分别显示运行中的端口和资源上限，以及上次保存的配置。安装包还要在虚拟机上从面板操作一遍。
 
 静态网站可以[限制并发请求数和下载速度](qa/WEBSITE_TRANSFER_LIMITS.md)。下载速度按单个请求计算，同一网站的不同域名和端口共用并发上限。已随 `08ae407a` 打包，安装后的设置保留情况还要复测。
 

@@ -8,6 +8,11 @@ import { enqueueOperation, planOperation, stageSecret } from '@/services/operati
 import { authSession } from '@/services/authSession'
 import { applicationState } from '@/services/applicationState'
 import ApplicationConfigurationEditor from '@/components/applications/ApplicationConfigurationEditor.vue'
+import SiteExampleFields from '@/components/applications/SiteExampleFields.vue'
+import {
+  invalidExampleSettings,
+  type SiteExampleForm,
+} from '@/components/applications/siteExampleForm'
 import ApplicationBackups from '@/components/applications/ApplicationBackups.vue'
 import type {
   ApplicationImageMetadata,
@@ -47,24 +52,8 @@ const siteExample = computed(() => selectedCatalog.value?.source === 'site-examp
 const bundledInstall = computed(
   () => siteExample.value || selectedCatalog.value?.source === 'bundled',
 )
-const example = reactive({ hostPort: 0, capacity: 12, cpus: 0.5, memoryMb: 192 })
-const invalidExample = computed(
-  () =>
-    siteExample.value &&
-    (!Number.isInteger(example.hostPort) ||
-      example.hostPort < 1024 ||
-      example.hostPort > 65535 ||
-      [8080, 8081, 18080, 18081].includes(example.hostPort) ||
-      !Number.isInteger(example.capacity) ||
-      example.capacity < 1 ||
-      example.capacity > 999999 ||
-      !Number.isInteger(example.cpus * 4) ||
-      example.cpus < 0.25 ||
-      example.cpus > 4 ||
-      !Number.isInteger(example.memoryMb) ||
-      example.memoryMb < 128 ||
-      example.memoryMb > 4096),
-)
+const example = ref<SiteExampleForm>({ hostPort: 0, capacity: 12, cpus: 0.5, memoryMb: 192 })
+const invalidExample = computed(() => siteExample.value && invalidExampleSettings(example.value))
 const submitting = ref(false)
 const inspectingImage = ref(false)
 const imageMetadata = ref<ApplicationImageMetadata | null>(null)
@@ -190,7 +179,7 @@ function openInstall(item?: CatalogApplication) {
   }
   selectedCatalog.value = item ?? null
   if (siteExample.value) {
-    Object.assign(example, {
+    Object.assign(example.value, {
       hostPort: Number(item?.defaultPorts?.split(':')[1]),
       capacity: 12,
       cpus: item?.defaultCpus ?? 0.5,
@@ -252,11 +241,13 @@ async function install() {
     if (form.dependencies.trim()) parameters.dependencies = form.dependencies.trim()
     if (bundledInstall.value || form.ports.trim()) parameters.ports = form.ports.trim()
     if (siteExample.value) {
-      parameters.ports = `127.0.0.1:${example.hostPort}:8080/tcp`
-      parameters.cpus = String(example.cpus)
-      parameters.memoryMb = String(example.memoryMb)
+      parameters.ports = `127.0.0.1:${example.value.hostPort}:8080/tcp`
+      parameters.cpus = String(example.value.cpus)
+      parameters.memoryMb = String(example.value.memoryMb)
     }
-    const environment = siteExample.value ? `BOX_CAPACITY=${example.capacity}` : form.environment
+    const environment = siteExample.value
+      ? `BOX_CAPACITY=${example.value.capacity}`
+      : form.environment
     if (environment.trim()) {
       const ticket = await stageSecret(environment)
       parameters.inputTicket = ticket.token
@@ -651,35 +642,9 @@ watch(
             <span>Entrypoint：{{ imageMetadata.entrypoint.join(' ') || '默认' }}</span>
             <span>Cmd：{{ imageMetadata.command.join(' ') || '默认' }}</span>
           </div> </el-alert
-        ><template v-if="siteExample">
-          <el-form-item label="本机端口">
-            <el-input-number v-model="example.hostPort" :min="1024" :max="65535" :precision="0" />
-            <small class="form-tip"
-              >仅绑定 127.0.0.1。8080、8081、18080 和 18081 留给面板使用。</small
-            >
-          </el-form-item>
-          <el-form-item label="每箱件数">
-            <el-input-number v-model="example.capacity" :min="1" :max="999999" :precision="0" />
-          </el-form-item>
-          <el-form-item label="CPU 上限（核）">
-            <el-input-number
-              v-model="example.cpus"
-              :min="0.25"
-              :max="4"
-              :step="0.25"
-              step-strictly
-            />
-          </el-form-item>
-          <el-form-item label="内存上限（MiB）">
-            <el-input-number
-              v-model="example.memoryMb"
-              :min="128"
-              :max="4096"
-              :step="64"
-              :precision="0"
-            />
-          </el-form-item> </template
-        ><el-form-item v-else label="端口映射"
+        ><SiteExampleFields v-if="siteExample" v-model="example" /><el-form-item
+          v-else
+          label="端口映射"
           ><el-input v-model="form.ports" placeholder="0.0.0.0:8088:80/tcp" /><small
             class="form-tip"
             >多个映射用逗号分隔；0.0.0.0 对所有网卡开放，127.0.0.1 仅供本机访问。</small
