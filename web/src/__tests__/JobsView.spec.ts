@@ -237,44 +237,56 @@ describe('Job retry', () => {
     })
   })
 
-  it('requires replacement input and stages it outside the retry payload', async () => {
-    const secretContext = { ...context, requiresInput: true, inputKind: 'password' }
-    request.mockImplementation(async (path: string) => {
-      if (path === 'jobs?take=100') return [source]
-      if (path === `jobs/${source.id}`) return source
-      if (path.endsWith('/retry-context')) return secretContext
-      if (path.endsWith('/retry/plan')) return { context: secretContext, plan }
-      throw new Error(`Unexpected request: ${path}`)
-    })
-    stage.mockResolvedValue({ token: 'restaged-ticket' })
-    const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
-    wrappers.push(wrapper)
-    await flushPromises()
-    await wrapper.get('.el-table__body tr').trigger('click')
-    await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find((item) => item.text() === '重新预检并重试')!
-      .trigger('click')
-    await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find((item) => item.text() === '重新预检')!
-      .trigger('click')
-    await flushPromises()
-    expect(stage).not.toHaveBeenCalled()
-    expect(request.mock.calls.some(([path]) => path.endsWith('/retry/plan'))).toBe(false)
-    await wrapper.get('input[type="password"]').setValue('acceptance-example-only')
-    await wrapper
-      .findAll('button')
-      .find((item) => item.text() === '重新预检')!
-      .trigger('click')
-    await flushPromises()
-    expect(stage).toHaveBeenCalledWith('acceptance-example-only')
-    const preview = request.mock.calls.find(([path]) => path.endsWith('/retry/plan'))
-    expect(JSON.parse(preview![1]!.body as string)).toEqual({ inputTicket: 'restaged-ticket' })
-    expect(preview![1]!.body).not.toContain('acceptance-example-only')
-  })
+  it.each([
+    [source.jobType, 'password', 'acceptance-example-only'],
+    ['applications.install', 'environment', 'BOX_CAPACITY=25'],
+    ['containers.create', 'environment', 'X=1'],
+    ['applications.configure', 'environment', '{"services":{}}'],
+  ])(
+    'requires replacement input outside the retry payload for %s',
+    async (jobType, inputKind, replacement) => {
+      const secretContext = { ...context, jobType, requiresInput: true, inputKind }
+      request.mockImplementation(async (path: string) => {
+        if (path === 'jobs?take=100') return [source]
+        if (path === `jobs/${source.id}`) return source
+        if (path.endsWith('/retry-context')) return secretContext
+        if (path.endsWith('/retry/plan')) return { context: secretContext, plan }
+        throw new Error(`Unexpected request: ${path}`)
+      })
+      stage.mockResolvedValue({ token: 'restaged-ticket' })
+      const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+      wrappers.push(wrapper)
+      await flushPromises()
+      await wrapper.get('.el-table__body tr').trigger('click')
+      await flushPromises()
+      await wrapper
+        .findAll('button')
+        .find((item) => item.text() === '重新预检并重试')!
+        .trigger('click')
+      await flushPromises()
+      await wrapper
+        .findAll('button')
+        .find((item) => item.text() === '重新预检')!
+        .trigger('click')
+      await flushPromises()
+      expect(stage).not.toHaveBeenCalled()
+      expect(request.mock.calls.some(([path]) => path.endsWith('/retry/plan'))).toBe(false)
+      await wrapper
+        .get(inputKind === 'password' ? 'input[type="password"]' : 'textarea')
+        .setValue(replacement)
+      await wrapper
+        .findAll('button')
+        .find((item) => item.text() === '重新预检')!
+        .trigger('click')
+      await flushPromises()
+      if (inputKind === 'environment' && jobType !== 'applications.configure') {
+        expect(stage).toHaveBeenCalledWith(replacement, 'environment')
+      } else expect(stage).toHaveBeenCalledWith(replacement)
+      const preview = request.mock.calls.find(([path]) => path.endsWith('/retry/plan'))
+      expect(JSON.parse(preview![1]!.body as string)).toEqual({ inputTicket: 'restaged-ticket' })
+      expect(preview![1]!.body).not.toContain(replacement)
+    },
+  )
 })
 
 describe('Task result empty states', () => {

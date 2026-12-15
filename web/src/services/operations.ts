@@ -36,10 +36,10 @@ export async function enqueueOperation(
   })
 }
 
-export async function stageSecret(value?: string) {
+export async function stageSecret(value?: string, kind?: 'environment') {
   return apiRequest<{ token: string; expiresAtUtc: string }>('secrets/stage', {
     method: 'POST',
-    body: JSON.stringify({ value: value || null, generate: !value }),
+    body: JSON.stringify({ value: value || null, generate: !value && !kind, kind }),
   })
 }
 

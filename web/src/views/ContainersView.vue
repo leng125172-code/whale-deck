@@ -523,7 +523,7 @@ async function createContainer() {
       parameters.healthRetries = String(form.healthRetries)
     }
     if (form.environment.trim()) {
-      const ticket = await stageSecret(form.environment)
+      const ticket = await stageSecret(form.environment, 'environment')
       parameters.inputTicket = ticket.token
       parameters.inputKind = 'environment'
     }

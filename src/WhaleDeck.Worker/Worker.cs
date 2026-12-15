@@ -515,12 +515,10 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                             planHash = (await agent.PlanAsync(split[0], split[1], resourceId, parameters, cancellationToken)).PlanHash;
                         if (parameters.TryGetValue("inputTicket", out var inputTicket))
                         {
-                            var secret = await secrets.ConsumeAsync(job.ActorSubject, inputTicket, cancellationToken)
-                                ?? throw new InvalidOperationException("The staged secret expired before the operation was dispatched.");
-                            var target = parameters.TryGetValue("inputKind", out var configuredTarget) ? configuredTarget : "password";
-                            if (target is not ("password" or "environment")) throw new InvalidOperationException("The staged secret target is unsupported.");
-                            parameters[target] = secret;
-                            var successor = await secrets.StoreAsync(job.ActorSubject, secret, cancellationToken);
+                            var target = parameters.GetValueOrDefault("inputKind", "password");
+                            var (value, successor) = await OperationInput.TakeAsync(secrets, job.ActorSubject,
+                                job.JobType, target, inputTicket, cancellationToken);
+                            parameters[target] = value;
                             parameters["inputTicket"] = successor.Token;
                             var persistedParameters = parameters
                                 .Where(item => item.Key != target)

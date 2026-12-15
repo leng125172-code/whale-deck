@@ -303,7 +303,13 @@ async function previewRetry() {
         ElMessage.warning('请重新输入本次操作所需的凭据或环境变量')
         return
       }
-      retryInputTicket.value = (await stageSecret(retryInput.value)).token
+      const assignments =
+        retryContext.value.inputKind === 'environment' &&
+        ['applications.install', 'containers.create'].includes(retryContext.value.jobType)
+      const ticket = assignments
+        ? await stageSecret(retryInput.value, 'environment')
+        : await stageSecret(retryInput.value)
+      retryInputTicket.value = ticket.token
       retryInput.value = ''
     }
     retryPlan.value = await apiRequest<{ context: RetryContext; plan: OperationPlan | null }>(
@@ -654,7 +660,7 @@ onBeforeUnmount(() => {
               retryContext.jobType === 'applications.configure'
                 ? '重新输入应用配置补丁（JSON）'
                 : retryContext.inputKind === 'environment'
-                  ? '重新输入环境变量（JSON）'
+                  ? '重新输入环境变量，每行填写 KEY=value'
                   : '重新输入密码'
             "
           >

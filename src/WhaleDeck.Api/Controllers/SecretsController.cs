@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhaleDeck.Api.Security;
 using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Services;
 
 namespace WhaleDeck.Api.Controllers;
 
@@ -16,6 +17,13 @@ public sealed class SecretsController(IOneTimeSecretStore secrets) : ControllerB
     {
         Response.Headers.CacheControl = "no-store";
         Response.Headers.Pragma = "no-cache";
+        if (request.Kind == "environment")
+        {
+            if (request.Generate || !OperationInput.IsEnvironment(request.Value))
+                return ValidationProblem("请按每行 KEY=value 的格式填写环境变量，总长度不能超过 65536 个字符。");
+            return Ok(await secrets.StoreEnvironmentAsync(User.RequireSubject(), request.Value!, cancellationToken));
+        }
+        if (request.Kind is not null) return BadRequest();
         var value = request.Generate
             ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
             : request.Value;
@@ -34,5 +42,5 @@ public sealed class SecretsController(IOneTimeSecretStore secrets) : ControllerB
     }
 
     public sealed record ConsumeSecretRequest(string Token);
-    public sealed record StageSecretRequest(string? Value, bool Generate);
+    public sealed record StageSecretRequest(string? Value, bool Generate, string? Kind = null);
 }

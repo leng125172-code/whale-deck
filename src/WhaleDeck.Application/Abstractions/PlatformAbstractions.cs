@@ -73,6 +73,10 @@ public interface ICatalogProvider
 
 public interface IOneTimeSecretStore
 {
+    Task<OneTimeSecretTicketDto> StoreEnvironmentAsync(string ownerSubject, string environment, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Environment tickets are unavailable in this store.");
+    Task<string?> ConsumeEnvironmentAsync(string ownerSubject, string token, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Environment tickets are unavailable in this store.");
     Task<OneTimeSecretTicketDto> StoreAsync(string ownerSubject, string secret, CancellationToken cancellationToken);
     // Server-side preflight only; ownership and expiry still apply. No public read endpoint is added.
     Task<string?> PeekAsync(string ownerSubject, string token, CancellationToken cancellationToken) =>

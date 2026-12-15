@@ -1,3 +1,5 @@
+using WhaleDeck.Application.Services;
+using WhaleDeck.Infrastructure.Secrets;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -71,8 +73,34 @@ try
             if (Directory.Exists(directory)) throw;
         }
         occupied.Stop();
+        const string owner = "site-example-qa";
+        var store = new MemoryOneTimeSecretStore();
+        var assignment = input["environment"];
+        if (!OperationInput.IsEnvironment(assignment)) throw new InvalidOperationException("Invalid test input.");
+        var staged = await store.StoreEnvironmentAsync(owner, assignment, ct);
+        input.Remove("environment");
+        input["inputKind"] = "environment";
+        input["inputTicket"] = staged.Token;
+        var plan = await gateway.PlanAsync("applications", "install", "", input, ct);
+        if (!plan.Changes.Any(line => line.Contains($"本机端口 {port}", StringComparison.Ordinal)) ||
+            JsonSerializer.Serialize(plan).Contains(assignment, StringComparison.Ordinal))
+            throw new InvalidOperationException("Unexpected site installation preview.");
+        var (environment, next) = await OperationInput.TakeAsync(store, owner, "applications.install",
+            input["inputKind"], staged.Token, ct);
+        input["inputTicket"] = next.Token;
+        input["environment"] = environment;
         owned.Push(slug);
-        await executor.ExecuteAsync("Compose", resource, "install", input, ct);
+        var job = Guid.NewGuid();
+        var operation = await gateway.ExecuteAsync("applications", "install", "", input, plan.PlanHash, job,
+            job.ToString("N"), ct);
+        while (operation.State is "Pending" or "Queued" or "Running" or "Accepted")
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+            operation = await gateway.GetOperationAsync(operation.OperationId, ct);
+        }
+        if (operation.State != "Succeeded" || operation.ResultJson?.Contains(assignment, StringComparison.Ordinal) == true)
+            throw new InvalidOperationException($"Installation state {operation.State} ({operation.ErrorCode}).");
+        Console.WriteLine($"{example.Id} environment ticket, private RPC preview and execution PASS");
         await CheckAsync(port, 25);
         Console.WriteLine($"{example.Id} occupied port refusal, install and HTTP PASS");
         var id = "application:" + slug;

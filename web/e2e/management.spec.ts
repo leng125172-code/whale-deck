@@ -470,7 +470,11 @@ for (const width of [1440, 390]) {
       'applications/install/plan',
       'applications/install',
     ])
-    expect(writes[0]!.body).toEqual({ value: 'BOX_CAPACITY=25', generate: false })
+    expect(writes[0]!.body).toEqual({
+      value: 'BOX_CAPACITY=25',
+      generate: false,
+      kind: 'environment',
+    })
     expect(writes[1]!.body.parameters).toEqual(
       expect.objectContaining({
         slug: entry.id,

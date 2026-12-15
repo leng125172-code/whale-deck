@@ -41,6 +41,7 @@ internal static class ConfigurationRpc
         var app = builder.Build();
         app.UseMiddleware<PeerCredentialGuard>();
         app.MapGrpcService<ManagedResourceGrpcService>();
+        app.MapGrpcService<OperationGrpcService>();
         try
         {
             await app.StartAsync(token);

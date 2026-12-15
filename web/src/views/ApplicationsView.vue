@@ -272,7 +272,7 @@ async function install() {
       ? `BOX_CAPACITY=${example.value.capacity}`
       : form.environment
     if (environment.trim()) {
-      const ticket = await stageSecret(environment)
+      const ticket = await stageSecret(environment, 'environment')
       parameters.inputTicket = ticket.token
       parameters.inputKind = 'environment'
     }

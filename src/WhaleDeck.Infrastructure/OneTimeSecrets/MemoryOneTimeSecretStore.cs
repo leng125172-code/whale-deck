@@ -12,7 +12,14 @@ public sealed class MemoryOneTimeSecretStore(TimeProvider? timeProvider = null) 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, SecretEntry> _entries = new(StringComparer.Ordinal);
 
-    public Task<OneTimeSecretTicketDto> StoreAsync(string ownerSubject, string secret, CancellationToken cancellationToken)
+    public Task<OneTimeSecretTicketDto> StoreAsync(string ownerSubject, string secret, CancellationToken cancellationToken) =>
+        StoreAsync(ownerSubject, secret, false, cancellationToken);
+
+    public Task<OneTimeSecretTicketDto> StoreEnvironmentAsync(string ownerSubject, string environment, CancellationToken cancellationToken) =>
+        StoreAsync(ownerSubject, environment, true, cancellationToken);
+
+    private Task<OneTimeSecretTicketDto> StoreAsync(string ownerSubject, string secret, bool environment,
+        CancellationToken cancellationToken)
     {
         Validate(ownerSubject, secret);
         cancellationToken.ThrowIfCancellationRequested();
@@ -22,7 +29,7 @@ public sealed class MemoryOneTimeSecretStore(TimeProvider? timeProvider = null) 
         while (true)
         {
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            if (_entries.TryAdd(Key(ownerSubject, token), new SecretEntry(secret, expiresAt)))
+            if (_entries.TryAdd(Key(ownerSubject, token, environment), new SecretEntry(secret, expiresAt)))
             {
                 return Task.FromResult(new OneTimeSecretTicketDto(token, expiresAt));
             }
@@ -36,20 +43,26 @@ public sealed class MemoryOneTimeSecretStore(TimeProvider? timeProvider = null) 
             entry.ExpiresAtUtc > _timeProvider.GetUtcNow() ? entry.Value : null);
     }
 
-    public Task<string?> ConsumeAsync(string ownerSubject, string token, CancellationToken cancellationToken)
+    public Task<string?> ConsumeAsync(string ownerSubject, string token, CancellationToken cancellationToken) =>
+        ConsumeAsync(ownerSubject, token, false, cancellationToken);
+
+    public Task<string?> ConsumeEnvironmentAsync(string ownerSubject, string token, CancellationToken cancellationToken) =>
+        ConsumeAsync(ownerSubject, token, true, cancellationToken);
+
+    private Task<string?> ConsumeAsync(string ownerSubject, string token, bool environment, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!IsTokenValid(token) || !_entries.TryRemove(Key(ownerSubject, token), out var entry) || entry.ExpiresAtUtc <= _timeProvider.GetUtcNow())
+        if (!IsTokenValid(token) || !_entries.TryRemove(Key(ownerSubject, token, environment), out var entry) || entry.ExpiresAtUtc <= _timeProvider.GetUtcNow())
         {
             return Task.FromResult<string?>(null);
         }
         return Task.FromResult<string?>(entry.Value);
     }
 
-    internal static string Key(string ownerSubject, string token)
+    internal static string Key(string ownerSubject, string token, bool environment = false)
     {
         var ownerHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ownerSubject)));
-        return $"whaledeck:secret:{ownerHash}:{token}";
+        return environment ? $"whaledeck:environment:{ownerHash}:{token}" : $"whaledeck:secret:{ownerHash}:{token}";
     }
 
     internal static bool IsTokenValid(string token) => token.Length == 64 && token.All(Uri.IsHexDigit);

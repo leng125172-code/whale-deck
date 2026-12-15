@@ -4,7 +4,7 @@
 
 ## 做到哪里了
 
-[`08ae407a`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 在线和无网卡离线安装均通过了首装、重复安装和重启。现在测登录后的操作。本地 6,923 个单元测试通过。集成测试通过 1,400 个，跳过 69 个。
+[`08ae407a`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 在线和无网卡离线安装均通过了首装、重复安装和重启。在线版通过了网站发布、HTTPS 换证和采购单重启后导出。接着[安装 .NET 示例时返回 400](qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版正在测登录后的操作。
 
 [`b33f89ec`](PORTABLE_HOST_INSTALLATION.md#b33f89ec-安装记录) 在联网和无网卡的 Ubuntu 虚拟机上都通过了首装、重复安装和重启。在线版通过网站发布、HTTPS 换证和采购单导出测试。无网卡版[查询运行环境返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#无网卡虚拟机重启后无法创建网站)，还没测到采购单。
 
