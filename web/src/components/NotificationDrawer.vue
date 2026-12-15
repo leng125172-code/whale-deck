@@ -20,7 +20,7 @@ const status = computed({
 })
 const kind = computed({
   get: () => props.inbox.state.kind,
-  set: (value: 'all' | 'Alert' | 'Job' | 'Certificate') =>
+  set: (value: 'all' | 'Alert' | 'Job' | 'Certificate' | 'Website') =>
     props.inbox.setFilters(props.inbox.state.status, value),
 })
 
@@ -59,9 +59,12 @@ async function openSource(item: InboxMessage) {
   if (
     !props.administrator ||
     !item.targetPath ||
-    (item.sourceKind === 'Certificate'
-      ? item.targetPath !== '/websites'
-      : !/^\/(alerts|jobs)(\?|$)/.test(item.targetPath))
+    (item.sourceKind === 'Website'
+      ? !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(item.sourceId) ||
+        item.targetPath !== '/websites?siteId=' + item.sourceId
+      : item.sourceKind === 'Certificate'
+        ? item.targetPath !== '/websites'
+        : !/^\/(alerts|jobs)(\?|$)/.test(item.targetPath))
   )
     return
   visible.value = false
@@ -101,6 +104,7 @@ async function openAlerts() {
           >
             <el-option label="全部类型" value="all" />
             <el-option label="告警" value="Alert" />
+            <el-option v-if="administrator" label="网站检查" value="Website" />
             <el-option v-if="administrator" label="网站证书" value="Certificate" />
             <el-option label="任务" value="Job" />
           </el-select>
@@ -141,13 +145,15 @@ async function openAlerts() {
             <div class="inbox-message__heading">
               <strong>{{ item.title }}</strong>
               <el-tag size="small" :type="severity(item.severity)">{{
-                item.sourceKind === 'Certificate'
-                  ? '网站证书'
-                  : item.sourceKind === 'Alert'
-                    ? '告警'
-                    : item.sourceKind === 'NotificationTest'
-                      ? '通知测试'
-                      : '任务'
+                item.sourceKind === 'Website'
+                  ? '网站检查'
+                  : item.sourceKind === 'Certificate'
+                    ? '网站证书'
+                    : item.sourceKind === 'Alert'
+                      ? '告警'
+                      : item.sourceKind === 'NotificationTest'
+                        ? '通知测试'
+                        : '任务'
               }}</el-tag>
             </div>
             <p>{{ item.summary }}</p>

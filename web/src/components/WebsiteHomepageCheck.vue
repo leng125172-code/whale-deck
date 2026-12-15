@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import WebsiteAvailabilityPanel from './WebsiteAvailabilityPanel.vue'
 import { ApiError } from '@/services/apiClient'
 import {
   websites,
@@ -146,6 +147,13 @@ async function check() {
         >
       </div>
     </div>
+    <WebsiteAvailabilityPanel
+      :site="site"
+      :published-version="publishedVersion"
+      :listener-index="listenerIndex"
+      :hostname-index="hostnameIndex"
+      @denied="emit('denied', $event)"
+    />
   </section>
 </template>
 

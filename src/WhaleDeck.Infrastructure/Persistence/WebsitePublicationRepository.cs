@@ -224,6 +224,8 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
                     current = new WebsitePublishedSite { SiteId = intent.SiteId };
                     db.WebsitePublishedSites.Add(current);
                 }
+                // A new publication may reorder listeners or change domains. Never carry an opt-in across versions.
+                await db.Set<WebsiteAvailabilityMonitor>().Where(r => r.SiteId == intent.SiteId).ExecuteDeleteAsync(token);
                 current.DraftRevisionId = intent.DraftRevisionId; current.LastIntentId = intent.Id;
                 current.IsActive = intent.Action == "Publish"; current.Version++;
                 current.HostPublishedVersion = ++host.PublishedVersion; current.UpdatedAtUtc = now;

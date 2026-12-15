@@ -106,6 +106,66 @@ export function verifyHomepageReport(value, native) {
   return value.observation
 }
 
+export function verifyAvailability(data, id, version, state) {
+  assert.deepEqual(Object.keys(data).sort(), ['checkedAtUtc','consecutiveFailures','dueAtUtc','hostnameIndex',
+    'lastResult','lastStatus','listenerIndex','publishedVersion','revision','siteId','state'])
+  assert.equal(data.siteId, id)
+  assert.equal(data.publishedVersion, version)
+  assert.equal(data.state, state)
+  assert.equal(data.revision, state === 'Disabled' ? 0 : 1)
+  assert.equal(data.hostnameIndex, 0)
+  assert.equal(data.listenerIndex, 0)
+  assert.equal(data.consecutiveFailures, 0)
+  assert.equal(data.lastResult, state === 'Up' ? 'Response' : null)
+  assert.equal(data.lastStatus, state === 'Up' ? 200 : null)
+  if (state === 'Disabled') assert.equal(data.dueAtUtc, null)
+  else assert.ok(Number.isFinite(Date.parse(data.dueAtUtc)))
+  if (state === 'Up') {
+    assert.equal(Date.parse(data.dueAtUtc) - Date.parse(data.checkedAtUtc), 300000)
+  } else assert.equal(data.checkedAtUtc, null)
+  return { state, revision: data.revision, checkedAtUtc: data.checkedAtUtc, lastStatus: data.lastStatus }
+}
+
+async function checkSchedule({page, read, expect}, id, version, verb) {
+  const path = '/api/v1/websites/' + id + '/availability'
+  const view = page.getByRole('region', { name: '首页自动检查', exact: true })
+  const load = page.waitForResponse(response => requestIs(response, 'GET', path))
+  await page.getByRole('button', { name: '首页自动检查', exact: true }).click()
+  const initial = await load
+  assert.equal(initial.status(), 200)
+  assert.match(initial.headers()['cache-control'] || '', /no-store/i)
+  if (verb === 'website-postboot') {
+    const result = verifyAvailability(await initial.json(), id, version, 'Up')
+    await expect(view).toContainText('HTTP 200')
+    return result
+  }
+  const disabled = verifyAvailability(await initial.json(), id, version, 'Disabled')
+  if (verb === 'website-published') return disabled
+  assert.equal(verb, 'website-republished')
+  const changed = page.waitForResponse(response => requestIs(response, 'PUT', path))
+  await view.getByRole('button', { name: '开启自动检查' }).click()
+  const reply = await changed
+  assert.equal(reply.status(), 200)
+  assert.deepEqual(reply.request().postDataJSON(), { publishedVersion: version, revision: 0, listenerIndex: 0, hostnameIndex: 0, enabled: true })
+  verifyAvailability(await reply.json(), id, version, 'Pending')
+  await expect(view).toContainText('等待首次检查')
+  const end = Date.now() + 100000
+  while (Date.now() < end) {
+    await page.waitForTimeout(3000)
+    const next = await read(page, path)
+    assert.equal(next.status, 200)
+    if (next.data.state === 'Pending') {
+      verifyAvailability(next.data, id, version, 'Pending')
+      continue
+    }
+    const result = verifyAvailability(next.data, id, version, 'Up')
+    await view.getByRole('button', { name: '刷新检查状态' }).click()
+    await expect(view).toContainText('HTTP 200')
+    return result
+  }
+  assert.fail('Scheduled homepage check did not finish')
+}
+
 async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   const path = trafficPath(id)
   const before = await read(page, path + '?hours=24&status=404')
@@ -154,6 +214,7 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   evidence.homepage = verifyHomepageReport(await response.json(), native)
   await expect(homepage).toContainText('首页正常')
   await expect(homepage).toContainText('HTTP 200')
+  evidence.availability = await checkSchedule({page, read, expect}, id, evidence.publishedVersion, verb)
   await homepage.screenshot({ path: lab + '/' + verb + '-homepage.png', animations: 'disabled' })
   return { native, evidence }
 }
@@ -323,6 +384,7 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   assert.ok(result.data.publishedDraft)
   const { native, evidence } = await measureTraffic({ page, read, expect, guest, lab }, before.siteId, 'website-postboot')
   assert.equal(evidence.publishedVersion, before.traffic[1].publishedVersion)
+  assert.ok(Date.parse(evidence.availability.checkedAtUtc) >= Date.parse(before.traffic[1].availability.checkedAtUtc))
   await page.screenshot({ path: lab + '/website-ui-postboot.png', fullPage: false, animations: 'disabled' })
   const planned = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/' + before.siteId + '/publication-plans'))
   await page.getByRole('button', { name: '预览停用', exact: true }).click()

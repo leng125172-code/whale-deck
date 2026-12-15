@@ -1112,3 +1112,198 @@ for (const width of [320, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
+
+for (const width of [320, 1440]) {
+  test(`${width}px: website availability opt-in, incident and stale preference`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 })
+    const submitted = await fixture(page)
+    const endpoint = { address: '127.0.0.1', port: 8077 }
+    const publishedDraft = {
+      ...draft,
+      routing: {
+        ...draft.routing,
+        listeners: [listener, endpoint],
+        hostnames: ['one.example', 'two.example'],
+      },
+    }
+    await page.route('**/api/v1/websites/runtime', (route) =>
+      route.fulfill({
+        json: { enabled: true, allocation: [listener, endpoint], supportsHomepageCheck: true },
+      }),
+    )
+    await page.route(`**/api/v1/websites/${siteId}`, (route) =>
+      route.fulfill({
+        json: {
+          draft,
+          publishedDraft,
+          publishedVersion: 4,
+          hostVersion: 6,
+          hostBusy: false,
+          activePublication: null,
+          latestPublication: null,
+        },
+      }),
+    )
+    const base = {
+      siteId,
+      publishedVersion: 4,
+      revision: 0,
+      state: 'Disabled',
+      listenerIndex: 0,
+      hostnameIndex: 0,
+      consecutiveFailures: 0,
+      checkedAtUtc: null as string | null,
+      dueAtUtc: null as string | null,
+      lastStatus: null as number | null,
+      lastResult: null as string | null,
+    }
+    let current = { ...base }
+    const writes: unknown[] = []
+    let failure = 0,
+      reads = 0
+    await page.route(`**/api/v1/websites/${siteId}/availability`, (route) => {
+      const request = route.request()
+      if (failure)
+        return route.fulfill({ status: failure, json: { code: 'WEBSITE_PUBLICATION_CHANGED' } })
+      if (request.method() === 'GET') reads++
+      else {
+        expect(request.method()).toBe('PUT')
+        const input = request.postDataJSON()
+        writes.push(input)
+        expect(input.revision).toBe(current.revision)
+        current = {
+          ...base,
+          listenerIndex: input.listenerIndex,
+          hostnameIndex: input.hostnameIndex,
+          revision: input.revision + 1,
+          state: input.enabled ? 'Pending' : 'Disabled',
+          dueAtUtc: input.enabled ? '2026-12-16T01:10:00Z' : null,
+        }
+      }
+      return route.fulfill({ json: current })
+    })
+    await page.goto('/websites?siteId=' + siteId)
+    const show = page.getByRole('button', { name: '首页自动检查' })
+    await expect(show).toBeVisible()
+    expect(reads).toBe(0)
+    await show.click()
+    const panel = page.getByRole('region', { name: '首页自动检查' })
+    await expect(panel).toContainText('未开启')
+    expect(writes).toEqual([])
+    await panel.getByRole('button', { name: '开启自动检查' }).click()
+    await expect(panel).toContainText('等待首次检查')
+    expect(writes).toEqual([
+      { publishedVersion: 4, revision: 0, listenerIndex: 0, hostnameIndex: 0, enabled: true },
+    ])
+    const home = page.getByRole('region', { name: '首页检查', exact: true })
+    for (const [name, label] of [
+      ['首页监听地址', '8077'],
+      ['首页域名', 'two.example'],
+    ] as const) {
+      await home
+        .locator('.el-select')
+        .filter({ has: page.getByRole('combobox', { name }) })
+        .click()
+      await page.getByRole('option', { name: new RegExp(label) }).click()
+    }
+    await expect(panel).toContainText('one.example')
+    await expect(panel).toContainText('two.example')
+    await panel.getByRole('button', { name: '改用当前地址' }).click()
+    await expect(panel).not.toContainText('one.example')
+    expect(writes[1]).toEqual({
+      publishedVersion: 4,
+      revision: 1,
+      listenerIndex: 1,
+      hostnameIndex: 1,
+      enabled: true,
+    })
+    const refresh = panel.getByRole('button', { name: '刷新检查状态' })
+    current = {
+      ...current,
+      lastStatus: 403,
+      lastResult: 'Response',
+      checkedAtUtc: '2026-12-16T01:05:00Z',
+      consecutiveFailures: 1,
+    }
+    await refresh.click()
+    await expect(panel).toContainText('等待复查')
+    current = { ...current, state: 'Down', consecutiveFailures: 2 }
+    await refresh.click()
+    await expect(panel).toContainText('首页异常')
+    await expect(panel).toContainText('HTTP 403')
+    await panel.screenshot({ path: info.outputPath('availability.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    )
+    await panel.getByRole('button', { name: '关闭自动检查' }).click()
+    await expect(panel).toContainText('未开启')
+    expect(writes[2]).toEqual({
+      publishedVersion: 4,
+      revision: 2,
+      listenerIndex: 1,
+      hostnameIndex: 1,
+      enabled: false,
+    })
+    failure = 409
+    await panel.getByRole('button', { name: '开启自动检查' }).click()
+    await expect(panel).toContainText('已变更')
+    await expect(panel.getByRole('button', { name: '开启自动检查' })).toHaveCount(0)
+    failure = 403
+    await refresh.click()
+    await expect(panel).toHaveCount(0)
+    expect(submitted).toEqual([])
+  })
+}
+
+test('website availability can be disabled when the runtime is temporarily unavailable', async ({
+  page,
+}) => {
+  await fixture(page, { offline: true })
+  await page.route(`**/api/v1/websites/${siteId}`, (route) =>
+    route.fulfill({
+      json: {
+        draft,
+        publishedDraft: draft,
+        publishedVersion: 4,
+        hostVersion: 6,
+        hostBusy: false,
+        activePublication: null,
+        latestPublication: null,
+      },
+    }),
+  )
+  const writes: unknown[] = []
+  await page.route(`**/api/v1/websites/${siteId}/availability`, (route) => {
+    const reading = route.request().method() === 'GET'
+    if (!reading) writes.push(route.request().postDataJSON())
+    return route.fulfill({
+      json: {
+        siteId,
+        publishedVersion: 4,
+        listenerIndex: 0,
+        hostnameIndex: 0,
+        revision: reading ? 2 : 3,
+        state: reading ? 'Indeterminate' : 'Disabled',
+        checkedAtUtc: reading ? '2026-12-16T01:05:00Z' : null,
+        dueAtUtc: reading ? '2026-12-16T01:10:00Z' : null,
+        lastStatus: null,
+        lastResult: reading ? 'CheckFailed' : null,
+        consecutiveFailures: reading ? 2 : 0,
+      },
+    })
+  })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  await page.getByRole('button', { name: '首页自动检查' }).click()
+  const panel = page.getByRole('region', { name: '首页自动检查' })
+  await expect(panel).toContainText('检查服务异常')
+  await expect(panel).not.toContainText('首页异常')
+  await panel.getByRole('button', { name: '关闭自动检查' }).click()
+  await expect(panel).toContainText('未开启')
+  await expect(panel.getByRole('button', { name: '开启自动检查' })).toHaveCount(0)
+  expect(writes).toEqual([
+    { publishedVersion: 4, revision: 2, listenerIndex: 0, hostnameIndex: 0, enabled: false },
+  ])
+})

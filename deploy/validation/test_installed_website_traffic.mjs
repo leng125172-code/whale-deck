@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
+import { verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -85,4 +85,19 @@ test('slowest ordering keeps the same sample and a size filter can eliminate all
     assert.throws(() => verifyTrafficSearch(filtered, invalid, empty), assert.AssertionError)
   for (const invalid of [{ ...empty, p95Ms: 0 }, { ...empty, minBodyBytes: 0 }, { ...empty, serverErrors: 1 }])
     assert.throws(() => verifyTrafficSearch(filtered, sorted, invalid), assert.AssertionError)
+})
+
+test('requires a matching scheduled HTTP 200 and no approval data', () => {
+  const dueAtUtc = '2026-12-15T08:35:00Z'
+  const initial = { siteId, publishedVersion: 3, revision: 0, state: 'Disabled', consecutiveFailures: 0,
+    listenerIndex: 0, hostnameIndex: 0, checkedAtUtc: null, dueAtUtc: null, lastResult: null, lastStatus: null }
+  verifyAvailability(initial, siteId, 3, 'Disabled')
+  const pending = { ...initial, revision: 1, state: 'Pending', dueAtUtc }
+  verifyAvailability(pending, siteId, 3, 'Pending')
+  const ok = { ...pending, state: 'Up', lastResult: 'Response', lastStatus: 200, checkedAtUtc }
+  verifyAvailability(ok, siteId, 3, 'Up')
+  for (const invalid of [pending, { ...ok, dueAtUtc: checkedAtUtc }, { ...ok, publishedVersion: 2 },
+    { ...ok, lastStatus: 403 }, { ...ok, consecutiveFailures: 1 }, { ...ok, protectedGrant: 'unexpected' }]) {
+    assert.throws(() => verifyAvailability(invalid, siteId, 3, 'Up'), assert.AssertionError)
+  }
 })

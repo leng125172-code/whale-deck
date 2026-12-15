@@ -30,3 +30,7 @@ public sealed record WebsiteConfirmBody([property: JsonRequired] string Confirma
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteResolveBody([property: JsonRequired] string Confirmation);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteAvailabilityBody([property: JsonRequired] long PublishedVersion, [property: JsonRequired] long Revision,
+    [property: JsonRequired] int ListenerIndex, [property: JsonRequired] int HostnameIndex, [property: JsonRequired] bool Enabled);

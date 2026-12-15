@@ -8,6 +8,7 @@ import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
 import WebsiteTlsEditor from '@/components/WebsiteTlsEditor.vue'
 import WebsiteTlsSummary from '@/components/WebsiteTlsSummary.vue'
+import WebsiteAvailabilityPanel from '@/components/WebsiteAvailabilityPanel.vue'
 import WebsiteHomepageCheck from '@/components/WebsiteHomepageCheck.vue'
 import WebsiteTrafficPanel from '@/components/WebsiteTrafficPanel.vue'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
@@ -138,6 +139,20 @@ watch(
     contentError.value = ''
   },
   { flush: 'sync' },
+)
+watch(
+  () => [router.currentRoute.value.query.siteId, administrator.value] as const,
+  ([siteId, admin]) => {
+    if (
+      admin &&
+      typeof siteId === 'string' &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(siteId) &&
+      !editing.value &&
+      !contentLocked.value
+    )
+      void center.open(siteId)
+  },
+  { immediate: true },
 )
 watch(selected, () => {
   deleteConfirmed.value = false
@@ -449,6 +464,16 @@ async function openContent() {
         :key="'homepage-' + selected.draft.siteId + '-' + selected.publishedVersion"
         :site="selected.publishedDraft"
         :published-version="selected.publishedVersion"
+        @denied="center.reportFailure($event)"
+      />
+      <WebsiteAvailabilityPanel
+        v-else-if="selected.publishedDraft && administrator && !selected.hostBusy"
+        :key="'availability-' + selected.draft.siteId + '-' + selected.publishedVersion"
+        :site="selected.publishedDraft"
+        :published-version="selected.publishedVersion"
+        :listener-index="0"
+        :hostname-index="0"
+        disable-only
         @denied="center.reportFailure($event)"
       />
       <WebsiteTrafficPanel

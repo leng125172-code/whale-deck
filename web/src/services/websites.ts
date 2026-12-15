@@ -121,6 +121,27 @@ export interface WebsiteTraffic extends WebsiteTrafficSearch {
   recent: { atUtc: string; status: number; bodyBytes: number; durationMs: number }[]
 }
 
+export interface WebsiteAvailability {
+  siteId: string
+  publishedVersion: number
+  revision: number
+  listenerIndex: number
+  hostnameIndex: number
+  state: 'Disabled' | 'Paused' | 'Pending' | 'Up' | 'Down' | 'Indeterminate'
+  consecutiveFailures: number
+  lastResult:
+    | 'Response'
+    | 'Timeout'
+    | 'ConnectionFailed'
+    | 'TlsFailed'
+    | 'GenerationMismatch'
+    | 'CheckFailed'
+    | null
+  lastStatus: number | null
+  checkedAtUtc: string | null
+  dueAtUtc: string | null
+}
+
 export interface WebsiteHomepageReport {
   siteId: string
   publishedVersion: number
@@ -136,6 +157,18 @@ export interface WebsiteHomepageReport {
 }
 
 export const websites = {
+  availability: (
+    id: string,
+    signal: AbortSignal,
+    input?: Pick<
+      WebsiteAvailability,
+      'publishedVersion' | 'revision' | 'listenerIndex' | 'hostnameIndex'
+    > & { enabled: boolean },
+  ) =>
+    apiRequest<WebsiteAvailability>(
+      `${path(id)}/availability`,
+      input ? { method: 'PUT', body: JSON.stringify(input), signal } : { signal },
+    ),
   checkHomepage: (
     id: string,
     publishedVersion: number,

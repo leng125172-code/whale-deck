@@ -31,6 +31,10 @@ public static class NotificationSources
 
     public static (string Title, string Summary) Text(NotificationEvent item) => item.MessageCode switch
     {
+        "WEBSITE_CHECK_DOWN" => ("首页连续两次检查异常", "请核对首页文件、监听地址和证书。"),
+        "WEBSITE_CHECK_UNAVAILABLE" => ("连续两次未能检查首页", "请检查面板和网站服务。暂时无法判断首页是否能打开。"),
+        "WEBSITE_CHECK_RECOVERED" => ("首页检查已恢复正常", "本机访问首页收到了 2xx 响应。"),
+        "WEBSITE_CHECK_PAUSED" => ("首页自动检查已暂停", "请核对管理员权限和网站运行环境后重新开启。"),
         "WEBSITE_RENEWAL_SAVED" => ("网站证书已续期", "新证书已保存。请在网站草稿中选择新版本并重新发布。"),
         "WEBSITE_RENEWAL_PAUSED" => ("网站证书续期已暂停", "请检查签发订单、网站域名和 HTTP 验证设置。原证书未更换。"),
         "WEBSITE_EXPIRY_MONTH" => ("网站证书将在 30 天内到期", "请在网站页面查看到期时间，提前准备新证书。"),

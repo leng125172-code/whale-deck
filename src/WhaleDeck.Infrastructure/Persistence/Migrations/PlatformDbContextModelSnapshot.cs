@@ -9177,6 +9177,86 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAvailabilityMonitor", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<DateTimeOffset?>("CheckedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_at_utc");
+
+                    b.Property<int>("ConsecutiveFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("consecutive_failures");
+
+                    b.Property<DateTimeOffset?>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at_utc");
+
+                    b.Property<int>("HostnameIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("hostname_index");
+
+                    b.Property<string>("LastResult")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("last_result");
+
+                    b.Property<int?>("LastStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_status");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<int>("ListenerIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("listener_index");
+
+                    b.Property<string>("OwnerSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<byte[]>("ProtectedGrant")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_grant");
+
+                    b.Property<long>("PublishedVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("published_version");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("SiteId");
+
+                    b.HasIndex("DueAtUtc", "SiteId");
+
+                    b.ToTable("website_availability_monitors", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_monitor_sample", "(consecutive_failures BETWEEN 0 AND 2 AND\n((last_result IS NULL AND last_status IS NULL AND checked_at_utc IS NULL AND consecutive_failures = 0)\nOR (checked_at_utc IS NOT NULL AND\n ((last_result = 'Response' AND last_status BETWEEN 200 AND 599)\n OR (last_result IN ('Timeout','ConnectionFailed','TlsFailed','GenerationMismatch','CheckFailed')\n     AND last_status IS NULL))))) IS TRUE");
+
+                            t.HasCheckConstraint("ck_website_monitor_schedule", "(revision > 0 AND published_version > 0 AND length(btrim(owner_subject)) > 0\nAND listener_index BETWEEN 0 AND 15 AND hostname_index BETWEEN 0 AND 31\nAND ((state IN ('Disabled','Paused') AND protected_grant IS NULL AND due_at_utc IS NULL AND lease IS NULL)\n   OR (state IN ('Pending','Up','Down','Indeterminate') AND due_at_utc IS NOT NULL\n       AND octet_length(protected_grant) BETWEEN 1 AND 16384))\nAND ((lease IS NULL) = (lease_until_utc IS NULL))) IS TRUE");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCatalogState", b =>
                 {
                     b.Property<int>("Id")
@@ -12899,6 +12979,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerSubject", "SourceOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAvailabilityMonitor", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsitePublishedSite", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WebsiteAvailabilityMonitor", "SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

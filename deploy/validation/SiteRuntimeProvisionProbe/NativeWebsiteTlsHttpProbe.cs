@@ -24,6 +24,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using WhaleDeck.Api.Controllers;
 using WhaleDeck.Api.Middleware;
 using WhaleDeck.Api.Security;
+using WhaleDeck.Api.Sites;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Sites;
 using WhaleDeck.Infrastructure.Agent;
@@ -77,6 +78,11 @@ internal static class NativeWebsiteTlsHttpProbe
             sp.GetRequiredService<IWebsiteTrafficReader>(), sp.GetRequiredService<IWebsiteHomepageSource>(),
             rpc.Gateway, new(true), TimeProvider.System));
         builder.Services.AddScoped<IWebsiteTrafficReader, WebsiteTrafficReader>();
+        builder.Services.AddScoped<IWebsiteAvailabilityStore>(sp => new WebsiteAvailabilityStore(
+            sp.GetRequiredService<PlatformDbContext>(), protection, sp.GetRequiredService<IWebsiteTrafficReader>(), TimeProvider.System));
+        builder.Services.AddScoped(sp => new WebsiteAvailability(sp.GetRequiredService<WebsiteAuthorization>(),
+            workerProvider.GetRequiredService<IPrivilegedIdentityDirectory>(), sp.GetRequiredService<IWebsiteAvailabilityStore>(),
+            sp.GetRequiredService<IWebsiteTrafficReader>(), sp.GetRequiredService<WebsiteHomepage>(), new(true), TimeProvider.System));
         builder.Services.AddScoped(provider => new WebsiteTraffic(provider.GetRequiredService<WebsiteAuthorization>(),
             provider.GetRequiredService<IWebsiteTrafficReader>(), rpc.Gateway, new(true), TimeProvider.System));
         builder.Services.AddScoped<IWebsiteExpiryReader, WebsiteExpiryReader>();
@@ -286,6 +292,57 @@ internal static class NativeWebsiteTlsHttpProbe
         var content = Path.Combine(lab, "registered, 网站 data", "sites", siteId.ToString("N"), "public");
         var index = Path.Combine(content, "index.html");
         Require(await File.ReadAllTextAsync(index) == "synthetic-site-one\n", "isolated synthetic homepage only");
+        var monitorPath = $"/api/v1/websites/{siteId:D}/availability";
+        var enable = new { publishedVersion, revision = 0L, listenerIndex = 0, hostnameIndex = 0, enabled = true };
+        async Task RejectMonitor(object input, HttpStatusCode expected, bool omitCsrf = false)
+        {
+            using var request = Request(HttpMethod.Put, monitorPath, Guid.NewGuid(), input);
+            if (omitCsrf) request.Headers.Remove("X-XSRF-TOKEN");
+            using var reply = await client.SendAsync(request);
+            Require(reply.StatusCode == expected, "availability refused " + (int)expected + " got " + (int)reply.StatusCode);
+        }
+        async Task<WebsiteAvailabilityView> ChangeMonitor(long revision, bool enabled) =>
+            await Call<WebsiteAvailabilityView>(HttpMethod.Put, monitorPath, Guid.NewGuid(), enable with { revision = revision, enabled = enabled }, HttpStatusCode.OK);
+        Task<WebsiteAvailabilityView> Monitor() => Read<WebsiteAvailabilityView>(monitorPath);
+        async Task DueNow()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Require(await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE website_availability_monitors SET due_at_utc=now() - interval '1 second' WHERE site_id={siteId} AND protected_grant IS NOT NULL") == 1,
+                "advance only the isolated site's next check");
+        }
+        async Task<bool> Tick()
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<WebsiteAvailability>().ProcessNextAsync(default);
+        }
+        Require((await Monitor()).State == "Disabled", "no automatic checks by default");
+        await RejectMonitor(enable, HttpStatusCode.BadRequest, true);
+        await RejectMonitor(enable with { publishedVersion = publishedVersion + 1 }, HttpStatusCode.Conflict);
+        await RejectMonitor(enable with { hostnameIndex = 31 }, HttpStatusCode.BadRequest);
+        await RejectMonitor(new { publishedVersion, revision = 0, listenerIndex = 0, hostnameIndex = 0, enabled = true, url = "unsupported" },
+            HttpStatusCode.BadRequest);
+        setAdministrator(false);
+        try { await RejectMonitor(enable, HttpStatusCode.Forbidden); }
+        finally { setAdministrator(true); }
+        Require(await ChangeMonitor(0, true) is { State: "Pending", Revision: 1 }, "explicit opt-in");
+        await RejectMonitor(enable, HttpStatusCode.Conflict);
+        await RejectMonitor(enable with { enabled = false, revision = 1L, listenerIndex = 15 }, HttpStatusCode.Conflict);
+        using (var scheduler = new WebsiteAvailabilityBackgroundService(app.Services.GetRequiredService<IServiceScopeFactory>(),
+            new(true), NullLogger<WebsiteAvailabilityBackgroundService>.Instance))
+        {
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            await scheduler.StartAsync(wait.Token);
+            try
+            {
+                while ((await Monitor()).State == "Pending") await Task.Delay(250, wait.Token);
+                Require(await Monitor() is { State: "Up", LastStatus: 200, ConsecutiveFailures: 0 },
+                    "actual background service scheduled TLS check");
+            }
+            finally { await scheduler.StopAsync(default); }
+        }
+        Require(!await Tick(), "next tick not due");
         var held = Path.Combine(lab, "synthetic-homepage.held");
         File.Move(index, held);
         int missingStatus;
@@ -293,10 +350,68 @@ internal static class NativeWebsiteTlsHttpProbe
         {
             missingStatus = await Homepage();
             Require(missingStatus is 403 or 404, "published site missing its homepage was detected");
+            for (var i = 1; i <= 3; i++)
+            {
+                await DueNow();
+                Require(await Tick(), "missing homepage scheduled check ran");
+                var view = await Monitor();
+                Require(view.LastStatus == missingStatus && view.ConsecutiveFailures == Math.Min(i, 2) &&
+                    view.State == (i == 1 ? "Up" : "Down"), "failure threshold and persistent state");
+                await using var scope = app.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+                Require(await db.NotificationEvents.CountAsync(x => x.SourceKind == "Website" && x.SourceId == siteId) ==
+                    (i == 1 ? 0 : 1), "one notice for the incident");
+            }
         }
         finally { File.Move(held, index); }
         Require(await Homepage() == 200 && rpc.ApplyCalls == applies + 1 && rpc.StageCalls == stages + 1,
             "restored file available without republishing");
+        await DueNow();
+        Require(await Tick() && await Monitor() is { State: "Up", LastStatus: 200, ConsecutiveFailures: 0 }, "automatic recovery");
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var inbox = new NotificationRepository(db);
+            var owner = new WhaleDeck.Application.Models.NotificationContext("synthetic-worker-owner", true, "monitor");
+            var query = new WhaleDeck.Application.Models.NotificationQuery(Kind: "Website");
+            var notices = (await inbox.ListAsync(owner, query, default)).Items.ToArray();
+            Require(notices.Length == 2 && notices[0].MessageCode == "WEBSITE_CHECK_RECOVERED" && notices[1].MessageCode == "WEBSITE_CHECK_DOWN"
+                && notices.All(item => item.SourceId == siteId && item.TargetPath == $"/websites?siteId={siteId:D}"), "owner incident and recovery");
+            Require((await inbox.ListAsync(owner with { Subject = "other" }, query, default)).Items.Count == 0 &&
+                (await inbox.ListAsync(owner with { IsAdministrator = false }, query, default)).Items.Count == 0, "no other inbox exposure");
+            try
+            {
+                await inbox.SetReadAsync(owner with { IsAdministrator = false }, notices[0].Id, true, default);
+                throw new InvalidOperationException("revoked reader marked a private website notice");
+            }
+            catch (KeyNotFoundException) { }
+            await inbox.SetReadAsync(owner, notices[0].Id, true, default);
+            await DueNow();
+            var monitors = scope.ServiceProvider.GetRequiredService<IWebsiteAvailabilityStore>();
+            var expired = await monitors.ClaimAsync(default);
+            Require(expired is not null && !await Tick(), "active claim excludes a second reader");
+            Require(await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE website_availability_monitors SET lease_until_utc=now()-interval '1 second' WHERE site_id={siteId}") == 1,
+                "advance one abandoned lease");
+            Require(await Tick() && !await monitors.CurrentAsync(expired!, default), "a fresh scope takes over after expiry");
+            await monitors.FinishAsync(expired!, null, "Timeout", null, default);
+            Require(await Monitor() is { LastStatus: 200, ConsecutiveFailures: 0 }, "expired owner cannot overwrite a later result");
+            await DueNow();
+            var old = await monitors.ClaimAsync(default);
+            Require(old is not null && !await Tick(), "overlapping poll suppressed");
+            Require(await ChangeMonitor(1, false) is { State: "Disabled", Revision: 2 }, "stop during in-flight check");
+            await monitors.FinishAsync(old!, null, "Timeout", null, default);
+            Require(!await Tick() && await Monitor() is { State: "Disabled", CheckedAtUtc: null }, "late result ignored");
+        }
+        _ = await ChangeMonitor(2, true);
+        setAdministrator(false);
+        try { Require(await Tick(), "revoked owner processed"); }
+        finally { setAdministrator(true); }
+        Require(await Monitor() is { State: "Paused", Revision: 4, DueAtUtc: null }, "revocation removes future approval");
+        _ = await ChangeMonitor(4, true);
+        var monitorWire = await client.GetStringAsync(monitorPath);
+        Require(!monitorWire.Contains("grant", StringComparison.OrdinalIgnoreCase) &&
+            !monitorWire.Contains("binding", StringComparison.OrdinalIgnoreCase), "no approval in wire response");
         var replay = await Confirm(plan); Require(replay.Replayed, "HTTP confirmation replay resolved original operation");
         using (var idle = Worker()) Require(await idle.DispatchOnceAsync(default) is null, "HTTP replay did not execute again");
         using (var response = await client.GetAsync(expiryPath))
@@ -336,6 +451,12 @@ internal static class NativeWebsiteTlsHttpProbe
         Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 2 && rpc.StageCalls == stages + 1, "HTTP stop released site without key delivery");
         Require(!(await Read<WebsiteExpiryReport>(expiryPath)).Items.Any(row => row.CertificateId == certificateId), "stop clears retired version");
         await RefuseCheck(check, HttpStatusCode.NotFound);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Require(!await db.Set<WhaleDeck.Domain.Entities.WebsiteAvailabilityMonitor>().AnyAsync(x => x.SiteId == siteId)
+                && !await Tick(), "unpublish clears automatic checks");
+        }
         using (var stopped = await client.GetAsync(traffic))
             Require(stopped.StatusCode == HttpStatusCode.NotFound, "stopped site traffic no longer exposed");
         await store.RemoveAsync(login);
@@ -345,6 +466,8 @@ internal static class NativeWebsiteTlsHttpProbe
             passed = true, expiryTracksPublishedVersionAndOwnerInbox = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
             runtimeRead = new { capabilityReads = 1, bindingReads = 1, slowReplyMs = elapsed.ElapsedMilliseconds, missingTlsRefused = true },
             homepage = new { healthy = 200, missingStatus, restored = 200, tls = true, stoppedRefused = true },
+            availability = new { threshold = 2, missingStatus, missingChecks = 3, incidents = 1, recoveries = 1,
+                ownerOnly = true, lateIgnored = true, revocationPaused = true, unpublishCleared = true, hostedCheck = true, expiredLeaseReclaimed = true },
             siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
                 redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true,
                 search = new { miss.BodyBytes, filtered.P95Ms, invalid = invalidQueries.Length, large.Requests, excluded = noHits.Requests } },

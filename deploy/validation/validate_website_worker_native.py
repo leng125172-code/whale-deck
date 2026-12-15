@@ -171,6 +171,12 @@ def main():
         assert homepage['healthy'] == homepage['restored'] == 200 and homepage['missingStatus'] in (403, 404)
         assert homepage['tls'] and homepage['stoppedRefused']
         evidence['homepage'] = homepage
+        availability = tls_http['availability']
+        assert availability['threshold'] == 2 and availability['missingChecks'] == 3
+        assert availability['missingStatus'] == homepage['missingStatus']
+        assert availability['incidents'] == availability['recoveries'] == 1
+        assert all(availability[key] for key in ('ownerOnly', 'lateIgnored', 'revocationPaused', 'unpublishCleared', 'hostedCheck', 'expiredLeaseReclaimed'))
+        evidence['availability'] = availability
         traffic = tls_http['siteTraffic']
         assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
         assert traffic['Requests'] >= 2 and traffic['after404'] == traffic['Requests'] + 1

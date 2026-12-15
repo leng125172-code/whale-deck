@@ -29,16 +29,29 @@ public sealed class WebsiteHomepage(WebsiteAuthorization authorization, IWebsite
         if (!settings.Enabled) throw new InvalidOperationException("WEBSITE_CENTER_DISABLED");
         var scope = await reader.FindAsync(actor.Subject, id, token) ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
         if (scope.SiteId != id || scope.PublishedVersion != publishedVersion) throw Changed();
+        return await ObserveAsync(actor, scope, listenerIndex, hostnameIndex,
+            ct => authorization.RequireAdministratorAsync(actor, ct), token);
+    }
+
+    internal async Task<(string Json, bool Tls)> TargetAsync(Guid id, int listenerIndex, int hostnameIndex, CancellationToken token)
+    {
         var sites = await source.PublishedAsync(token);
         var site = sites.SingleOrDefault(s => s.Draft.SiteId == id)?.Draft ?? throw Changed();
         if (listenerIndex >= site.Routing.Listeners.Count || hostnameIndex >= Math.Max(1, site.Routing.Hostnames.Count))
             throw new ArgumentException("WEBSITE_HOMEPAGE_INVALID");
         var tls = site.Tls?.Listeners.Contains(site.Routing.Listeners[listenerIndex]) == true;
-        var json = WebsitePublicationData.Serialize(sites);
+        return (WebsitePublicationData.Serialize(sites), tls);
+    }
+
+    internal async Task<WebsiteHomepageReport> ObserveAsync(TerminalActor actor, WebsiteTrafficScope scope,
+        int listenerIndex, int hostnameIndex, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        var id = scope.SiteId;
+        var (json, tls) = await TargetAsync(id, listenerIndex, hostnameIndex, token);
         async Task Recheck()
         {
             if (await reader.FindAsync(actor.Subject, id, token) != scope) throw Changed();
-            await authorization.RequireAdministratorAsync(actor, token);
+            await authorize(token);
             token.ThrowIfCancellationRequested();
         }
         await Recheck();
@@ -51,7 +64,7 @@ public sealed class WebsiteHomepage(WebsiteAuthorization authorization, IWebsite
                 "TlsFailed" => !tls || value.Status is not null,
                 _ => true
             }) throw new InvalidOperationException("WEBSITE_HOMEPAGE_INDETERMINATE");
-        return new(id, publishedVersion, listenerIndex, hostnameIndex, clock.GetUtcNow(), value);
+        return new(id, scope.PublishedVersion, listenerIndex, hostnameIndex, clock.GetUtcNow(), value);
     }
 
     private static InvalidOperationException Changed() => new("WEBSITE_PUBLICATION_CHANGED");

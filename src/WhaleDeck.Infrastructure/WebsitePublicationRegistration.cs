@@ -15,6 +15,8 @@ public static class WebsitePublicationRegistration
         services.AddScoped<IWebsitePublicationStatusRepository, WebsitePublicationRepository>();
         services.AddScoped<WebsiteManagement>();
         services.AddScoped<WebsiteHomepage>();
+        services.AddScoped<WebsiteAvailability>();
+        services.AddScoped<IWebsiteAvailabilityStore, WebsiteAvailabilityStore>();
         services.AddScoped<IWebsiteHomepageSource, WebsitePublicationRepository>();
         services.AddScoped<IWebsiteHomepageGateway>(sp => sp.GetRequiredService<AgentGateway>());
         services.AddScoped<WebsiteTraffic>();

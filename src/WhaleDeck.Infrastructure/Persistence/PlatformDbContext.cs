@@ -135,6 +135,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureWebsiteCertificates(modelBuilder);
         ConfigureWebsiteAcme(modelBuilder);
         ConfigureWebsitePublications(modelBuilder);
+        ConfigureWebsiteAvailability(modelBuilder);
         ConfigureTavernCharacters(modelBuilder);
         ConfigureTavernConversations(modelBuilder);
         ConfigureTavernPrompts(modelBuilder);
