@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
 
@@ -6,7 +7,17 @@ namespace WhaleDeck.Application.Sites;
 public sealed record WebsiteAvailabilityChange(long PublishedVersion, long Revision, int ListenerIndex, int HostnameIndex, bool Enabled);
 public sealed record WebsiteAvailabilityView(Guid SiteId, long PublishedVersion, long Revision, int ListenerIndex,
     int HostnameIndex, string State, int ConsecutiveFailures, string? LastResult, int? LastStatus,
-    DateTimeOffset? CheckedAtUtc, DateTimeOffset? DueAtUtc);
+    DateTimeOffset? CheckedAtUtc, DateTimeOffset? DueAtUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? IssueCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? PausedAtUtc = null);
+
+public enum WebsiteAvailabilityIssue
+{
+    AdministratorRequired,
+    AuthorizationRequired,
+    RuntimeChanged,
+    IdentityUnavailable
+}
 public sealed record WebsiteAvailabilityClaim(Guid SiteId, long PublishedVersion, int ListenerIndex, int HostnameIndex,
     Guid Lease, string Owner);
 public sealed record WebsiteAvailabilityApproval(TerminalActor Actor, string InstanceId, string Topology)
@@ -22,7 +33,8 @@ public interface IWebsiteAvailabilityStore
     Task<WebsiteAvailabilityClaim?> ClaimAsync(CancellationToken token);
     Task<WebsiteAvailabilityApproval> ApprovalAsync(WebsiteAvailabilityClaim claim, CancellationToken token);
     Task<bool> CurrentAsync(WebsiteAvailabilityClaim claim, CancellationToken token);
-    Task FinishAsync(WebsiteAvailabilityClaim claim, WebsiteTrafficScope? scope, string result, int? status, CancellationToken token);
+    Task FinishAsync(WebsiteAvailabilityClaim claim, WebsiteTrafficScope? scope, string result, int? status, CancellationToken token,
+        WebsiteAvailabilityIssue? issue = null);
 }
 
 public sealed record WebsiteAvailabilityTransition(string State, int Failures, string? Notice)
@@ -77,6 +89,7 @@ public sealed class WebsiteAvailability(WebsiteAuthorization authorization, IPri
         WebsiteTrafficScope? scope = null;
         var result = "CheckFailed";
         int? status = null;
+        WebsiteAvailabilityIssue? issue = null;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
@@ -88,14 +101,20 @@ public sealed class WebsiteAvailability(WebsiteAuthorization authorization, IPri
             {
                 var user = await identity.ResolveForPrivilegedActionAsync(claim.Owner, approval.Actor.Name, ct);
                 if (user.Subject != claim.Owner || !user.IsAdministrator || user.PermissionExpiresAtUtc <= clock.GetUtcNow())
+                {
+                    issue = WebsiteAvailabilityIssue.AdministratorRequired;
                     throw new UnauthorizedAccessException();
+                }
                 if (!await store.CurrentAsync(claim, ct)) throw Changed();
             }
             await Current(token);
             scope = await reader.FindAsync(claim.Owner, claim.SiteId, token);
             if (scope is null || scope.PublishedVersion != claim.PublishedVersion) throw Changed();
             if (scope.InstanceId != approval.InstanceId || scope.Topology != approval.Topology)
+            {
+                issue = WebsiteAvailabilityIssue.RuntimeChanged;
                 throw new UnauthorizedAccessException();
+            }
             var report = await homepage.ObserveAsync(approval.Actor, scope, claim.ListenerIndex, claim.HostnameIndex, Current, token);
             result = report.Observation.Result;
             status = report.Observation.Status;
@@ -103,15 +122,20 @@ public sealed class WebsiteAvailability(WebsiteAuthorization authorization, IPri
         catch (UnauthorizedAccessException error) when (error.InnerException is IdentityDirectoryUnavailableException)
         {
             // No request is allowed without a fresh decision. Keep the schedule for the next check.
+            issue = WebsiteAvailabilityIssue.IdentityUnavailable;
             result = "CheckFailed";
         }
-        catch (UnauthorizedAccessException) { result = "Paused"; }
+        catch (UnauthorizedAccessException)
+        {
+            issue ??= WebsiteAvailabilityIssue.AuthorizationRequired;
+            result = "Paused";
+        }
         catch (Exception) when (!stopping.IsCancellationRequested)
         {
             // Transport, policy source or directory unavailable. Never classify this as an HTTP failure.
         }
         stopping.ThrowIfCancellationRequested();
-        await store.FinishAsync(claim, scope, result, status, stopping);
+        await store.FinishAsync(claim, scope, result, status, stopping, issue);
         return true;
     }
 

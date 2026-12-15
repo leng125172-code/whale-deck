@@ -173,6 +173,13 @@ export interface WebsiteAvailability {
     | null
   lastStatus: number | null
   checkedAtUtc: string | null
+  issueCode?:
+    | 'AdministratorRequired'
+    | 'AuthorizationRequired'
+    | 'RuntimeChanged'
+    | 'IdentityUnavailable'
+    | null
+  pausedAtUtc?: string | null
   dueAtUtc: string | null
 }
 

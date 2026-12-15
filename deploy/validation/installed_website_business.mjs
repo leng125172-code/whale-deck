@@ -132,7 +132,18 @@ export function verifyAvailability(data, id, version, state) {
   return { state, revision: data.revision, checkedAtUtc: data.checkedAtUtc, lastStatus: data.lastStatus }
 }
 
-async function checkSchedule({page, read, expect}, id, version, verb) {
+// A failed check must stay failed. Keep only the known status codes, never the raw response.
+export function availabilityDiagnostic(data) {
+  const state = ['Up', 'Down', 'Indeterminate', 'Paused', 'Pending', 'Disabled'].includes(data?.state)
+    ? data.state : 'Unknown'
+  const issue = ['AdministratorRequired', 'RuntimeChanged', 'AuthorizationRequired', 'IdentityUnavailable']
+    .includes(data?.issueCode) ? data.issueCode : null
+  const pausedAt = typeof data?.pausedAtUtc === 'string' ? Date.parse(data.pausedAtUtc) : NaN
+  return { state, issue, pausedAtUtc: state === 'Paused' && Number.isFinite(pausedAt)
+    ? new Date(pausedAt).toISOString() : null }
+}
+
+async function checkSchedule({page, read, expect, lab}, id, version, verb) {
   const path = '/api/v1/websites/' + id + '/availability'
   const view = page.getByRole('region', { name: '首页自动检查', exact: true })
   const load = page.waitForResponse(response => requestIs(response, 'GET', path))
@@ -141,7 +152,12 @@ async function checkSchedule({page, read, expect}, id, version, verb) {
   assert.equal(initial.status(), 200)
   assert.match(initial.headers()['cache-control'] || '', /no-store/i)
   if (verb === 'website-postboot') {
-    const result = verifyAvailability(await initial.json(), id, version, 'Up')
+    const current = await initial.json()
+    if (current?.state !== 'Up' || current?.issueCode != null || current?.lastStatus !== 200) {
+      await writeFile(lab + '/availability-postboot-diagnostic.json',
+        JSON.stringify(availabilityDiagnostic(current)) + '\n', { mode: 0o600, flag: 'wx' })
+    }
+    const result = verifyAvailability(current, id, version, 'Up')
     await expect(view).toContainText('HTTP 200')
     return result
   }
@@ -222,7 +238,7 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   await expect(homepage).toContainText('首页正常')
   await expect(homepage).toContainText('HTTP 200')
   evidence.transferLimits = native.transferLimits
-  evidence.availability = await checkSchedule({page, read, expect}, id, evidence.publishedVersion, verb)
+  evidence.availability = await checkSchedule({page, read, expect, lab}, id, evidence.publishedVersion, verb)
   await homepage.screenshot({ path: lab + '/' + verb + '-homepage.png', animations: 'disabled' })
   return { native, evidence }
 }

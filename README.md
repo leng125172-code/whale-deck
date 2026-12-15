@@ -6,7 +6,7 @@
 
 ## 哪个版本装过？
 
-最新测试包 [`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 已通过 750 个文件的校验，正在测试安装。包里有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。
+最新测试包 [`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 在无桌面的 Ubuntu 26.04 amd64 虚拟机上通过了在线首装、重复安装和重启。无网卡离线安装还在测试。包里有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。
 
 [`08ae407a`](docs/PORTABLE_HOST_INSTALLATION.md#08ae407a-安装记录) 在线和无网卡离线安装均通过首装、重复安装和重启。在线版重启后能导出采购单，随后[安装 .NET 示例时返回 400](docs/qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版重启后[首页自动检查暂停](docs/qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。
 

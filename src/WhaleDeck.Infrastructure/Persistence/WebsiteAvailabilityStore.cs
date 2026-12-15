@@ -20,7 +20,7 @@ public sealed class WebsiteAvailabilityStore(PlatformDbContext db, IDataProtecti
 
     private static WebsiteAvailabilityView View(WebsiteAvailabilityMonitor row) => new(row.SiteId, row.PublishedVersion,
         row.Revision, row.ListenerIndex, row.HostnameIndex, row.State, row.ConsecutiveFailures,
-        row.LastResult, row.LastStatus, row.CheckedAtUtc, row.DueAtUtc);
+        row.LastResult, row.LastStatus, row.CheckedAtUtc, row.DueAtUtc, row.IssueCode, row.PausedAtUtc);
 
     public async Task<WebsiteAvailabilityView> ReadAsync(string owner, Guid id, CancellationToken token)
     {
@@ -52,6 +52,8 @@ public sealed class WebsiteAvailabilityStore(PlatformDbContext db, IDataProtecti
             row.ListenerIndex = change.ListenerIndex;
             row.HostnameIndex = change.HostnameIndex;
             row.State = change.Enabled ? "Pending" : "Disabled";
+            row.IssueCode = null;
+            row.PausedAtUtc = null;
             row.ConsecutiveFailures = 0;
             row.CheckedAtUtc = null;
             row.LastStatus = null;
@@ -107,7 +109,7 @@ public sealed class WebsiteAvailabilityStore(PlatformDbContext db, IDataProtecti
     }
 
     public Task FinishAsync(WebsiteAvailabilityClaim claim, WebsiteTrafficScope? scope, string result, int? status,
-        CancellationToken token) => Locked(async ct =>
+        CancellationToken token, WebsiteAvailabilityIssue? issue = null) => Locked(async ct =>
         {
             // Lock the lease as well as the publication catalogue. A late reply must not win over a new claim.
             await db.Database.ExecuteSqlInterpolatedAsync(
@@ -125,6 +127,8 @@ public sealed class WebsiteAvailabilityStore(PlatformDbContext db, IDataProtecti
             }
             var next = WebsiteAvailabilityTransition.Next(row.State, row.ConsecutiveFailures, row.LastResult, result, status);
             row.State = next.State;
+            row.IssueCode = issue?.ToString();
+            row.PausedAtUtc = result == "Paused" && issue is not null ? now : null;
             row.ConsecutiveFailures = next.Failures;
             if (result == "Paused")
             {

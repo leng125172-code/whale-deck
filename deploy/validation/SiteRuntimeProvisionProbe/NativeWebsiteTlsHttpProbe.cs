@@ -39,7 +39,7 @@ internal static class NativeWebsiteTlsHttpProbe
     private static readonly string[] Names = ["http-tls.example"];
 
     internal static async Task RunAsync(IServiceProvider workerProvider, RegisteredWebsiteRpcProbe rpc, WebsitePublicationPolicy policy,
-        Guid siteId, string lab, MemoryBffSessionStorage sessions, Action<bool> setAdministrator)
+        Guid siteId, string lab, MemoryBffSessionStorage sessions, Action<bool> setAdministrator, Action<bool> setUnavailable)
     {
         var applies = rpc.ApplyCalls; var stages = rpc.StageCalls;
         var protection = new EphemeralDataProtectionProvider();
@@ -374,6 +374,16 @@ internal static class NativeWebsiteTlsHttpProbe
             finally { await scheduler.StopAsync(default); }
         }
         Require(!await Tick(), "next tick not due");
+        await DueNow();
+        setUnavailable(true);
+        try { Require(await Tick(), "temporary identity outage processed"); }
+        finally { setUnavailable(false); }
+        Require(await Monitor() is { State: "Up", Revision: 1, ConsecutiveFailures: 1, LastResult: "CheckFailed",
+            LastStatus: null, IssueCode: "IdentityUnavailable", PausedAtUtc: null, DueAtUtc: not null },
+            "failed identity lookup is visible without revoking the schedule");
+        await DueNow();
+        Require(await Tick() && await Monitor() is { State: "Up", Revision: 1, LastStatus: 200,
+            ConsecutiveFailures: 0, IssueCode: null, PausedAtUtc: null }, "next authorized check clears prior failure");
         var held = Path.Combine(lab, "synthetic-homepage.held");
         File.Move(index, held);
         int missingStatus;
@@ -438,8 +448,12 @@ internal static class NativeWebsiteTlsHttpProbe
         setAdministrator(false);
         try { Require(await Tick(), "revoked owner processed"); }
         finally { setAdministrator(true); }
-        Require(await Monitor() is { State: "Paused", Revision: 4, DueAtUtc: null }, "revocation removes future approval");
-        _ = await ChangeMonitor(4, true);
+        var paused = await Monitor();
+        Require(paused is { State: "Paused", Revision: 4, DueAtUtc: null, IssueCode: "AdministratorRequired",
+            PausedAtUtc: not null, LastResult: null, CheckedAtUtc: null }, "revocation removes future approval");
+        Require(!await Tick() && await Monitor() == paused, "new requests preserve the original reason and timestamp");
+        Require(await ChangeMonitor(4, true) is { State: "Pending", IssueCode: null, PausedAtUtc: null },
+            "explicit approval clears the previous interruption");
         var monitorWire = await client.GetStringAsync(monitorPath);
         Require(!monitorWire.Contains("grant", StringComparison.OrdinalIgnoreCase) &&
             !monitorWire.Contains("binding", StringComparison.OrdinalIgnoreCase), "no approval in wire response");
@@ -507,7 +521,8 @@ internal static class NativeWebsiteTlsHttpProbe
             runtimeRead = new { capabilityReads = 1, bindingReads = 1, slowReplyMs = elapsed.ElapsedMilliseconds, missingTlsRefused = true },
             homepage = new { healthy = 200, missingStatus, restored = 200, tls = true, stoppedRefused = true },
             availability = new { threshold = 2, missingStatus, missingChecks = 3, incidents = 1, recoveries = 1,
-                ownerOnly = true, lateIgnored = true, revocationPaused = true, unpublishCleared = true, hostedCheck = true, expiredLeaseReclaimed = true },
+                ownerOnly = true, lateIgnored = true, revocationPaused = true,
+                pauseReasonPersisted = true, identityOutageRetried = true, approvalClearsReason = true, unpublishCleared = true, hostedCheck = true, expiredLeaseReclaimed = true },
             siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
                 redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true,
                 search = new { miss.BodyBytes, filtered.P95Ms, invalid = invalidQueries.Length, large.Requests, excluded = noHits.Requests } },

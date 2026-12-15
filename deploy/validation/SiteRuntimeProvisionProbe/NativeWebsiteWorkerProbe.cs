@@ -142,7 +142,8 @@ internal static class NativeWebsiteWorkerProbe
             wholeGoalComplete = false };
         File.WriteAllText(Path.Combine(lab, "worker-scenarios.json"), JsonSerializer.Serialize(result));
         await NativeWebsiteTlsWorkerProbe.RunAsync(provider, rpc, actor, policy, siteId, root, lab);
-        await NativeWebsiteTlsHttpProbe.RunAsync(provider, rpc, policy, siteId, lab, sessions, administrator => directory.Administrator = administrator);
+        await NativeWebsiteTlsHttpProbe.RunAsync(provider, rpc, policy, siteId, lab, sessions,
+            administrator => directory.Administrator = administrator, unavailable => directory.Unavailable = unavailable);
         await NativeWebsiteCertificateStageProbe.RunAsync(provider, rpc, actor, policy, siteId, root, lab, sessions,
             administrator => directory.Administrator = administrator);
 
@@ -202,8 +203,13 @@ internal static class NativeWebsiteWorkerProbe
     private sealed class CurrentDirectory : IPrivilegedIdentityDirectory
     {
         internal bool Administrator { get; set; } = true;
+        internal bool Unavailable { get; set; }
         public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken token)
-        { token.ThrowIfCancellationRequested(); return Task.FromResult(new CurrentUserDto(subject, name, [], Administrator, DateTimeOffset.UtcNow.AddHours(1))); }
+        {
+            token.ThrowIfCancellationRequested();
+            if (Unavailable) throw new UnauthorizedAccessException("Directory not ready", new IdentityDirectoryUnavailableException());
+            return Task.FromResult(new CurrentUserDto(subject, name, [], Administrator, DateTimeOffset.UtcNow.AddHours(1)));
+        }
     }
     private static string Hashes(string root) => string.Join('|', Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
         .Select(path => Path.GetRelativePath(root, path) + ":" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))));

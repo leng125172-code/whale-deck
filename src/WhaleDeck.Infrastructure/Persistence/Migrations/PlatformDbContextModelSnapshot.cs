@@ -9199,6 +9199,11 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("hostname_index");
 
+                    b.Property<string>("IssueCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("issue_code");
+
                     b.Property<string>("LastResult")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
@@ -9227,6 +9232,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnName("owner_subject")
                         .UseCollation("C");
 
+                    b.Property<DateTimeOffset?>("PausedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paused_at_utc");
+
                     b.Property<byte[]>("ProtectedGrant")
                         .HasColumnType("bytea")
                         .HasColumnName("protected_grant");
@@ -9251,6 +9260,8 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.ToTable("website_availability_monitors", null, t =>
                         {
+                            t.HasCheckConstraint("ck_website_monitor_issue", "((issue_code IS NULL AND paused_at_utc IS NULL)\nOR (state = 'Paused' AND paused_at_utc IS NOT NULL AND last_result IS NULL\n    AND issue_code IN ('AdministratorRequired','RuntimeChanged','AuthorizationRequired'))\nOR (state IN ('Pending','Up','Down','Indeterminate') AND paused_at_utc IS NULL\n    AND last_result = 'CheckFailed' AND issue_code = 'IdentityUnavailable')) IS TRUE");
+
                             t.HasCheckConstraint("ck_website_monitor_sample", "(consecutive_failures BETWEEN 0 AND 2 AND\n((last_result IS NULL AND last_status IS NULL AND checked_at_utc IS NULL AND consecutive_failures = 0)\nOR (checked_at_utc IS NOT NULL AND\n ((last_result = 'Response' AND last_status BETWEEN 200 AND 599)\n OR (last_result IN ('Timeout','ConnectionFailed','TlsFailed','GenerationMismatch','CheckFailed')\n     AND last_status IS NULL))))) IS TRUE");
 
                             t.HasCheckConstraint("ck_website_monitor_schedule", "(revision > 0 AND published_version > 0 AND length(btrim(owner_subject)) > 0\nAND listener_index BETWEEN 0 AND 15 AND hostname_index BETWEEN 0 AND 31\nAND ((state IN ('Disabled','Paused') AND protected_grant IS NULL AND due_at_utc IS NULL AND lease IS NULL)\n   OR (state IN ('Pending','Up','Down','Indeterminate') AND due_at_utc IS NOT NULL\n       AND octet_length(protected_grant) BETWEEN 1 AND 16384))\nAND ((lease IS NULL) = (lease_until_utc IS NULL))) IS TRUE");

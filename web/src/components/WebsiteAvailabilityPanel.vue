@@ -35,6 +35,30 @@ const outcomes = {
   GenerationMismatch: '发布版本不一致',
   CheckFailed: '检查未完成',
 }
+const reasons = {
+  AdministratorRequired: '上次检查时账号没有有效的管理员权限。确认权限恢复后，请重新开启检查。',
+  AuthorizationRequired: '上次检查时未能确认授权。请核对账号和权限后重新开启检查。',
+  RuntimeChanged: '运行实例或地址分配已变更。请核对下方地址后重新开启检查。',
+  IdentityUnavailable: '上次检查时身份服务暂不可用。后台会自动重试，无需重新开启。',
+} satisfies Record<NonNullable<WebsiteAvailability['issueCode']>, string>
+
+function validIssue(data: WebsiteAvailability) {
+  if (data.issueCode == null) return data.pausedAtUtc == null
+  if (!Object.prototype.hasOwnProperty.call(reasons, data.issueCode)) return false
+  if (data.issueCode === 'IdentityUnavailable')
+    return data.dueAtUtc != null && data.pausedAtUtc == null && data.lastResult === 'CheckFailed'
+  return (
+    data.state === 'Paused' &&
+    data.lastResult === null &&
+    typeof data.pausedAtUtc === 'string' &&
+    Number.isFinite(Date.parse(data.pausedAtUtc))
+  )
+}
+
+function localTime(value: string) {
+  return new Date(value).toLocaleString('zh-CN', { hour12: false })
+}
+
 const enabled = computed(() => view.value?.dueAtUtc != null)
 const changed = computed(
   () =>
@@ -92,6 +116,7 @@ async function request(enable?: boolean) {
       data.siteId !== props.site.siteId ||
       data.publishedVersion !== props.publishedVersion ||
       !Object.prototype.hasOwnProperty.call(labels, data.state) ||
+      !validIssue(data) ||
       !Number.isSafeInteger(data.revision) ||
       data.revision < 0 ||
       !Number.isInteger(data.listenerIndex) ||
@@ -175,15 +200,24 @@ async function request(enable?: boolean) {
           }}</template
         >
         <time v-if="view.checkedAtUtc" :datetime="view.checkedAtUtc">{{
-          new Date(view.checkedAtUtc).toLocaleString('zh-CN', { hour12: false })
+          localTime(view.checkedAtUtc)
         }}</time>
       </p>
+      <p v-if="view.issueCode" role="status">{{ reasons[view.issueCode] }}</p>
+      <p v-else-if="view.state === 'Paused'">
+        没有记录暂停原因。请核对权限和网站地址后重新开启检查。
+      </p>
+      <p v-if="view.pausedAtUtc">
+        暂停时间<time :datetime="view.pausedAtUtc">{{ localTime(view.pausedAtUtc) }}</time>
+      </p>
+      <p v-if="enabled && view.dueAtUtc">
+        下次计划检查<time :datetime="view.dueAtUtc">{{ localTime(view.dueAtUtc) }}</time>
+      </p>
       <p v-if="enabled">检查地址　{{ endpoint(view.listenerIndex, view.hostnameIndex) }}</p>
-      <p v-else-if="view.state === 'Paused'">请先核对权限和网站运行环境。</p>
       <p v-if="disableOnly">网站服务暂时不可用。已开启的检查仍可关闭。</p>
       <p v-else-if="!enabled || changed">当前选择　{{ endpoint(listenerIndex, hostnameIndex) }}</p>
       <p>
-        本机每 5
+        开启后，本机每 5
         分钟检查一次。连续两次异常时发站内消息，恢复后再通知一次。重新发布或停用网站会关闭检查。
       </p>
       <div class="actions">

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
+import { availabilityDiagnostic, verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -109,4 +109,16 @@ test('requires the exact site-wide concurrency and per-request rate settings', (
     { ...value, downloadKiBPerSecond: 1023 }, { ...value, extra: 0 }]) {
     assert.throws(() => verifyTransferLimits(invalid))
   }
+})
+
+test('availability diagnostic limits output to known codes and never accepts a paused check', () => {
+  const data = { state: 'Paused', issueCode: 'RuntimeChanged', pausedAtUtc: checkedAtUtc, owner: 'private',
+    detail: 'never publish', protectedGrant: 'never publish' }
+  assert.deepEqual(availabilityDiagnostic(data), {
+    state: 'Paused', issue: 'RuntimeChanged', pausedAtUtc: '2026-12-15T08:30:00.000Z',
+  })
+  assert.deepEqual(availabilityDiagnostic({ state: 'Paused' }), { state: 'Paused', issue: null, pausedAtUtc: null })
+  assert.deepEqual(availabilityDiagnostic({ state: 'unexpected', issueCode: 'private', pausedAtUtc: 'unknown' }),
+    { state: 'Unknown', issue: null, pausedAtUtc: null })
+  assert.throws(() => verifyAvailability(data, siteId, 3, 'Up'), assert.AssertionError)
 })

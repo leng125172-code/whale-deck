@@ -18,4 +18,6 @@ public sealed class WebsiteAvailabilityMonitor
     public int ConsecutiveFailures { get; set; }
     public string? LastResult { get; set; }
     public int? LastStatus { get; set; }
+    public string? IssueCode { get; set; }
+    public DateTimeOffset? PausedAtUtc { get; set; }
 }

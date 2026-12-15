@@ -244,14 +244,36 @@ public sealed class PermissionSnapshotTests
         var monitor = new WebsiteAvailability(null!, identity, store, store, null!, new(true), TimeProvider.System);
         Assert.True(await monitor.ProcessNextAsync(default));
         Assert.Equal(expected, store.Result);
+        Assert.Equal(expected == "Paused" ? WebsiteAvailabilityIssue.AuthorizationRequired :
+            WebsiteAvailabilityIssue.IdentityUnavailable, store.Issue);
         Assert.False(store.SiteRead);
         Assert.Null(await cache.GetStringAsync($"whaledeck:authz:{Subject}"));
     }
 
+    [Theory]
+    [InlineData(false, "test", "topology", WebsiteAvailabilityIssue.AdministratorRequired)]
+    [InlineData(true, "replacement", "topology", WebsiteAvailabilityIssue.RuntimeChanged)]
+    [InlineData(true, "test", "changed", WebsiteAvailabilityIssue.RuntimeChanged)]
+    public async Task ScheduledCheckPausesBeforeRequestWhenApprovalNoLongerMatches(
+        bool administrator, string instance, string topology, WebsiteAvailabilityIssue expected)
+    {
+        var identity = Directory(new StubClientFactory(HttpStatusCode.OK, LiveUser(true, administrator)), NewCache(), "test-token");
+        var store = new CheckStore { Instance = instance, Topology = topology };
+        var monitor = new WebsiteAvailability(null!, identity, store, store, null!, new(true), TimeProvider.System);
+        Assert.True(await monitor.ProcessNextAsync(default));
+        Assert.Equal("Paused", store.Result);
+        Assert.Equal(expected, store.Issue);
+        Assert.Equal(administrator, store.SiteRead);
+    }
+
     private sealed class CheckStore : IWebsiteAvailabilityStore, IWebsiteTrafficReader
     {
+        public string Instance { get; init; } = "test";
+        public string Topology { get; init; } = "topology";
+        private WebsiteTrafficScope? target;
         public string? Result { get; private set; }
         public bool SiteRead { get; private set; }
+        public WebsiteAvailabilityIssue? Issue { get; private set; }
         public Task<WebsiteAvailabilityClaim?> ClaimAsync(CancellationToken token) =>
             Task.FromResult<WebsiteAvailabilityClaim?>(new(Guid.NewGuid(), 1, 0, 0, Guid.NewGuid(), Subject));
         public Task<WebsiteAvailabilityApproval> ApprovalAsync(WebsiteAvailabilityClaim claim, CancellationToken token) =>
@@ -260,12 +282,14 @@ public sealed class PermissionSnapshotTests
         public Task<WebsiteTrafficScope?> FindAsync(string owner, Guid siteId, CancellationToken token)
         {
             SiteRead = true;
-            throw new InvalidOperationException();
+            target = new(siteId, Instance, Topology, 1, 1, "generation");
+            return Task.FromResult<WebsiteTrafficScope?>(target);
         }
         public Task FinishAsync(WebsiteAvailabilityClaim claim, WebsiteTrafficScope? scope, string result, int? status,
-            CancellationToken token)
+            CancellationToken token, WebsiteAvailabilityIssue? issue = null)
         {
-            Assert.Null(scope);
+            Issue = issue;
+            Assert.Same(target, scope);
             Assert.Null(status);
             Result = result;
             return Task.CompletedTask;

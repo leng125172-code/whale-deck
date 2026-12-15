@@ -176,6 +176,7 @@ def main():
         assert availability['missingStatus'] == homepage['missingStatus']
         assert availability['incidents'] == availability['recoveries'] == 1
         assert all(availability[key] for key in ('ownerOnly', 'lateIgnored', 'revocationPaused', 'unpublishCleared', 'hostedCheck', 'expiredLeaseReclaimed'))
+        assert all(availability[key] for key in ('pauseReasonPersisted', 'identityOutageRetried', 'approvalClearsReason'))
         evidence['availability'] = availability
         limits = tls_http['transfer']
         assert limits['bodyBytes'] == 262144 and limits['MaxConcurrentRequests'] == 1 and limits['DownloadKiBPerSecond'] == 64

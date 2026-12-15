@@ -19,6 +19,13 @@ public sealed partial class PlatformDbContext
                            AND octet_length(protected_grant) BETWEEN 1 AND 16384))
                     AND ((lease IS NULL) = (lease_until_utc IS NULL))) IS TRUE
                     """);
+                table.HasCheckConstraint("ck_website_monitor_issue", """
+                    ((issue_code IS NULL AND paused_at_utc IS NULL)
+                    OR (state = 'Paused' AND paused_at_utc IS NOT NULL AND last_result IS NULL
+                        AND issue_code IN ('AdministratorRequired','RuntimeChanged','AuthorizationRequired'))
+                    OR (state IN ('Pending','Up','Down','Indeterminate') AND paused_at_utc IS NULL
+                        AND last_result = 'CheckFailed' AND issue_code = 'IdentityUnavailable')) IS TRUE
+                    """);
                 table.HasCheckConstraint("ck_website_monitor_sample", """
                     (consecutive_failures BETWEEN 0 AND 2 AND
                     ((last_result IS NULL AND last_status IS NULL AND checked_at_utc IS NULL AND consecutive_failures = 0)
@@ -35,6 +42,7 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.OwnerSubject).HasMaxLength(256).UseCollation("C");
             entity.Property(row => row.State).HasMaxLength(16);
             entity.Property(row => row.LastResult).HasMaxLength(24);
+            entity.Property(row => row.IssueCode).HasMaxLength(32);
             entity.HasIndex(row => new { row.DueAtUtc, row.SiteId });
         });
     }

@@ -1173,6 +1173,8 @@ for (const width of [320, 1440]) {
       hostnameIndex: 0,
       consecutiveFailures: 0,
       checkedAtUtc: null as string | null,
+      issueCode: null as string | null,
+      pausedAtUtc: null as string | null,
       dueAtUtc: null as string | null,
       lastStatus: null as number | null,
       lastResult: null as string | null,
@@ -1238,6 +1240,44 @@ for (const width of [320, 1440]) {
       enabled: true,
     })
     const refresh = panel.getByRole('button', { name: '刷新检查状态' })
+    const active = current
+    current = {
+      ...active,
+      state: 'Up',
+      consecutiveFailures: 1,
+      checkedAtUtc: '2026-12-16T01:05:00Z',
+      lastResult: 'CheckFailed',
+      issueCode: 'IdentityUnavailable',
+    }
+    await refresh.click()
+    await expect(panel).toContainText('身份服务暂不可用')
+    await expect(panel).toContainText('下次计划检查')
+    await expect(panel.getByRole('button', { name: '关闭自动检查' })).toBeEnabled()
+    current = { ...base, state: 'Paused', revision: 3 }
+    await refresh.click()
+    await expect(panel).toContainText('没有记录暂停原因')
+    await expect(panel).not.toContainText('下次计划检查')
+    for (const [issueCode, prompt] of [
+      ['AdministratorRequired', '没有有效的管理员权限'],
+      ['AuthorizationRequired', '未能确认授权'],
+      ['RuntimeChanged', '运行实例或地址分配已变更'],
+    ] as const) {
+      current = { ...current, issueCode, pausedAtUtc: '2026-12-16T01:06:00Z' }
+      await refresh.click()
+      await expect(panel).toContainText(prompt)
+      await expect(panel.locator('time')).toHaveAttribute('datetime', '2026-12-16T01:06:00Z')
+      await expect(panel.getByRole('button', { name: '开启自动检查' })).toBeEnabled()
+      await expect(panel.getByRole('button', { name: '关闭自动检查' })).toHaveCount(0)
+    }
+    await panel.screenshot({ path: info.outputPath('paused.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    )
+    current = { ...current, issueCode: 'unrecognized-code' }
+    await refresh.click()
+    await expect(panel).toContainText('暂时无法读取自动检查设置')
+    await expect(panel).not.toContainText('unrecognized-code')
+    current = active
     current = {
       ...current,
       lastStatus: 403,
