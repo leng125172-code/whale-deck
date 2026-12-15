@@ -6,7 +6,7 @@
 
 ## 哪个版本装过？
 
-最新测试包 [`e55ce675`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 在两台无桌面 Ubuntu 虚拟机上通过了首装、重复安装和重启。一台联网，另一台没有网卡。两台都能发布网站，但[打开访问统计时返回 409](docs/PORTABLE_HOST_INSTALLATION.md#第二次查访问统计返回-409)。
+最新测试包 [`b33f89ec`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 修复了[第二次查访问统计返回 409](docs/qa/WEBSITE_TRAFFIC.md#为什么第二次查询会失败)的问题。联调通过，整机复测中。
 
 最近一次同时通过在线、无网卡离线安装和登录后操作的版本是 `94971aec`。两台无桌面 Ubuntu 26.04 虚拟机都完成了网站发布和停用、HTTPS 换证、采购单更新和启动故障修复。重启后，原网站仍可访问，采购单也能导出为 Excel。
 
