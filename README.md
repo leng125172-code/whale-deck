@@ -2,26 +2,15 @@
 
 用 WhaleDeck 可以在一台 Linux 主机上部署应用、管理容器和文件，也可以管理数据库、备份、开发空间和网站。每台主机独立安装，无需连接开发机，也不限于 Precision 7920。安装包自带采购单生成器。
 
-测试包 `64bda06f` 可以[查询草稿保存结果](docs/WEBSITE_HOSTING.md)，也修复了 MongoDB 健康检查超时后残留进程的问题。[在线首装通过，重复安装卡在主机检查](docs/PORTABLE_HOST_INSTALLATION.md#重复安装时主机检查失败)。
+安装前先确认主机支持 Linux amd64 和 AVX。在线和离线安装用同一份脚本，见[安装步骤](#安装)。
 
 ## 哪个版本装过？
 
-`7fad42cc` 在两台无桌面虚拟机上通过了在线安装和无网卡离线安装，均可重复安装并重启。在线系统登录后能发布网站，查询访问统计时[遇到了 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#在线发布后访问统计返回-503)。
+最新测试包 [`934da619`](docs/qa/WEBSITE_RUNTIME_REFRESH.md#新版安装包复测) 调整了网站接口的等待时间，也会在 Docker 查询超时时重新检查一次。安装包校验和转发测试已通过，整机测试还没结束。
 
-`d490708c` 通过了在线和无网卡离线安装测试。登录后，[在线保存网站草稿、离线检查证书都遇到了 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#保存草稿时也可能收到-503)。
+最近一次同时通过在线、无网卡离线安装和登录后操作的版本是 `94971aec`。两台无桌面 Ubuntu 26.04 虚拟机都完成了网站发布和停用、HTTPS 换证、采购单更新和启动故障修复。重启后，原网站仍可访问，采购单也能导出为 Excel。
 
-`772ab79f` 已通过[在线和无网卡离线安装](docs/qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试)。两台无桌面 Ubuntu 26.04 amd64 虚拟机都完成了首次安装、重复安装和重启。配置为 8 vCPU、16 GiB 内存和 160 GiB 普通系统盘。
-
-`772ab79f` [在线安装后](docs/qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)可以发布网站、换证和导出采购单。无网卡离线安装后，网站页[连续两次返回 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#离线安装后连续两次返回-503)，没能创建草稿。
-
-同时通过两种安装和登录后操作测试的最近版本是 `94971aec`。当时在相同配置下测了以下操作。
-
-- 上传并发布网站，停用网站，删除草稿。
-- 导入、自签、替换和删除证书，重启后再读取。
-- 设置 HTTPS 监听地址，发布网站，换证后再次发布，重启后访问并停用。原有 HTTP 网站仍可访问。
-- 安装、更新和重装采购单生成器，手动修复启动故障，重启后读取数据并导出 Excel。
-
-测试保留了原始系统盘。[安装记录](docs/qa/WEBSITE_TLS_RELEASE.md)里有测试条件和失败记录，[登录后的操作记录](docs/qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)里有各项结果。
+后续版本在[重复安装](docs/PORTABLE_HOST_INSTALLATION.md#重复安装时主机检查失败)和[登录后操作](docs/qa/WEBSITE_RUNTIME_REFRESH.md)时遇到过问题。各版结果见[安装记录](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
 
 ## 开发版还在改什么？
 
