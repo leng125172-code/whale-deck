@@ -27,6 +27,7 @@ public sealed class WebsitePublicationDispatch
     public StaticSiteRuntimePlan Plan { get; }
     public DateTimeOffset StartedAtUtc { get; }
     public bool RequiresTls { get; }
+    public bool RequiresTransferLimits { get; }
     public bool RequiresCertificateStage { get; }
 
     private WebsitePublicationDispatch(WebsitePublicationLease lease, WebsitePublicationPolicy policy, StaticSiteRuntimePlan plan, long draftVersion)
@@ -39,9 +40,11 @@ public sealed class WebsitePublicationDispatch
         DraftVersion = draftVersion; ExpectedPublishedVersion = row.ExpectedPublishedVersion; ExpectedHostVersion = row.ExpectedHostVersion;
         BeforeJson = row.BeforeJson; BeforeSha256 = row.BeforeSha256;
         StartedAtUtc = row.RootStartedAtUtc!.Value;
-        RequiresTls = WebsitePublicationData.Read(row.BeforeJson, row.BeforeSha256).Concat(WebsitePublicationData.Read(row.TargetJson, row.TargetSha256))
-            .Any(site => site.Draft.Tls is not null);
-        RequiresCertificateStage = row.Action == "Publish" && WebsitePublicationData.Read(row.TargetJson, row.TargetSha256)
+        var target = WebsitePublicationData.Read(row.TargetJson, row.TargetSha256);
+        var sites = WebsitePublicationData.Read(row.BeforeJson, row.BeforeSha256).Concat(target).ToArray();
+        RequiresTls = sites.Any(site => site.Draft.Tls is not null);
+        RequiresTransferLimits = sites.Any(site => site.Draft.Routing.TransferLimits is not null);
+        RequiresCertificateStage = row.Action == "Publish" && target
             .Single(site => site.Draft.SiteId == row.SiteId).Draft.Tls is not null;
     }
 
@@ -122,7 +125,7 @@ public sealed class WebsitePublicationExecution(WebsiteAuthorization authorizati
     {
         await authorization.RequireAdministratorAsync(actor, token);
         WebsitePublicationLease lease;
-        if (policy.SupportsTls && repository is IWebsiteTlsPublicationRepository tls)
+        if ((policy.SupportsTls || policy.SupportsTransferLimits) && repository is IWebsiteTlsPublicationRepository tls)
         {
             var result = await tls.StartTlsAsync(actor, id, version, policy, ct => authorization.RequireAdministratorAsync(actor, ct), token);
             if (result is WebsitePublicationStart.Cancelled cancelled) return cancelled.Publication;

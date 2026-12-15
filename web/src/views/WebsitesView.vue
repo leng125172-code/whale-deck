@@ -16,6 +16,7 @@ import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
 import { createWebsiteCenter } from '@/services/websiteCenter'
 import {
+  transferSummary,
   websiteListenerLabel,
   websitePublicationLabel,
   type WebsiteDraft,
@@ -46,6 +47,7 @@ const {
   expired,
   canConfirm,
   approvalTlsMatches,
+  approvalLimitsMatch,
   previewUncertain,
 } = center
 const latestOrder = ref('')
@@ -59,10 +61,26 @@ const editor = reactive({
   hostnames: '',
   isDefault: false,
   allowHttp01: false,
+  maxRequests: '0',
+  downloadRate: '0',
+  hadLimits: false,
   listeners: [] as string[],
   tls: null as WebsiteTlsChange | null,
 })
 const editorTlsValid = ref(false)
+const limitsSupported = computed(() => runtime.value?.supportsTransferLimits === true)
+const limitsReady = computed(
+  () =>
+    limitsSupported.value ||
+    (!selected.value?.draft.routing.transferLimits &&
+      !selected.value?.publishedDraft?.routing.transferLimits),
+)
+const requestsValid = computed(
+  () => /^\d{1,5}$/.test(editor.maxRequests) && Number(editor.maxRequests) <= 65535,
+)
+const rateValid = computed(
+  () => /^\d{1,7}$/.test(editor.downloadRate) && Number(editor.downloadRate) <= 1048576,
+)
 const tlsSupported = computed(() => runtime.value?.supportsTls === true)
 const tlsReady = computed(
   () => tlsSupported.value || (!selected.value?.draft.tls && !selected.value?.publishedDraft?.tls),
@@ -101,6 +119,8 @@ const http01NamesValid = computed(
 )
 const editorValid = computed(
   () =>
+    requestsValid.value &&
+    rateValid.value &&
     editor.displayName.trim().length > 0 &&
     editor.displayName.length <= 96 &&
     editor.listeners.length > 0 &&
@@ -127,6 +147,9 @@ watch(
     editing.value = false
     editor.siteId = ''
     editor.allowHttp01 = false
+    editor.hadLimits = false
+    editor.maxRequests = '0'
+    editor.downloadRate = '0'
     editor.displayName = ''
     editor.hostnames = ''
     editor.listeners = []
@@ -165,7 +188,12 @@ onBeforeUnmount(() => {
 })
 
 function edit(draft?: WebsiteDraft) {
-  if (!canWrite.value || (draft?.tls && !tlsSupported.value)) return
+  if (
+    !canWrite.value ||
+    (draft?.tls && !tlsSupported.value) ||
+    (draft?.routing.transferLimits && !limitsSupported.value)
+  )
+    return
   editorTlsValid.value = false
   editor.tls = draft?.tls
     ? {
@@ -179,6 +207,10 @@ function edit(draft?: WebsiteDraft) {
   editor.expectedVersion = draft?.version ?? 0
   editor.hostnames = draft?.routing.hostnames.join('\n') ?? ''
   editor.allowHttp01 = draft?.routing.allowHttp01 ?? false
+  const limits = draft?.routing.transferLimits
+  editor.hadLimits = !!limits
+  editor.maxRequests = String(limits?.maxConcurrentRequests ?? 0)
+  editor.downloadRate = String(limits?.downloadKiBPerSecond ?? 0)
   editor.isDefault = draft?.routing.isDefault ?? false
   editor.listeners =
     draft?.routing.listeners.map(websiteListenerLabel) ??
@@ -188,7 +220,12 @@ function edit(draft?: WebsiteDraft) {
 async function save() {
   if (!editorValid.value || saveNeedsQuery.value) return
   const id = editor.siteId
+  const maxConcurrentRequests = Number(editor.maxRequests)
+  const downloadKiBPerSecond = Number(editor.downloadRate)
   const success = await center.save(id, {
+    ...(editor.hadLimits || maxConcurrentRequests || downloadKiBPerSecond
+      ? { transferLimits: { maxConcurrentRequests, downloadKiBPerSecond } }
+      : {}),
     ...(editor.tls ? { tls: editor.tls } : {}),
     displayName: editor.displayName,
     expectedVersion: editor.expectedVersion,
@@ -377,6 +414,34 @@ async function openContent() {
             >作为所选监听地址的默认站点</el-checkbox
           ></el-form-item
         >
+        <fieldset v-if="limitsSupported" class="site-transfer">
+          <legend>访问限制</legend>
+          <div class="limit-fields">
+            <el-form-item
+              label="全站并发请求数"
+              :error="requestsValid ? '' : '请输入 0 到 65535 的整数'"
+            >
+              <el-input
+                v-model="editor.maxRequests"
+                inputmode="numeric"
+                :disabled="busy || saveNeedsQuery"
+              />
+            </el-form-item>
+            <el-form-item
+              label="单个请求的下载速度"
+              :error="rateValid ? '' : '请输入 0 到 1048576 的整数'"
+            >
+              <el-input
+                v-model="editor.downloadRate"
+                inputmode="numeric"
+                :disabled="busy || saveNeedsQuery"
+              >
+                <template #append>KiB/s</template>
+              </el-input>
+            </el-form-item>
+          </div>
+          <p>填 0 表示不限。本站各域名和端口共用并发上限，超出的请求返回 429。</p>
+        </fieldset>
         <WebsiteTlsEditor
           v-model="editor.tls"
           :listeners="editorListeners"
@@ -430,6 +495,9 @@ async function openContent() {
           <p>{{ selected.draft.routing.hostnames.join('、') || '默认站点' }}</p>
           <p>{{ selected.draft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
           <p>{{ selected.draft.routing.isDefault ? '默认站点' : '按域名匹配' }}</p>
+          <p v-if="selected.draft.routing.transferLimits">
+            {{ transferSummary(selected.draft.routing.transferLimits) }}
+          </p>
           <p v-if="selected.draft.routing.allowHttp01">已选择 HTTP-01 域名验证</p>
           <WebsiteTlsSummary :tls="selected.draft.tls" />
         </article>
@@ -444,6 +512,9 @@ async function openContent() {
             <p>{{ selected.publishedDraft.routing.hostnames.join('、') || '默认站点' }}</p>
             <p>
               {{ selected.publishedDraft.routing.listeners.map(websiteListenerLabel).join('、') }}
+            </p>
+            <p v-if="selected.publishedDraft.routing.transferLimits">
+              {{ transferSummary(selected.publishedDraft.routing.transferLimits) }}
             </p>
             <p v-if="selected.publishedDraft.routing.allowHttp01">已预留 HTTP-01 验证路径</p>
             <WebsiteTlsSummary :tls="selected.publishedDraft.tls"
@@ -494,23 +565,34 @@ async function openContent() {
         @failure="center.reportFailure($event)"
         @ordered="latestOrder = $event"
       />
+      <p v-if="!limitsReady" role="status">当前 Agent 不支持网站限速，请先升级。</p>
       <p v-if="!tlsReady" role="status">当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。</p>
       <div class="website-actions">
         <el-button
-          :disabled="!canWrite || (!!selected.draft.tls && !tlsSupported)"
+          :disabled="
+            !canWrite ||
+            (!!selected.draft.tls && !tlsSupported) ||
+            (!!selected.draft.routing.transferLimits && !limitsSupported)
+          "
           @click="edit(selected.draft)"
           >编辑草稿</el-button
         >
         <el-button
           type="primary"
           :disabled="
-            !canWrite || !tlsReady || selected.hostBusy || selected.draft.state !== 'Draft'
+            !canWrite ||
+            !tlsReady ||
+            !limitsReady ||
+            selected.hostBusy ||
+            selected.draft.state !== 'Draft'
           "
           @click="center.prepare('Publish')"
           >预览发布</el-button
         >
         <el-button
-          :disabled="!canWrite || !tlsReady || selected.hostBusy || !selected.publishedDraft"
+          :disabled="
+            !canWrite || !tlsReady || !limitsReady || selected.hostBusy || !selected.publishedDraft
+          "
           @click="center.prepare('Unpublish')"
           >预览停用</el-button
         >
@@ -578,6 +660,15 @@ async function openContent() {
       </p>
       <p v-else-if="approval.action === 'Publish' && selected?.publishedDraft?.routing.allowHttp01">
         发布后将关闭 HTTP-01 域名验证。
+      </p>
+      <p v-if="!approvalLimitsMatch" role="alert">计划中的访问限制与网站设置不符，请重新预览。</p>
+      <p
+        v-else-if="
+          approval.action === 'Publish' &&
+          (approval.transferLimits || selected?.publishedDraft?.routing.transferLimits)
+        "
+      >
+        发布后{{ transferSummary(approval.transferLimits) }}。
       </p>
       <WebsiteTlsSummary :tls="approval.tls" />
       <p v-if="!approvalTlsMatches" role="alert">
@@ -653,6 +744,26 @@ async function openContent() {
 </template>
 
 <style scoped>
+.site-transfer {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+}
+.limit-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  column-gap: 16px;
+}
+.limit-fields .el-form-item {
+  min-width: 0;
+  margin-bottom: 24px;
+}
+.site-transfer p {
+  margin: 0;
+  color: var(--el-text-color-regular);
+}
 .websites-page {
   display: grid;
   gap: 20px;

@@ -59,15 +59,15 @@ public sealed partial class WebsitePublicationRepository
 
     public Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,
         WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> authorize, CancellationToken token)
-        => ConfirmCore(actor, claims, runtime, protectedListeners, authorize, false, token);
+        => ConfirmCore(actor, claims, runtime, protectedListeners, authorize, null, token);
 
     public Task<WebsitePublicationView> ConfirmTlsAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,
         WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token)
-        => ConfirmCore(actor, claims, policy.Runtime, policy.ProtectedListeners, authorize, policy.SupportsTls, token);
+        => ConfirmCore(actor, claims, policy.Runtime, policy.ProtectedListeners, authorize, policy, token);
 
     private Task<WebsitePublicationView> ConfirmCore(TerminalActor actor, WebsitePublicationPlanClaims claims,
         WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, Func<CancellationToken, Task> authorize,
-        bool supportsTls, CancellationToken token)
+        WebsitePublicationPolicy? policy, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(runtime); ArgumentNullException.ThrowIfNull(protectedListeners);
         var reserved = protectedListeners.ToArray();
@@ -90,7 +90,7 @@ public sealed partial class WebsitePublicationRepository
                 .Single(site => site.Draft.SiteId == command.SiteId).Draft;
             await RequireDelivery(row, token);
             registrationDeadline = row.ExpiresAtUtc;
-            var view = Queue(command, host, intent, supportsTls);
+            var view = Queue(command, host, intent, policy);
             row.State = "Registered"; row.SettledAtUtc = Now(); PlanAudit(command, row, "Confirmed", row.SettledAtUtc.Value);
             return view;
         }, async ct =>

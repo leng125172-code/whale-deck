@@ -112,7 +112,7 @@ internal static class NativeWebsiteTlsHttpProbe
         elapsed.Stop();
         Require(elapsed.ElapsedMilliseconds >= 5200 && rpc.CapabilityCalls == capabilityCount + 1 &&
             rpc.BindingCalls == bindingCount + 1, "one capability read and one binding after a slow reply");
-        Require(runtime.SupportsHomepageCheck && runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
+        Require(runtime.SupportsTransferLimits && runtime.SupportsHomepageCheck && runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
         var certificateId = Guid.NewGuid();
         var certificate = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "HTTP TLS 测试", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
@@ -128,7 +128,8 @@ internal static class NativeWebsiteTlsHttpProbe
         }
         var listeners = runtime.Allocation.Where(item => item.Address is "127.0.0.1" or "::1").ToArray();
         var previous = await Status();
-        var change = new { displayName = "实际 HTTP TLS", expectedVersion = previous.Draft.Version, listeners,
+        var limits = new WebsiteTransferLimits(1, 64);
+        var change = new { transferLimits = limits, displayName = "实际 HTTP TLS", expectedVersion = previous.Draft.Version, listeners,
             hostnames = Names, isDefault = false,
             tls = new { certificateId, certificateVersion = certificate.Certificate.Version, listeners } };
         using (var bad = Request(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(), new
@@ -140,11 +141,32 @@ internal static class NativeWebsiteTlsHttpProbe
             missingCsrf.Headers.Remove("X-XSRF-TOKEN");
             using var rejected = await client.SendAsync(missingCsrf); Require(rejected.StatusCode == HttpStatusCode.BadRequest, "TLS write requires CSRF");
         }
+        var draftPath = $"/api/v1/websites/{siteId:D}/draft";
+        async Task RejectDraft(object body, HttpStatusCode expected)
+        {
+            using var request = Request(HttpMethod.Put, draftPath, Guid.NewGuid(), body);
+            using var reply = await client.SendAsync(request);
+            Require(reply.StatusCode == expected, "invalid transfer settings rejected");
+        }
+        rpc.OmitNextTransferLimits();
+        await RejectDraft(change, HttpStatusCode.Conflict);
+        await RejectDraft(change with { transferLimits = new(-1, 64) }, HttpStatusCode.BadRequest);
+        await RejectDraft(change with { transferLimits = new(1, 1048577) }, HttpStatusCode.BadRequest);
+        await RejectDraft(new { change.displayName, change.expectedVersion, change.listeners, change.hostnames,
+            change.isDefault, change.tls, transferLimits = new { maxConcurrentRequests = 2 } }, HttpStatusCode.BadRequest);
+        setAdministrator(false);
+        try { await RejectDraft(change, HttpStatusCode.Forbidden); }
+        finally { setAdministrator(true); }
+        Require((await Status()).Draft.Version == previous.Draft.Version, "rejected limits leave draft unchanged");
         var revokedId = Guid.NewGuid();
         _ = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{revokedId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "排队后撤销", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
         var blockedDraft = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(),
             change with { tls = change.tls with { certificateId = revokedId } }, HttpStatusCode.OK);
+        Require(blockedDraft.Draft.Routing.TransferLimits == limits, "limits round-trip through the draft");
+        await RejectDraft(new { change.displayName, expectedVersion = blockedDraft.Draft.Version, change.listeners,
+            change.hostnames, change.isDefault, change.tls }, HttpStatusCode.Conflict);
+        Require((await Status()).Draft.Routing.TransferLimits == limits, "older client cannot silently clear limits");
         var blockedPlan = await Plan("Publish");
         var blocked = await Confirm(blockedPlan);
         Require(blocked.State == "Queued", "confirmed before revocation");
@@ -192,6 +214,14 @@ internal static class NativeWebsiteTlsHttpProbe
         change = change with { expectedVersion = blockedDraft.Draft.Version };
         _ = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(), change, HttpStatusCode.OK);
         var plan = await Plan("Publish"); Require(plan.Tls?.CertificateId == certificateId && plan.Tls.CertificateVersion == 1 && plan.Tls.Listeners.SequenceEqual(listeners), "HTTP approval exposes the frozen public TLS revision");
+        Require(plan.TransferLimits == limits, "approval names the exact limits");
+        rpc.OmitNextTransferLimits();
+        using (var request = Request(HttpMethod.Post, $"/api/v1/websites/publication-plans/{plan.Id:D}/confirm", plan.Id,
+            new { plan.Confirmation, confirmed = true }))
+        using (var reply = await client.SendAsync(request))
+            Require(reply.StatusCode == HttpStatusCode.Conflict, "unsupported Agent cannot approve limited site");
+        Require(!(await Status()).HostBusy && rpc.ApplyCalls == applies && rpc.StageCalls == stages,
+            "no queue or host call on missing transfer capability");
         var queued = await Confirm(plan);
         setAdministrator(false);
         try
@@ -289,6 +319,10 @@ internal static class NativeWebsiteTlsHttpProbe
         var content = Path.Combine(lab, "registered, 网站 data", "sites", siteId.ToString("N"), "public");
         var index = Path.Combine(content, "index.html");
         Require(await File.ReadAllTextAsync(index) == "synthetic-site-one\n", "isolated synthetic homepage only");
+        Require((await Status()).PublishedDraft?.Routing.TransferLimits == limits, "published limits persist");
+        var transferMs = await CheckTransferAsync(content);
+        var throttled = await Read<WebsiteTrafficReport>(traffic + "?status=429");
+        Require(throttled.Requests == 1 && throttled.ClientErrors == 1, "concurrent refusal belongs to this site");
         var monitorPath = $"/api/v1/websites/{siteId:D}/availability";
         var enable = new { publishedVersion, revision = 0L, listenerIndex = 0, hostnameIndex = 0, enabled = true };
         async Task RejectMonitor(object input, HttpStatusCode expected, bool omitCsrf = false)
@@ -456,10 +490,19 @@ internal static class NativeWebsiteTlsHttpProbe
         }
         using (var stopped = await client.GetAsync(traffic))
             Require(stopped.StatusCode == HttpStatusCode.NotFound, "stopped site traffic no longer exposed");
+        var stoppedDraft = (await Status()).Draft;
+        Require(stoppedDraft.Routing.TransferLimits == limits && stop.TransferLimits == limits, "stop preserves draft limits");
+        var cleared = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, draftPath, Guid.NewGuid(),
+            new { change.displayName, expectedVersion = stoppedDraft.Version, change.listeners, change.hostnames,
+                change.isDefault, transferLimits = new WebsiteTransferLimits(0, 0) }, HttpStatusCode.OK);
+        Require(cleared.Draft.Routing.TransferLimits == new WebsiteTransferLimits(0, 0) &&
+            (await Status()).Draft.Routing.TransferLimits == cleared.Draft.Routing.TransferLimits, "explicit limit removal persists");
         await store.RemoveAsync(login);
         using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
+            transfer = new { transferMs, bodyBytes = 262144, concurrentStatus = 429, restoredStatus = 200,
+                limits.MaxConcurrentRequests, limits.DownloadKiBPerSecond, oldClientRefused = true, unauthorizedRefused = true, cleared = true, crossListener = true, unsupportedAgentRefused = true },
             passed = true, expiryTracksPublishedVersionAndOwnerInbox = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
             runtimeRead = new { capabilityReads = 1, bindingReads = 1, slowReplyMs = elapsed.ElapsedMilliseconds, missingTlsRefused = true },
             homepage = new { healthy = 200, missingStatus, restored = 200, tls = true, stoppedRefused = true },
@@ -509,19 +552,51 @@ internal static class NativeWebsiteTlsHttpProbe
         }
         async Task<string> Generation(Guid id)
         { await using var scope = workerProvider.CreateAsyncScope(); return (await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == id)).TargetGeneration; }
-        async Task Https(SslProtocols protocol, bool missing = false)
+        HttpClient CreateTlsClient(SslProtocols protocol, bool ipv6 = false)
         {
             var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
             handler.ConnectCallback = async (_, token) => {
-                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-                try { await socket.ConnectAsync(IPAddress.Loopback, listeners.Single(item => item.Address == "127.0.0.1").Port, token); return new NetworkStream(socket, ownsSocket: true); }
+                var endpoint = ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback;
+                var socket = new Socket(endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                try { await socket.ConnectAsync(endpoint, listeners.Single(item => item.Address == endpoint.ToString()).Port, token); return new NetworkStream(socket, ownsSocket: true); }
                 catch { socket.Dispose(); throw; }
             };
             handler.SslOptions = new SslClientAuthenticationOptions { EnabledSslProtocols = protocol,
                 CertificateChainPolicy = new X509ChainPolicy { DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.NoCheck },
                 RemoteCertificateValidationCallback = (_, cert, _, errors) => cert is not null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None &&
                     cert.GetCertHashString(HashAlgorithmName.SHA256).Equals(certificate.Certificate.Information.Sha256, StringComparison.OrdinalIgnoreCase) };
-            using var httpsClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        }
+        async Task<long> CheckTransferAsync(string directory)
+        {
+            var path = Path.Combine(directory, "transfer.bin");
+            var bytes = RandomNumberGenerator.GetBytes(256 * 1024);
+            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await file.WriteAsync(bytes);
+            try
+            {
+                File.SetUnixFileMode(path, File.GetUnixFileMode(Path.Combine(directory, "index.html")));
+                using var download = CreateTlsClient(SslProtocols.Tls13);
+                using var second = CreateTlsClient(SslProtocols.Tls12, ipv6: true);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                using var first = await download.GetAsync("https://http-tls.example/transfer.bin",
+                    HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+                Require(first.StatusCode == HttpStatusCode.OK && first.Content.Headers.ContentLength == bytes.Length, "started real TLS transfer");
+                using var overflow = await second.GetAsync("https://http-tls.example/", deadline.Token);
+                Require(overflow.StatusCode == HttpStatusCode.TooManyRequests, "second active request refused");
+                var actual = await first.Content.ReadAsByteArrayAsync(deadline.Token);
+                timer.Stop();
+                Require(actual.AsSpan().SequenceEqual(bytes) && timer.ElapsedMilliseconds >= 2500, "download paced and complete");
+                using var resumed = await second.GetAsync("https://http-tls.example/", deadline.Token);
+                Require(resumed.StatusCode == HttpStatusCode.OK, "slot released after download");
+                return timer.ElapsedMilliseconds;
+            }
+            finally { File.Delete(path); }
+        }
+        async Task Https(SslProtocols protocol, bool missing = false)
+        {
+            using var httpsClient = CreateTlsClient(protocol);
             if (missing)
             {
                 using var missingPage = await httpsClient.GetAsync("https://http-tls.example/missing-traffic-marker?traffic-marker=1");

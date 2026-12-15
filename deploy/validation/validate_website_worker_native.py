@@ -177,6 +177,12 @@ def main():
         assert availability['incidents'] == availability['recoveries'] == 1
         assert all(availability[key] for key in ('ownerOnly', 'lateIgnored', 'revocationPaused', 'unpublishCleared', 'hostedCheck', 'expiredLeaseReclaimed'))
         evidence['availability'] = availability
+        limits = tls_http['transfer']
+        assert limits['bodyBytes'] == 262144 and limits['MaxConcurrentRequests'] == 1 and limits['DownloadKiBPerSecond'] == 64
+        assert limits['transferMs'] >= 2500 and limits['concurrentStatus'] == 429 and limits['restoredStatus'] == 200
+        assert limits['oldClientRefused'] and limits['unauthorizedRefused'] and limits['cleared']
+        assert limits['crossListener'] and limits['unsupportedAgentRefused']
+        evidence['transfer'] = limits
         traffic = tls_http['siteTraffic']
         assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
         assert traffic['Requests'] >= 2 and traffic['after404'] == traffic['Requests'] + 1

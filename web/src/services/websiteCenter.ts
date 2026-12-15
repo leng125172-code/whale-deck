@@ -3,6 +3,7 @@ import { ApiError, createIdempotencyKey } from './apiClient'
 import { authSession } from './authSession'
 import {
   websites,
+  sameTransferLimits,
   websitePublicationTerminal,
   websiteListenerLabel,
   type WebsiteChange,
@@ -79,6 +80,13 @@ export function createWebsiteCenter() {
       !Number.isFinite(Date.parse(approval.value.expiresAtUtc)) ||
       Date.parse(approval.value.expiresAtUtc) <= now.value,
   )
+  const approvalLimitsMatch = computed(() => {
+    const expected = approvalDraft.value?.routing.transferLimits
+    return (
+      (!expected || runtime.value?.supportsTransferLimits === true) &&
+      sameTransferLimits(expected, approval.value?.transferLimits)
+    )
+  })
   const approvalTlsMatches = computed(() => {
     const expected = approvalDraft.value?.tls
     const actual = approval.value?.tls
@@ -101,6 +109,7 @@ export function createWebsiteCenter() {
       registration.value === 'Preview' &&
       checked.value &&
       approvalTlsMatches.value &&
+      approvalLimitsMatch.value &&
       !expired.value &&
       !busy.value,
   )
@@ -240,6 +249,10 @@ export function createWebsiteCenter() {
   }
 
   async function submitSave(request: SaveRequest) {
+    if (request.change.transferLimits && runtime.value?.supportsTransferLimits !== true) {
+      error.value = '当前 Agent 不支持网站限速，请先升级。'
+      return false
+    }
     if (request.change.tls && runtime.value?.supportsTls !== true) {
       error.value = '当前运行环境不支持 HTTPS，请更新宿主组件后刷新。'
       return false
@@ -254,6 +267,7 @@ export function createWebsiteCenter() {
       if (!live(current)) return false
       if (
         result.draft.siteId !== request.siteId ||
+        !sameTransferLimits(request.change.transferLimits, result.draft.routing.transferLimits) ||
         result.draft.version !== request.change.expectedVersion + 1
       )
         throw new Error('返回的草稿与本次保存不符。')
@@ -327,6 +341,13 @@ export function createWebsiteCenter() {
     )
       return
     const value = selected.value
+    if (
+      (value.draft.routing.transferLimits || value.publishedDraft?.routing.transferLimits) &&
+      runtime.value?.supportsTransferLimits !== true
+    ) {
+      error.value = '当前 Agent 不支持网站限速，请先升级。'
+      return
+    }
     if ((value.draft.tls || value.publishedDraft?.tls) && runtime.value?.supportsTls !== true) {
       error.value = '当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。'
       return
@@ -553,6 +574,7 @@ export function createWebsiteCenter() {
     expired,
     canConfirm,
     approvalTlsMatches,
+    approvalLimitsMatch,
     previewUncertain,
     load,
     open,

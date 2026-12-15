@@ -51,6 +51,11 @@ jobs:
           assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
           assert traffic['after404']==traffic['Requests']+1 and traffic['filtered']==traffic['exact404']==1
           assert traffic['BodyBytes']>0
+          limits=result['transfer']
+          assert limits['bodyBytes']==262144 and limits['MaxConcurrentRequests']==1 and limits['DownloadKiBPerSecond']==64
+          assert limits['transferMs']>=2500 and limits['concurrentStatus']==429 and limits['restoredStatus']==200
+          assert limits['crossListener'] and limits['unsupportedAgentRefused']
+          assert limits['oldClientRefused'] and limits['unauthorizedRefused'] and limits['cleared']
           assert result['buildExitCode']==result['workerExitCode']==0
           assert result['actualOwnerRoleAndFormalMigrations'] and result['actualBackgroundWorkerRootAndSql']
           assert result['installedOrAuthentikOrPublicUiAccepted'] is False and result['wholeGoalComplete'] is False

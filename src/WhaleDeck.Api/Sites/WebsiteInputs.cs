@@ -10,9 +10,13 @@ public sealed record WebsiteTlsBody([property: JsonRequired] Guid CertificateId,
     [property: JsonRequired] WebsiteListenerBody[] Listeners);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteTransferLimitsBody([property: JsonRequired] int MaxConcurrentRequests,
+    [property: JsonRequired] int DownloadKiBPerSecond);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteDraftBody([property: JsonRequired] string DisplayName, [property: JsonRequired] WebsiteListenerBody[] Listeners,
     [property: JsonRequired] string[] Hostnames, [property: JsonRequired] bool IsDefault, [property: JsonRequired] long ExpectedVersion,
-    WebsiteTlsBody? Tls = null, bool AllowHttp01 = false);
+    WebsiteTlsBody? Tls = null, bool AllowHttp01 = false, WebsiteTransferLimitsBody? TransferLimits = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteHomepageBody([property: JsonRequired] long PublishedVersion,

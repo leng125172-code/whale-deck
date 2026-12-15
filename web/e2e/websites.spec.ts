@@ -34,6 +34,7 @@ const operation = {
 async function fixture(
   page: Page,
   options: {
+    limits?: 'supported' | 'mismatch' | 'unsupported'
     http01?: boolean
     offline?: boolean
     lost?: boolean
@@ -47,6 +48,10 @@ async function fixture(
   const mutations: { path: string; body: Record<string, unknown>; key: string | undefined }[] = []
   let resolveCount = 0
   let canceled = false
+  const frozenLimits = { maxConcurrentRequests: 5, downloadKiBPerSecond: 128 }
+  const current = options.limits
+    ? { ...draft, routing: { ...draft.routing, transferLimits: frozenLimits } }
+    : draft
   let saved: typeof draft | null = null
   const contentEntries = new Map<string, Record<string, unknown>>()
   let contentCommand: Record<string, unknown> | null = null
@@ -79,7 +84,11 @@ async function fixture(
                   supportsTls: true,
                   allocation: [{ address: '0.0.0.0', port: 80 }, listener],
                 }
-              : { enabled: !options.disabled, allocation: options.disabled ? [] : [listener] },
+              : {
+                  enabled: !options.disabled,
+                  supportsTransferLimits: !!options.limits && options.limits !== 'unsupported',
+                  allocation: options.disabled ? [] : [listener],
+                },
           })
     if (path === 'websites/certificates')
       return route.fulfill({ json: { items: [], nextAfter: null } })
@@ -136,7 +145,7 @@ async function fixture(
       if (path === `websites/${siteId}`)
         return route.fulfill({
           json: {
-            draft,
+            draft: current,
             publishedDraft: { ...draft, displayName: '上次发布的小站', version: 1 },
             publishedVersion: 2,
             hostVersion: 4,
@@ -213,6 +222,7 @@ async function fixture(
           listeners: input.listeners,
           hostnames: input.hostnames,
           isDefault: input.isDefault,
+          ...(input.transferLimits ? { transferLimits: input.transferLimits } : {}),
           ...(input.allowHttp01 ? { allowHttp01: true } : {}),
         },
         version: input.expectedVersion + 1,
@@ -225,6 +235,14 @@ async function fixture(
           id: planId,
           siteId,
           action: request.postDataJSON().action,
+          ...(options.limits
+            ? {
+                transferLimits:
+                  options.limits === 'mismatch'
+                    ? { ...frozenLimits, maxConcurrentRequests: 6 }
+                    : frozenLimits,
+              }
+            : {}),
           draftVersion: 3,
           publishedVersion: 2,
           hostVersion: 4,
@@ -1307,3 +1325,80 @@ test('website availability can be disabled when the runtime is temporarily unava
     { publishedVersion: 4, revision: 2, listenerIndex: 0, hostnameIndex: 0, enabled: false },
   ])
 })
+
+for (const width of [320, 1440]) {
+  test(`website transfer limits editing and removal at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 960 })
+    const requests = await fixture(page, { limits: 'supported' })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+    const details = page.getByRole('region', { name: '网站详情' })
+    await expect(details).toContainText('全站最多同时处理 5 个请求')
+    await details.getByRole('button', { name: '编辑草稿' }).click()
+    const editor = page.getByRole('region', { name: '编辑网站草稿' })
+    const concurrent = editor.getByLabel('全站并发请求数', { exact: true })
+    const speed = editor.getByLabel('单个请求的下载速度', { exact: true })
+    const save = editor.getByRole('button', { name: '保存草稿' })
+    await expect(concurrent).toHaveValue('5')
+    await expect(speed).toHaveValue('128')
+    await concurrent.fill('65536')
+    await expect(save).toBeDisabled()
+    await concurrent.fill('2')
+    for (const value of ['-1', '0.5', '1e3', '1048577', '']) {
+      await speed.fill(value)
+      await expect(save).toBeDisabled()
+    }
+    await speed.fill('64')
+    await expect(save).toBeEnabled()
+    const box = editor.getByRole('group', { name: '访问限制' })
+    await expect(box).toContainText('429')
+    expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await box.screenshot({ path: info.outputPath('limits.png'), animations: 'disabled' })
+    await save.click()
+    await expect(details).toContainText('全站最多同时处理 2 个请求，单个请求限速 64 KiB/s')
+    expect(requests[0]?.body.transferLimits).toEqual({
+      maxConcurrentRequests: 2,
+      downloadKiBPerSecond: 64,
+    })
+    await details.getByRole('button', { name: '编辑草稿' }).click()
+    await concurrent.fill('0')
+    await speed.fill('0')
+    await save.click()
+    await expect(details).toContainText('不限并发和下载速度')
+    expect(requests[1]?.body.transferLimits).toEqual({
+      maxConcurrentRequests: 0,
+      downloadKiBPerSecond: 0,
+    })
+    expect(requests).toHaveLength(2)
+  })
+}
+for (const limits of ['supported', 'mismatch', 'unsupported'] as const) {
+  test(`website transfer limits approval ${limits}`, async ({ page }) => {
+    const submitted = await fixture(page, { limits })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+    const details = page.getByRole('region', { name: '网站详情' })
+    const preview = details.getByRole('button', { name: '预览发布' })
+    if (limits === 'unsupported') {
+      await expect(details.getByRole('button', { name: '编辑草稿' })).toBeDisabled()
+      await expect(preview).toBeDisabled()
+      await expect(details).toContainText('当前 Agent 不支持网站限速')
+      expect(submitted).toHaveLength(0)
+      return
+    }
+    await preview.click()
+    const approval = page.getByRole('region', { name: '发布确认' })
+    await approval.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
+    const confirm = approval.getByRole('button', { name: '确认执行' })
+    if (limits === 'mismatch') {
+      await expect(approval).toContainText('计划中的访问限制与网站设置不符')
+      await expect(confirm).toBeDisabled()
+    } else {
+      await expect(approval).toContainText(
+        '发布后全站最多同时处理 5 个请求，单个请求限速 128 KiB/s',
+      )
+      await expect(confirm).toBeEnabled()
+    }
+    expect(submitted).toHaveLength(1)
+  })
+}

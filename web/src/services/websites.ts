@@ -4,12 +4,43 @@ export interface WebsiteListener {
   address: string
   port: number
 }
+export interface WebsiteTransferLimits {
+  maxConcurrentRequests: number
+  downloadKiBPerSecond: number
+}
+
+export function sameTransferLimits(a?: WebsiteTransferLimits, b?: WebsiteTransferLimits) {
+  if (a == null || b == null) return a == null && b == null
+  return (
+    Number.isInteger(a.maxConcurrentRequests) &&
+    a.maxConcurrentRequests >= 0 &&
+    a.maxConcurrentRequests <= 65535 &&
+    Number.isInteger(a.downloadKiBPerSecond) &&
+    a.downloadKiBPerSecond >= 0 &&
+    a.downloadKiBPerSecond <= 1048576 &&
+    a.maxConcurrentRequests === b.maxConcurrentRequests &&
+    a.downloadKiBPerSecond === b.downloadKiBPerSecond
+  )
+}
+
+export function transferSummary(value?: WebsiteTransferLimits) {
+  if (!value || (value.maxConcurrentRequests === 0 && value.downloadKiBPerSecond === 0))
+    return '不限并发和下载速度'
+  const requests = value.maxConcurrentRequests
+  const rate = value.downloadKiBPerSecond
+  return [
+    requests ? `全站最多同时处理 ${requests} 个请求` : '不限并发',
+    rate ? `单个请求限速 ${rate} KiB/s` : '不限下载速度',
+  ].join('，')
+}
+
 export interface WebsiteRouting {
   id: string
   listeners: WebsiteListener[]
   hostnames: string[]
   isDefault: boolean
   allowHttp01?: boolean
+  transferLimits?: WebsiteTransferLimits
 }
 export interface WebsiteTlsChange {
   certificateId: string
@@ -56,6 +87,7 @@ export interface WebsiteRuntime {
   supportsTls?: boolean
   supportsTraffic?: boolean
   supportsHomepageCheck?: boolean
+  supportsTransferLimits?: boolean
   allocation: WebsiteListener[]
 }
 export interface WebsitePage {
@@ -69,6 +101,7 @@ export interface WebsiteChange {
   hostnames: string[]
   isDefault: boolean
   allowHttp01?: boolean
+  transferLimits?: WebsiteTransferLimits
   expectedVersion: number
 }
 export interface WebsitePlanCommand {
@@ -78,6 +111,7 @@ export interface WebsitePlanCommand {
   action: 'Publish' | 'Unpublish'
 }
 export interface WebsitePlan extends WebsitePlanCommand {
+  transferLimits?: WebsiteTransferLimits
   id: string
   siteId: string
   state: string

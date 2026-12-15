@@ -67,6 +67,11 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
             var active = await db.WebsiteDrafts.AsNoTracking().Where(row => row.State == "Draft")
                 .OrderBy(row => row.Id).Take(513).ToArrayAsync(cancellationToken);
             var snapshots = await Snapshots(active, cancellationToken);
+            // Older clients omit the field. Removing active limits requires an explicit pair of zeroes.
+            if (command.Action == "Replace" && command.Routing.TransferLimits is null &&
+                snapshots.Single(row => row.SiteId == command.Routing.Id).Routing.TransferLimits is
+                    { MaxConcurrentRequests: > 0 } or { DownloadKiBPerSecond: > 0 })
+                throw new InvalidOperationException("WEBSITE_TRANSFER_LIMITS_REQUIRED");
             var definitions = snapshots.Where(row => row.SiteId != command.Routing.Id).Select(row => row.Routing).ToList();
             if (command.Action != "DeleteDraft") definitions.Add(command.Routing);
             _ = StaticSiteConfiguration.Create(definitions, protectedListeners);
@@ -74,6 +79,7 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
             {
                 var previous = snapshots.Single(row => row.SiteId == command.Routing.Id);
                 if (previous.DisplayName != command.DisplayName || previous.Routing.AllowHttp01 != command.Routing.AllowHttp01 ||
+                    previous.Routing.TransferLimits != command.Routing.TransferLimits ||
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([previous.Routing], [])) !=
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([command.Routing], [])) ||
                     System.Text.Json.JsonSerializer.Serialize(WebsiteDraftTls.Change(previous.Tls)) !=
@@ -222,12 +228,15 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
         {
             if (!revisions.TryGetValue(row.Id, out var revision))
                 throw new InvalidOperationException("WEBSITE_DRAFT_CATALOG_INCONSISTENT");
-            // The opt-in is part of the existing immutable revision and is covered by its digest.
-            var allowHttp01 = WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256).Routing.AllowHttp01;
+            var saved = WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256).Routing;
             var routing = new StaticSiteDefinition(row.Id, listeners.Where(item => item.SiteId == row.Id)
                 .OrderBy(item => item.Address, StringComparer.Ordinal).ThenBy(item => item.Port)
                 .Select(item => new SiteListener(item.Address, item.Port)).ToArray(),
-                names.Where(item => item.SiteId == row.Id).Select(item => item.Name).Order(StringComparer.Ordinal).ToArray(), row.IsDefault) { AllowHttp01 = allowHttp01 };
+                names.Where(item => item.SiteId == row.Id).Select(item => item.Name).Order(StringComparer.Ordinal).ToArray(), row.IsDefault)
+            {
+                AllowHttp01 = saved.AllowHttp01,
+                TransferLimits = saved.TransferLimits
+            };
             routing = StaticSiteConfiguration.Create([routing], []).Sites[0];
             var snapshot = new WebsiteDraftSnapshot(row.Id, row.DisplayName, row.ContentRootId, routing, row.Version,
                 row.CatalogRevision, row.State, row.CreatedAtUtc, row.UpdatedAtUtc, ReadTls(row, listeners, routing));

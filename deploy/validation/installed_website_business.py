@@ -64,6 +64,26 @@ def request(host=HOST, *, missing=False):
 def context():
  value=json.loads((ROOT/'setup.json').read_bytes());assert runtime()==value['runtime'];return value
 
+def transfer_limits(runtime, row, active):
+ generations = re.findall(r'(?m)^include /runtime/generations/([a-f0-9]{64})/sites[.]conf;$',
+                          (runtime / 'current.conf').read_text())
+ assert len(generations) == 1
+ generation = generations[0]
+ config = (runtime / 'generations' / generation / 'sites.conf').read_text()
+ site = uuid.UUID(row['siteId']).hex
+ blocks = [part.split('\n  }', 1)[0] for part in config.split('  server {')[1:]]
+ owned = [block for block in blocks if 'set $site_id ' + site + ';' in block]
+ if not active:
+  assert not owned and '/srv/whaledeck/sites/' + site + '/public' not in config
+  return None
+ assert generation == row['generation'] and len(owned) == 1
+ assert config.count('limit_conn_zone $site_id zone=website_requests:128k;') == 1
+ block = owned[0]
+ assert 'root /srv/whaledeck/sites/' + site + '/public;' in block
+ for directive in ('limit_conn website_requests 8;', 'limit_conn_status 429;', 'limit_rate 1024k;'):
+  assert block.count(directive) == 1
+ return {'maxConcurrentRequests': 8, 'downloadKiBPerSecond': 1024}
+
 def check_site(deleted=False):
  context();found=rows(include_deleted=deleted);assert len(found)==1;row=found[0];site=uuid.UUID(row['siteId']);assert str(site)==row['siteId'] and row['contentRootId']=='whaledeck.files.sites' and row['state']==('DeletedDraft' if deleted else 'Draft')
  assert (row['deletedAtUtc'] is not None)==deleted
@@ -83,13 +103,14 @@ def main():
  row,files=check_site(deleted=action=='deleted');actual=request();active=action in ('published','republished','postboot')
  assert action in ('content','published','unpublished','republished','postboot','retiring','deleted')
  assert row['active']==active
+ limits=transfer_limits(RUNTIME,row,active)
  if active:
   assert actual['status']==200 and actual['bodySha256']==hashlib.sha256(BODY).hexdigest() and actual['generation']==row['generation'] and row['intentState']=='Applied' and row['action']=='Publish'
   unmatched=request('unmatched-website-qa.test');assert unmatched['status']==404
  else:
   assert actual['status'] in (None,404) and ('/srv/whaledeck/sites/'+row['siteId'].replace('-','')+'/public') not in (RUNTIME/'current.conf').read_text()
   if action in ('unpublished','retiring','deleted'):assert row['intentState']=='Applied' and row['action']=='Unpublish'
- value={'source':SOURCE,'siteId':row['siteId'],'publication':row,'content':files,'nativeHttp':actual,'runtime':runtime(),'bootId':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),'realWebsiteNativeCheck':True,'wholeWebsiteFeatureAccepted':False}
+ value={'transferLimits':limits,'source':SOURCE,'siteId':row['siteId'],'publication':row,'content':files,'nativeHttp':actual,'runtime':runtime(),'bootId':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),'realWebsiteNativeCheck':True,'wholeWebsiteFeatureAccepted':False}
  if active:
   missing=request(missing=True)
   assert missing['status']==404 and missing['generation']==row['generation']

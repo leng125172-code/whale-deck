@@ -40,6 +40,9 @@ public static class StaticSiteNginxConfiguration
               keepalive_timeout 15s;
             """);
         text.Append('\n');
+        // One counter per site, shared by every hostname and listener, including HTTPS.
+        if (configuration.Sites.Any(site => site.TransferLimits?.MaxConcurrentRequests > 0))
+            text.AppendLine("  limit_conn_zone $site_id zone=website_requests:128k;");
         if (hasTls)
         {
             // Protocol negotiation starts with the default server, before SNI selects a site.
@@ -92,7 +95,21 @@ public static class StaticSiteNginxConfiguration
                     runtime.Bindings.Any(binding => binding.ContainerPort == socket.Port && StaticSiteConfiguration.SupportsHttp01(binding.Host)))
                     AppendHttp01(text, generation);
                 text.AppendLine("    location ~ (^|/)\\. { return 404; }");
-                text.AppendLine("    location / { try_files $uri $uri/ =404; }");
+                if (site.TransferLimits is { MaxConcurrentRequests: > 0 } or { DownloadKiBPerSecond: > 0 })
+                {
+                    var limits = site.TransferLimits;
+                    text.AppendLine("    location / {");
+                    if (limits.MaxConcurrentRequests > 0)
+                    {
+                        text.Append("      limit_conn website_requests ").Append(limits.MaxConcurrentRequests.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
+                        text.AppendLine("      limit_conn_status 429;");
+                    }
+                    if (limits.DownloadKiBPerSecond > 0)
+                        text.Append("      limit_rate ").Append(limits.DownloadKiBPerSecond.ToString(CultureInfo.InvariantCulture)).AppendLine("k;");
+                    text.AppendLine("      try_files $uri $uri/ =404;");
+                    text.AppendLine("    }");
+                }
+                else text.AppendLine("    location / { try_files $uri $uri/ =404; }");
                 text.AppendLine("  }");
             }
         }

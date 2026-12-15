@@ -89,10 +89,20 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
         return (host, intent);
     }
 
-    private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent, bool supportsTls = false)
+    private static void RequireTransferSupport(WebsitePublicationIntent intent, WebsitePublicationPolicy? policy)
     {
-        if (!supportsTls && WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256).Concat(
-                WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)).Any(site => site.Draft.Tls is not null))
+        if (policy?.SupportsTransferLimits == true) return;
+        // Even a removal must be able to restore the previous configuration on failure.
+        if (WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256)
+            .Concat(WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256))
+            .Any(site => site.Draft.Routing.TransferLimits is not null))
+            throw new InvalidOperationException("WEBSITE_TRANSFER_LIMITS_UNAVAILABLE");
+    }
+
+    private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent, WebsitePublicationPolicy? policy = null)
+    {
+        RequireTransferSupport(intent, policy);
+        if (policy?.SupportsTls != true && RequiresTls(intent))
             throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
         var runtime = command.Runtime; var key = command.IdempotencyKey.ToString("D"); var now = intent.CreatedAtUtc;
         db.WebsitePublicationIntents.Add(intent);
@@ -143,6 +153,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             var approval = confirmed ? await RequireRegistered(intent, token) : null;
             var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
             if (intent.State != "Queued" || intent.Version != version || job.State != "Queued" || job.CancelRequestedAtUtc is not null) throw Unavailable();
+            RequireTransferSupport(intent, policy);
             if (RequiresTls(intent))
             {
                 if (!confirmed || policy?.SupportsTls != true) throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");

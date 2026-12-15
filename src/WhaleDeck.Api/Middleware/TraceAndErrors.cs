@@ -228,6 +228,12 @@ public static class TraceAndErrors
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CERTIFICATE_KEY_UNAVAILABLE", "证书密钥暂不可用，请检查服务端密钥存储。"),
             InvalidOperationException { Message: "WEBSITE_PUBLICATION_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "WEBSITE_PUBLICATION_CHANGED", "网站已变更，请刷新详情后重试。"),
+            ArgumentException { Message: "WEBSITE_TRANSFER_LIMITS_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "WEBSITE_TRANSFER_LIMITS_INVALID", "请检查并发请求数和下载速度。"),
+            InvalidOperationException { Message: "WEBSITE_TRANSFER_LIMITS_REQUIRED" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_TRANSFER_LIMITS_REQUIRED", "网站已设限。请重新打开草稿，保留原值或填 0 取消限制。"),
+            InvalidOperationException { Message: "WEBSITE_TRANSFER_LIMITS_UNAVAILABLE" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_TRANSFER_LIMITS_UNAVAILABLE", "当前 Agent 不支持网站限速，请先升级。"),
             InvalidOperationException { Message: "WEBSITE_HOMEPAGE_INDETERMINATE" } =>
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_HOMEPAGE_INDETERMINATE", "没有收到有效的首页检查结果。"),
             InvalidOperationException { Message: "WEBSITE_CENTER_DISABLED" } =>

@@ -9,6 +9,10 @@ public static class WebsitePublicationBinding
 {
     public const uint ProtocolMinor = 102;
     public const string Capability = "websites.confirmed-publication";
+    public const uint TransferLimitsProtocolMinor = 108;
+    public const string TransferLimitsCapability = "websites.transfer-limits";
+    public static bool SupportsTransferLimits(CapabilitiesResponse caps) =>
+        IsSupported(caps) && caps.ProtocolMinor >= TransferLimitsProtocolMinor && caps.Capabilities.Contains(TransferLimitsCapability);
     public const string Service = "/whaledeck.agent.v1.WebsitePublicationService/";
     public const string Apply = Service + "Apply";
     public const string Inspect = Service + "Inspect";

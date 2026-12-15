@@ -2,6 +2,12 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { writeFile, readFile } from 'node:fs/promises'
 
+const limits = Object.freeze({ maxConcurrentRequests: 8, downloadKiBPerSecond: 1024 })
+export function verifyTransferLimits(value) {
+  assert.deepEqual(value, limits)
+  return value
+}
+
 const displayName = '本机网站验证'
 const hostname = 'website-qa.test'
 const body = Buffer.from('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>WhaleDeck website QA</title><p>whaledeck-website-business-proof-v1</p></html>\n')
@@ -172,6 +178,7 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   assert.equal(before.status, 200)
   // The guest makes exactly one missing request on the published host, plus an unrelated host's 404.
   const native = JSON.parse(guest(verb))
+  verifyTransferLimits(native.transferLimits)
   assert.equal(native.siteId, id)
   const panel = page.getByRole('region', { name: '网站访问统计' })
   await expect(panel).toHaveCount(0)
@@ -214,6 +221,7 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   evidence.homepage = verifyHomepageReport(await response.json(), native)
   await expect(homepage).toContainText('首页正常')
   await expect(homepage).toContainText('HTTP 200')
+  evidence.transferLimits = native.transferLimits
   evidence.availability = await checkSchedule({page, read, expect}, id, evidence.publishedVersion, verb)
   await homepage.screenshot({ path: lab + '/' + verb + '-homepage.png', animations: 'disabled' })
   return { native, evidence }
@@ -251,6 +259,8 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   const editor = page.getByRole('region', { name: '编辑网站草稿' })
   await editor.getByLabel('网站名称', { exact: true }).fill(displayName)
   await editor.getByLabel('域名（最多 32 个）', { exact: true }).fill(hostname)
+  await editor.getByLabel('全站并发请求数', { exact: true }).fill(String(limits.maxConcurrentRequests))
+  await editor.getByLabel('单个请求的下载速度', { exact: true }).fill(String(limits.downloadKiBPerSecond))
   const saved = page.waitForResponse(response => response.request().method() === 'PUT' && /^\/api\/v1\/websites\/[a-f0-9-]+\/draft$/.test(new URL(response.url()).pathname))
   await editor.getByRole('button', { name: '保存草稿', exact: true }).click()
   const savedResponse = await saved; assert.equal(savedResponse.status(), 200)
@@ -259,6 +269,8 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   assert.equal(draft.contentRootId, 'whaledeck.files.sites')
   assert.deepEqual(draft.routing.listeners, [{ address: '127.0.0.1', port: 19087 }])
   assert.deepEqual(draft.routing.hostnames, [hostname])
+  verifyTransferLimits(savedResponse.request().postDataJSON().transferLimits)
+  verifyTransferLimits(draft.routing.transferLimits)
   assert.ok(uuid(revisionId))
   const saveKey = savedResponse.request().headers()['idempotency-key']
   assert.ok(uuid(saveKey))
@@ -340,7 +352,9 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
     await page.getByRole('button', { name: action === 'Publish' ? '预览发布' : '预览停用', exact: true }).click()
     const response = await planned; assert.equal(response.status(), 200)
     const plan = await response.json(); assert.ok(uuid(plan.id)); assert.equal(plan.action, action)
+    verifyTransferLimits(plan.transferLimits)
     const confirm = page.getByRole('region', { name: '发布确认' })
+    if (action === 'Publish') await expect(confirm).toContainText('全站最多同时处理 8 个请求，单个请求限速 1024 KiB/s')
     await confirm.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
     const queued = page.waitForResponse(value => requestIs(value, 'POST', '/api/v1/websites/publication-plans/' + plan.id + '/confirm'))
     await confirm.getByRole('button', { name: '确认执行', exact: true }).click()
@@ -382,6 +396,8 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   const result = await read(page, '/api/v1/websites/' + before.siteId)
   assert.equal(result.status, 200); assert.equal(result.data.draft.displayName, displayName)
   assert.ok(result.data.publishedDraft)
+  verifyTransferLimits(result.data.draft.routing.transferLimits)
+  verifyTransferLimits(result.data.publishedDraft.routing.transferLimits)
   const { native, evidence } = await measureTraffic({ page, read, expect, guest, lab }, before.siteId, 'website-postboot')
   assert.equal(evidence.publishedVersion, before.traffic[1].publishedVersion)
   assert.ok(Date.parse(evidence.availability.checkedAtUtc) >= Date.parse(before.traffic[1].availability.checkedAtUtc))
@@ -390,6 +406,7 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   await page.getByRole('button', { name: '预览停用', exact: true }).click()
   const planResponse = await planned; assert.equal(planResponse.status(), 200)
   const plan = await planResponse.json(); assert.equal(plan.action, 'Unpublish')
+  verifyTransferLimits(plan.transferLimits)
   const confirm = page.getByRole('region', { name: '发布确认' })
   await confirm.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
   const queued = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/publication-plans/' + plan.id + '/confirm'))

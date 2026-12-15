@@ -76,7 +76,8 @@ public sealed class WebsitesController(WebsiteManagement websites, TerminalCooki
         if (command.Listeners.Any(listener => listener is null) || command.Tls?.Listeners.Any(listener => listener is null) == true) return BadRequest();
         var change = new WebsiteDraftChange(command.DisplayName, command.Listeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray(),
             command.Hostnames, command.IsDefault, command.ExpectedVersion, command.Tls is null ? null :
-                new(command.Tls.CertificateId, command.Tls.CertificateVersion, command.Tls.Listeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray()), command.AllowHttp01);
+                new(command.Tls.CertificateId, command.Tls.CertificateVersion, command.Tls.Listeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray()), command.AllowHttp01,
+            command.TransferLimits is { } limits ? new(limits.MaxConcurrentRequests, limits.DownloadKiBPerSecond) : null);
         return Ok(await websites.WriteAsync((await identity.ReadAsync(HttpContext)).Actor, key, siteId, "Save", change, token));
     }
 

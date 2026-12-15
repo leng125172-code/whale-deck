@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
+import { verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -99,5 +99,14 @@ test('requires a matching scheduled HTTP 200 and no approval data', () => {
   for (const invalid of [pending, { ...ok, dueAtUtc: checkedAtUtc }, { ...ok, publishedVersion: 2 },
     { ...ok, lastStatus: 403 }, { ...ok, consecutiveFailures: 1 }, { ...ok, protectedGrant: 'unexpected' }]) {
     assert.throws(() => verifyAvailability(invalid, siteId, 3, 'Up'), assert.AssertionError)
+  }
+})
+
+test('requires the exact site-wide concurrency and per-request rate settings', () => {
+  const value = { maxConcurrentRequests: 8, downloadKiBPerSecond: 1024 }
+  assert.deepEqual(verifyTransferLimits(value), value)
+  for (const invalid of [null, undefined, {}, { ...value, maxConcurrentRequests: 0 },
+    { ...value, downloadKiBPerSecond: 1023 }, { ...value, extra: 0 }]) {
+    assert.throws(() => verifyTransferLimits(invalid))
   }
 })
