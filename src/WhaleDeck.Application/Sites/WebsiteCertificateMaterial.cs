@@ -356,7 +356,7 @@ public sealed class WebsiteCertificateMaterial : IDisposable
     internal static string[] PublicCertificatePemBlocks(string text) =>
         PemBlocks(text, MaximumChainPemCharacters, MaximumCertificates, ["CERTIFICATE"]);
 
-    private static string NormalizeName(string value, bool allowWildcard)
+    internal static string NormalizeName(string value, bool allowWildcard)
     {
         if (string.IsNullOrEmpty(value) || value.Length > 255 || value != value.Trim() || value.Any(char.IsControl) ||
             value.Contains('%') || value.Contains('[') || value.Contains(']')) throw Reject("WEBSITE_CERTIFICATE_INPUT_INVALID");

@@ -21,7 +21,9 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 [公网测试](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)中，WhaleDeck 正确区分了 Let’s Encrypt 提供的有效证书和已撤销证书。安装包 `94971aec` 不含这些改动，还要用新版安装包验证页面操作。
 
-开发版已加上[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。如果你换了证书却忘了重新发布，网站页会列出仍在使用旧版的网站。自动申请证书（ACME）和续期仍在开发。
+开发版已加上[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。如果你换了证书却忘了重新发布，网站页会列出仍在使用旧版的网站。
+
+[ACME 客户端](qa/WEBSITE_ACME.md)在隔离环境中完成了两个域名的 HTTP-01 验证、中断后继续原订单和换密钥重新申请。面板尚未接入，订单持久化和自动续期还没做完。
 
 ## 整体还差多少
 
