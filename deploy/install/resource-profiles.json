@@ -13,7 +13,7 @@
     "mariaDb/compose.yml": "1f0f59e17b0dcc037b6c93fc06ca4ff32aabc370b780f8ade3f25be13886f165",
     "mariaDb/config/50-server.cnf": "70661a649a126d75dcb12446ef2594d988f36cadb279dea521407453f7ca05cc",
     "mariaDb/scripts/start.sh": "73de4023d2e16bd8a82df7dd66a671245443ebbbc1ff4012ec6b2c47a6a57428",
-    "mongoDb/compose.yml": "8362c007bfae211808f94157b9c220e5f80639e1f867febb76d5f50331b05a25",
+    "mongoDb/compose.yml": "283140ea624b939e403f2c05b38951d241a1371d096f51dea5945a6a50f86f38",
     "mongoDb/scripts/start.sh": "76c46d0334450c43338f965faa4da032366f2c1e30a21e32545a046f4069475a",
     "postgres/compose.yml": "fb56933faf5261007c1b194961d7e9c03bb996ad1058ea9c3285e40780cd1e58",
     "postgres/scripts/start.sh": "c5d9e34150268acf0be212b1771bcdd425c837240d53438bdb5c02c1d07531c2",
@@ -111,6 +111,6 @@
     "sourcePath": "bootstrap/resource-tuning.py"
   },
   "repository": "https://github.com/leng125172-code/database-platform",
-  "revision": "dd2c5051a389a2dafd657f30e6e8d71a15cb3ae6",
+  "revision": "82139a4dca7c4da60a8d0cda5adde8b967fb4dc0",
   "schemaVersion": 1
 }
