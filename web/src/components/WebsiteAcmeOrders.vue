@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/services/apiClient'
 import { websiteCertificates, type AcmeOrder } from '@/services/websiteCertificates'
 
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean; latestOrder?: string }>()
 const emit = defineEmits<{ saving: [value: boolean]; saved: []; denied: [error: ApiError] }>()
 const states = {
   Submitting: '提交结果待核实',
@@ -39,6 +39,49 @@ function close() {
 }
 onBeforeUnmount(close)
 
+watch(
+  () => props.latestOrder,
+  (id) => {
+    if (id && !busy.value && !selected.value && !props.disabled) void run()
+  },
+)
+
+async function complete(order: AcmeOrder) {
+  if (props.disabled || busy.value || unknown.value || order.state !== 'Ordered') return
+  const current = new AbortController()
+  request = current
+  busy.value = true
+  emit('saving', true)
+  status.value = '正在验证域名，请保持页面打开。'
+  try {
+    const result = await websiteCertificates.completeOrder(order.id, current.signal)
+    if (current.signal.aborted) return
+    if (
+      result.id !== order.id ||
+      result.siteId !== order.siteId ||
+      result.publishedVersion !== order.publishedVersion ||
+      result.certificateId !== order.certificateId ||
+      result.expectedCertificateVersion !== order.expectedCertificateVersion ||
+      !['Issued', 'Stored'].includes(result.state)
+    )
+      throw new Error('ACME_ORDER_MISMATCH')
+    Object.assign(order, result)
+    status.value = result.state === 'Issued' ? '证书已签发，请核对后保存。' : '证书已保存。'
+  } catch (error) {
+    if (current.signal.aborted) return
+    if (error instanceof ApiError && [401, 403].includes(error.status)) {
+      emit('denied', error)
+      return
+    }
+    status.value = '没有收到签发结果。请刷新订单，再检查域名解析和 80 端口。'
+    unknown.value = true
+  } finally {
+    if (!current.signal.aborted) {
+      busy.value = false
+      emit('saving', false)
+    }
+  }
+}
 async function run(order?: AcmeOrder, more = false) {
   if (props.disabled || busy.value) return
   if (
@@ -138,6 +181,12 @@ async function run(order?: AcmeOrder, more = false) {
         <p>证书 {{ order.certificateId }}</p>
       </details>
       <p v-if="order.state === 'Submitting'">尚未收到签发服务的确认，请勿重复申请。</p>
+      <template v-if="order.state === 'Ordered'">
+        <p>签发机构将通过 HTTP 80 端口访问这些域名。</p>
+        <el-button :disabled="disabled || busy || unknown" @click="complete(order)"
+          >验证域名并签发</el-button
+        >
+      </template>
       <template v-if="order.state === 'Issued'">
         <div v-if="selected === order">
           <p v-if="order.expectedCertificateVersion">

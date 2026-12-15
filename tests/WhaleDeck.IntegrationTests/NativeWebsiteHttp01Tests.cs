@@ -26,7 +26,7 @@ public sealed class NativeWebsiteHttp01Tests
     public async Task RealNginxRoutesOnlyTheActiveChallengeAndPebbleIssues()
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         var token = deadline.Token;
         var web = new SiteListener("0.0.0.0", 80);
         var other = new SiteListener("0.0.0.0", 8080);
@@ -99,6 +99,7 @@ public sealed class NativeWebsiteHttp01Tests
         var order = await acme.OrderAsync(account, Names, await acme.TermsAsync(token), Authorize, token);
         using var issued = await acme.CompleteAsync(order, account, key, Names, publisher, Authorize, token);
         Assert.Equal(Names, issued.Information.DnsNames);
+        await Api.WebsiteHttpTests.VerifyHttp01Async(plan, Site, Names, acme, Authorize, token);
         Assert.Equal(config, await File.ReadAllTextAsync(Root + "/nginx.conf", token));
         await Fetch("/", Names[0], HttpStatusCode.OK, "site-content");
         Assert.Equal("not-a-challenge", await File.ReadAllTextAsync(Path.Combine(shadow, challenge.Token), token));

@@ -36,7 +36,7 @@ public sealed partial class WebsiteHttpTests
         public CertificateBackend Certificates { get; } = new();
         public string? LastLoginKey { get; private set; }
         public static async Task<Fixture> Start(bool enabled = true, DbContextOptions<PlatformDbContext>? certificateDatabase = null,
-            IDataProtectionProvider? orderProtection = null, IWebsiteAcmeClient? acme = null)
+            IDataProtectionProvider? orderProtection = null, IWebsiteAcmeClient? acme = null, IWebsiteHttp01Gateway? gateway = null)
         {
             var fixture = new Fixture(); var protection = new EphemeralDataProtectionProvider();
             var sessions = new MemoryBffSessionStorage(TimeProvider.System);
@@ -80,9 +80,14 @@ public sealed partial class WebsiteHttpTests
             }
             if (orderProtection is not null && acme is not null)
             {
+                builder.Services.AddScoped<IWebsiteAcmeOrders>(provider => new WebsiteAcmeOrders(
+                    provider.GetRequiredService<PlatformDbContext>(), orderProtection, acme, TimeProvider.System,
+                    new WebsiteCertificateKeyProtector(orderProtection)));
                 builder.Services.AddScoped(provider => new WebsiteAcmeManagement(new(fixture.Directory, sessions, TimeProvider.System),
-                    new WebsiteAcmeOrders(provider.GetRequiredService<PlatformDbContext>(), orderProtection, acme,
-                        TimeProvider.System, new WebsiteCertificateKeyProtector(orderProtection)), new(enabled), fixture.Backend));
+                    provider.GetRequiredService<IWebsiteAcmeOrders>(), new(enabled), fixture.Backend));
+                if (gateway is not null)
+                    builder.Services.AddScoped(provider => new WebsiteAcmeIssuance(new(fixture.Directory, sessions, TimeProvider.System),
+                        provider.GetRequiredService<IWebsiteAcmeOrders>(), new(enabled), fixture.Backend, gateway, acme));
             }
             builder.Services.AddScoped<IWebsiteCertificateRevocationStore>(provider => provider.GetService<PlatformDbContext>() is { } context
                 ? new WebsiteCertificateRevocationStore(context, TimeProvider.System) : new RejectUnexpectedRevocation());

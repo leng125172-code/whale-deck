@@ -118,6 +118,10 @@ public sealed class CapabilityValidator(IConfiguration configuration)
         method == WebsitePublicationBinding.GetBinding && WebsitePublicationBinding.IsValid(request) &&
         ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
 
+    public bool ValidateWebsiteHttp01(string? token, string method, WebsiteHttp01Request request) =>
+        method == WebsiteHttp01Binding.Method && WebsiteHttp01Binding.IsValid(request) &&
+        ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
+
     public bool ValidateWebsiteCertificateStage(string? token, string method, WebsiteCertificateStageRequest request) =>
         method == WebsiteCertificateStageBinding.Method && WebsiteCertificateStageBinding.IsValid(request) &&
         ValidateContentBound(token, method, WebsitePublicationBinding.Hash(request), WebsitePublicationBinding.Payload);
@@ -276,6 +280,7 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
             {
                 WebsitePublicationRequest command when validator.ValidateWebsitePublication(tokens[0].Value, context.Method, command) => command,
                 WebsitePublicationBindingQuery query when validator.ValidateWebsitePublicationBinding(tokens[0].Value, context.Method, query) => query,
+                WebsiteHttp01Request challenge when validator.ValidateWebsiteHttp01(tokens[0].Value, context.Method, challenge) => challenge,
                 WebsiteCertificateStageRequest stage when validator.ValidateWebsiteCertificateStage(tokens[0].Value, context.Method, stage) => stage,
                 _ => null
             };

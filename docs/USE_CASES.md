@@ -2,6 +2,11 @@
 
 ## 网站证书
 
+- `UC-SITE-CERT-011` 管理员从已发布的网站申请证书。以下操作均为 `POST`，路径以 `/api/v1/websites/certificates/acme` 开头，需当前登录、管理权限、同源写入检查、防伪令牌和明确确认。
+  - `/directory` 查询签发服务及条款地址。服务端指定签发机构，不接受浏览器提供的目录地址。
+  - `/{id}/submit` 提交网站编号、已发布版本、域名、目标证书编号与版本、已接受的条款地址。相同编号重试返回原订单。
+  - `/{id}/complete` 继续验证和签发。提交和继续操作使用订单编号作为 `Idempotency-Key`。签发不改网站配置。详见[联调记录](qa/WEBSITE_ACME.md#手动申请与域名验证)。
+
 - `UC-SITE-CERT-010` 管理员通过 `GET /api/v1/websites/certificates/acme` 查看自己的订单。每页最多 20 条，下一页用 `after`。列表只含公开的业务字段。
   - 向 `POST /api/v1/websites/certificates/acme/{id}/store` 提交 `certificateId`、`expectedVersion`、`displayName` 和 `confirmed: true`。请求头 `Idempotency-Key` 必须等于订单编号。
   - [保存已签发证书](qa/WEBSITE_ACME.md#保存已签发证书)时复核网站和证书版本。相同会话重试同一请求会得到原回执。证书保存后只更新证书库，网站仍需手动发布。

@@ -41,7 +41,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
         }
         var accountKey = await Locked(owner, async ct =>
         {
-            if (await OpenOrder(owner, spec.CertificateId, ct)) throw Conflict();
+            if (await OpenOrder(owner, spec, ct)) throw Conflict();
             var stored = await Account(owner, ct);
             if (stored is not null) return stored;
             var key = Generate(AccountProtector(owner));
@@ -57,7 +57,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
         {
             await Locked(owner, async locked =>
             {
-                if (await Find(owner, spec.Id, locked) is not null || await OpenOrder(owner, spec.CertificateId, locked))
+                if (await Find(owner, spec.Id, locked) is not null || await OpenOrder(owner, spec, locked))
                     throw Conflict();
                 var history = db.Set<WebsiteAcmeOrderRecord>().Where(row => row.OwnerSubject == owner);
                 if (await history.CountAsync(locked) >= 2048) throw new InvalidOperationException("WEBSITE_ACME_BUDGET");
@@ -170,9 +170,21 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
         { /* The claim expires even when the database is unavailable. */ }
     }
 
-    private Task<bool> OpenOrder(string owner, Guid certificateId, CancellationToken token) =>
-        db.Set<WebsiteAcmeOrderRecord>().AnyAsync(row => row.OwnerSubject == owner &&
-            row.CertificateId == certificateId && row.State != "Issued" && row.State != "Stored", token);
+    private async Task<bool> OpenOrder(string owner, WebsiteAcmeRequest spec, CancellationToken token)
+    {
+        // A page reload can generate a new certificate ID after an unknown submit result.
+        // Check the intended site and names while holding the same owner lock as reservation.
+        var pending = db.Set<WebsiteAcmeOrderRecord>().AsNoTracking().Where(row => row.OwnerSubject == owner &&
+            row.Authority == Authority && row.State != "Issued" && row.State != "Stored")
+            .Select(row => new { row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest });
+        await foreach (var row in pending.AsAsyncEnumerable().WithCancellation(token))
+        {
+            if (row.CertificateId == spec.CertificateId) return true;
+            var prior = ReadRequest(owner, row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest);
+            if (prior.SiteId == spec.SiteId && prior.Domains.SequenceEqual(spec.Domains)) return true;
+        }
+        return false;
+    }
 
     private Task<byte[]?> Account(string owner, CancellationToken token) =>
         db.Set<WebsiteAcmeAccountRecord>().AsNoTracking().Where(r => r.OwnerSubject == owner && r.Authority == Authority)

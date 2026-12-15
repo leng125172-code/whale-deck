@@ -63,25 +63,22 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
         _content.RequireReadable(_user);
     }
 
-    internal IWebsiteAcmeChallenges Http01Publisher(StaticSiteRuntimePlan plan, Guid siteId,
-        Func<CancellationToken, Task> authorize)
+    internal async Task CheckHttp01Async(StaticSiteRuntimePlan plan, CancellationToken token)
     {
         if (!_policy.SupportsTls || plan.TopologySha256 != Binding.TopologySha256)
             throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
-        return new SiteAcmeHttpPublisher(_files.Root, plan, siteId, async ct =>
+        await CheckReadyAsync(token);
+        await SitePublicationFiles.ProcessGate.WaitAsync(token);
+        try
         {
-            await authorize(ct);
-            await CheckReadyAsync(ct);
-            await SitePublicationFiles.ProcessGate.WaitAsync(ct);
-            try
-            {
-                using var locked = _files.Lock();
-                StaticSitePublication.RequireCertificateStageState(_files, plan.Generation, Binding.TopologySha256);
-            }
-            finally { SitePublicationFiles.ProcessGate.Release(); }
-            await authorize(ct);
-        });
+            using var locked = _files.Lock(existingOnly: true);
+            StaticSitePublication.RequireCertificateStageState(_files, plan.Generation, Binding.TopologySha256);
+        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
     }
+
+    internal IWebsiteAcmeChallenges Http01Publisher(StaticSiteRuntimePlan plan, Guid siteId,
+        Func<CancellationToken, Task> authorize) => new SiteAcmeHttpPublisher(_files.Root, plan, siteId, authorize);
 
     internal async Task<WebsiteCertificateStageReceipt> StageCertificateAsync(WebsitePublicationCertificateStage stage,
         WebsiteCertificateDeliveryCipher cipher, TimeProvider clock, CancellationToken token)

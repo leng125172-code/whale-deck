@@ -551,3 +551,110 @@ test('content navigation requires a current authorized file root', async ({ page
   ).toBeNull()
   expect(submitted).toEqual([])
 })
+
+for (const lost of [false, true])
+  test(`ACME uses the published revision, explicit consent and one order even after a lost reply (${lost})`, async ({
+    page,
+  }) => {
+    await fixture(page, { http01: true })
+    if (lost) await page.setViewportSize({ width: 320, height: 890 })
+    const base = 'websites/certificates/acme'
+    const terms = 'https://example.test/terms'
+    const actions: string[] = []
+    let order: Record<string, unknown> | null = null
+    await page.route(`**/api/v1/websites/${siteId}`, (route) =>
+      route.fulfill({
+        json: {
+          draft,
+          publishedDraft: {
+            ...draft,
+            version: 1,
+            routing: {
+              ...draft.routing,
+              allowHttp01: true,
+              listeners: [{ address: '0.0.0.0', port: 80 }],
+              hostnames: ['one.example.test', 'two.example.test'],
+            },
+          },
+          publishedVersion: 2,
+          hostVersion: 4,
+          hostBusy: false,
+          activePublication: null,
+          latestPublication: null,
+        },
+      }),
+    )
+    await page.route('**/api/v1/websites/certificates/acme**', async (route) => {
+      const req = route.request()
+      const path = new URL(req.url()).pathname.replace('/api/v1/', '')
+      if (path === base)
+        return route.fulfill({ json: { items: order ? [order] : [], nextAfter: null } })
+      const action = path.split('/').at(-1)!
+      actions.push(action)
+      expect(req.method()).toBe('POST')
+      if (action === 'directory')
+        return route.fulfill({
+          json: { authority: 'https://acme-v02.api.letsencrypt.org/directory', terms },
+        })
+      const id = path.split('/').at(-2)!
+      expect(req.headers()['idempotency-key']).toBe(id)
+      if (action === 'submit') {
+        const body = req.postDataJSON()
+        expect(body).toEqual({
+          siteId,
+          publishedVersion: 2,
+          domains: ['one.example.test'],
+          expectedVersion: 0,
+          certificateId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+          confirmed: true,
+          acceptedTerms: terms,
+        })
+        order = {
+          id,
+          siteId,
+          certificateId: body.certificateId,
+          expectedCertificateVersion: 0,
+          publishedVersion: 2,
+          domains: body.domains,
+          state: 'Ordered',
+          updatedAtUtc: '2026-12-15T00:00:00Z',
+        }
+        if (lost) return route.fulfill({ status: 503, json: { code: 'UPSTREAM_LOST' } })
+      } else {
+        expect(action).toBe('complete')
+        expect(id).toBe(order?.id)
+        expect(req.postDataJSON()).toEqual({ confirmed: true })
+        order = { ...order, state: 'Issued' }
+      }
+      return route.fulfill({ json: order })
+    })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+    const form = page.getByRole('region', { name: '申请网站证书' })
+    await expect(form).toBeVisible()
+    expect(actions).toEqual([])
+    await form.getByRole('button', { name: /查询条款/ }).click()
+    await expect(form.getByRole('link')).toHaveAttribute('href', terms)
+    const submit = form.getByRole('button', { name: '提交证书申请' })
+    await expect(submit).toBeDisabled()
+    const secondName = form.getByRole('checkbox', { name: 'two.example.test' })
+    const firstName = form.getByRole('checkbox', { name: 'one.example.test' })
+    await expect(secondName).toBeChecked()
+    await expect(firstName).toBeChecked()
+    await form.getByText(/我同意服务条款/).click()
+    await expect(submit).toBeEnabled()
+    await form.getByText('two.example.test', { exact: true }).click()
+    await expect(secondName).not.toBeChecked()
+    await expect(submit).toBeDisabled()
+    await expect(firstName).toBeChecked()
+    await form.getByText(/我同意服务条款/).click()
+    await expect(submit).toBeEnabled()
+    if (lost) expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await submit.click()
+    await expect(form).toContainText(lost ? '暂时无法确认是否下单' : '申请已提交')
+    await expect(submit).toHaveCount(0)
+    const orders = page.getByRole('region', { name: 'ACME 签发订单' })
+    await orders.getByRole('button', { name: '验证域名并签发' }).click()
+    await expect(orders.getByRole('button', { name: '保存到证书库' })).toBeEnabled()
+    expect(actions).toEqual(['directory', 'submit', 'complete'])
+  })

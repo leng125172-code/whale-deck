@@ -1,5 +1,19 @@
 # WhaleDeck Agent RPC 契约
 
+## 1.105 网站域名验证
+
+开发版的 `WebsitePublicationService.Http01` 用于手动申请证书。启用网站服务并通过本机运行环境检查后，Agent 会声明 `websites.acme-http01`。客户端同时要求现有的网站发布、证书传递和 HTTPS 能力。旧 Agent 不接收验证请求。
+
+| 操作 | 作用 |
+| --- | --- |
+| `Open` | 依据已发布的网站清单、本机端口和当前配置版本启动一个临时响应程序。 |
+| `Refresh` | 用原租约编号和打开请求的摘要续期，重新检查主机登记和配置版本。 |
+| `Close` | 只关闭本次验证，不会关闭后来启动的其他验证。 |
+
+每次调用都需要独立的短期授权，签名包含方法和完整请求摘要。一次授权最多维持 40 秒，总时长最多 10 分钟。签发账户和证书私钥不通过这个接口传递。协议见 [website_publication.proto](../src/WhaleDeck.Contracts/Protos/website_publication.proto)，测试条件见[域名验证记录](qa/WEBSITE_ACME.md#面板接口agent-和-nginx-联调)。
+
+## 历史记录
+
 2026-11-05：1.56协议候选3725aa7的CI已12路成功。回收独立原生探针和wire/Root/HDD证明已冻结，自包含包通过；当前1.55的专属能力拒绝已只读验证，操作帧0，不代表安装态RPC成功。固定当前进程规划和原operation/恢复新job绑定，安装父门禁与实机操作继续待验。[探针与准确边界](qa/CONTAINER_FILE_RECYCLING_PROBE.md)。
 
 2026-11-05：**候选协议1.56，尚未安装**。新增`ContainerRecycleService` Plan/Apply/Inspect/Discard/Restore及`docker.files.recycle`，完整请求/消息类型与方法独立签名，Unknown源事实用optional bool保留未证明；Restore携带新job并引用原Root记录。SDK明确协商1.56能力，固定helper先绑定Ready Invocation再提交正文，原件丢失/取消以围栏和Unknown处理。5149 Unit/518工具/141安装检查通过，均不能替代安装态签名RPC与真实业务页面；当前运行版本仍34153d2。[候选协议与准确验收边界](qa/CONTAINER_FILE_RECYCLING_RPC.md)。

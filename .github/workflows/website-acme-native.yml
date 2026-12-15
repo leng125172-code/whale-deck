@@ -42,7 +42,7 @@ jobs:
           sdk=$(docker image inspect --format '{{.Id}}' "$SDK")
           pg=$(docker image inspect --format '{{.Id}}' "$PG")
           python3 -B deploy/validation/validate_website_acme_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --postgres-image "$pg" --output-parent "$lab"
-          python3 -B deploy/validation/validate_website_http01_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --output-parent "$lab"
+          python3 -B deploy/validation/validate_website_http01_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --postgres-image "$pg" --output-parent "$lab"
       - name: Require successful isolated tests and unchanged sources
         run: |
           python3 - <<'PY'
@@ -59,6 +59,7 @@ jobs:
                   assert all(report[key] for key in ('interruptedClaim', 'resumed', 'archiveHttpConcurrentSave',
                              'archiveRollbackAndKeyRemoval', 'separateProcesses', 'wrongContentRejected'))
               else:
+                  assert report['privateRpc'] and report['postgres'] and report['bff']
                   assert not report['hostPorts'] and not report['publicOrder']
                   assert 'nginx@' + report['nginx'] == os.environ['NGINX']
               manifest = json.loads((result.parent / 'manifest.json').read_text())

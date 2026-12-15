@@ -11,7 +11,7 @@ import {
   type CertificateInspection,
 } from '@/services/websiteCertificates'
 
-const props = defineProps<{ publicationRevision?: string }>()
+const props = defineProps<{ publicationRevision?: string; latestOrder?: string }>()
 const expiry = ref<CertificateExpiry | null>(null)
 const expiryError = ref(false)
 const stages = { Expired: '已过期', Day: '24 小时内到期', Week: '7 天内到期', Month: '30 天内到期' }
@@ -422,6 +422,7 @@ onBeforeUnmount(() => {
     <WebsiteAcmeOrders
       v-if="!denied && authSession.authenticated.value && authSession.user.value?.isAdministrator"
       :key="authSession.user.value.subject"
+      :latest-order="props.latestOrder"
       :disabled="busy || loading || editing || !!deleting || !!pending"
       @saving="storingOrder = $event"
       @saved="load()"

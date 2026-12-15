@@ -96,6 +96,61 @@ public sealed class WebsitePublicationRpcBindingTests
         finally { File.Delete(path); CryptographicOperations.ZeroMemory(key); }
     }
 
+    [Fact]
+    public void Http01RequiresExplicitAgentSupportAndBindsEachLeaseOperation()
+    {
+        var caps = new CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = WebsiteTlsPublicationBinding.ProtocolMinor };
+        caps.Capabilities.AddRange([WebsitePublicationBinding.Capability, WebsiteCertificateStageBinding.Capability,
+            WebsiteTlsPublicationBinding.Capability]);
+        Assert.False(WebsiteHttp01Binding.IsSupported(caps));
+        caps.ProtocolMinor = WebsiteHttp01Binding.ProtocolMinor;
+        Assert.False(WebsiteHttp01Binding.IsSupported(caps));
+        caps.Capabilities.Add(WebsiteHttp01Binding.Capability);
+        Assert.True(WebsiteHttp01Binding.IsSupported(caps));
+        var token = new string('T', 43);
+        var request = new WebsiteHttp01Request
+        {
+            SchemaVersion = 1, Action = "Open", LeaseId = Guid.NewGuid().ToString("N"),
+            Start = new() { OrderId = Guid.NewGuid().ToString("N"), SiteId = Guid.NewGuid().ToString("N"),
+                ActorSubject = "test-user", LoginBinding = new('A', 64), PublishedVersion = 2, RuntimeInstanceId = new('b', 64),
+                Generation = new('c', 64), SitesSha256 = new('d', 64), SitesJson = "[{}]", Hostname = "site.example.test",
+                Token = token, KeyAuthorization = token + "." + new string('X', 43) }
+        };
+        Assert.True(WebsiteHttp01Binding.IsValid(request));
+        var path = Path.GetTempFileName();
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            File.WriteAllBytes(path, key);
+            var validator = new CapabilityValidator(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Agent:CapabilityKeyFile"] = path }).Build());
+            var method = WebsiteHttp01Binding.Method;
+            var signature = Token(key, request, method, 45);
+            Assert.False(validator.Validate(signature, method));
+            Assert.False(validator.ValidateWebsiteHttp01(signature, WebsitePublicationBinding.Apply, request));
+            var changed = request.Clone();
+            changed.Start.PublishedVersion++;
+            Assert.False(validator.ValidateWebsiteHttp01(signature, method, changed));
+            changed.Start = request.Start.Clone();
+            changed.Start.Hostname = "other.example.test";
+            Assert.False(validator.ValidateWebsiteHttp01(signature, method, changed));
+            Assert.True(validator.ValidateWebsiteHttp01(signature, method, request));
+            Assert.False(validator.ValidateWebsiteHttp01(signature, method, request));
+            var refresh = new WebsiteHttp01Request { SchemaVersion = 1, Action = "Refresh",
+                LeaseId = request.LeaseId, OpenSha256 = WebsitePublicationBinding.Hash(request) };
+            var renewal = Token(key, refresh, method, 45);
+            var close = refresh.Clone();
+            close.Action = "Close";
+            Assert.False(validator.ValidateWebsiteHttp01(renewal, method, close));
+            Assert.True(validator.ValidateWebsiteHttp01(renewal, method, refresh));
+            close.Start = request.Start;
+            Assert.False(WebsiteHttp01Binding.IsValid(close));
+            changed.Start.Token += "/";
+            Assert.False(WebsiteHttp01Binding.IsValid(changed));
+        }
+        finally { File.Delete(path); CryptographicOperations.ZeroMemory(key); }
+    }
+
     private static WebsitePublicationRequest Request() => new()
     {
         SchemaVersion = 1, OperationId = Guid.NewGuid().ToString("N"), IdempotencyKey = Guid.NewGuid().ToString("N"),

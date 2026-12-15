@@ -122,8 +122,40 @@ export interface AcmeOrder {
   state: 'Submitting' | 'Ordered' | 'Issued' | 'Stored'
   updatedAtUtc: string
 }
+export interface AcmeApplication {
+  siteId: string
+  publishedVersion: number
+  certificateId: string
+  expectedVersion: number
+  domains: string[]
+  acceptedTerms: string | null
+  confirmed: true
+}
 const base = 'websites/certificates'
 export const websiteCertificates = {
+  directory: (signal: AbortSignal) =>
+    apiRequest<{ authority: string; terms: string | null }>(`${base}/acme/directory`, {
+      method: 'POST',
+      signal,
+      timeoutMs: 35000,
+      body: JSON.stringify({ confirmed: true }),
+    }),
+  submitOrder: (id: string, body: AcmeApplication, signal: AbortSignal) =>
+    apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+      signal,
+      timeoutMs: 180000,
+      headers: { 'Idempotency-Key': id },
+      body: JSON.stringify(body),
+    }),
+  completeOrder: (id: string, signal: AbortSignal) =>
+    apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(id)}/complete`, {
+      method: 'POST',
+      signal,
+      timeoutMs: 650000,
+      headers: { 'Idempotency-Key': id },
+      body: JSON.stringify({ confirmed: true }),
+    }),
   orders: (signal: AbortSignal, after?: string) =>
     apiRequest<{ items: AcmeOrder[]; nextAfter: string | null }>(
       `${base}/acme${after ? '?after=' + encodeURIComponent(after) : ''}`,

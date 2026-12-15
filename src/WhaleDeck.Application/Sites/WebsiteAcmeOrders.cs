@@ -18,6 +18,8 @@ public sealed record WebsiteAcmeStatus(WebsiteAcmeRequest Request, string State,
 
 public interface IWebsiteAcmeOrders
 {
+    Task<WebsiteAcmeRoute> RouteAsync(TerminalActor actor, WebsiteAcmeRequest request, WebsitePublicationPolicy policy, CancellationToken token);
+    Task RequireRouteAsync(WebsiteAcmeRoute route, WebsitePublicationPolicy policy, CancellationToken token);
     Task<WebsiteAcmePage> ListAsync(string owner, Guid? after, CancellationToken token);
     Task<WebsiteAcmeStatus> SubmitAsync(TerminalActor actor, WebsiteAcmeRequest request,
         Func<CancellationToken, Task> authorize, CancellationToken token);

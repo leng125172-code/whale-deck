@@ -170,7 +170,21 @@ public sealed partial class WebsiteAcmeClient
         }
         for (var poll = 0; poll < 40; poll++)
         {
-            await WaitAsync(reply, token);
+            if (lease is IWebsiteHttp01Lease remote)
+            {
+                if (reply.Retry > TimeSpan.FromMinutes(2)) throw Failure("RETRY_LATER");
+                var remainingDelay = reply.Retry;
+                var interval = TimeSpan.FromSeconds(8);
+                while (remainingDelay > TimeSpan.Zero)
+                {
+                    var delay = remainingDelay < interval ? remainingDelay : interval;
+                    await Task.Delay(delay, token);
+                    remainingDelay -= delay;
+                    await authorize(token);
+                    await remote.RefreshAsync(token);
+                }
+            }
+            else await WaitAsync(reply, token);
             reply = await session.PostAsync(uri, kid, null, token);
             doc = reply.Json();
             if (AuthorizationName(doc) != name) throw Failure("IDENTIFIER_INVALID");

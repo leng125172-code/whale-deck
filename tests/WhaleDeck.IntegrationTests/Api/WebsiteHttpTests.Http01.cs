@@ -1,0 +1,202 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using WhaleDeck.Agent.Services;
+using WhaleDeck.Agent.Sites;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Services;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Contracts;
+using WhaleDeck.Infrastructure.Agent;
+using WhaleDeck.Infrastructure.Persistence;
+using Rpc = WhaleDeck.Contracts.Agent.V1;
+
+namespace WhaleDeck.IntegrationTests.Api;
+
+public sealed partial class WebsiteHttpTests
+{
+    // The isolated Nginx pair has no access to Docker. Supply the registration and advertised capabilities in-process.
+    private sealed class Http01Capabilities : Rpc.AgentService.AgentServiceBase
+    {
+        public override Task<Rpc.CapabilitiesResponse> GetCapabilities(Empty request, ServerCallContext context)
+        {
+            var caps = new Rpc.CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = WebsiteHttp01Binding.ProtocolMinor };
+            caps.Capabilities.AddRange([WebsitePublicationBinding.Capability, WebsiteCertificateStageBinding.Capability,
+                WebsiteTlsPublicationBinding.Capability, WebsiteHttp01Binding.Capability]);
+            return Task.FromResult(caps);
+        }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private sealed class Http01Resolver(WebsiteHttp01Host host) : IWebsitePublicationHostResolver
+    {
+        public WebsitePublicationRpcHost? CurrentHost => null;
+        public WebsiteHttp01Host Http01 => host;
+    }
+
+    [SupportedOSPlatform("linux")]
+    internal static async Task VerifyHttp01Async(StaticSiteRuntimePlan plan, Guid site, string[] names,
+        IWebsiteAcmeClient acme, Func<CancellationToken, Task> checkConfig, CancellationToken token)
+    {
+        var binding = WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new string('a', 64),
+            plan.TopologySha256, plan.Bindings.Select(b => b.Host).ToArray());
+        var policy = new WebsitePublicationPolicy(binding, [], true);
+        var options = new DbContextOptionsBuilder<PlatformDbContext>()
+            .UseNpgsql("Host=/run/acme-pg;Database=wd_acme;Username=wd_acme;Pooling=false",
+                config => config.EnableRetryOnFailure(2)).Options;
+        var actor = new TerminalActor("owner", null, [], BffSessionValidation.Binding(new string('c', 64)), "http01", null);
+        static Task Allowed(CancellationToken ct) { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; }
+        await using var db = new PlatformDbContext(options);
+        await db.Database.MigrateAsync(token);
+        var drafts = new WebsiteDraftRepository(db, TimeProvider.System);
+        var publication = new WebsitePublicationRepository(db, TimeProvider.System);
+        long version = 0;
+        foreach (var definition in plan.HostConfiguration.Sites)
+        {
+            var write = WebsiteDraftWrite.Create(actor, Guid.NewGuid(), "Create", 0, definition.Hostnames[0], binding.ContentRootId, definition);
+            await drafts.WriteAsync(write, [], Allowed, token);
+            var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), definition.Id, 1, 0, version++, "Publish", binding);
+            var queued = await publication.EnqueueAsync(command, [], Allowed, token);
+            var lease = await publication.StartAsync(actor, queued.Id, queued.Version, Allowed, token);
+            var intent = lease.Intent;
+            // Explicit receipt fixture. The separate Nginx container is already running the same include.
+            await publication.FinishAsync(actor, intent.Id, lease.Token, new(intent.Id, intent.RuntimeInstanceId,
+                intent.PreviousGeneration, intent.TargetGeneration, intent.TopologySha256, "Applied"), Allowed, token);
+        }
+        Assert.Equal(plan.Generation, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token)).Generation);
+        var registrationCurrent = true;
+        var checks = 0;
+        var opened = 0;
+        var host = new WebsiteHttp01Host(policy, async (candidate, ct) =>
+        {
+            if (!Volatile.Read(ref registrationCurrent)) throw new InvalidOperationException("registration changed");
+            Assert.Equal(plan.Generation, candidate.Generation);
+            await checkConfig(ct);
+            Interlocked.Increment(ref checks);
+        }, (candidate, id, authorize) =>
+        {
+            Assert.Equal(site, id);
+            Interlocked.Increment(ref opened);
+            return new SiteAcmeHttpPublisher("/runtime", candidate, id, authorize);
+        }, TimeProvider.System);
+        const string keyFile = "/tmp/qa-rpc.key";
+        const string socket = "/tmp/qa-rpc.sock";
+        await File.WriteAllBytesAsync(keyFile, RandomNumberGenerator.GetBytes(32), token);
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.Configuration["Agent:SocketPath"] = socket;
+        builder.Configuration["Agent:CapabilityKeyFile"] = keyFile;
+        builder.Configuration["Agent:AllowedPeerGid"] = Environment.GetEnvironmentVariable("WHALEDECK_HTTP01_PEER_GID");
+        builder.WebHost.ConfigureKestrel(k => k.ListenUnixSocket(socket, l => l.Protocols = HttpProtocols.Http2));
+        builder.Services.AddGrpc(g =>
+        {
+            g.Interceptors.Add<CapabilityInterceptor>();
+            g.Interceptors.Add<AgentErrorInterceptor>();
+        }).AddServiceOptions<WebsitePublicationGrpcService>(g =>
+        {
+            g.MaxReceiveMessageSize = WebsiteCertificateStageBinding.MaximumRequestBytes;
+            g.MaxSendMessageSize = WebsitePublicationBinding.MaximumReplyBytes;
+        });
+        builder.Services.AddSingleton<IWebsitePublicationHostResolver>(new Http01Resolver(host));
+        builder.Services.AddSingleton<PeerCredentialPolicy>();
+        builder.Services.AddSingleton<CapabilityValidator>();
+        builder.Services.AddSingleton(new Http01Capabilities());
+        await using var app = builder.Build();
+        app.UseMiddleware<PeerCredentialGuard>();
+        app.MapGrpcService<Http01Capabilities>();
+        app.MapGrpcService<WebsitePublicationGrpcService>();
+        await app.StartAsync(token);
+        using var gateway = new AgentGateway(app.Configuration);
+        var protection = new EphemeralDataProtectionProvider();
+        await using var fixture = await Fixture.Start(certificateDatabase: options, orderProtection: protection, acme: acme, gateway: gateway);
+        fixture.Backend.AcmePolicy = policy;
+        using var client = await fixture.Client();
+        var csrf = await Csrf(client);
+        const string path = "/api/v1/websites/certificates/acme";
+        var id = Guid.NewGuid();
+        var cert = Guid.NewGuid();
+        async Task<HttpResponseMessage> Post(string action, object body, HttpStatusCode expected = HttpStatusCode.OK)
+        {
+            var uri = action == "directory" ? path + "/directory" : $"{path}/{id:D}/{action}";
+            using var request = Write(client, HttpMethod.Post, uri, csrf, JsonContent.Create(body), id);
+            var response = await client.SendAsync(request, token);
+            Assert.Equal(expected, response.StatusCode);
+            return response;
+        }
+        var confirmation = new { confirmed = true };
+        using var readTerms = await Post("directory", confirmation);
+        var terms = (await readTerms.Content.ReadFromJsonAsync<WebsiteAcmeDirectory>(token))!;
+        var body = new { siteId = site, publishedVersion = 1, certificateId = cert, expectedVersion = 0,
+            domains = names, acceptedTerms = terms.Terms, confirmed = true };
+        using var notConfirmed = await Post("submit", body with { confirmed = false }, HttpStatusCode.BadRequest);
+        using var wrongVersion = await Post("submit", body with { publishedVersion = 2 }, HttpStatusCode.Conflict);
+        using var wrongDomain = await Post("submit", body with { domains = ["not-published.whaledeck.test"] }, HttpStatusCode.Conflict);
+        Assert.Equal(0, await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord>().CountAsync(token));
+        using var created = await Post("submit", body);
+        Assert.Equal("Ordered", (await created.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!.State);
+        using var replay = await Post("submit", body);
+        var otherId = Guid.NewGuid();
+        using (var duplicate = Write(client, HttpMethod.Post, $"{path}/{otherId:D}/submit", csrf,
+            JsonContent.Create(body with { certificateId = Guid.NewGuid() }), otherId))
+            Assert.Equal(HttpStatusCode.Conflict, (await client.SendAsync(duplicate, token)).StatusCode);
+        Assert.Equal(1, await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord>().CountAsync(token));
+        using var issued = await Post("complete", confirmation);
+        Assert.Equal("Issued", (await issued.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!.State);
+        Assert.Equal(2, opened);
+        Assert.True(checks >= 6);
+        using var completed = await Post("complete", confirmation);
+        Assert.Equal(2, opened);
+        using var saved = await Post("store", new { certificateId = cert, expectedVersion = 0, displayName = "测试签发", confirmed = true });
+        var result = (await saved.Content.ReadFromJsonAsync<WebsiteCertificateResult>(token))!;
+        Assert.Equal(cert, result.Certificate.Id);
+        Assert.Equal(names, result.Certificate.Information.DnsNames);
+        Assert.Equal("Acme", result.Certificate.Origin);
+        Assert.Equal(plan.Generation, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token)).Generation);
+        // Simulate a stopped client without renewing its lease. The server must close the path on its own.
+        var testRequest = new WebsiteAcmeRequest(Guid.NewGuid(), site, 1, Guid.NewGuid(), 0, names, null);
+        var orders = new WebsiteAcmeOrders(db, protection, acme, TimeProvider.System, new WebsiteCertificateKeyProtector(protection));
+        var route = await orders.RouteAsync(actor, testRequest, policy, token);
+        var value = new string('Y', 43);
+        var challenge = new WebsiteAcmeChallenge(names[0], value, value + "." + new string('q', 43));
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        async Task Fetch(HttpStatusCode expected)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:20000/.well-known/acme-challenge/{value}");
+            request.Headers.Host = names[0];
+            using var answer = await http.SendAsync(request, token);
+            Assert.Equal(expected, answer.StatusCode);
+        }
+        await Assert.ThrowsAsync<RpcException>(() => gateway.OpenAsync(route with { Generation = new string('0', 64) }, challenge, token));
+        await Fetch(HttpStatusCode.NotFound);
+        await using (var live = await gateway.OpenAsync(route, challenge, token))
+        {
+            await Fetch(HttpStatusCode.OK);
+            await Assert.ThrowsAsync<RpcException>(() => gateway.OpenAsync(route, challenge, token));
+            await Fetch(HttpStatusCode.OK);
+            Volatile.Write(ref registrationCurrent, false);
+            await Assert.ThrowsAsync<RpcException>(() => ((IWebsiteHttp01Lease)live).RefreshAsync(token));
+            await Fetch(HttpStatusCode.NotFound);
+        }
+        Volatile.Write(ref registrationCurrent, true);
+        await using (var stale = await gateway.OpenAsync(route, challenge, token))
+        {
+            await Fetch(HttpStatusCode.OK);
+            await Task.Delay(TimeSpan.FromSeconds(42), token);
+            await Fetch(HttpStatusCode.NotFound);
+            await Assert.ThrowsAsync<RpcException>(() => ((IWebsiteHttp01Lease)stale).RefreshAsync(token));
+        }
+        await using (await gateway.OpenAsync(route, challenge, token)) await Fetch(HttpStatusCode.OK);
+        await Fetch(HttpStatusCode.NotFound);
+        await app.StopAsync(token);
+    }
+}

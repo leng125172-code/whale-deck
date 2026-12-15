@@ -84,7 +84,33 @@ public sealed partial class WebsiteAcmeOrders
         }, authorize, token);
     }
 
-    private async Task RequireCurrentPublication(string owner, WebsiteAcmeRequest request, WebsitePublicationPolicy policy, CancellationToken token)
+    public async Task<WebsiteAcmeRoute> RouteAsync(TerminalActor actor, WebsiteAcmeRequest request,
+        WebsitePublicationPolicy policy, CancellationToken token)
+    {
+        var spec = request.Normalize();
+        var generation = await RequireCurrentPublication(actor.Subject, spec, policy, token);
+        var sites = await new WebsitePublicationRepository(db, clock).Published(token);
+        var plan = WebsitePublicationData.ApprovalPlan(sites, policy.Runtime.Allocation, policy.ProtectedListeners);
+        if (plan.Generation != generation) throw Conflict();
+        var route = new WebsiteAcmeRoute(actor.Subject, actor.LoginBinding!, spec, policy.Runtime.InstanceId,
+            generation, WebsitePublicationData.Serialize(sites));
+        await RequireRouteAsync(route, policy, token);
+        return route;
+    }
+
+    public async Task RequireRouteAsync(WebsiteAcmeRoute route, WebsitePublicationPolicy policy, CancellationToken token)
+    {
+        var spec = route.Request;
+        if (route.RuntimeInstanceId != policy.Runtime.InstanceId ||
+            await RequireCurrentPublication(route.Owner, spec, policy, token) != route.Generation) throw Conflict();
+        var target = await db.WebsiteCertificates.AsNoTracking().Where(row => row.Id == spec.CertificateId)
+            .Select(row => new { row.OwnerSubject, row.Version, row.State }).SingleOrDefaultAsync(token);
+        if (target is null ? spec.ExpectedCertificateVersion != 0 :
+            target.OwnerSubject != route.Owner || target.State != "Active" || target.Version != spec.ExpectedCertificateVersion)
+            throw new InvalidOperationException("WEBSITE_CERTIFICATE_CHANGED");
+    }
+
+    private async Task<string> RequireCurrentPublication(string owner, WebsiteAcmeRequest request, WebsitePublicationPolicy policy, CancellationToken token)
     {
         var host = await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token);
         var binding = policy.Runtime;
@@ -103,6 +129,7 @@ public sealed partial class WebsiteAcmeOrders
         if (host.ActiveIntentId is not null || site.ContentRootId != binding.ContentRootId)
             throw new InvalidOperationException("WEBSITE_ACME_PUBLICATION_CHANGED");
         WebsiteHttp01.RequireRevision(site, current.Version, runtime, request);
+        return host.Generation;
     }
 
     private static WebsiteCertificateMaterial ReadIssued(WebsiteAcmeOrderRecord row, IDataProtector scope, ECDsa leaf)

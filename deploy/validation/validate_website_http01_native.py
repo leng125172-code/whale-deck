@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import uuid
 
-from validate_website_acme_native import PEBBLE, SCRIPT, remove_owned
+from validate_website_acme_native import PEBBLE, SCRIPT, postgres, remove_owned
 
 NGINX = 'sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de'
 CONFIG = '''
@@ -46,6 +46,7 @@ def main():
     parser.add_argument('--pebble', type=Path, required=True)
     parser.add_argument('--output-parent', type=Path, required=True)
     parser.add_argument('--sdk-image', required=True)
+    parser.add_argument('--postgres-image', required=True)
     args = parser.parse_args()
     if not __debug__ or os.getuid() == 0:
         raise RuntimeError('Requires unprivileged Python with assertions enabled')
@@ -58,6 +59,16 @@ def main():
     print(lab, flush=True)
     files = [Path(__file__).resolve(), Path(__file__).with_name('validate_website_acme_native.py'),
              *repo.glob('src/WhaleDeck.*/Sites/*.cs'), *suite.glob('WhaleDeck.*.dll'),
+             *repo.glob('src/WhaleDeck.Agent/Services/WebsitePublication*.cs'),
+             *repo.glob('src/WhaleDeck.Infrastructure/Agent/AgentGateway.Website*.cs'),
+             *repo.glob('src/WhaleDeck.Infrastructure/Persistence/WebsiteAcme*.cs'),
+             repo / 'src/WhaleDeck.Agent/Services/CapabilitySecurity.cs',
+             repo / 'src/WhaleDeck.Agent/Services/AgentGrpcService.cs',
+             repo / 'src/WhaleDeck.Contracts/WebsiteHttp01Binding.cs',
+             repo / 'src/WhaleDeck.Contracts/Protos/website_publication.proto',
+             repo / 'src/WhaleDeck.Api/Controllers/WebsiteAcmeController.cs',
+             repo / 'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.Fixture.cs',
+             repo / 'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.Http01.cs',
              repo / 'tests/WhaleDeck.IntegrationTests/NativeWebsiteHttp01Tests.cs']
     before = {str(p.relative_to(repo)): sha256(p.read_bytes()).hexdigest() for p in files}
     (lab / 'manifest.json').write_text(json.dumps(before, indent=2))
@@ -66,14 +77,15 @@ def main():
     (root / 'content').mkdir(mode=0o700)
     tag = uuid.uuid4().hex
     script = SCRIPT.replace('"httpPort":5002', '"httpPort":20000').replace('NativeWebsiteAcmeTests', 'NativeWebsiteHttp01Tests')
-    with owned(tag, ['--network', 'none', '--add-host', 'alpha.whaledeck.test:127.0.0.1',
+    with postgres(args.postgres_image, tag) as mounts, owned(tag, ['--network', 'none', '--add-host', 'alpha.whaledeck.test:127.0.0.1',
                      '--add-host', 'beta.whaledeck.test:127.0.0.1',
                      '--mount', f'type=bind,src={root},dst=/runtime,readonly',
                      '--mount', f'type=bind,src={root}/content,dst=/srv/whaledeck/sites,readonly',
                      '--entrypoint', '/bin/sh', 'nginx@' + NGINX, '-c', CONFIG]) as nginx:
         assert inspect(nginx)['HostConfig']['NetworkMode'] == 'none'
         subprocess.run(['docker', 'start', nginx], check=True, capture_output=True)
-        with owned(tag, ['--network', 'container:' + nginx,
+        with owned(tag, ['--network', 'container:' + nginx, *mounts,
+                         '-e', 'WHALEDECK_HTTP01_PEER_GID=' + str(os.getgid()),
                          '--mount', f'type=bind,src={root},dst=/runtime',
                          '--mount', f'type=bind,src={suite},dst=/suite,readonly',
                          '--mount', f'type=bind,src={pebble},dst=/pebble,readonly',
@@ -84,13 +96,13 @@ def main():
             state = inspect(sdk)
             assert state['HostConfig']['NetworkMode'] == 'container:' + nginx
             assert not any(v.startswith('PEBBLE_VA_ALWAYS_VALID=') for v in state['Config']['Env'])
-            result = subprocess.run(['docker', 'start', '-a', sdk], timeout=180, capture_output=True)
+            result = subprocess.run(['docker', 'start', '-a', sdk], timeout=360, capture_output=True)
             (lab / 'test.log').write_bytes(result.stdout + result.stderr)
             result.check_returncode()
             assert re.search(rb'Failed:\s+0, Passed:\s+1, Skipped:\s+0, Total:\s+1\b', result.stdout)
             assert inspect(nginx)['State']['Running']
     assert before == {str(p.relative_to(repo)): sha256(p.read_bytes()).hexdigest() for p in files}
-    evidence = dict(passed=True, nginx=NGINX, pebble=PEBBLE, sdk=args.sdk_image, hostPorts=False, publicOrder=False)
+    evidence = dict(passed=True, nginx=NGINX, pebble=PEBBLE, sdk=args.sdk_image, hostPorts=False, publicOrder=False, postgres=args.postgres_image, privateRpc=True, bff=True)
     (lab / 'result.json').write_text(json.dumps(evidence, indent=2))
     print(json.dumps(evidence))
 

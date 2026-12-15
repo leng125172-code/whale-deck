@@ -83,8 +83,36 @@ message WebsiteCertificateStageReply {
   string public_sha256 = 7;
   string state = 8;
 }
+// HTTP-01 uses only public routing data. No CA account or certificate keys cross this boundary.
+message WebsiteHttp01Open {
+  string order_id = 1;
+  string actor_subject = 2;
+  string login_binding = 3;
+  string site_id = 4;
+  int64 published_version = 5;
+  string runtime_instance_id = 6;
+  string generation = 7;
+  string sites_json = 8;
+  string sites_sha256 = 9;
+  string hostname = 10;
+  string token = 11;
+  string key_authorization = 12;
+}
+message WebsiteHttp01Request {
+  uint32 schema_version = 1;
+  string action = 2;
+  string lease_id = 3;
+  WebsiteHttp01Open start = 4;
+  string open_sha256 = 5;
+}
+message WebsiteHttp01Reply {
+  string request_body_sha256 = 1;
+  string lease_id = 2;
+  string state = 3;
+}
 // Registered only when installed runtime, protected listeners and content policy are valid.
 service WebsitePublicationService {
+  rpc Http01(WebsiteHttp01Request) returns (WebsiteHttp01Reply);
   rpc GetBinding(WebsitePublicationBindingQuery) returns (WebsitePublicationBindingReply);
   rpc Apply(WebsitePublicationRequest) returns (WebsitePublicationApplyReply);
   rpc Inspect(WebsitePublicationRequest) returns (WebsitePublicationInspectReply);

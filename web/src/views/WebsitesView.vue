@@ -9,6 +9,7 @@ import type { FileRoot } from '@/services/fileManagement'
 import WebsiteTlsEditor from '@/components/WebsiteTlsEditor.vue'
 import WebsiteTlsSummary from '@/components/WebsiteTlsSummary.vue'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
+import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
 import { createWebsiteCenter } from '@/services/websiteCenter'
 import {
@@ -43,6 +44,7 @@ const {
   approvalTlsMatches,
   previewUncertain,
 } = center
+const latestOrder = ref('')
 const editing = ref(false)
 const contentLocked = ref(false)
 const canWrite = computed(() => centerCanWrite.value && !contentLocked.value)
@@ -117,6 +119,7 @@ watch(
     administrator.value,
   ],
   () => {
+    latestOrder.value = ''
     editing.value = false
     editor.siteId = ''
     editor.allowHttp01 = false
@@ -284,6 +287,7 @@ async function openContent() {
 
     <WebsiteCertificatesPanel
       v-if="administrator"
+      :latest-order="latestOrder"
       :publication-revision="publication ? `${publication.id}:${publication.version}` : undefined"
     />
     <section class="panel" v-loading="loading" aria-label="网站列表">
@@ -422,7 +426,15 @@ async function openContent() {
           </p>
         </article>
       </div>
-      <p>这是上次发布的配置。要检查网站能否访问，请直接打开网站。</p>
+      <WebsiteAcmeRequest
+        v-if="selected.publishedDraft?.routing.allowHttp01 && tlsSupported && administrator"
+        :key="selected.draft.siteId + '-' + selected.publishedVersion"
+        :site="selected.publishedDraft"
+        :published-version="selected.publishedVersion"
+        :disabled="!canWrite || selected.hostBusy"
+        @failure="center.reportFailure($event)"
+        @ordered="latestOrder = $event"
+      />
       <p v-if="!tlsReady" role="status">当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。</p>
       <div class="website-actions">
         <el-button

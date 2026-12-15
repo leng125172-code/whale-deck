@@ -22,6 +22,8 @@ public static class WebsitePublicationRegistration
         services.AddSingleton<IWebsiteAcmeClient, Sites.WebsiteAcmeClient>();
         services.AddScoped<IWebsiteAcmeOrders, WebsiteAcmeOrders>();
         services.AddScoped<WebsiteAcmeManagement>();
+        services.AddScoped<WebsiteAcmeIssuance>();
+        services.AddSingleton<IWebsiteHttp01Gateway>(provider => provider.GetRequiredService<AgentGateway>());
         services.AddScoped<IWebsiteCertificateRevocationStore, WebsiteCertificateRevocationStore>();
         services.AddSingleton<WebsiteCertificateChainCheck>();
         services.AddSingleton<IWebsiteCertificateCrlSource, Sites.WebsiteCertificateCrlSource>();

@@ -25,12 +25,15 @@ internal sealed record WebsitePublicationCapabilityGrant(string Method, string B
 public interface IWebsitePublicationHostResolver
 {
     WebsitePublicationRpcHost? CurrentHost { get; }
+    [SupportedOSPlatform("linux")]
+    WebsiteHttp01Host? Http01 => CurrentHost?.Challenges;
 }
 
 [SupportedOSPlatform("linux")]
 public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
 {
     public WebsitePublicationRpcHost CurrentHost => this;
+    internal WebsiteHttp01Host Challenges { get; }
     private readonly SiteRuntimeProvisioning _manager;
     private readonly StaticSiteRuntimePlan _allocation;
     private readonly SiteListener[] _protected;
@@ -38,7 +41,15 @@ public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
     private readonly Func<CancellationToken, Task> _registrationGuard;
     private WebsitePublicationRpcHost(SiteRuntimeProvisioning manager, StaticSiteRuntimePlan allocation,
         SiteListener[] protectedListeners, RegisteredWebsitePublicationGateway registration, Func<CancellationToken, Task> registrationGuard)
-    { _manager = manager; _allocation = allocation; _protected = protectedListeners; _registration = registration; _registrationGuard = registrationGuard; }
+    {
+        _manager = manager; _allocation = allocation; _protected = protectedListeners; _registration = registration; _registrationGuard = registrationGuard;
+        Challenges = new(registration.Policy, async (plan, ct) =>
+        {
+            await registrationGuard(ct);
+            await registration.CheckHttp01Async(plan, ct);
+            await registrationGuard(ct);
+        }, registration.Http01Publisher, TimeProvider.System);
+    }
 
     public static Task<WebsitePublicationRpcHost> OpenAsync(SiteRuntimeProvisioning manager, StaticSiteRuntimePlan allocation,
         IReadOnlyList<SiteListener> protectedListeners, CancellationToken token) =>
