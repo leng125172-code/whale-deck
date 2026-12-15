@@ -74,6 +74,7 @@ try
     }
     builder.Services.AddAiProviderManagement(builder.Configuration);
     builder.Services.AddWebsiteManagement(builder.Configuration);
+    builder.Services.AddHostedService<WhaleDeck.Api.Sites.WebsiteAcmeBackgroundService>();
     var ideSettings = builder.Configuration.GetSection(WorkspaceIdeSettings.Section).Get<WorkspaceIdeSettings>() ?? new();
     var ideRoutes = new WorkspaceIdeRoutes(ideSettings);
     if (ideRoutes.PanelOrigin is not null && builder.Configuration["AllowedHosts"] is { Length: > 0 } panelHosts)

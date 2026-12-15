@@ -119,7 +119,8 @@ export interface AcmeOrder {
   publishedVersion: number
   expectedCertificateVersion: number
   domains: string[]
-  state: 'Submitting' | 'Ordered' | 'Issued' | 'Stored'
+  state:
+    'Submitting' | 'Ordered' | 'Queued' | 'Verifying' | 'VerificationFailed' | 'Issued' | 'Stored'
   updatedAtUtc: string
 }
 export interface AcmeApplication {
@@ -148,11 +149,10 @@ export const websiteCertificates = {
       headers: { 'Idempotency-Key': id },
       body: JSON.stringify(body),
     }),
-  completeOrder: (id: string, signal: AbortSignal) =>
-    apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(id)}/complete`, {
+  verifyOrder: (id: string, signal: AbortSignal) =>
+    apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(id)}/verify`, {
       method: 'POST',
       signal,
-      timeoutMs: 650000,
       headers: { 'Idempotency-Key': id },
       body: JSON.stringify({ confirmed: true }),
     }),

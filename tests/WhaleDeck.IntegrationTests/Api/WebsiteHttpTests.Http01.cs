@@ -150,7 +150,70 @@ public sealed partial class WebsiteHttpTests
             JsonContent.Create(body with { certificateId = Guid.NewGuid() }), otherId))
             Assert.Equal(HttpStatusCode.Conflict, (await client.SendAsync(duplicate, token)).StatusCode);
         Assert.Equal(1, await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord>().CountAsync(token));
-        using var issued = await Post("complete", confirmation);
+        using var missingConsent = await Post("verify", new { confirmed = false }, HttpStatusCode.BadRequest);
+        using var queuedVerification = await Post("verify", confirmation, HttpStatusCode.Accepted);
+        Assert.Equal("Queued", (await queuedVerification.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!.State);
+        using var queuedReplay = await Post("verify", confirmation, HttpStatusCode.Accepted);
+        using var duplicateSync = await Post("complete", confirmation, HttpStatusCode.Conflict);
+        Assert.Equal(0, opened);
+        var queuedRow = await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord>().AsNoTracking().SingleAsync(token);
+        Assert.NotNull(queuedRow.ProtectedVerification);
+        Assert.DoesNotContain(fixture.LastLoginKey!, System.Text.Encoding.UTF8.GetString(queuedRow.ProtectedVerification));
+        async Task<string> State()
+        {
+            var page = await client.GetFromJsonAsync<WebsiteAcmePage>(path, token);
+            return Assert.Single(page!.Items).State;
+        }
+        fixture.Directory.Administrator = false;
+        await using (var scope = fixture.Scopes.CreateAsyncScope())
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                scope.ServiceProvider.GetRequiredService<WebsiteAcmeIssuance>().ProcessNextAsync(token));
+        fixture.Directory.Administrator = true;
+        Assert.Equal("VerificationFailed", await State());
+        Assert.Equal(0, opened);
+        // A second session for the same owner cannot keep a logged-out approval alive.
+        using (var otherLogin = await fixture.Client())
+        using (var verify = Write(otherLogin, HttpMethod.Post, $"{path}/{id:D}/verify", await Csrf(otherLogin),
+            JsonContent.Create(confirmation), id))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, (await otherLogin.SendAsync(verify, token)).StatusCode);
+            await fixture.Logout();
+        }
+        await using (var scope = fixture.Scopes.CreateAsyncScope())
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                scope.ServiceProvider.GetRequiredService<WebsiteAcmeIssuance>().ProcessNextAsync(token));
+        Assert.Equal("VerificationFailed", await State());
+        Assert.Equal(0, opened);
+        using var retry = await Post("verify", confirmation, HttpStatusCode.Accepted);
+        await using (var first = fixture.Scopes.CreateAsyncScope())
+        await using (var second = fixture.Scopes.CreateAsyncScope())
+        {
+            var a = first.ServiceProvider.GetRequiredService<IWebsiteAcmeOrders>();
+            var b = second.ServiceProvider.GetRequiredService<IWebsiteAcmeOrders>();
+            var claims = await Task.WhenAll(a.ClaimAsync(token), b.ClaimAsync(token));
+            var job = Assert.Single(claims.OfType<WebsiteAcmeVerification>());
+            Assert.Equal("Verifying", await State());
+            await a.FinishAttemptAsync(job, true, token);
+            Assert.Equal("Queued", await State());
+            var resumed = Assert.IsType<WebsiteAcmeVerification>(await b.ClaimAsync(token));
+            Assert.NotEqual(job.Lease, resumed.Lease);
+            await a.FinishAttemptAsync(job, false, token);
+            Assert.Equal("Verifying", await State());
+            await b.FinishAttemptAsync(resumed, true, token);
+        }
+        using var processor = new WhaleDeck.Api.Sites.WebsiteAcmeBackgroundService(fixture.Scopes, new(true),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<WhaleDeck.Api.Sites.WebsiteAcmeBackgroundService>.Instance);
+        await processor.StartAsync(token);
+        string state;
+        do
+        {
+            await Task.Delay(250, token);
+            state = await State();
+        } while (state is "Queued" or "Verifying");
+        await processor.StopAsync(token);
+        Assert.Equal("Issued", state);
+        Assert.Null((await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord>().AsNoTracking().SingleAsync(token)).ProtectedVerification);
+        using var issued = await Post("verify", confirmation);
         Assert.Equal("Issued", (await issued.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!.State);
         Assert.Equal(2, opened);
         Assert.True(checks >= 6);

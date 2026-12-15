@@ -121,6 +121,7 @@ public sealed partial class WebsiteHttpTests
             return new(new SocketsHttpHandler { UseProxy = false, UseCookies = true, CookieContainer = cookies, AllowAutoRedirect = false })
                 { BaseAddress = address };
         }
+        public IServiceScopeFactory Scopes => _app.Services.GetRequiredService<IServiceScopeFactory>();
         public Task Logout() => _store.RemoveAsync(LastLoginKey!);
         public async ValueTask DisposeAsync() => await _app.DisposeAsync();
     }

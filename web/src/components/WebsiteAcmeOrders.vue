@@ -8,6 +8,9 @@ const emit = defineEmits<{ saving: [value: boolean]; saved: []; denied: [error: 
 const states = {
   Submitting: '提交结果待核实',
   Ordered: '等待验证或签发',
+  Queued: '等待后台验证',
+  Verifying: '正在验证域名',
+  VerificationFailed: '验证或签发未完成',
   Issued: '已签发，待保存',
   Stored: '已保存',
 }
@@ -47,14 +50,20 @@ watch(
 )
 
 async function complete(order: AcmeOrder) {
-  if (props.disabled || busy.value || unknown.value || order.state !== 'Ordered') return
+  if (
+    props.disabled ||
+    busy.value ||
+    unknown.value ||
+    !['Ordered', 'VerificationFailed'].includes(order.state)
+  )
+    return
   const current = new AbortController()
   request = current
   busy.value = true
   emit('saving', true)
-  status.value = '正在验证域名，请保持页面打开。'
+  status.value = '正在提交验证请求…'
   try {
-    const result = await websiteCertificates.completeOrder(order.id, current.signal)
+    const result = await websiteCertificates.verifyOrder(order.id, current.signal)
     if (current.signal.aborted) return
     if (
       result.id !== order.id ||
@@ -62,18 +71,20 @@ async function complete(order: AcmeOrder) {
       result.publishedVersion !== order.publishedVersion ||
       result.certificateId !== order.certificateId ||
       result.expectedCertificateVersion !== order.expectedCertificateVersion ||
-      !['Issued', 'Stored'].includes(result.state)
+      result.domains?.length !== order.domains.length ||
+      result.domains.some((name, index) => name !== order.domains[index]) ||
+      !['Queued', 'Verifying', 'Issued', 'Stored'].includes(result.state)
     )
       throw new Error('ACME_ORDER_MISMATCH')
     Object.assign(order, result)
-    status.value = result.state === 'Issued' ? '证书已签发，请核对后保存。' : '证书已保存。'
+    status.value = ''
   } catch (error) {
     if (current.signal.aborted) return
     if (error instanceof ApiError && [401, 403].includes(error.status)) {
       emit('denied', error)
       return
     }
-    status.value = '没有收到签发结果。请刷新订单，再检查域名解析和 80 端口。'
+    status.value = '无法确认验证请求是否提交。请刷新订单。'
     unknown.value = true
   } finally {
     if (!current.signal.aborted) {
@@ -181,7 +192,13 @@ async function run(order?: AcmeOrder, more = false) {
         <p>证书 {{ order.certificateId }}</p>
       </details>
       <p v-if="order.state === 'Submitting'">尚未收到签发服务的确认，请勿重复申请。</p>
-      <template v-if="order.state === 'Ordered'">
+      <p v-if="order.state === 'Queued' || order.state === 'Verifying'">
+        可以关闭页面。点“刷新订单”查看结果。退出登录会中止验证。
+      </p>
+      <template v-if="order.state === 'Ordered' || order.state === 'VerificationFailed'">
+        <p v-if="order.state === 'VerificationFailed'">
+          请检查登录状态、网站配置和域名解析，再用这份订单重试。
+        </p>
         <p>签发机构将通过 HTTP 80 端口访问这些域名。</p>
         <el-button :disabled="disabled || busy || unknown" @click="complete(order)"
           >验证域名并签发</el-button

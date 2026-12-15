@@ -88,13 +88,14 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
     }
 
     public async Task<WebsiteCertificateMaterial> CompleteAsync(TerminalActor actor, WebsiteAcmeRequest request,
-        IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize, CancellationToken token)
+        IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize, CancellationToken token,
+        Guid? verificationLease = null)
     {
         await authorize(token);
         var owner = actor.Subject;
         var spec = request.Normalize();
         var digest = Digest(spec);
-        var lease = Guid.NewGuid();
+        var lease = verificationLease ?? Guid.NewGuid();
         var row = await Locked(owner, async ct =>
         {
             var current = await Current(owner, spec.Id, digest, ct);
@@ -102,7 +103,15 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
             if (current.State == "Stored") throw new InvalidOperationException("WEBSITE_ACME_ALREADY_STORED");
             if (current.State != "Ordered") throw new InvalidOperationException("WEBSITE_ACME_SUBMISSION_UNKNOWN");
             var now = clock.GetUtcNow();
-            if (current.LeaseUntilUtc > now && current.Lease != lease) throw Conflict();
+            if (verificationLease.HasValue)
+            {
+                if (current.ProtectedVerification is null || current.Lease != lease || current.LeaseUntilUtc <= now)
+                    throw Conflict();
+                return current;
+            }
+            if (current.ProtectedVerification is not null || (current.LeaseUntilUtc > now && current.Lease != lease))
+                throw Conflict();
+            current.VerificationFailed = false;
             current.Lease = lease;
             current.LeaseUntilUtc = now.AddMinutes(12);
             current.UpdatedAtUtc = now;
@@ -137,6 +146,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
                     var current = await Current(owner, spec.Id, digest, ct);
                     if (current.Lease != lease || current.LeaseUntilUtc <= clock.GetUtcNow()) throw Conflict();
                     current.ProtectedChain = chain;
+                    current.ProtectedVerification = null;
                     current.State = "Issued";
                     current.Lease = null;
                     current.LeaseUntilUtc = null;
@@ -152,7 +162,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
         catch
         {
             issued?.Dispose();
-            if (row.State == "Ordered") await Release(owner, spec.Id, lease);
+            if (!verificationLease.HasValue && row.State == "Ordered") await Release(owner, spec.Id, lease);
             throw;
         }
     }
@@ -211,7 +221,8 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
     {
         if (row.Authority != Authority) throw Conflict();
         var spec = ReadRequest(row.OwnerSubject, row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest);
-        return new(spec, row.State, row.UpdatedAtUtc);
+        return new(spec, DisplayState(row.State, row.ProtectedVerification is not null, row.VerificationFailed,
+            row.LeaseUntilUtc, clock.GetUtcNow()), row.UpdatedAtUtc);
     }
 
     private WebsiteAcmeRequest ReadRequest(string owner, Guid id, Guid certificateId, string digest, byte[] encrypted)
@@ -222,9 +233,9 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
         return spec;
     }
 
-    private void Audit(TerminalActor actor, Guid id, string action) => db.AuditEvents.Add(new AuditEvent
+    private void Audit(TerminalActor actor, Guid id, string action, string result = "Succeeded") => db.AuditEvents.Add(new AuditEvent
     {
-        ActorSubject = actor.Subject, TraceId = actor.TraceId, Action = "websites.acme." + action,
+        ActorSubject = actor.Subject, TraceId = actor.TraceId, Action = "websites.acme." + action, Result = result,
         TargetType = "website-acme", TargetId = id.ToString("D"), OccurredAtUtc = clock.GetUtcNow()
     });
 

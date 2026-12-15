@@ -44,6 +44,15 @@ public sealed class WebsiteAcmeController(WebsiteAcmeManagement orders, Terminal
         return Ok(await issuance.SubmitAsync((await identity.ReadAsync(HttpContext)).Actor, request, body.Confirmed, token));
     }
 
+    [HttpPost("{id:guid}/verify"), Consumes("application/json")]
+    public async Task<ActionResult<WebsiteAcmeOrderView>> Verify(Guid id, WebsiteAcmeConfirmBody body,
+        [FromServices] WebsiteAcmeIssuance issuance, CancellationToken token)
+    {
+        if (!Matches(id)) return BadRequest();
+        var result = await issuance.EnqueueAsync((await identity.ReadAsync(HttpContext)).Actor, id, body.Confirmed, token);
+        return result.State is "Queued" or "Verifying" ? Accepted(result) : Ok(result);
+    }
+
     [HttpPost("{id:guid}/complete"), Consumes("application/json")]
     public async Task<ActionResult<WebsiteAcmeOrderView>> Complete(Guid id, WebsiteAcmeConfirmBody body,
         [FromServices] WebsiteAcmeIssuance issuance, CancellationToken token)

@@ -16,8 +16,18 @@ public sealed record WebsiteAcmeRequest(Guid Id, Guid SiteId, long PublishedVers
 
 public sealed record WebsiteAcmeStatus(WebsiteAcmeRequest Request, string State, DateTimeOffset UpdatedAtUtc);
 
+public sealed record WebsiteAcmeVerification(TerminalActor Actor, WebsiteAcmeRequest Request, Guid Lease,
+    string RuntimeInstanceId, string Generation)
+{
+    public override string ToString() => "ACME verification [omitted]";
+}
+
 public interface IWebsiteAcmeOrders
 {
+    Task<WebsiteAcmeStatus> EnqueueAsync(TerminalActor actor, WebsiteAcmeRoute route,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<WebsiteAcmeVerification?> ClaimAsync(CancellationToken token);
+    Task FinishAttemptAsync(WebsiteAcmeVerification job, bool interrupted, CancellationToken token);
     Task<WebsiteAcmeRoute> RouteAsync(TerminalActor actor, WebsiteAcmeRequest request, WebsitePublicationPolicy policy, CancellationToken token);
     Task RequireRouteAsync(WebsiteAcmeRoute route, WebsitePublicationPolicy policy, CancellationToken token);
     Task<WebsiteAcmePage> ListAsync(string owner, Guid? after, CancellationToken token);
@@ -28,5 +38,6 @@ public interface IWebsiteAcmeOrders
     Task<WebsiteCertificateResult> StoreAsync(TerminalActor actor, Guid id, string displayName, WebsitePublicationPolicy policy,
         Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<WebsiteCertificateMaterial> CompleteAsync(TerminalActor actor, WebsiteAcmeRequest request,
-        IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize, CancellationToken token);
+        IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize, CancellationToken token,
+        Guid? verificationLease = null);
 }

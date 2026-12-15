@@ -57,13 +57,53 @@ public sealed class WebsiteAcmeIssuance(WebsiteAuthorization authorization, IWeb
         return View(status);
     }
 
+    public async Task<WebsiteAcmeOrderView> EnqueueAsync(TerminalActor actor, Guid id, bool confirmed, CancellationToken token)
+    {
+        if (!confirmed || id == Guid.Empty) throw new ArgumentException("WEBSITE_ACME_CONFIRMATION_REQUIRED");
+        var policy = await Policy(actor, token);
+        var status = await orders.ReadAsync(actor, id, ct => Authorize(actor, ct), token);
+        if (status.State is "Issued" or "Stored" or "Queued" or "Verifying") return View(status);
+        if (status.State is not ("Ordered" or "VerificationFailed"))
+            throw new InvalidOperationException("WEBSITE_ACME_SUBMISSION_UNKNOWN");
+        var route = await orders.RouteAsync(actor, status.Request, policy, token);
+        return View(await orders.EnqueueAsync(actor, route, ct => Recheck(actor, route, policy, ct), token));
+    }
+
+    public async Task<bool> ProcessNextAsync(CancellationToken stopping)
+    {
+        if (!settings.Enabled) return false;
+        var job = await orders.ClaimAsync(stopping);
+        if (job is null) return false;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            timeout.CancelAfter(TimeSpan.FromMinutes(11));
+            var token = timeout.Token;
+            var policy = await Policy(job.Actor, token);
+            var route = await orders.RouteAsync(job.Actor, job.Request, policy, token);
+            if (route.RuntimeInstanceId != job.RuntimeInstanceId || route.Generation != job.Generation)
+                throw new InvalidOperationException("WEBSITE_ACME_CHANGED");
+            Task Check(CancellationToken ct) => Recheck(job.Actor, route, policy, ct);
+            using var material = await orders.CompleteAsync(job.Actor, job.Request,
+                new Challenges(gateway, route, Check), Check, token, job.Lease);
+            return true;
+        }
+        catch
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await orders.FinishAttemptAsync(job, stopping.IsCancellationRequested, cleanup.Token);
+            throw;
+        }
+    }
+
     public async Task<WebsiteAcmeOrderView> CompleteAsync(TerminalActor actor, Guid id, bool confirmed, CancellationToken token)
     {
         if (!confirmed || id == Guid.Empty) throw new ArgumentException("WEBSITE_ACME_CONFIRMATION_REQUIRED");
         var policy = await Policy(actor, token);
         var status = await orders.ReadAsync(actor, id, ct => Authorize(actor, ct), token);
         if (status.State is "Issued" or "Stored") return View(status);
-        if (status.State != "Ordered") throw new InvalidOperationException("WEBSITE_ACME_SUBMISSION_UNKNOWN");
+        if (status.State is "Queued" or "Verifying") throw new InvalidOperationException("WEBSITE_ACME_CHANGED");
+        if (status.State is not ("Ordered" or "VerificationFailed")) throw new InvalidOperationException("WEBSITE_ACME_SUBMISSION_UNKNOWN");
         var route = await orders.RouteAsync(actor, status.Request, policy, token);
         Task Check(CancellationToken ct) => Recheck(actor, route, policy, ct);
         using var result = await orders.CompleteAsync(actor, status.Request, new Challenges(gateway, route, Check), Check, token);

@@ -20,6 +20,8 @@ public sealed class WebsiteAcmeOrderRecord
     public byte[]? ProtectedOrder { get; set; }
     public byte[]? ProtectedChain { get; set; }
     public string State { get; set; } = "Submitting";
+    public byte[]? ProtectedVerification { get; set; }
+    public bool VerificationFailed { get; set; }
     public Guid? Lease { get; set; }
     public DateTimeOffset? LeaseUntilUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }

@@ -621,10 +621,11 @@ for (const lost of [false, true])
         }
         if (lost) return route.fulfill({ status: 503, json: { code: 'UPSTREAM_LOST' } })
       } else {
-        expect(action).toBe('complete')
+        expect(action).toBe('verify')
         expect(id).toBe(order?.id)
         expect(req.postDataJSON()).toEqual({ confirmed: true })
-        order = { ...order, state: 'Issued' }
+        order = { ...order, state: 'Queued' }
+        return route.fulfill({ status: 202, json: order })
       }
       return route.fulfill({ json: order })
     })
@@ -655,6 +656,25 @@ for (const lost of [false, true])
     await expect(submit).toHaveCount(0)
     const orders = page.getByRole('region', { name: 'ACME 签发订单' })
     await orders.getByRole('button', { name: '验证域名并签发' }).click()
+    await expect(orders).toContainText('等待后台验证')
+    await expect(orders.getByRole('button', { name: '验证域名并签发' })).toHaveCount(0)
+    await orders.getByRole('button', { name: '收起订单' }).click()
+    const setState = (state: string) => {
+      if (!order) throw new Error('Order missing')
+      order.state = state
+    }
+    setState('Verifying')
+    await page.getByRole('button', { name: '查看签发订单' }).click()
+    await expect(orders).toContainText('正在验证域名')
+    if (lost) {
+      setState('VerificationFailed')
+      await orders.getByRole('button', { name: '刷新订单' }).click()
+      await expect(orders).toContainText('验证或签发未完成')
+      await orders.getByRole('button', { name: '验证域名并签发' }).click()
+      await expect(orders).toContainText('等待后台验证')
+    }
+    setState('Issued')
+    await orders.getByRole('button', { name: '刷新订单' }).click()
     await expect(orders.getByRole('button', { name: '保存到证书库' })).toBeEnabled()
-    expect(actions).toEqual(['directory', 'submit', 'complete'])
+    expect(actions).toEqual(['directory', 'submit', 'verify', ...(lost ? ['verify'] : [])])
   })

@@ -70,6 +70,12 @@ public sealed class NativeWebsiteAcmeStorageTests
             Assert.Equal("Ordered", result.State);
             Assert.Equal(1, await db.Set<WebsiteAcmeAccountRecord>().CountAsync(ct));
             Assert.Equal(1, await db.Set<WebsiteAcmeOrderRecord>().CountAsync(ct));
+            // The storage test supplies a route. The separate BFF test derives it from the publication.
+            var route = new WebsiteAcmeRoute(actor.Subject, actor.LoginBinding, result.Request, "test-host", "generation", "[]");
+            Assert.Equal("Queued", (await store.EnqueueAsync(actor, route, Allowed, ct)).State);
+            var blocked = await Assert.ThrowsAsync<PostgresException>(() =>
+                db.GetService<IMigrator>().MigrateAsync("20261215101004_WebsiteAcmeCertificateStorage", ct));
+            Assert.Equal("WEBSITE_ACME_VERIFICATION_PENDING", blocked.MessageText);
             await File.WriteAllTextAsync("/tmp/submit.pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
             return;
         }
@@ -85,6 +91,9 @@ public sealed class NativeWebsiteAcmeStorageTests
         var publisher = new NativeWebsiteAcmeTests.Publisher();
         if (phase == "interrupt")
         {
+            Assert.Equal("Queued", status.State);
+            var work = Assert.IsType<WebsiteAcmeVerification>(await store.ClaimAsync(ct));
+            Assert.Equal(actor.LoginBinding, work.Actor.LoginBinding);
             await store.CompleteAsync(actor, saved, publisher, async current =>
             {
                 if (!publisher.Active) return;
@@ -94,7 +103,7 @@ public sealed class NativeWebsiteAcmeStorageTests
                 // This test host lives in the isolated runner. Exit without unwinding the claim.
                 await File.WriteAllTextAsync("/tmp/acme-interrupted", "claimed", current);
                 Environment.Exit(73);
-            }, ct);
+            }, ct, work.Lease);
             Assert.Fail("The interruption point was not reached.");
         }
         if (phase == "issue")
@@ -104,9 +113,11 @@ public sealed class NativeWebsiteAcmeStorageTests
                 store.CompleteAsync(actor, saved, publisher, Allowed, ct));
             Assert.Equal("WEBSITE_ACME_CHANGED", busy.Message);
             Assert.Equal(0, publisher.Published);
+            Assert.Equal("Verifying", status.State);
+            Assert.Null(await store.ClaimAsync(ct));
             store = new WebsiteAcmeOrders(db, protection, client, new AfterLease(), keys);
-            Assert.Equal("Ordered", status.State);
-            Assert.Equal("Ordered", (await store.SubmitAsync(actor, saved, Allowed, ct)).State);
+            Assert.Equal("Queued", (await store.SubmitAsync(actor, saved, Allowed, ct)).State);
+            var work = Assert.IsType<WebsiteAcmeVerification>(await store.ClaimAsync(ct));
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.SubmitAsync(actor, saved with { Id = Guid.NewGuid() }, Allowed, ct));
             var builder = WebApplication.CreateBuilder();
             builder.Configuration["AllowedHosts"] = string.Join(';', Names);
@@ -117,8 +128,10 @@ public sealed class NativeWebsiteAcmeStorageTests
                 publisher.Resolve(context.Request.Host.Host, value));
             await app.StartAsync(ct);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.CompleteAsync(actor, saved, publisher,
-                _ => publisher.Active ? throw new UnauthorizedAccessException() : Task.CompletedTask, ct));
+                _ => publisher.Active ? throw new UnauthorizedAccessException() : Task.CompletedTask, ct, work.Lease));
             Assert.False(publisher.Active);
+            await store.FinishAttemptAsync(work, false, ct);
+            Assert.Equal("VerificationFailed", (await store.ReadAsync(actor, Id, Allowed, ct)).State);
             Assert.Null((await db.Set<WebsiteAcmeOrderRecord>().AsNoTracking().SingleAsync(ct)).Lease);
             using var certificate = await store.CompleteAsync(actor, saved, publisher, Allowed, ct);
             Assert.Equal(Names, publisher.Verified.Order(StringComparer.Ordinal));
@@ -155,7 +168,13 @@ public sealed class NativeWebsiteAcmeStorageTests
             }
         }
         finally { CryptographicOperations.ZeroMemory(key); }
-        Assert.Equal(4, await db.AuditEvents.CountAsync(a => a.TargetId == Id.ToString("D"), ct));
+        var events = await db.AuditEvents.AsNoTracking().Where(a => a.TargetId == Id.ToString("D"))
+            .Select(a => new { a.Action, a.Result }).ToArrayAsync(ct);
+        string[] expected = ["account", "submitting", "ordered", "queued", "verifying", "verifying",
+            "verification_failed", "issued"];
+        Assert.Equal(expected.Select(name => "websites.acme." + name).Order(StringComparer.Ordinal),
+            events.Select(e => e.Action).Order(StringComparer.Ordinal));
+        Assert.Equal("websites.acme.verification_failed", Assert.Single(events, e => e.Result == "Failed").Action);
         var web = new SiteListener("0.0.0.0", 80);
         var plan = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), [web]);
         var binding = WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new string('f', 64), plan.TopologySha256, [web]);

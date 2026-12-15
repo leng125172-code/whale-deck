@@ -23,7 +23,7 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 开发版已加上[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。如果你换了证书却忘了重新发布，网站页会列出仍在使用旧版的网站。
 
-开发版可以从已发布的网站[手动申请证书](qa/WEBSITE_ACME.md#手动申请与域名验证)。隔离测试里，面板接口经 Agent 开通验证路径，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md#网站如何响应验证请求)并签发测试证书。公网签发和新版安装包还没测，自动续期尚未实现。
+开发版可以从已发布的网站[手动申请证书](qa/WEBSITE_ACME.md#手动申请与域名验证)。提交[后台验证](qa/WEBSITE_ACME.md#关闭页面后如何查看结果)后可以关闭页面。隔离测试里，面板接口经 Agent 开通验证路径，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md#网站如何响应验证请求)并签发测试证书。公网签发和新版安装包还没测，自动续期尚未实现。
 
 证书签发后，在订单中[确认保存](qa/WEBSITE_ACME.md#保存已签发证书)，再发布到网站。[ACME 客户端](qa/WEBSITE_ACME.md)会加密保存订单和密钥。[签发进程意外退出后](qa/WEBSITE_ACME.md#跨进程恢复测试)，新进程可以继续处理原订单。
 

@@ -66,6 +66,10 @@ def main():
              repo / 'src/WhaleDeck.Agent/Services/AgentGrpcService.cs',
              repo / 'src/WhaleDeck.Contracts/WebsiteHttp01Binding.cs',
              repo / 'src/WhaleDeck.Contracts/Protos/website_publication.proto',
+             repo / 'src/WhaleDeck.Api/Program.cs',
+             repo / 'src/WhaleDeck.Domain/Entities/WebsiteAcmeRecords.cs',
+             repo / 'src/WhaleDeck.Infrastructure/Persistence/PlatformDbContext.WebsiteAcme.cs',
+             *repo.glob('src/WhaleDeck.Infrastructure/Persistence/Migrations/*WebsiteAcme*.cs'),
              repo / 'src/WhaleDeck.Api/Controllers/WebsiteAcmeController.cs',
              repo / 'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.Fixture.cs',
              repo / 'tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.Http01.cs',
@@ -102,7 +106,8 @@ def main():
             assert re.search(rb'Failed:\s+0, Passed:\s+1, Skipped:\s+0, Total:\s+1\b', result.stdout)
             assert inspect(nginx)['State']['Running']
     assert before == {str(p.relative_to(repo)): sha256(p.read_bytes()).hexdigest() for p in files}
-    evidence = dict(passed=True, nginx=NGINX, pebble=PEBBLE, sdk=args.sdk_image, hostPorts=False, publicOrder=False, postgres=args.postgres_image, privateRpc=True, bff=True)
+    evidence = dict(passed=True, nginx=NGINX, pebble=PEBBLE, sdk=args.sdk_image, hostPorts=False, publicOrder=False, postgres=args.postgres_image, privateRpc=True, bff=True,
+                    backgroundVerification=True, sessionRevoked=True, exclusiveClaim=True)
     (lab / 'result.json').write_text(json.dumps(evidence, indent=2))
     print(json.dumps(evidence))
 

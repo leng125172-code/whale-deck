@@ -19,13 +19,15 @@ public sealed partial class WebsiteAcmeOrders
             row.OwnerSubject == owner && row.Authority == Authority);
         if (after is { } cursor) query = query.Where(row => row.Id.CompareTo(cursor) > 0);
         var rows = await query.OrderBy(row => row.Id).Take(take + 1)
-            .Select(row => new { row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest, row.State, row.UpdatedAtUtc })
+            .Select(row => new { row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest, row.State, row.UpdatedAtUtc,
+                Pending = row.ProtectedVerification != null, row.VerificationFailed, row.LeaseUntilUtc })
             .ToArrayAsync(token);
         var items = rows.Take(take).Select(row =>
         {
             var spec = ReadRequest(owner, row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest);
             return new WebsiteAcmeOrderView(spec.Id, spec.SiteId, spec.CertificateId, spec.PublishedVersion,
-                spec.ExpectedCertificateVersion, spec.Domains, row.State, row.UpdatedAtUtc);
+                spec.ExpectedCertificateVersion, spec.Domains,
+                DisplayState(row.State, row.Pending, row.VerificationFailed, row.LeaseUntilUtc, clock.GetUtcNow()), row.UpdatedAtUtc);
         }).ToArray();
         return new(items, rows.Length > take ? items[^1].Id : null);
     }

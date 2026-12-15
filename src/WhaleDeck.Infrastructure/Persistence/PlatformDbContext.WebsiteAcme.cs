@@ -29,6 +29,11 @@ public sealed partial class PlatformDbContext
                     AND (protected_order IS NULL OR octet_length(protected_order) BETWEEN 1 AND 16384)
                     AND (protected_chain IS NULL OR octet_length(protected_chain) BETWEEN 1 AND 1100000)
                     """);
+                table.HasCheckConstraint("ck_acme_verification", """
+                    (protected_verification IS NULL OR
+                     (state='Ordered' AND NOT verification_failed AND octet_length(protected_verification) BETWEEN 1 AND 8192))
+                    AND (NOT verification_failed OR (state='Ordered' AND lease IS NULL))
+                    """);
                 table.HasCheckConstraint("ck_acme_state", """
                     (state='Stored' AND protected_key IS NULL AND protected_order IS NULL AND protected_chain IS NULL
                      OR protected_key IS NOT NULL AND ((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)
@@ -45,6 +50,7 @@ public sealed partial class PlatformDbContext
             entity.Property(row => row.RequestSha256).HasMaxLength(64).UseCollation("C");
             entity.HasOne<WebsiteAcmeAccountRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.Authority })
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(row => new { row.UpdatedAtUtc, row.Id }).HasFilter("protected_verification IS NOT NULL");
             entity.HasIndex(row => new { row.OwnerSubject, row.CertificateId }).IsUnique().HasFilter("state NOT IN ('Issued','Stored')");
         });
     }
