@@ -201,6 +201,7 @@ for (const status of ['Revoked', 'Unknown', 'NotListed'])
     const panel = await open(page)
     const start = panel.getByRole('button', { name: '联网检查吊销状态' })
     await start.click()
+    await expect(panel).toContainText('阻止你用它再次发布')
     await panel.getByRole('button', { name: '取消', exact: true }).click()
     expect(calls).toBe(0)
     await start.click()
@@ -210,5 +211,8 @@ for (const status of ['Revoked', 'Unknown', 'NotListed'])
       status === 'Revoked' ? '已撤销' : status === 'Unknown' ? '未能核实' : '均未列出',
     )
     await expect(result).not.toContainText('没有联网检查')
+    await expect(result.getByText('已禁止使用这张证书发布。', { exact: false })).toHaveCount(
+      status === 'Revoked' ? 1 : 0,
+    )
     expect(calls).toBe(1)
   })

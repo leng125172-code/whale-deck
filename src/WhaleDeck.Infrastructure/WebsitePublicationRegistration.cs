@@ -18,6 +18,7 @@ public static class WebsitePublicationRegistration
         services.AddScoped<IWebsiteCertificateRepository, WebsiteCertificateRepository>();
         services.AddScoped<IWebsiteCertificatePublicReader, WebsiteCertificatePublicReader>();
         services.AddScoped<WebsiteCertificateInspection>();
+        services.AddScoped<IWebsiteCertificateRevocationStore, WebsiteCertificateRevocationStore>();
         services.AddSingleton<WebsiteCertificateChainCheck>();
         services.AddSingleton<IWebsiteCertificateCrlSource, Sites.WebsiteCertificateCrlSource>();
         services.AddSingleton<WebsiteCertificateCrlCheck>();

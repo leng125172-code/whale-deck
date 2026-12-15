@@ -454,6 +454,9 @@ onBeforeUnmount(() => {
       >
       <div v-if="confirmOnline">
         <p>面板将从受信任证书链中列出的地址下载吊销列表。签发机构可能会记录面板的出口 IP。</p>
+        <p>
+          如果证书或签发链已撤销，面板会记录证书指纹，阻止你用它再次发布。已运行的网站不会自动停机。
+        </p>
         <el-button @click="confirmOnline = false">取消</el-button>
         <el-button type="primary" @click="inspect(true)">确认联网检查</el-button>
       </div>
@@ -473,6 +476,9 @@ onBeforeUnmount(() => {
                   ? '各级吊销列表均未列出这张证书及其上级证书（不含根证书）'
                   : '未知，未能核实整条证书链'
             }}
+          </p>
+          <p v-if="inspection.onlineStatus === 'Revoked'">
+            已禁止使用这张证书发布。请更换证书并重新发布网站。
           </p>
           <p>未核对网站域名。</p>
         </template>

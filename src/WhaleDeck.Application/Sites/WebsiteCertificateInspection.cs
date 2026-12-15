@@ -21,6 +21,12 @@ public sealed record WebsiteCertificateInspectionResult(Guid CertificateId, long
 public sealed record WebsiteOnlineInspectionResult(Guid CertificateId, long CertificateVersion,
     string PublicSha256, WebsiteCrlPathReport Report);
 
+public interface IWebsiteCertificateRevocationStore
+{
+    Task RecordAsync(TerminalActor actor, WebsiteCertificatePublicMaterial material,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
+}
+
 public sealed class WebsiteCertificateInspection(WebsiteAuthorization authorization,
     IWebsiteCertificatePublicReader reader, WebsiteCertificateChainCheck checker)
 {
@@ -47,7 +53,7 @@ public sealed class WebsiteCertificateInspection(WebsiteAuthorization authorizat
     }
 
     public async Task<WebsiteOnlineInspectionResult> CheckOnlineAsync(TerminalActor actor, Guid id,
-        long expectedVersion, WebsiteCrlPathCheck online, CancellationToken token)
+        long expectedVersion, WebsiteCrlPathCheck online, IWebsiteCertificateRevocationStore revocations, CancellationToken token)
     {
         var snapshot = await CheckAsync(actor, id, expectedVersion, token);
         var material = await Current(token);
@@ -62,6 +68,11 @@ public sealed class WebsiteCertificateInspection(WebsiteAuthorization authorizat
         catch (WebsiteCertificateException) { throw InvalidMaterial(); }
         if (await Current(token) != material || report.Local.LeafSha256 != snapshot.Report.LeafSha256) throw Changed();
         token.ThrowIfCancellationRequested();
+        if (report.Status == "Revoked")
+        {
+            await revocations.RecordAsync(actor, material, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+            if (await Current(token) != material) throw Changed();
+        }
         return new(id, expectedVersion, snapshot.PublicSha256, report);
 
         async Task<WebsiteCertificatePublicMaterial> Current(CancellationToken ct)

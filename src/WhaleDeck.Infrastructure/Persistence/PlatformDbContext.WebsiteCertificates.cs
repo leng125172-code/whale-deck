@@ -10,6 +10,16 @@ public sealed partial class PlatformDbContext
 
     private static void ConfigureWebsiteCertificates(ModelBuilder builder)
     {
+        builder.Entity<WebsiteCertificateRevocation>(entity =>
+        {
+            entity.ToTable("website_certificate_revocations", table =>
+                table.HasCheckConstraint("ck_website_revocation", "fingerprint ~ '^[a-f0-9]{64}$' AND certificate_version > 0"));
+            entity.HasKey(row => new { row.OwnerSubject, row.Fingerprint });
+            entity.Property(row => row.OwnerSubject).HasMaxLength(256).UseCollation("C");
+            entity.Property(row => row.Fingerprint).HasMaxLength(64).UseCollation("C");
+            entity.HasOne<WebsiteCertificateRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.CertificateId })
+                .HasPrincipalKey(row => new { row.OwnerSubject, row.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
         builder.Entity<WebsiteCertificateRecord>(entity =>
         {
             entity.ToTable("website_certificates", table =>

@@ -27,3 +27,12 @@ public sealed class WebsiteCertificateChange
     public required string SnapshotJson { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; }
 }
+
+public sealed class WebsiteCertificateRevocation
+{
+    public required string OwnerSubject { get; init; }
+    public required string Fingerprint { get; init; }
+    public required Guid CertificateId { get; init; }
+    public required long CertificateVersion { get; init; }
+    public required DateTimeOffset ObservedAtUtc { get; init; }
+}

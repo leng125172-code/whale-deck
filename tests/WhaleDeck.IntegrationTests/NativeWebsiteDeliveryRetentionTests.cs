@@ -58,9 +58,15 @@ public sealed class NativeWebsiteDeliveryRetentionTests
         var evidence = new Dictionary<string, object>();
         try
         {
+            // Create the draft with the current repository, then seed the delivery on the original schema.
             await using (var db = new PlatformDbContext(options))
-                await db.GetService<IMigrator>().MigrateAsync("20261214145425_WebsitePublicationDeliveries");
+                await db.Database.MigrateAsync();
             var owner = await CreateOwner(0);
+            await using (var db = new PlatformDbContext(options))
+            {
+                await db.GetService<IMigrator>().MigrateAsync("20261214145425_WebsitePublicationDeliveries");
+                Assert.Equal("20261214145425_WebsitePublicationDeliveries", (await db.Database.GetAppliedMigrationsAsync()).Last());
+            }
             var legacy = await SeedPreviousVersion(owner, futureClock);
             var originalPayload = legacy.Delivery.EnvelopeJson;
             await using (var db = new PlatformDbContext(options))

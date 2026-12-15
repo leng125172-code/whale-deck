@@ -9146,6 +9146,42 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCertificateRevocation", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("CertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("certificate_id");
+
+                    b.Property<long>("CertificateVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("certificate_version");
+
+                    b.Property<DateTimeOffset>("ObservedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("observed_at_utc");
+
+                    b.HasKey("OwnerSubject", "Fingerprint");
+
+                    b.HasIndex("OwnerSubject", "CertificateId");
+
+                    b.ToTable("website_certificate_revocations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_website_revocation", "fingerprint ~ '^[a-f0-9]{64}$' AND certificate_version > 0");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteDraftHostname", b =>
                 {
                     b.Property<Guid>("SiteId")
@@ -12653,6 +12689,16 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCertificateChange", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteCertificateRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "CertificateId")
+                        .HasPrincipalKey("OwnerSubject", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCertificateRevocation", b =>
                 {
                     b.HasOne("WhaleDeck.Domain.Entities.WebsiteCertificateRecord", null)
                         .WithMany()

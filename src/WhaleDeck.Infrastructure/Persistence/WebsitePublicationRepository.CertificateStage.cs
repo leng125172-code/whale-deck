@@ -58,6 +58,7 @@ public sealed partial class WebsitePublicationRepository
         try
         {
             using var leaf = X509Certificate2.CreateFromPem(certificate.CertificateChainPem);
+            await WebsiteCertificateRevocationStore.RequireAllowedAsync(db, expected.Owner, leaf, token);
             var now = clock.GetUtcNow();
             if (now < new DateTimeOffset(leaf.NotBefore.ToUniversalTime()) || now >= new DateTimeOffset(leaf.NotAfter.ToUniversalTime()))
                 throw new InvalidOperationException("WEBSITE_DRAFT_CERTIFICATE_UNAVAILABLE");

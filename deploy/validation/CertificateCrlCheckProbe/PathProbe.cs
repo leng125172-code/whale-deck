@@ -1,3 +1,7 @@
+using System.Text.Json;
+using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Services;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using WhaleDeck.Application.Sites;
@@ -39,6 +43,23 @@ internal static class PathProbe
             catch (UnauthorizedAccessException) when (variant == "denied" && fixture.Calls == 1) { }
         }
 
+        var actor = new TerminalActor("owner", null, [], BffSessionValidation.Binding(new string('c', 64)), "crl-inspection", null);
+        var json = JsonSerializer.Serialize(new { Sha256 = leaf.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant() });
+        var material = new WebsiteCertificatePublicMaterial(actor.Subject, Guid.NewGuid(), 1, pem, json,
+            WebsiteCertificateManagement.Digest(pem + "\n" + json));
+        foreach (var variant in new[] { "clean", "leaf", "middle", "missing", "mixed" })
+        {
+            var store = new Observation(material);
+            var time = TimeProvider.System;
+            var service = new WebsiteCertificateInspection(new(store, store, time), store, new(time));
+            var source = new Lists(List(middle, leaf, variant == "leaf"), List(root, middle, variant is "middle" or "mixed"),
+                variant is "missing" or "mixed");
+            var result = await service.CheckOnlineAsync(actor, material.Id, 1, new(new(time), new(time), source, time), store, default);
+            var revoked = variant is "leaf" or "middle" or "mixed";
+            if ((result.Report.Status == "Revoked") != revoked || store.Writes != (revoked ? 1 : 0))
+                throw new InvalidOperationException("CRL_RECORD_" + variant);
+        }
+
         byte[] List(X509Certificate2 issuer, X509Certificate2 target, bool revoke)
         {
             var builder = new CertificateRevocationListBuilder();
@@ -58,6 +79,24 @@ internal static class PathProbe
         request.CertificateExtensions.Add(san.Build());
         request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(["https://issuer.example/" + name], false));
         return request;
+    }
+
+    private sealed class Observation(WebsiteCertificatePublicMaterial expected) : IWebsiteCertificatePublicReader,
+        IWebsiteCertificateRevocationStore, IPrivilegedIdentityDirectory, ILoginSessionRegistry
+    {
+        public int Writes { get; private set; }
+        public Task<CurrentUserDto> ResolveForPrivilegedActionAsync(string subject, string? name, CancellationToken token) =>
+            Task.FromResult(new CurrentUserDto(subject, name, [], true, DateTimeOffset.UtcNow.AddHours(1)));
+        public Task<bool> IsActiveAsync(string subject, string loginBinding, CancellationToken token) => Task.FromResult(true);
+        public Task<WebsiteCertificatePublicMaterial?> ReadAsync(string owner, Guid id, CancellationToken token) =>
+            Task.FromResult<WebsiteCertificatePublicMaterial?>(owner == expected.Owner && id == expected.Id ? expected : null);
+        public async Task RecordAsync(TerminalActor actor, WebsiteCertificatePublicMaterial material,
+            Func<CancellationToken, Task> authorize, CancellationToken token)
+        {
+            await authorize(token);
+            if (actor.Subject != expected.Owner || material != expected) throw new InvalidOperationException("CRL_RECORD_CHANGED");
+            Writes++;
+        }
     }
 
     private sealed class Lists(byte[] leaf, byte[] middle, bool missing) : IWebsiteCertificateCrlSource

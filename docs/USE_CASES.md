@@ -2,6 +2,8 @@
 
 ## 网站证书
 
+- `UC-SITE-CERT-007` 联网检查确认撤销后，记录当前用户的网站证书指纹并写入审计。保存 TLS 草稿、准备和确认发布计划、Worker 读取待交付材料时检查该指纹。已撤销时返回 `WEBSITE_CERTIFICATE_REVOKED`。仍可换证、删除草稿或停用网站。
+
 - `UC-SITE-CERT-006` 使用 `POST /api/v1/websites/certificates/{id}/inspection/online`，正文仅接受 `expectedVersion` 和 `confirmed: true`。分发地址来自系统验证的证书链。核对身份、证书和版本后返回路径及各级结果。
 
 - `UC-SITE-CERT-001`：当前管理员读取本人的活动证书及公开信息。读取前后复核身份与登录，不返回私钥或密文。

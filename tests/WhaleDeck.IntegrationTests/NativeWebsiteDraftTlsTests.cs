@@ -333,6 +333,53 @@ public sealed class NativeWebsiteDraftTlsTests
                 Assert.Null((await db.WebsiteCertificates.AsNoTracking().SingleAsync(row => row.Id == certId)).ProtectedKey);
             }
 
+            var blockedId = Guid.NewGuid();
+            var blockedSite = Guid.NewGuid();
+            var blockedRouting = new StaticSiteDefinition(blockedSite, [https], ["one.example"]);
+            await SaveCertificate(actor.Subject, blockedId, 0, ["one.example"]);
+            await Save(WebsiteDraftWrite.Create(actor, Guid.NewGuid(), "Create", 0, "撤销检查", "sites", blockedRouting,
+                new(blockedId, 1, [https])));
+            WebsiteCertificatePublicMaterial observed;
+            await using (var db = new PlatformDbContext(options))
+            {
+                observed = (await new WebsiteCertificatePublicReader(db).ReadAsync(actor.Subject, blockedId, default))!;
+                var store = new WebsiteCertificateRevocationStore(db, TimeProvider.System);
+                var checks = 0;
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.RecordAsync(actor, observed, _ =>
+                {
+                    if (++checks == 2) throw new UnauthorizedAccessException();
+                    return Task.CompletedTask;
+                }, default));
+                Assert.Empty(await db.Set<WebsiteCertificateRevocation>().ToArrayAsync());
+                Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == "websites.certificates.revoked"));
+                await store.RecordAsync(actor, observed, _ => Task.CompletedTask, default);
+                await store.RecordAsync(actor, observed, _ => Task.CompletedTask, default);
+            }
+            await using (var db = new PlatformDbContext(options))
+            {
+                Assert.Single(await db.Set<WebsiteCertificateRevocation>().ToArrayAsync());
+                Assert.Single(await db.AuditEvents.Where(row => row.Action == "websites.certificates.revoked").ToArrayAsync());
+                var binding = WebsiteRuntimeBinding.Create("site-runtime", "sites", new string('a', 64),
+                    StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), [http, https]).TopologySha256, [http, https]);
+                var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), blockedSite, 1, 0, 0, "Publish", binding);
+                var publisher = new WebsitePublicationRepository(db, TimeProvider.System, protector, runtimeSealer);
+                Assert.Equal("WEBSITE_CERTIFICATE_REVOKED", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    publisher.PrepareAsync(command, [], _ => Task.CompletedTask, default))).Message);
+                Assert.False(await db.WebsitePublicationPlans.AnyAsync(row => row.Id == command.Id));
+                Assert.False(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == command.Id));
+                var downgrade = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
+                Assert.Contains("website_revocation_downgrade_requires_empty_history", downgrade.MessageText, StringComparison.Ordinal);
+            }
+            await SaveCertificate(actor.Subject, blockedId, 1, ["one.example"]);
+            await using (var db = new PlatformDbContext(options))
+            {
+                var store = new WebsiteCertificateRevocationStore(db, TimeProvider.System);
+                Assert.Equal("WEBSITE_CERTIFICATE_CHANGED", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    store.RecordAsync(actor, observed, _ => Task.CompletedTask, default))).Message);
+            }
+            await Save(WebsiteDraftWrite.Create(actor, Guid.NewGuid(), "Replace", 1, "更换证书", "sites", blockedRouting,
+                new(blockedId, 2, [https])));
+
             async Task CheckLegacyPlanWithoutEnvelope(WebsiteRuntimeBinding binding)
             {
                 var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), site, 1, 0, 0, "Publish", binding);

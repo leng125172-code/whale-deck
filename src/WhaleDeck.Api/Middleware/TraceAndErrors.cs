@@ -218,6 +218,8 @@ public static class TraceAndErrors
                 (StatusCodes.Status400BadRequest, "WEBSITE_CERTIFICATE_INPUT_INVALID", "证书请求无效，请检查名称、版本和输入大小。"),
             InvalidOperationException { Message: "WEBSITE_CERTIFICATE_PUBLIC_MATERIAL_INVALID" or "WEBSITE_CERTIFICATE_CHECK_REQUIRES_CURRENT_READ" } =>
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CERTIFICATE_INSPECTION_UNAVAILABLE", "暂时无法检查公开证书，请重新查询证书后再试。"),
+            InvalidOperationException { Message: "WEBSITE_CERTIFICATE_REVOKED" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_CERTIFICATE_REVOKED", "证书或其签发链已撤销，请更换证书后重新发布。"),
             InvalidOperationException { Message: "WEBSITE_CERTIFICATE_CHANGED" or "WEBSITE_CERTIFICATE_IDEMPOTENCY_CONFLICT" } =>
                 (StatusCodes.Status409Conflict, "WEBSITE_CERTIFICATE_CHANGED", "证书或操作记录已变化，请刷新后核对。"),
             InvalidOperationException { Message: "WEBSITE_CERTIFICATE_BUDGET" } =>

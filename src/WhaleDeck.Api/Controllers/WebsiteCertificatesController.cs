@@ -30,10 +30,11 @@ public sealed class WebsiteCertificatesController(WebsiteCertificateManagement c
 
     [HttpPost("{id:guid}/inspection/online"), Consumes("application/json")]
     public async Task<ActionResult<WebsiteOnlineInspectionResult>> InspectOnline(Guid id,
-        WebsiteCertificateOnlineBody body, [FromServices] WebsiteCrlPathCheck online, CancellationToken token)
+        WebsiteCertificateOnlineBody body, [FromServices] WebsiteCrlPathCheck online,
+        [FromServices] IWebsiteCertificateRevocationStore revocations, CancellationToken token)
     {
         if (!body.Confirmed || Request.Query.Count != 0) return BadRequest();
-        return Ok(await inspection.CheckOnlineAsync((await identity.ReadAsync(HttpContext)).Actor, id, body.ExpectedVersion, online, token));
+        return Ok(await inspection.CheckOnlineAsync((await identity.ReadAsync(HttpContext)).Actor, id, body.ExpectedVersion, online, revocations, token));
     }
 
     [HttpGet("changes/{key:guid}")]

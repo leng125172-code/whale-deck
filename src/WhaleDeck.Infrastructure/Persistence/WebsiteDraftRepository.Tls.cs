@@ -27,6 +27,7 @@ public sealed partial class WebsiteDraftRepository
         try
         {
             using var leaf = X509Certificate2.CreateFromPem(row.CertificateChainPem);
+            await WebsiteCertificateRevocationStore.RequireAllowedAsync(db, owner, leaf, token);
             var now = clock.GetUtcNow();
             if (now < new DateTimeOffset(leaf.NotBefore.ToUniversalTime())) throw new InvalidOperationException("WEBSITE_CERTIFICATE_NOT_YET_VALID");
             if (now >= new DateTimeOffset(leaf.NotAfter.ToUniversalTime())) throw new InvalidOperationException("WEBSITE_CERTIFICATE_EXPIRED");

@@ -77,6 +77,8 @@ public sealed partial class WebsiteHttpTests
                 builder.Services.AddScoped(provider => new WebsiteCertificateInspection(new(fixture.Directory, sessions, TimeProvider.System),
                     new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new(TimeProvider.System)));
             }
+            builder.Services.AddScoped<IWebsiteCertificateRevocationStore>(provider => provider.GetService<PlatformDbContext>() is { } context
+                ? new WebsiteCertificateRevocationStore(context, TimeProvider.System) : new RejectUnexpectedRevocation());
             builder.Services.AddSingleton<IWebsiteCertificateCrlSource, WhaleDeck.Infrastructure.Sites.WebsiteCertificateCrlSource>();
             builder.Services.AddSingleton(provider => new WebsiteCrlPathCheck(new(TimeProvider.System), new(TimeProvider.System),
                 provider.GetRequiredService<IWebsiteCertificateCrlSource>(), TimeProvider.System));
@@ -126,5 +128,12 @@ public sealed partial class WebsiteHttpTests
         request.Headers.Add("X-XSRF-TOKEN", csrf);
         request.Headers.Add("Idempotency-Key", (key ?? Guid.NewGuid()).ToString("D"));
         return request;
+    }
+
+    private sealed class RejectUnexpectedRevocation : IWebsiteCertificateRevocationStore
+    {
+        public Task RecordAsync(TerminalActor actor, WebsiteCertificatePublicMaterial material,
+            Func<CancellationToken, Task> authorize, CancellationToken token) =>
+            throw new InvalidOperationException("Unexpected revocation for untrusted test chain.");
     }
 }
