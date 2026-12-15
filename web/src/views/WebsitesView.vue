@@ -66,7 +66,7 @@ const tlsSupported = computed(() => runtime.value?.supportsTls === true)
 const tlsReady = computed(
   () => tlsSupported.value || (!selected.value?.draft.tls && !selected.value?.publishedDraft?.tls),
 )
-const saveNeedsQuery = ref(false)
+const { saveNeedsQuery, saveNotFound } = center
 const contentError = ref('')
 const deleteConfirmed = ref(false)
 let contentGeneration = 0
@@ -131,7 +131,6 @@ watch(
     editor.listeners = []
     editor.tls = null
     editorTlsValid.value = false
-    saveNeedsQuery.value = false
     deleteConfirmed.value = false
     contentGeneration++
     contentBusy.value = false
@@ -169,7 +168,6 @@ function edit(draft?: WebsiteDraft) {
   editor.listeners =
     draft?.routing.listeners.map(websiteListenerLabel) ??
     allocated.value.slice(0, 1).map(websiteListenerLabel)
-  saveNeedsQuery.value = false
   editing.value = true
 }
 async function save() {
@@ -184,16 +182,21 @@ async function save() {
     isDefault: editor.isDefault,
     listeners: editorListeners.value,
   })
-  if (success) {
-    editing.value = false
-    await center.load()
-    await center.open(id)
-  } else if (administrator.value) saveNeedsQuery.value = true
+  if (success) await showSaved(id)
 }
-async function querySaved() {
+async function showSaved(id: string) {
+  if (editor.siteId !== id || !administrator.value) return
+  editing.value = false
+  await center.load()
+  if (editor.siteId === id && !editing.value) await center.open(id)
+}
+async function checkSave(retry: boolean) {
   const id = editor.siteId
-  await center.open(id)
-  if (selected.value?.draft.siteId === id) editing.value = false
+  if (await (retry ? center.retrySave() : center.querySave())) await showSaved(id)
+}
+function closeEditor() {
+  center.discardSave()
+  editing.value = false
 }
 async function removeDraft() {
   if (!deleteConfirmed.value) return
@@ -327,8 +330,11 @@ async function openContent() {
     <section v-if="editing && administrator" class="panel website-editor" aria-label="编辑网站草稿">
       <h2>{{ editor.expectedVersion ? '编辑草稿' : '创建静态网站' }}</h2>
       <p>保存后仍是草稿。域名每行一个，可填写中文域名；不要包含协议、端口或路径。</p>
-      <p v-if="saveNeedsQuery" role="status">
-        没收到保存结果。请先查看网站草稿，确认改动是否已保存。页面不会自动重试。
+      <p v-if="saveNotFound" role="status">
+        暂时没查到这次保存。你可以稍后再查，或按原样重试。关闭编辑会丢弃本次输入。
+      </p>
+      <p v-else-if="saveNeedsQuery" role="status">
+        没能确认是否已保存。查询只会核对这次修改，不会重复提交。
       </p>
       <el-form label-position="top" @submit.prevent="save">
         <el-form-item label="网站名称"
@@ -386,10 +392,13 @@ async function openContent() {
             :disabled="!canWrite || !editorValid || saveNeedsQuery"
             >保存草稿</el-button
           >
-          <el-button v-if="saveNeedsQuery" :disabled="busy || loading" @click="querySaved"
-            >查询原站点</el-button
+          <el-button v-if="saveNeedsQuery" :disabled="busy || loading" @click="checkSave(false)"
+            >查询保存结果</el-button
           >
-          <el-button :disabled="busy" @click="editing = false">关闭编辑</el-button>
+          <el-button v-if="saveNotFound" :disabled="!canWrite" @click="checkSave(true)"
+            >按原样重试</el-button
+          >
+          <el-button :disabled="busy" @click="closeEditor">关闭编辑</el-button>
         </div>
       </el-form>
     </section>

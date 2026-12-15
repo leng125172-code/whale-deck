@@ -20,6 +20,7 @@ vi.mock('@/services/websites', async (original) => ({
       'list',
       'get',
       'save',
+      'saveReceipt',
       'deleteDraft',
       'prepare',
       'confirm',
@@ -466,7 +467,78 @@ describe('website confirmation and identity lifecycle', () => {
     expect(await center.save(siteId, change)).toBe(false)
     await vi.advanceTimersByTimeAsync(30000)
     expect(websites.save).toHaveBeenCalledTimes(1)
-    expect(center.notice.value).toContain('查询该站点')
+    expect(center.saveNeedsQuery.value).toBe(true)
+    expect(await center.retrySave()).toBe(false)
+    const key = vi.mocked(websites.save).mock.calls[0]![1]
+    vi.mocked(websites.saveReceipt).mockResolvedValueOnce({
+      siteId,
+      revisionId: planId,
+      version: 1,
+    })
+    expect(await center.querySave()).toBe(true)
+    expect(websites.saveReceipt).toHaveBeenCalledWith(siteId, key)
+    expect(center.saveNeedsQuery.value).toBe(false)
+    expect(websites.save).toHaveBeenCalledTimes(1)
+    expect(websites.get).not.toHaveBeenCalled()
+  })
+  const change = {
+    displayName: '新名称',
+    listeners: [listener],
+    hostnames: ['site.example'],
+    isDefault: false,
+    expectedVersion: 2,
+  }
+  it('only retries a missing receipt on request, using the frozen body and the original key', async () => {
+    await start()
+    vi.mocked(websites.save).mockRejectedValueOnce(new Error('lost'))
+    const mutable = structuredClone(change)
+    await center.save(siteId, mutable)
+    mutable.displayName = 'changed'
+    vi.mocked(websites.saveReceipt).mockRejectedValueOnce(new ApiError('gateway', 404, {}))
+    expect(await center.querySave()).toBe(false)
+    expect(await center.retrySave()).toBe(false)
+    vi.mocked(websites.saveReceipt).mockRejectedValueOnce(
+      new ApiError('missing', 404, { code: 'RESOURCE_NOT_FOUND' }),
+    )
+    expect(await center.querySave()).toBe(false)
+    expect(center.saveNotFound.value).toBe(true)
+    expect(await center.save(siteId, mutable)).toBe(false)
+    expect(websites.save).toHaveBeenCalledTimes(1)
+    expect(await center.retrySave()).toBe(true)
+    expect(vi.mocked(websites.save).mock.calls[1]).toEqual(vi.mocked(websites.save).mock.calls[0])
+    expect(vi.mocked(websites.save).mock.calls[1]![2]).toEqual(change)
+    expect(await center.retrySave()).toBe(false)
+  })
+  it('keeps the editor on a mismatched receipt, then discards a late response after a user change', async () => {
+    await start()
+    vi.mocked(websites.save).mockRejectedValueOnce(new Error('lost'))
+    await center.save(siteId, change)
+    const receipt = { siteId, revisionId: planId, version: 3 }
+    for (const mismatch of [{ siteId: planId }, { version: 4 }, { revisionId: 'bad' }]) {
+      vi.mocked(websites.saveReceipt).mockResolvedValueOnce({ ...receipt, ...mismatch })
+      expect(await center.querySave()).toBe(false)
+      expect(center.saveNeedsQuery.value).toBe(true)
+      expect(center.saveNotFound.value).toBe(false)
+    }
+    const later = deferred<typeof receipt>()
+    vi.mocked(websites.saveReceipt).mockReturnValueOnce(later.promise)
+    const query = center.querySave()
+    user.value = { subject: 'peer', isAdministrator: true }
+    later.resolve(receipt)
+    expect(await query).toBe(false)
+    expect(center.saveNeedsQuery.value).toBe(false)
+    expect(center.notice.value).toBe('')
+    expect(websites.save).toHaveBeenCalledTimes(1)
+  })
+  it('forgets a pending save when access is denied', async () => {
+    await start()
+    vi.mocked(websites.save).mockRejectedValueOnce(new Error('lost'))
+    await center.save(siteId, change)
+    vi.mocked(websites.saveReceipt).mockRejectedValueOnce(new ApiError('denied', 403, {}))
+    expect(await center.querySave()).toBe(false)
+    expect(center.saveNeedsQuery.value).toBe(false)
+    expect(center.administrator.value).toBe(false)
+    expect(await center.retrySave()).toBe(false)
   })
   it('protects published or busy sites from draft deletion', async () => {
     await start()

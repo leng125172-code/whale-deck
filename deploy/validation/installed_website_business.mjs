@@ -160,11 +160,28 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   const saved = page.waitForResponse(response => response.request().method() === 'PUT' && /^\/api\/v1\/websites\/[a-f0-9-]+\/draft$/.test(new URL(response.url()).pathname))
   await editor.getByRole('button', { name: '保存草稿', exact: true }).click()
   const savedResponse = await saved; assert.equal(savedResponse.status(), 200)
-  const draft = (await savedResponse.json()).draft
+  const { draft, revisionId } = await savedResponse.json()
   assert.ok(uuid(draft.siteId)); assert.equal(draft.displayName, displayName)
   assert.equal(draft.contentRootId, 'whaledeck.files.sites')
   assert.deepEqual(draft.routing.listeners, [{ address: '127.0.0.1', port: 19087 }])
   assert.deepEqual(draft.routing.hostnames, [hostname])
+  assert.ok(uuid(revisionId))
+  const saveKey = savedResponse.request().headers()['idempotency-key']
+  assert.ok(uuid(saveKey))
+  phase = 'draft-receipt'; await savePhase()
+  const draftReceipt = await page.evaluate(async ({ siteId, key }) => {
+    const reply = await fetch('/api/v1/websites/' + siteId + '/draft/receipt', {
+      method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      headers: { 'Idempotency-Key': key, Accept: 'application/json' },
+    })
+    if (reply.status !== 200 || !reply.headers.get('cache-control')?.includes('no-store'))
+      throw new Error('Installed draft receipt unavailable')
+    const data = await reply.json()
+    if (Object.keys(data).length !== 3) throw new Error('Unexpected draft receipt fields')
+    return { siteId: data.siteId, revisionId: data.revisionId, version: data.version }
+  }, { siteId: draft.siteId, key: saveKey })
+  assert.deepEqual(draftReceipt, { siteId: draft.siteId, revisionId, version: 1 })
+  assert.equal(draft.version, draftReceipt.version)
   const publicPath = draft.siteId.replaceAll('-', '') + '/public'
   const paths = ['/api/v1/websites', '/api/v1/websites/runtime', '/api/v1/websites/' + draft.siteId, trafficPath(draft.siteId)]
   for (const path of paths) {
@@ -259,7 +276,7 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   await publish('Unpublish', 'website-unpublished')
   const final = await publish('Publish', 'website-republished')
   phase = 'awaiting-real-reboot'; await savePhase()
-  const receipt = { source: final.source, siteId: draft.siteId, bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
+  const receipt = { source: final.source, siteId: draft.siteId, draftReceipt, bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
     actualBffWorkerAgentNativeHttp: true, originalRuntimeKept: true, postbootAccepted: false, wholeWebsiteFeatureAccepted: false }
   await writeFile(lab + '/website-ui-preboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   return receipt

@@ -71,10 +71,11 @@ jobs:
           assert retention['rollbackAndConcurrentSingleRetirement'] and retention['queuedExecutingUnknownProtectedAndSettledRetired'] and retention['repeatableReadRefusedBeforeCleanup']
           root = ET.parse(reports[0]).getroot()
           counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
-          assert counters['total'] == counters['executed'] == counters['passed'] == '72'
+          assert counters['total'] == counters['executed'] == counters['passed'] == '73'
           assert counters.get('failed', '0') == counters.get('notExecuted', '0') == '0'
           results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
-          assert len(results) == 72 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert len(results) == 73 and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert sum('DraftReceiptNeedsExactSaveAndLiveLoginEvenWhenAgentIsDown' in item.attrib['testName'] for item in results) == 1
           stages = [item.attrib['testName'] for item in results if 'RuntimeLogsOnlyKnownPolicyStagesAndKeepsThemOutOfApiResponses' in item.attrib['testName']]
           assert len(stages) == 3
           for name, expected in [('Capabilities', True), ('GetBinding', True), ('untrusted-value', False)]:

@@ -295,6 +295,15 @@ public sealed class NativeWebsiteDraftRepositoryTests
         var current = await Save(create, token => authorization.RequireAdministratorAsync(actor, token));
         await using (var db = new PlatformDbContext(options))
         {
+            var drafts = new WebsiteDraftRepository(db, TimeProvider.System);
+            var site = current.Draft.SiteId;
+            var key = create.IdempotencyKey;
+            Assert.Equal(new WebsiteDraftSaveReceipt(site, current.RevisionId, 1),
+                await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, site, key, default));
+            Assert.Null(await drafts.FindSaveAsync("peer", actor.LoginBinding, site, key, default));
+            Assert.Null(await drafts.FindSaveAsync(actor.Subject, BffSessionValidation.Binding(new string('a', 64)), site, key, default));
+            Assert.Null(await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, Guid.NewGuid(), key, default));
+            Assert.Null(await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, site, Guid.NewGuid(), default));
             Assert.Equal(actor.LoginBinding, (await db.WebsiteDraftRevisions.SingleAsync(row => row.Id == current.RevisionId)).LoginBinding);
             Same(original.Draft, (await new WebsiteDraftRepository(db, TimeProvider.System).FindRevisionOwnedAsync("owner", original.Draft.SiteId, 1, default))!);
         }
@@ -336,6 +345,25 @@ public sealed class NativeWebsiteDraftRepositoryTests
             Assert.Equal(current.Draft.DisplayName, (await db.ManagedResources.SingleAsync(row => row.Id == current.Draft.SiteId)).DisplayName);
             Assert.Equal(2, await db.WebsiteDraftRevisions.CountAsync()); Assert.Equal(2, (await db.WebsiteCatalogStates.SingleAsync()).Revision);
             Assert.Equal(0, await db.OperationJobs.CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync());
+        }
+        var id = current.Draft.SiteId;
+        var update = Write(actor, id, "Replace", 1, "保存第二版", "session.example", 18120);
+        var updated = await Save(update, token => authorization.RequireAdministratorAsync(actor, token));
+        var remove = Write(actor, id, "DeleteDraft", 2, updated.Draft.DisplayName, "session.example", 18120);
+        await Save(remove, token => authorization.RequireAdministratorAsync(actor, token));
+        await using (var db = new PlatformDbContext(options))
+        {
+            var drafts = new WebsiteDraftRepository(db, TimeProvider.System);
+            Assert.Equal(new WebsiteDraftSaveReceipt(id, current.RevisionId, 1),
+                await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, id, create.IdempotencyKey, default));
+            Assert.Equal(new WebsiteDraftSaveReceipt(id, updated.RevisionId, 2),
+                await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, id, update.IdempotencyKey, default));
+            Assert.Null(await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, id, remove.IdempotencyKey, default));
+        }
+
+        // The downgrade probe can already have removed later TLS columns before it reaches the binding guard.
+        await using (var db = new PlatformDbContext(options))
+        {
             var migrations = db.Database.GetMigrations().ToArray();
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[Array.FindIndex(migrations, migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal)) - 1]));
             Assert.Contains("website_draft_session_binding_downgrade_requires_empty_history", error.MessageText);

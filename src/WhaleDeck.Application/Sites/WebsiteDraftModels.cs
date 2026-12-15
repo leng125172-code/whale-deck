@@ -11,6 +11,8 @@ public sealed record WebsiteDraftSnapshot(Guid SiteId, string DisplayName, strin
     DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteDraftTlsSnapshot? Tls = null);
 
+public sealed record WebsiteDraftSaveReceipt(Guid SiteId, Guid RevisionId, long Version);
+
 public sealed record WebsiteDraftWriteResult(WebsiteDraftSnapshot Draft, Guid RevisionId, bool Replayed);
 
 /// <summary>Validated immutable command. This supplies neither a user permission nor a registered root capability.</summary>

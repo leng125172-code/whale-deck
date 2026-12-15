@@ -11,6 +11,8 @@ public interface IWebsiteDraftRepository
 {
     Task<WebsiteDraftWriteResult> WriteAsync(WebsiteDraftWrite command, IReadOnlyList<SiteListener> protectedListeners,
         Func<CancellationToken, Task> revalidateAuthorization, CancellationToken cancellationToken);
+    Task<WebsiteDraftSaveReceipt?> FindSaveAsync(string subject, string loginBinding, Guid siteId, Guid key,
+        CancellationToken cancellationToken);
     Task<WebsiteDraftSnapshot?> FindOwnedAsync(string subject, Guid siteId, CancellationToken cancellationToken);
     Task<IReadOnlyList<WebsiteDraftSnapshot>> ListOwnedAsync(string subject, int take, CancellationToken cancellationToken);
     Task<WebsiteDraftSnapshot?> FindRevisionOwnedAsync(string subject, Guid siteId, long version, CancellationToken cancellationToken);

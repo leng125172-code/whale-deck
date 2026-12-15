@@ -42,6 +42,13 @@ public sealed class WebsitesController(WebsiteManagement websites, TerminalCooki
     public async Task<WebsitePublicationStatus> Get(Guid siteId, CancellationToken token) =>
         await websites.GetAsync((await identity.ReadAsync(HttpContext)).Actor, siteId, token);
 
+    [HttpGet("{siteId:guid}/draft/receipt")]
+    public async Task<ActionResult<WebsiteDraftSaveReceipt>> SaveReceipt(Guid siteId, CancellationToken token)
+    {
+        if (siteId == Guid.Empty || !TryKey(out var key) || Request.Query.Count != 0) return BadRequest();
+        return Ok(await websites.FindSaveAsync((await identity.ReadAsync(HttpContext)).Actor, siteId, key, token));
+    }
+
     [HttpPut("{siteId:guid}/draft"), Consumes("application/json")]
     public async Task<ActionResult<WebsiteDraftWriteResult>> SaveDraft(Guid siteId, WebsiteDraftBody command, CancellationToken token)
     {

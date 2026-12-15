@@ -39,6 +39,17 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         return result;
     }
 
+    public async Task<WebsiteDraftSaveReceipt> FindSaveAsync(TerminalActor actor, Guid siteId, Guid key, CancellationToken token)
+    {
+        // A committed revision remains readable while the host Agent is unavailable.
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (siteId == Guid.Empty || key == Guid.Empty) throw new ArgumentException("WEBSITE_DRAFT_INPUT_INVALID");
+        var receipt = await drafts.FindSaveAsync(actor.Subject, actor.LoginBinding, siteId, key, token);
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (receipt is null || receipt.SiteId != siteId) throw new KeyNotFoundException("WEBSITE_SAVE_NOT_FOUND");
+        return receipt;
+    }
+
     public async Task<WebsiteDraftWriteResult> DeleteDraftAsync(TerminalActor actor, Guid key, Guid siteId, long version, CancellationToken token)
     {
         await Require(actor, token);

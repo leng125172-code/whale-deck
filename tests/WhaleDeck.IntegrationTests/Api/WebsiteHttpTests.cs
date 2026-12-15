@@ -12,6 +12,54 @@ public sealed partial class WebsiteHttpTests
     private static object DraftBody() => new { displayName = "本机网站", listeners = new[] { new { address = "127.0.0.1", port = 18981 } },
         hostnames = new[] { "site.example" }, isDefault = false, expectedVersion = 0 };
 
+    [Fact]
+    public async Task DraftReceiptNeedsExactSaveAndLiveLoginEvenWhenAgentIsDown()
+    {
+        await using var fixture = await Fixture.Start();
+        using var owner = await fixture.Client();
+        var key = Guid.NewGuid();
+        var site = Guid.NewGuid();
+        var path = $"/api/v1/websites/{site:D}/draft/receipt";
+        using var write = Write(owner, HttpMethod.Put, $"/api/v1/websites/{site:D}/draft", await Csrf(owner),
+            JsonContent.Create(DraftBody()), key);
+        using var response = await owner.SendAsync(write);
+        response.EnsureSuccessStatusCode();
+        var revision = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("revisionId").GetGuid();
+        fixture.Backend.Unavailable = true;
+        var calls = fixture.Backend.PolicyCalls;
+        async Task Check(HttpClient client, HttpStatusCode status, string? url = null, params string[] keys)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url ?? path);
+            if (keys.Length > 0) request.Headers.Add("Idempotency-Key", keys);
+            using var reply = await client.SendAsync(request);
+            Assert.Equal(status, reply.StatusCode);
+            if (status != HttpStatusCode.OK) return;
+            Assert.True(reply.Headers.CacheControl!.NoStore);
+            var json = await reply.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(3, json.EnumerateObject().Count());
+            Assert.Equal(site, json.GetProperty("siteId").GetGuid());
+            Assert.Equal(1, json.GetProperty("version").GetInt64());
+            Assert.Equal(revision, json.GetProperty("revisionId").GetGuid());
+        }
+        var id = key.ToString("D");
+        await Check(owner, HttpStatusCode.OK, path, id);
+        await Check(owner, HttpStatusCode.BadRequest);
+        await Check(owner, HttpStatusCode.BadRequest, path, id, id);
+        await Check(owner, HttpStatusCode.BadRequest, path + "?version=1", id);
+        await Check(owner, HttpStatusCode.NotFound, path, Guid.NewGuid().ToString("D"));
+        await Check(owner, HttpStatusCode.NotFound, $"/api/v1/websites/{Guid.NewGuid():D}/draft/receipt", id);
+        using var peer = await fixture.Client("peer");
+        using var otherLogin = await fixture.Client();
+        using var denied = await fixture.Client("denied", false);
+        await Check(peer, HttpStatusCode.NotFound, path, id);
+        await Check(otherLogin, HttpStatusCode.NotFound, path, id);
+        await Check(denied, HttpStatusCode.Forbidden, path, id);
+        fixture.Backend.DuringReceipt = () => fixture.Directory.Administrator = false;
+        await Check(owner, HttpStatusCode.Forbidden, path, id);
+        Assert.Equal(1, fixture.Backend.Writes);
+        Assert.Equal(calls, fixture.Backend.PolicyCalls);
+    }
+
     [Theory]
     [InlineData("Capabilities", true)]
     [InlineData("GetBinding", true)]

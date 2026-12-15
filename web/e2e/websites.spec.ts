@@ -215,7 +215,7 @@ async function fixture(
           isDefault: input.isDefault,
           ...(input.allowHttp01 ? { allowHttp01: true } : {}),
         },
-        version: 1,
+        version: input.expectedVersion + 1,
       }
       return route.fulfill({ json: { draft: saved, revisionId: planId, replayed: false } })
     }
@@ -997,5 +997,70 @@ for (const width of [320, 1440]) {
     await expect(panel).toHaveCount(0)
     expect(requests).toHaveLength(6)
     expect(submitted).toEqual([])
+  })
+}
+
+for (const width of [320, 1440]) {
+  test(`${width}px draft receipt keeps the edit until the exact save is confirmed`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixture(page)
+    const writes: { key: string; body: string }[] = []
+    let queries = 0
+    const path = '**/api/v1/websites/' + siteId + '/draft'
+    await page.route(path, async (route) => {
+      const request = route.request()
+      expect(request.method()).toBe('PUT')
+      writes.push({ key: request.headers()['idempotency-key']!, body: request.postData()! })
+      return route.fulfill({ status: 503, json: { code: 'WEBSITE_RUNTIME_UNAVAILABLE' } })
+    })
+    await page.route(path + '/receipt', async (route) => {
+      expect(route.request().method()).toBe('GET')
+      expect(route.request().headers()['idempotency-key']).toBe(writes[0]?.key)
+      queries++
+      if (queries === 1) return route.fulfill({ status: 404, json: { code: 'RESOURCE_NOT_FOUND' } })
+      return route.fulfill({ json: { siteId, revisionId: planId, version: 4 } })
+    })
+    await page.route('**/api/v1/websites/' + siteId, async (route) => {
+      if (queries < 2) return route.fallback()
+      return route.fulfill({
+        json: {
+          draft: { ...draft, version: 5, displayName: '后续修改' },
+          publishedVersion: 0,
+          hostVersion: 0,
+          publishedDraft: null,
+          hostBusy: false,
+          activePublication: null,
+          latestPublication: null,
+        },
+      })
+    })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+    await page.getByRole('button', { name: '编辑草稿', exact: true }).click()
+    const editor = page.getByRole('region', { name: '编辑网站草稿' })
+    const field = editor.getByLabel('网站名称', { exact: true })
+    await field.fill('核对这一次')
+    await editor.getByRole('button', { name: '保存草稿' }).click()
+    const query = editor.getByRole('button', { name: '查询保存结果' })
+    await query.click()
+    await expect(editor).toContainText('暂时没查到')
+    await expect(field).toHaveValue('核对这一次')
+    await expect(field).toBeDisabled()
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.key).toBeTruthy()
+    if (width === 320) {
+      await editor.getByRole('button', { name: '按原样重试' }).click()
+      await expect(editor.getByRole('button', { name: '按原样重试' })).toHaveCount(0)
+      expect(writes[1]).toEqual(writes[0])
+    }
+    await query.click()
+    await expect(editor).toBeHidden()
+    await expect(page.getByText(/这次修改已保存为草稿 v4/)).toBeVisible()
+    await expect(page.getByRole('region', { name: '网站详情' })).toContainText('当前草稿 · v5')
+    expect(queries).toBe(2)
+    expect(writes).toHaveLength(width === 320 ? 2 : 1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }

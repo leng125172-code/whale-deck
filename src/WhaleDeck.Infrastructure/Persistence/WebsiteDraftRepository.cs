@@ -181,6 +181,25 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
         }, cancellationToken);
     }
 
+    public async Task<WebsiteDraftSaveReceipt?> FindSaveAsync(string subject, string loginBinding, Guid siteId,
+        Guid key, CancellationToken cancellationToken)
+    {
+        Subject(subject);
+        if (!WhaleDeck.Application.Services.BffSessionValidation.ValidBinding(loginBinding) ||
+            siteId == Guid.Empty || key == Guid.Empty) throw new ArgumentException("WEBSITE_DRAFT_INPUT_INVALID");
+        var row = await db.WebsiteDraftRevisions.AsNoTracking().SingleOrDefaultAsync(revision =>
+            revision.ActorSubject == subject && revision.IdempotencyKey == key && revision.SiteId == siteId &&
+            revision.LoginBinding == loginBinding && (revision.Action == "Create" || revision.Action == "Replace"),
+            cancellationToken);
+        if (row is null) return null;
+        var snapshot = WebsiteDraftWrite.ReadSnapshot(row.SnapshotJson, row.SnapshotSha256);
+        if (snapshot.State != "Draft" || snapshot.SiteId != siteId || snapshot.Version != row.SiteVersion ||
+            snapshot.CatalogRevision != row.CatalogRevision || row.SiteVersion < 1 || row.PreviousVersion != row.SiteVersion - 1 ||
+            (row.Action == "Create") != (row.SiteVersion == 1) || row.Id == Guid.Empty)
+            throw new InvalidOperationException("WEBSITE_DRAFT_CATALOG_INCONSISTENT");
+        return new(siteId, row.Id, row.SiteVersion);
+    }
+
     public async Task<WebsiteDraftSnapshot?> FindRevisionOwnedAsync(string subject, Guid siteId, long version, CancellationToken cancellationToken)
     {
         Subject(subject);

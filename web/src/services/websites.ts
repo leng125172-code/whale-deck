@@ -154,6 +154,14 @@ export const websites = {
       `websites?${new URLSearchParams({ take: '30', ...(after ? { after } : {}) })}`,
     ),
   get: (id: string) => apiRequest<WebsiteStatus>(path(id)),
+  saveReceipt: (id: string, key: string) =>
+    apiRequest<{ siteId: string; revisionId: string; version: number }>(
+      `${path(id)}/draft/receipt`,
+      {
+        headers: { 'Idempotency-Key': key },
+        cache: 'no-store',
+      },
+    ),
   save: (id: string, key: string, change: WebsiteChange) =>
     write<{ draft: WebsiteDraft; revisionId: string; replayed: boolean }>(
       `${path(id)}/draft`,

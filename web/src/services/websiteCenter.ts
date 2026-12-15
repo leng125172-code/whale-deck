@@ -41,6 +41,15 @@ export function createWebsiteCenter() {
   let timer: ReturnType<typeof setTimeout> | undefined
   let clock: ReturnType<typeof setInterval> | undefined
   let disposed = false
+  type SaveRequest = { siteId: string; key: string; change: WebsiteChange }
+  let pendingSave: SaveRequest | null = null
+  const saveNeedsQuery = ref(false)
+  const saveNotFound = ref(false)
+  function discardSave() {
+    pendingSave = null
+    saveNeedsQuery.value = false
+    saveNotFound.value = false
+  }
   let pendingPreview: {
     siteId: string
     key: string
@@ -107,6 +116,7 @@ export function createWebsiteCenter() {
     clock = undefined
   }
   function reset() {
+    discardSave()
     generation++
     selection++
     if (timer) clearTimeout(timer)
@@ -225,31 +235,87 @@ export function createWebsiteCenter() {
   }
 
   async function save(siteId: string, change: WebsiteChange) {
-    if (!canWrite.value) return false
-    if (change.tls && runtime.value?.supportsTls !== true) {
+    if (!canWrite.value || pendingSave) return false
+    return submitSave({ siteId, key: createIdempotencyKey(), change: copy(change) })
+  }
+
+  async function submitSave(request: SaveRequest) {
+    if (request.change.tls && runtime.value?.supportsTls !== true) {
       error.value = '当前运行环境不支持 HTTPS，请更新宿主组件后刷新。'
       return false
     }
     const current = generation
     busy.value = true
     clearError()
+    notice.value = ''
+    saveNotFound.value = false
     try {
-      // Serialize once; a failed response never automatically repeats the write.
-      const result = await websites.save(siteId, createIdempotencyKey(), copy(change))
+      const result = await websites.save(request.siteId, request.key, copy(request.change))
       if (!live(current)) return false
+      if (
+        result.draft.siteId !== request.siteId ||
+        result.draft.version !== request.change.expectedVersion + 1
+      )
+        throw new Error('返回的草稿与本次保存不符。')
+      discardSave()
       notice.value = result.replayed
-        ? '原草稿写入已核对。'
-        : '草稿已保存，尚未发布；内容目录和文件需另行准备。'
+        ? `这次保存已生成草稿 v${result.draft.version}。`
+        : '草稿已保存，尚未发布。'
       return true
     } catch (reason) {
       if (live(current)) {
-        notice.value = '草稿保存结果尚未核实，请查询该站点后再编辑；不要直接重复新建。'
         failure(reason)
+        if (live(current)) {
+          pendingSave = request
+          saveNeedsQuery.value = true
+        }
       }
       return false
     } finally {
       if (live(current)) busy.value = false
     }
+  }
+
+  async function querySave() {
+    const request = pendingSave
+    if (!request || !administrator.value || busy.value || loading.value) return false
+    const current = generation
+    busy.value = true
+    saveNotFound.value = false
+    clearError()
+    try {
+      const receipt = await websites.saveReceipt(request.siteId, request.key)
+      if (!live(current) || request !== pendingSave) return false
+      if (
+        receipt.siteId !== request.siteId ||
+        receipt.version !== request.change.expectedVersion + 1 ||
+        !Number.isSafeInteger(receipt.version) ||
+        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(receipt.revisionId) ||
+        receipt.revisionId === '00000000-0000-0000-0000-000000000000'
+      )
+        throw new Error('保存记录与本次修改不符。')
+      discardSave()
+      notice.value = `这次修改已保存为草稿 v${receipt.version}。网站详情显示最新版本。`
+      return true
+    } catch (reason) {
+      if (live(current) && request === pendingSave) {
+        if (
+          reason instanceof ApiError &&
+          reason.status === 404 &&
+          reason.problem.code === 'RESOURCE_NOT_FOUND'
+        )
+          saveNotFound.value = true
+        else failure(reason)
+      }
+      return false
+    } finally {
+      if (live(current)) busy.value = false
+    }
+  }
+
+  async function retrySave() {
+    if (!canWrite.value || !saveNotFound.value || !pendingSave) return false
+    return submitSave(pendingSave)
   }
 
   async function prepare(action: WebsitePlanCommand['action']) {
@@ -491,6 +557,11 @@ export function createWebsiteCenter() {
     load,
     open,
     save,
+    saveNeedsQuery,
+    saveNotFound,
+    discardSave,
+    querySave,
+    retrySave,
     deleteDraft,
     prepare,
     recoverPreview,

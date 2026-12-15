@@ -53,7 +53,17 @@ public sealed partial class WebsiteHttpTests
             Draft = new(command.Routing.Id, command.DisplayName, command.ContentRootId, command.Routing, command.ExpectedVersion + 1,
                 command.ExpectedVersion + 1, "Draft", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
                 command.Tls is null ? null : new(command.Tls.CertificateId, command.Tls.CertificateVersion, new('d', 64), command.Tls.Listeners));
-            return new(Draft, Guid.NewGuid(), false);
+            _revision = Guid.NewGuid();
+            return new(Draft, _revision, false);
+        }
+        private Guid _revision;
+        public Action? DuringReceipt { get; set; }
+        public Task<WebsiteDraftSaveReceipt?> FindSaveAsync(string subject, string binding, Guid siteId, Guid key, CancellationToken token)
+        {
+            DuringReceipt?.Invoke();
+            return Task.FromResult<WebsiteDraftSaveReceipt?>(LastWrite is { Action: "Create" or "Replace" } command &&
+                command.ActorSubject == subject && command.LoginBinding == binding && command.Routing.Id == siteId &&
+                command.IdempotencyKey == key ? new(siteId, _revision, command.ExpectedVersion + 1) : null);
         }
         public Task<WebsiteDraftSnapshot?> FindOwnedAsync(string subject, Guid siteId, CancellationToken token) =>
             Task.FromResult(subject == "owner" && Draft?.SiteId == siteId ? Draft : null);
