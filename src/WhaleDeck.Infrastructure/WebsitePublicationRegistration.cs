@@ -21,6 +21,7 @@ public static class WebsitePublicationRegistration
         services.AddScoped<WebsiteCertificateExpiry>();
         services.AddSingleton<IWebsiteAcmeClient, Sites.WebsiteAcmeClient>();
         services.AddScoped<IWebsiteAcmeOrders, WebsiteAcmeOrders>();
+        services.AddScoped<WebsiteAcmeManagement>();
         services.AddScoped<IWebsiteCertificateRevocationStore, WebsiteCertificateRevocationStore>();
         services.AddSingleton<WebsiteCertificateChainCheck>();
         services.AddSingleton<IWebsiteCertificateCrlSource, Sites.WebsiteCertificateCrlSource>();

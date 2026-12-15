@@ -15,7 +15,7 @@ export interface CertificateInformation {
 export interface CertificateSnapshot {
   id: string
   displayName: string
-  origin: 'Imported' | 'SelfSigned'
+  origin: 'Imported' | 'SelfSigned' | 'Acme'
   state: 'Active' | 'Deleted'
   version: number
   information: CertificateInformation
@@ -112,8 +112,35 @@ export interface CertificateExpiry {
     publishedSites: { siteId: string; displayName: string }[]
   }[]
 }
+export interface AcmeOrder {
+  id: string
+  siteId: string
+  certificateId: string
+  publishedVersion: number
+  expectedCertificateVersion: number
+  domains: string[]
+  state: 'Submitting' | 'Ordered' | 'Issued' | 'Stored'
+  updatedAtUtc: string
+}
 const base = 'websites/certificates'
 export const websiteCertificates = {
+  orders: (signal: AbortSignal, after?: string) =>
+    apiRequest<{ items: AcmeOrder[]; nextAfter: string | null }>(
+      `${base}/acme${after ? '?after=' + encodeURIComponent(after) : ''}`,
+      { signal },
+    ),
+  storeOrder: (order: AcmeOrder, displayName: string, signal: AbortSignal) =>
+    apiRequest<CertificateResult>(`${base}/acme/${encodeURIComponent(order.id)}/store`, {
+      method: 'POST',
+      signal,
+      headers: { 'Idempotency-Key': order.id },
+      body: JSON.stringify({
+        displayName,
+        certificateId: order.certificateId,
+        expectedVersion: order.expectedCertificateVersion,
+        confirmed: true,
+      }),
+    }),
   expiry: (signal: AbortSignal) => apiRequest<CertificateExpiry>(`${base}/expiry`, { signal }),
   inspectOnline: (id: string, expectedVersion: number, signal: AbortSignal) =>
     apiRequest<CertificateInspection>(

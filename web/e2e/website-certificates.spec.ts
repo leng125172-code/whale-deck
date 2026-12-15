@@ -291,3 +291,105 @@ for (const width of [320, 1440])
     await page.getByRole('button', { name: '刷新证书' }).click()
     await expect(due).toHaveCount(0)
   })
+
+for (const lost of [false, true])
+  test(`Saving an issued order requires confirmation and can be checked after a lost response (${lost})`, async ({
+    page,
+  }) => {
+    await fixture(page)
+    if (lost) await page.setViewportSize({ width: 320, height: 920 })
+    const order = {
+      id: '11111111-1111-4111-8111-111111111111',
+      siteId: '22222222-2222-4222-8222-222222222222',
+      certificateId: '33333333-3333-4333-8333-333333333333',
+      expectedCertificateVersion: 2,
+      publishedVersion: 3,
+      domains: ['acme.example.test'],
+      state: 'Issued',
+      updatedAtUtc: '2026-12-15T00:00:00Z',
+    }
+    const submitted: unknown[] = []
+    await page.route('**/api/v1/websites/certificates/acme**', async (route) => {
+      const request = route.request()
+      if (request.method() === 'GET')
+        return route.fulfill({ json: { items: [order], nextAfter: null } })
+      submitted.push({
+        key: request.headers()['idempotency-key'],
+        body: request.postDataJSON(),
+        path: new URL(request.url()).pathname,
+      })
+      order.state = 'Stored'
+      if (lost) return route.fulfill({ status: 503, json: { code: 'UPSTREAM_LOST' } })
+      return route.fulfill({
+        json: {
+          certificate: { id: order.certificateId, origin: 'Acme', version: 3, state: 'Active' },
+          replayed: false,
+        },
+      })
+    })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看签发订单' }).click()
+    const section = page.getByRole('region', { name: 'ACME 签发订单' })
+    await section.getByRole('button', { name: '保存到证书库' }).click()
+    await expect(section).toContainText('第 2 版')
+    await section.getByLabel('订单证书名称').fill('新证书')
+    if (lost) expect(await section.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(submitted).toHaveLength(0)
+    await section.getByRole('button', { name: '确认保存证书' }).click()
+    if (lost) {
+      await expect(section).toContainText('暂时无法确认')
+      await expect(section.getByRole('button', { name: '确认保存证书' })).toBeDisabled()
+      await section.getByRole('button', { name: '刷新订单' }).click()
+    }
+    await expect(section).toContainText('已保存')
+    await expect(section.getByRole('button', { name: '保存到证书库' })).toHaveCount(0)
+    expect(submitted).toEqual([
+      {
+        key: order.id,
+        path: `/api/v1/websites/certificates/acme/${order.id}/store`,
+        body: {
+          certificateId: order.certificateId,
+          expectedVersion: 2,
+          displayName: '新证书',
+          confirmed: true,
+        },
+      },
+    ])
+  })
+
+test('Unconfirmed orders cannot be saved and the panel forgets them when access expires', async ({
+  page,
+}) => {
+  await fixture(page)
+  let denied = false
+  await page.route('**/api/v1/websites/certificates/acme**', (route) =>
+    denied
+      ? route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      : route.fulfill({
+          json: {
+            items: [
+              {
+                id: '11111111-1111-4111-8111-111111111111',
+                siteId: '22222222-2222-4222-8222-222222222222',
+                certificateId: '33333333-3333-4333-8333-333333333333',
+                state: 'Submitting',
+                expectedCertificateVersion: 0,
+                publishedVersion: 1,
+                updatedAtUtc: '2026-12-15T00:00:00Z',
+                domains: ['private.example.test'],
+              },
+            ],
+            nextAfter: null,
+          },
+        }),
+  )
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看签发订单' }).click()
+  await expect(page.getByText('private.example.test')).toBeVisible()
+  await expect(page.getByRole('button', { name: '保存到证书库' })).toHaveCount(0)
+  denied = true
+  await page.getByRole('button', { name: '刷新订单' }).click()
+  await expect(page.getByText(/登录或管理权限已失效/)).toBeVisible()
+  await expect(page.getByText('private.example.test')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'ACME 签发订单' })).toHaveCount(0)
+})

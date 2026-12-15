@@ -111,6 +111,14 @@ public sealed class WebsiteCertificateManagement(WebsiteAuthorization authorizat
         if (replay is not null) return replay;
         using var material = create();
         token.ThrowIfCancellationRequested();
+        return await repository.WriteAsync(ProtectMaterial(actor, key, id, version, displayName, origin, request, material, protector),
+            ct => authorization.RequireAdministratorAsync(actor, ct), token);
+    }
+
+    public static WebsiteCertificateWrite ProtectMaterial(TerminalActor actor, Guid key, Guid id, long version,
+        string displayName, string origin, string request, WebsiteCertificateMaterial material, IWebsiteCertificateKeyProtector protector)
+    {
+        Validate(key, id, version, displayName);
         var information = JsonSerializer.Serialize(material.Information);
         if (Encoding.UTF8.GetByteCount(information) > 65536) throw Invalid();
         var pem = material.ExportCertificateChainPem();
@@ -118,9 +126,8 @@ public sealed class WebsiteCertificateManagement(WebsiteAuthorization authorizat
         var plaintext = material.ExportPkcs8PrivateKey(); byte[] protectedKey;
         try { protectedKey = protector.Protect(new(actor.Subject, id, version + 1, publicSha), plaintext); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
-        return await repository.WriteAsync(new(actor.Subject, actor.LoginBinding!, actor.TraceId, key, id, version,
-            "Save", request, displayName.Trim(), origin, pem, information, publicSha, protectedKey),
-            ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        return new(actor.Subject, actor.LoginBinding!, actor.TraceId, key, id, version,
+            "Save", request, displayName.Trim(), origin, pem, information, publicSha, protectedKey);
     }
 
     private static void Validate(Guid key, Guid id, long version, string name)

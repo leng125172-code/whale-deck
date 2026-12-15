@@ -8,7 +8,9 @@ HTTPS 已接通页面、API、Worker、私有证书传递和 Nginx。可以在�
 
 开发版可以[检查本机信任和吊销缓存](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以[手动联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)。[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)会列出仍使用旧版证书的网站。这些功能还要用新安装包验证。
 
-要为域名验证预留路径，请在开发版的网站草稿里选择 HTTP 80 端口，勾选“允许通过 HTTP 验证域名（HTTP-01）”，再保存并发布。旧网站默认关闭。隔离测试中，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md)。面板还不能申请证书或自动续期。
+要为域名验证预留路径，请在开发版的网站草稿里选择 HTTP 80 端口，勾选“允许通过 HTTP 验证域名（HTTP-01）”，再保存并发布。旧网站默认关闭。隔离测试中，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md)。
+
+“查看签发订单”可以核对签发结果。[保存已签发证书](qa/WEBSITE_ACME.md#保存已签发证书)后，原网站仍用旧版本。要换证，请编辑草稿并重新发布。面板还不能发起申请或自动续期。
 
 运行环境、反向代理、转发、日志统计和备份恢复，以及其他系统、合法 DNS 配置和实体工作站，也须按各项要求继续实现和验收。
 

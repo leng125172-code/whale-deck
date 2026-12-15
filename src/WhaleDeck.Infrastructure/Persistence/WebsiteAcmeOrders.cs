@@ -9,8 +9,8 @@ using WhaleDeck.Domain.Entities;
 
 namespace WhaleDeck.Infrastructure.Persistence;
 
-public sealed class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvider protection,
-    IWebsiteAcmeClient client, TimeProvider clock) : IWebsiteAcmeOrders
+public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvider protection,
+    IWebsiteAcmeClient client, TimeProvider clock, IWebsiteCertificateKeyProtector certificates) : IWebsiteAcmeOrders
 {
     private string Authority => client.DirectoryUrl.AbsoluteUri;
     private const string Purpose = "WhaleDeck.WebsiteAcme.v1";
@@ -99,6 +99,7 @@ public sealed class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvi
         {
             var current = await Current(owner, spec.Id, digest, ct);
             if (current.State == "Issued") return current;
+            if (current.State == "Stored") throw new InvalidOperationException("WEBSITE_ACME_ALREADY_STORED");
             if (current.State != "Ordered") throw new InvalidOperationException("WEBSITE_ACME_SUBMISSION_UNKNOWN");
             var now = clock.GetUtcNow();
             if (current.LeaseUntilUtc > now && current.Lease != lease) throw Conflict();
@@ -112,13 +113,10 @@ public sealed class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvi
         try
         {
             var scope = Scope(row);
-            using var leaf = OpenKey(scope.CreateProtector("leaf"), row.ProtectedKey);
+            using var leaf = OpenKey(scope.CreateProtector("leaf"), row.ProtectedKey ?? throw Invalid());
             if (row.State == "Issued")
             {
-                var pem = Encoding.ASCII.GetString(Unseal(scope, "chain", row.ProtectedChain!));
-                var key = leaf.ExportPkcs8PrivateKey();
-                try { issued = WebsiteCertificateMaterial.ImportPkcs8(pem, key); }
-                finally { CryptographicOperations.ZeroMemory(key); }
+                issued = ReadIssued(row, scope, leaf);
             }
             else
             {
@@ -174,7 +172,7 @@ public sealed class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvi
 
     private Task<bool> OpenOrder(string owner, Guid certificateId, CancellationToken token) =>
         db.Set<WebsiteAcmeOrderRecord>().AnyAsync(row => row.OwnerSubject == owner &&
-            row.CertificateId == certificateId && row.State != "Issued", token);
+            row.CertificateId == certificateId && row.State != "Issued" && row.State != "Stored", token);
 
     private Task<byte[]?> Account(string owner, CancellationToken token) =>
         db.Set<WebsiteAcmeAccountRecord>().AsNoTracking().Where(r => r.OwnerSubject == owner && r.Authority == Authority)
@@ -200,9 +198,16 @@ public sealed class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvi
     private WebsiteAcmeStatus Status(WebsiteAcmeOrderRecord row)
     {
         if (row.Authority != Authority) throw Conflict();
-        var spec = JsonSerializer.Deserialize<WebsiteAcmeRequest>(Unseal(Scope(row), "request", row.ProtectedRequest)) ?? throw Invalid();
-        if (spec.Id != row.Id || spec.CertificateId != row.CertificateId || Digest(spec) != row.RequestSha256) throw Invalid();
+        var spec = ReadRequest(row.OwnerSubject, row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest);
         return new(spec, row.State, row.UpdatedAtUtc);
+    }
+
+    private WebsiteAcmeRequest ReadRequest(string owner, Guid id, Guid certificateId, string digest, byte[] encrypted)
+    {
+        var scope = Scope(owner, id, certificateId, digest);
+        var spec = JsonSerializer.Deserialize<WebsiteAcmeRequest>(Unseal(scope, "request", encrypted)) ?? throw Invalid();
+        if (spec.Id != id || spec.CertificateId != certificateId || Digest(spec) != digest) throw Invalid();
+        return spec;
     }
 
     private void Audit(TerminalActor actor, Guid id, string action) => db.AuditEvents.Add(new AuditEvent
@@ -234,7 +239,7 @@ public sealed class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvi
             finally
             {
                 foreach (var entry in db.ChangeTracker.Entries().Where(e => !tracked.Contains(e.Entity) &&
-                    e.Entity is WebsiteAcmeAccountRecord or WebsiteAcmeOrderRecord or AuditEvent).ToArray())
+                    e.Entity is WebsiteAcmeAccountRecord or WebsiteAcmeOrderRecord or WebsiteCertificateRecord or WebsiteCertificateChange or AuditEvent).ToArray())
                     entry.State = EntityState.Detached;
             }
         }, token);

@@ -2,6 +2,10 @@
 
 ## 网站证书
 
+- `UC-SITE-CERT-010` 管理员通过 `GET /api/v1/websites/certificates/acme` 查看自己的订单。每页最多 20 条，下一页用 `after`。列表只含公开的业务字段。
+  - 向 `POST /api/v1/websites/certificates/acme/{id}/store` 提交 `certificateId`、`expectedVersion`、`displayName` 和 `confirmed: true`。请求头 `Idempotency-Key` 必须等于订单编号。
+  - [保存已签发证书](qa/WEBSITE_ACME.md#保存已签发证书)时复核网站和证书版本。相同会话重试同一请求会得到原回执。证书保存后只更新证书库，网站仍需手动发布。
+
 - `UC-SITE-CERT-009` 管理员保存网站草稿时可指定 `allowHttp01`，省略时关闭。服务检查域名和 HTTP 监听地址，把选择保存到草稿版本中。网站发布后，只有选中的 HTTP 80 端口才预留 [HTTP-01 验证路径](qa/WEBSITE_ACME.md#网站如何响应验证请求)。保存和发布都不会申请证书。
 
 - `UC-SITE-CERT-008` 管理员通过 `GET /api/v1/websites/certificates/expiry` 查看自己即将到期或已过期的证书。网站按上次成功发布的版本列出。更换或删除证书库里的记录不会隐藏网站仍在使用的旧版。后台按证书版本和提醒阶段发送[个人站内消息](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。

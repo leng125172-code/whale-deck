@@ -70,7 +70,7 @@ def main():
                      '--add-host', 'beta.whaledeck.test:127.0.0.1',
                      '--mount', f'type=bind,src={root},dst=/runtime,readonly',
                      '--mount', f'type=bind,src={root}/content,dst=/srv/whaledeck/sites,readonly',
-                     '--entrypoint', '/bin/sh', NGINX, '-c', CONFIG]) as nginx:
+                     '--entrypoint', '/bin/sh', 'nginx@' + NGINX, '-c', CONFIG]) as nginx:
         assert inspect(nginx)['HostConfig']['NetworkMode'] == 'none'
         subprocess.run(['docker', 'start', nginx], check=True, capture_output=True)
         with owned(tag, ['--network', 'container:' + nginx,

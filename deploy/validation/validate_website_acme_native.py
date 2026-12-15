@@ -122,12 +122,19 @@ def main():
     assert sha256(pebble.read_bytes()).hexdigest() == PEBBLE and os.access(pebble, os.X_OK)
     repo = Path(__file__).resolve().parents[2]
     suite = repo / 'tests/WhaleDeck.IntegrationTests/bin/Release/net10.0'
-    binaries = [suite / f'WhaleDeck.{part}.dll' for part in ('IntegrationTests', 'Application', 'Infrastructure')]
+    binaries = [suite / f'WhaleDeck.{part}.dll' for part in ('IntegrationTests', 'Application', 'Infrastructure', 'Domain', 'Api')]
     files = [*binaries, Path(__file__).resolve(), *repo.glob('src/WhaleDeck.*/Sites/*Acme*.cs'),
              *repo.glob('src/WhaleDeck.Infrastructure/Persistence/**/*Acme*.cs'),
              repo / 'src/WhaleDeck.Domain/Entities/WebsiteAcmeRecords.cs',
+             repo / 'src/WhaleDeck.Infrastructure/Persistence/WebsiteCertificateRepository.cs',
+             repo / 'src/WhaleDeck.Infrastructure/Persistence/PlatformDbContext.WebsiteCertificates.cs',
+             repo / 'src/WhaleDeck.Application/Sites/WebsiteCertificateManagement.cs',
+             repo / 'src/WhaleDeck.Application/Sites/WebsiteHttp01.cs',
              repo / 'src/WhaleDeck.Application/Sites/WebsiteCertificateMaterial.cs',
              repo / 'src/WhaleDeck.Application/Sites/WebsiteCertificateChainCheck.cs',
+             repo / 'src/WhaleDeck.Api/Controllers/WebsiteAcmeController.cs',
+             repo / 'src/WhaleDeck.Infrastructure/WebsitePublicationRegistration.cs',
+             *repo.glob('tests/WhaleDeck.IntegrationTests/Api/WebsiteHttpTests.*.cs'),
              *repo.glob('tests/WhaleDeck.IntegrationTests/*Acme*.cs')]
     lab = Path(tempfile.mkdtemp(prefix='website-acme.', dir=args.output_parent.resolve()))
     print(lab, flush=True)
@@ -140,7 +147,7 @@ def main():
 
 def execute(args, tag, lab, mounts, files, before, repo, pebble, suite):
     cid = subprocess.check_output([
-        'docker', 'create', '--network', 'none', '--user', '1000:1000', '--read-only',
+        'docker', 'create', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}', '--read-only',
         '--add-host', 'alpha.whaledeck.test:127.0.0.1', '--add-host', 'beta.whaledeck.test:127.0.0.1',
         '--label', 'whaledeck.qa.acme=' + tag, '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
         '--memory', '1g', '--cpus', '2', '--pids-limit', '160', '--log-driver', 'none',
@@ -168,7 +175,8 @@ def execute(args, tag, lab, mounts, files, before, repo, pebble, suite):
     finally:
         remove_owned(cid, tag)
     evidence = dict(passed=True, sdk=args.sdk_image, pebble=PEBBLE, network='none', http01=True,
-                    postgres=args.postgres_image, separateProcesses=bool(mounts), interruptedClaim=bool(mounts), interruption=True, resumed=True, replayed=True, secondOrder=True, wrongContentRejected=True, installed=False)
+                    postgres=args.postgres_image, separateProcesses=bool(mounts),
+                    archiveHttpConcurrentSave=bool(mounts), archiveRollbackAndKeyRemoval=bool(mounts), interruptedClaim=bool(mounts), interruption=True, resumed=True, replayed=True, secondOrder=True, wrongContentRejected=True, installed=False)
     (lab / 'result.json').write_text(json.dumps(evidence, indent=2))
     print(json.dumps(evidence))
 

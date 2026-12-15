@@ -9058,7 +9058,6 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasColumnName("protected_chain");
 
                     b.Property<byte[]>("ProtectedKey")
-                        .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("protected_key");
 
@@ -9094,13 +9093,13 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerSubject", "CertificateId")
                         .IsUnique()
-                        .HasFilter("state <> 'Issued'");
+                        .HasFilter("state NOT IN ('Issued','Stored')");
 
                     b.ToTable("website_acme_orders", null, t =>
                         {
-                            t.HasCheckConstraint("ck_acme_order", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND certificate_id <> '00000000-0000-0000-0000-000000000000'::uuid\nAND request_sha256 ~ '^[a-f0-9]{64}$' AND updated_at_utc >= created_at_utc\nAND octet_length(protected_request) BETWEEN 1 AND 16384 AND octet_length(protected_key) BETWEEN 1 AND 4096\nAND (protected_order IS NULL OR octet_length(protected_order) BETWEEN 1 AND 16384)\nAND (protected_chain IS NULL OR octet_length(protected_chain) BETWEEN 1 AND 1100000)");
+                            t.HasCheckConstraint("ck_acme_order", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND certificate_id <> '00000000-0000-0000-0000-000000000000'::uuid\nAND request_sha256 ~ '^[a-f0-9]{64}$' AND updated_at_utc >= created_at_utc\nAND octet_length(protected_request) BETWEEN 1 AND 16384\nAND (protected_key IS NULL OR octet_length(protected_key) BETWEEN 1 AND 4096)\nAND (protected_order IS NULL OR octet_length(protected_order) BETWEEN 1 AND 16384)\nAND (protected_chain IS NULL OR octet_length(protected_chain) BETWEEN 1 AND 1100000)");
 
-                            t.HasCheckConstraint("ck_acme_state", "((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)\nOR (state='Ordered' AND protected_order IS NOT NULL AND protected_chain IS NULL)\nOR (state='Issued' AND protected_order IS NOT NULL AND protected_chain IS NOT NULL))\nAND ((lease IS NULL AND lease_until_utc IS NULL) OR\n     (state='Ordered' AND lease IS NOT NULL AND lease_until_utc IS NOT NULL AND lease_until_utc > updated_at_utc))");
+                            t.HasCheckConstraint("ck_acme_state", "(state='Stored' AND protected_key IS NULL AND protected_order IS NULL AND protected_chain IS NULL\n OR protected_key IS NOT NULL AND ((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)\nOR (state='Ordered' AND protected_order IS NOT NULL AND protected_chain IS NULL)\nOR (state='Issued' AND protected_order IS NOT NULL AND protected_chain IS NOT NULL)))\nAND ((lease IS NULL AND lease_until_utc IS NULL) OR\n     (state='Ordered' AND lease IS NOT NULL AND lease_until_utc IS NOT NULL AND lease_until_utc > updated_at_utc))");
                         });
                 });
 
@@ -9259,7 +9258,7 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_website_certificate_public", "octet_length(certificate_chain_pem) BETWEEN 1 AND 1048576 AND octet_length(information_json) BETWEEN 1 AND 65536\nAND jsonb_typeof(information_json::jsonb) = 'object'\nAND public_sha256 = encode(sha256(convert_to(certificate_chain_pem || E'\\n' || information_json,'UTF8')),'hex')");
 
-                            t.HasCheckConstraint("ck_website_certificate_state", "origin IN ('Imported','SelfSigned') AND updated_at_utc >= created_at_utc AND\n((state = 'Active' AND octet_length(protected_key) BETWEEN 1 AND 32768) OR (state = 'Deleted' AND protected_key IS NULL)) IS TRUE");
+                            t.HasCheckConstraint("ck_website_certificate_state", "origin IN ('Imported','SelfSigned','Acme') AND updated_at_utc >= created_at_utc AND\n((state = 'Active' AND octet_length(protected_key) BETWEEN 1 AND 32768) OR (state = 'Deleted' AND protected_key IS NULL)) IS TRUE");
                         });
                 });
 

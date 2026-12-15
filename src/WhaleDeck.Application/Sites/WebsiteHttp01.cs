@@ -12,11 +12,16 @@ public static class WebsiteHttp01
 
     public static void RequirePublished(WebsitePublicationStatus status, WebsiteRuntimeView runtime, WebsiteAcmeRequest request)
     {
+        if (status.HostBusy || status.ActivePublication is not null || status.Draft.SiteId != request.SiteId)
+            throw new InvalidOperationException("WEBSITE_ACME_PUBLICATION_CHANGED");
+        RequireRevision(status.PublishedDraft, status.PublishedVersion, runtime, request);
+    }
+
+    public static void RequireRevision(WebsiteDraftSnapshot? published, long version, WebsiteRuntimeView runtime, WebsiteAcmeRequest request)
+    {
         var spec = request.Normalize();
-        var published = status.PublishedDraft;
-        if (status.HostBusy || status.ActivePublication is not null || status.Draft.SiteId != spec.SiteId ||
-            published is null || published.SiteId != spec.SiteId || published.Routing.Id != spec.SiteId ||
-            status.PublishedVersion != spec.PublishedVersion || published.State != "Draft")
+        if (published is null || published.SiteId != spec.SiteId || published.Routing.Id != spec.SiteId ||
+            version != spec.PublishedVersion || published.State != "Draft")
             throw new InvalidOperationException("WEBSITE_ACME_PUBLICATION_CHANGED");
         if (!published.Routing.AllowHttp01 || !runtime.Enabled || !runtime.SupportsTls ||
             !published.Routing.Listeners.Any(listener => StaticSiteConfiguration.SupportsHttp01(listener) && runtime.Allocation.Contains(listener) &&

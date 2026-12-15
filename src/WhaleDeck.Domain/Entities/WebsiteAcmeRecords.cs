@@ -16,7 +16,7 @@ public sealed class WebsiteAcmeOrderRecord
     public Guid CertificateId { get; init; }
     public required string RequestSha256 { get; init; }
     public required byte[] ProtectedRequest { get; init; }
-    public required byte[] ProtectedKey { get; init; }
+    public byte[]? ProtectedKey { get; set; }
     public byte[]? ProtectedOrder { get; set; }
     public byte[]? ProtectedChain { get; set; }
     public string State { get; set; } = "Submitting";

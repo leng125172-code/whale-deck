@@ -60,60 +60,7 @@ public sealed class WebsiteCertificateRepository(PlatformDbContext db, IWebsiteC
             {
                 await authorize(token); await transaction.CommitAsync(token); return replay;
             }
-            var current = await db.WebsiteCertificates.SingleOrDefaultAsync(row => row.Id == command.Id, token);
-            if (current is not null && current.OwnerSubject != command.Owner) throw Missing();
-            if (current is null && command.ExpectedVersion > 0) throw Missing();
-            if ((current?.Version ?? 0) != command.ExpectedVersion || current?.State == "Deleted") throw Changed();
-            if (command.Action is not ("Save" or "Delete") || command.ExpectedVersion is < 0 or long.MaxValue)
-                throw new ArgumentException("WEBSITE_CERTIFICATE_INPUT_INVALID");
-            var now = clock.GetUtcNow();
-            now = new(now.UtcTicks - now.UtcTicks % 10, TimeSpan.Zero);
-            if (current is not null && now < current.UpdatedAtUtc) now = current.UpdatedAtUtc;
-            if (command.Action == "Delete")
-            {
-                if (current is null) throw Missing();
-                current.State = "Deleted"; current.ProtectedKey = null;
-                current.Version++; current.UpdatedAtUtc = now;
-            }
-            else
-            {
-                if (command.ProtectedKey is null || command.Origin is not ("Imported" or "SelfSigned") ||
-                    WebsiteCertificateManagement.Digest(command.CertificateChainPem + "\n" + command.InformationJson) != command.PublicSha256 ||
-                    protector.State(new(command.Owner, command.Id, command.ExpectedVersion + 1, command.PublicSha256), command.ProtectedKey) != "stored")
-                    throw new InvalidOperationException("WEBSITE_CERTIFICATE_KEY_UNAVAILABLE");
-                if (current is null && await db.WebsiteCertificates.CountAsync(row => row.OwnerSubject == command.Owner && row.State == "Active", token) >= 200)
-                    throw Budget();
-                var publicBytes = await db.WebsiteCertificates.Where(row => row.OwnerSubject == command.Owner && row.Id != command.Id)
-                    .SumAsync(row => (long)row.CertificateChainPem.Length, token);
-                if (publicBytes + command.CertificateChainPem.Length > 16 * 1024 * 1024) throw Budget();
-                if (current is null)
-                {
-                    current = new() { Id = command.Id, OwnerSubject = command.Owner, DisplayName = command.DisplayName,
-                        Origin = command.Origin, Version = 0, CertificateChainPem = command.CertificateChainPem,
-                        InformationJson = command.InformationJson, PublicSha256 = command.PublicSha256,
-                        CreatedAtUtc = now, UpdatedAtUtc = now };
-                    db.WebsiteCertificates.Add(current);
-                }
-                current.DisplayName = command.DisplayName; current.Origin = command.Origin;
-                current.CertificateChainPem = command.CertificateChainPem; current.InformationJson = command.InformationJson;
-                current.PublicSha256 = command.PublicSha256; current.ProtectedKey = command.ProtectedKey.ToArray();
-                current.Version++; current.UpdatedAtUtc = now;
-            }
-            var snapshot = Snapshot(current);
-            var json = JsonSerializer.Serialize(snapshot);
-            var history = db.WebsiteCertificateChanges.Where(row => row.OwnerSubject == command.Owner);
-            var historyBytes = await db.Database.SqlQuery<long>($"SELECT COALESCE(sum(octet_length(snapshot_json)),0)::bigint AS \"Value\" FROM website_certificate_changes WHERE owner_subject={command.Owner}").SingleAsync(token);
-            // Reserve room to remove all 200 active keys after ordinary history is full.
-            var historyLimit = command.Action == "Delete" ? 2248 : 2048;
-            var historyByteLimit = command.Action == "Delete" ? 48 * 1024 * 1024 : 16 * 1024 * 1024;
-            if (await history.CountAsync(token) >= historyLimit || historyBytes + Encoding.UTF8.GetByteCount(json) > historyByteLimit) throw Budget();
-            db.WebsiteCertificateChanges.Add(new() { Id = Guid.NewGuid(), CertificateId = command.Id, OwnerSubject = command.Owner,
-                IdempotencyKey = command.Key, LoginBinding = command.LoginBinding, RequestSha256 = command.RequestSha256,
-                SnapshotJson = json, CreatedAtUtc = now });
-            db.AuditEvents.Add(new() { ActorSubject = command.Owner, TraceId = command.TraceId,
-                Action = command.Action == "Delete" ? "websites.certificates.delete" : "websites.certificates.save",
-                TargetType = "website-certificate", TargetId = command.Id.ToString("D"), OccurredAtUtc = now,
-                DetailJson = JsonSerializer.Serialize(new { snapshot.Version, snapshot.Origin, snapshot.State, snapshot.Information.Sha256 }) });
+            var snapshot = await StageAsync(command, false, token);
             await db.SaveChangesAsync(token);
             await authorize(token); token.ThrowIfCancellationRequested();
             await transaction.CommitAsync(token);
@@ -127,6 +74,67 @@ public sealed class WebsiteCertificateRepository(PlatformDbContext db, IWebsiteC
             foreach (var entry in db.ChangeTracker.Entries().Where(entry => !callerEntries.Contains(entry.Entity) &&
                          entry.Entity is WebsiteCertificateRecord or WebsiteCertificateChange or AuditEvent).ToArray()) entry.State = EntityState.Detached;
         }
+    }
+
+    // Caller holds the certificate owner lock. The surrounding transaction owns save, reauthorization and commit.
+    internal async Task<WebsiteCertificateSnapshot> StageAsync(WebsiteCertificateWrite command, bool issued, CancellationToken token)
+    {
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("WEBSITE_CERTIFICATE_TRANSACTION_REQUIRED");
+        var current = await db.WebsiteCertificates.SingleOrDefaultAsync(row => row.Id == command.Id, token);
+        if (current is not null && current.OwnerSubject != command.Owner) throw Missing();
+        if (current is null && command.ExpectedVersion > 0) throw Missing();
+        if ((current?.Version ?? 0) != command.ExpectedVersion || current?.State == "Deleted") throw Changed();
+        if (command.Action is not ("Save" or "Delete") || command.ExpectedVersion is < 0 or long.MaxValue)
+            throw new ArgumentException("WEBSITE_CERTIFICATE_INPUT_INVALID");
+        var now = clock.GetUtcNow();
+        now = new(now.UtcTicks - now.UtcTicks % 10, TimeSpan.Zero);
+        if (current is not null && now < current.UpdatedAtUtc) now = current.UpdatedAtUtc;
+        if (command.Action == "Delete")
+        {
+            if (current is null) throw Missing();
+            current.State = "Deleted"; current.ProtectedKey = null;
+            current.Version++; current.UpdatedAtUtc = now;
+        }
+        else
+        {
+            if (command.ProtectedKey is null || (issued ? command.Origin != "Acme" : command.Origin is not ("Imported" or "SelfSigned")) ||
+                WebsiteCertificateManagement.Digest(command.CertificateChainPem + "\n" + command.InformationJson) != command.PublicSha256 ||
+                protector.State(new(command.Owner, command.Id, command.ExpectedVersion + 1, command.PublicSha256), command.ProtectedKey) != "stored")
+                throw new InvalidOperationException("WEBSITE_CERTIFICATE_KEY_UNAVAILABLE");
+            if (current is null && await db.WebsiteCertificates.CountAsync(row => row.OwnerSubject == command.Owner && row.State == "Active", token) >= 200)
+                throw Budget();
+            var publicBytes = await db.WebsiteCertificates.Where(row => row.OwnerSubject == command.Owner && row.Id != command.Id)
+                .SumAsync(row => (long)row.CertificateChainPem.Length, token);
+            if (publicBytes + command.CertificateChainPem.Length > 16 * 1024 * 1024) throw Budget();
+            if (current is null)
+            {
+                current = new() { Id = command.Id, OwnerSubject = command.Owner, DisplayName = command.DisplayName,
+                    Origin = command.Origin, Version = 0, CertificateChainPem = command.CertificateChainPem,
+                    InformationJson = command.InformationJson, PublicSha256 = command.PublicSha256,
+                    CreatedAtUtc = now, UpdatedAtUtc = now };
+                db.WebsiteCertificates.Add(current);
+            }
+            current.DisplayName = command.DisplayName; current.Origin = command.Origin;
+            current.CertificateChainPem = command.CertificateChainPem; current.InformationJson = command.InformationJson;
+            current.PublicSha256 = command.PublicSha256; current.ProtectedKey = command.ProtectedKey.ToArray();
+            current.Version++; current.UpdatedAtUtc = now;
+        }
+        var snapshot = Snapshot(current);
+        var json = JsonSerializer.Serialize(snapshot);
+        var history = db.WebsiteCertificateChanges.Where(row => row.OwnerSubject == command.Owner);
+        var historyBytes = await db.Database.SqlQuery<long>($"SELECT COALESCE(sum(octet_length(snapshot_json)),0)::bigint AS \"Value\" FROM website_certificate_changes WHERE owner_subject={command.Owner}").SingleAsync(token);
+        // Reserve room to remove all 200 active keys after ordinary history is full.
+        var historyLimit = command.Action == "Delete" ? 2248 : 2048;
+        var historyByteLimit = command.Action == "Delete" ? 48 * 1024 * 1024 : 16 * 1024 * 1024;
+        if (await history.CountAsync(token) >= historyLimit || historyBytes + Encoding.UTF8.GetByteCount(json) > historyByteLimit) throw Budget();
+        db.WebsiteCertificateChanges.Add(new() { Id = Guid.NewGuid(), CertificateId = command.Id, OwnerSubject = command.Owner,
+            IdempotencyKey = command.Key, LoginBinding = command.LoginBinding, RequestSha256 = command.RequestSha256,
+            SnapshotJson = json, CreatedAtUtc = now });
+        db.AuditEvents.Add(new() { ActorSubject = command.Owner, TraceId = command.TraceId,
+            Action = command.Action == "Delete" ? "websites.certificates.delete" : "websites.certificates.save",
+            TargetType = "website-certificate", TargetId = command.Id.ToString("D"), OccurredAtUtc = now,
+            DetailJson = JsonSerializer.Serialize(new { snapshot.Version, snapshot.Origin, snapshot.State, snapshot.Information.Sha256 }) });
+        return snapshot;
     }
 
     private WebsiteCertificateEntry Entry(WebsiteCertificateRecord row) => new(Snapshot(row),

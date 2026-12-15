@@ -15,6 +15,7 @@ using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Sites;
 using WhaleDeck.Domain.Entities;
 using WhaleDeck.Infrastructure.Persistence;
+using WhaleDeck.Infrastructure.Agent;
 using WhaleDeck.Infrastructure.Sites;
 
 namespace WhaleDeck.IntegrationTests;
@@ -42,7 +43,7 @@ public sealed class NativeWebsiteAcmeStorageTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var ct = deadline.Token;
         var phase = Environment.GetEnvironmentVariable("WHALEDECK_ACME_PHASE");
-        var actor = new TerminalActor("test-owner", null, [], new string('a', 64), "native-acme", null);
+        var actor = new TerminalActor("owner", null, [], WhaleDeck.Application.Services.BffSessionValidation.Binding(new string('a', 64)), "native-acme", null);
         var options = new DbContextOptionsBuilder<PlatformDbContext>()
             .UseNpgsql("Host=/run/acme-pg;Database=wd_acme;Username=wd_acme;Pooling=false",
                 config => config.EnableRetryOnFailure(2)).Options;
@@ -53,7 +54,8 @@ public sealed class NativeWebsiteAcmeStorageTests
         await using var provider = services.BuildServiceProvider();
         var protection = provider.GetRequiredService<IDataProtectionProvider>();
         using var client = new WebsiteAcmeClient(DirectoryUrl);
-        var store = new WebsiteAcmeOrders(db, protection, client, TimeProvider.System);
+        var keys = new WebsiteCertificateKeyProtector(protection);
+        var store = new WebsiteAcmeOrders(db, protection, client, TimeProvider.System, keys);
         if (phase == "submit")
         {
             await db.GetService<IMigrator>().MigrateAsync(Previous, ct);
@@ -78,7 +80,7 @@ public sealed class NativeWebsiteAcmeStorageTests
         Assert.Equal(Names, saved.Domains);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => store.ReadAsync(actor with { Subject = "other" }, Id, Allowed, ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.SubmitAsync(actor, saved with { PublishedVersion = 2 }, Allowed, ct));
-        var otherRing = new WebsiteAcmeOrders(db, new EphemeralDataProtectionProvider(), client, TimeProvider.System);
+        var otherRing = new WebsiteAcmeOrders(db, new EphemeralDataProtectionProvider(), client, TimeProvider.System, keys);
         await Assert.ThrowsAsync<InvalidOperationException>(() => otherRing.ReadAsync(actor, Id, Allowed, ct));
         var publisher = new NativeWebsiteAcmeTests.Publisher();
         if (phase == "interrupt")
@@ -102,7 +104,7 @@ public sealed class NativeWebsiteAcmeStorageTests
                 store.CompleteAsync(actor, saved, publisher, Allowed, ct));
             Assert.Equal("WEBSITE_ACME_CHANGED", busy.Message);
             Assert.Equal(0, publisher.Published);
-            store = new WebsiteAcmeOrders(db, protection, client, new AfterLease());
+            store = new WebsiteAcmeOrders(db, protection, client, new AfterLease(), keys);
             Assert.Equal("Ordered", status.State);
             Assert.Equal("Ordered", (await store.SubmitAsync(actor, saved, Allowed, ct)).State);
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.SubmitAsync(actor, saved with { Id = Guid.NewGuid() }, Allowed, ct));
@@ -130,6 +132,10 @@ public sealed class NativeWebsiteAcmeStorageTests
         Assert.Equal("recover", phase);
         Assert.NotEqual(await File.ReadAllTextAsync("/tmp/issue.pid", ct), Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal("Issued", status.State);
+        // A previously issued order must remain readable when a pre-archive database is upgraded.
+        await db.GetService<IMigrator>().MigrateAsync("20261215092342_WebsiteAcmeOrders", ct);
+        await db.Database.MigrateAsync(ct);
+        Assert.False(db.Database.HasPendingModelChanges());
         using var original = await store.CompleteAsync(actor, saved, publisher, Allowed, ct);
         Assert.Equal(await File.ReadAllTextAsync("/tmp/issued.sha256", ct), original.Information.Sha256);
         Assert.Equal(0, publisher.Published);
@@ -138,7 +144,7 @@ public sealed class NativeWebsiteAcmeStorageTests
         var key = original.ExportPkcs8PrivateKey();
         try
         {
-            foreach (var bytes in new[] { account.ProtectedKey, record.ProtectedKey, record.ProtectedRequest,
+            foreach (var bytes in new[] { account.ProtectedKey, record.ProtectedKey!, record.ProtectedRequest,
                 record.ProtectedOrder!, record.ProtectedChain! })
             {
                 Assert.False(bytes.AsSpan().IndexOf(key) >= 0);
@@ -150,7 +156,67 @@ public sealed class NativeWebsiteAcmeStorageTests
         }
         finally { CryptographicOperations.ZeroMemory(key); }
         Assert.Equal(4, await db.AuditEvents.CountAsync(a => a.TargetId == Id.ToString("D"), ct));
-        var uncertain = new WebsiteAcmeOrders(db, protection, new LostResult(), TimeProvider.System);
+        var web = new SiteListener("0.0.0.0", 80);
+        var plan = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), [web]);
+        var binding = WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new string('f', 64), plan.TopologySha256, [web]);
+        var runtime = new WebsitePublicationPolicy(binding, [], true);
+        const string label = "测试签发";
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => store.StoreAsync(actor with { Subject = "other" }, Id, label, runtime, Allowed, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.StoreAsync(actor, Id, label, runtime, Allowed, ct));
+        var routing = new StaticSiteDefinition(saved.SiteId, [web], Names) { AllowHttp01 = true };
+        var draft = WebsiteDraftWrite.Create(actor, Guid.NewGuid(), "Create", 0, "签发测试", binding.ContentRootId, routing);
+        await new WebsiteDraftRepository(db, TimeProvider.System).WriteAsync(draft, [], Allowed, ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.StoreAsync(actor, Id, label, runtime, Allowed, ct));
+        var command = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), saved.SiteId, 1, 0, 0, "Publish", binding);
+        var sites = new WebsitePublicationRepository(db, TimeProvider.System);
+        var queued = await sites.EnqueueAsync(command, [], Allowed, ct);
+        var lease = await sites.StartAsync(actor, queued.Id, queued.Version, Allowed, ct);
+        // This receipt is a metadata fixture. No Agent or public website is involved in the storage test.
+        var intent = lease.Intent;
+        var receipt = new WebsitePublicationReceipt(intent.Id, intent.RuntimeInstanceId, intent.PreviousGeneration,
+            intent.TargetGeneration, intent.TopologySha256, "Applied");
+        await sites.FinishAsync(actor, intent.Id, lease.Token, receipt, Allowed, ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.StoreAsync(actor, Id, label, new WebsitePublicationPolicy(binding, [], false), Allowed, ct));
+        var unpublish = WebsitePublicationCommand.Create(actor, Guid.NewGuid(), saved.SiteId, 1, 1, 1, "Unpublish", binding);
+        var busySite = await sites.EnqueueAsync(unpublish, [], Allowed, ct);
+        var busyFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => store.StoreAsync(actor, Id, label, runtime, Allowed, ct));
+        Assert.Equal("WEBSITE_ACME_PUBLICATION_CHANGED", busyFailure.Message);
+        await sites.CancelQueuedAsync(actor, busySite.Id, busySite.Version, Allowed, ct);
+        var attempts = 0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.StoreAsync(actor, Id, label, runtime,
+            _ => ++attempts == 3 ? throw new UnauthorizedAccessException() : Task.CompletedTask, ct));
+        Assert.Equal(3, attempts);
+        Assert.False(await db.WebsiteCertificates.AnyAsync(ct));
+        Assert.False(await db.WebsiteCertificateChanges.AnyAsync(ct));
+        Assert.Equal("Issued", (await store.ReadAsync(actor, Id, Allowed, ct)).State);
+        var resultStored = await Api.WebsiteHttpTests.StoreIssuedOrderAsync(options, protection, client, runtime, saved, label);
+        Assert.False(resultStored.Replayed);
+        Assert.Equal("Acme", resultStored.Certificate.Origin);
+        Assert.Equal(original.Information.Sha256, resultStored.Certificate.Information.Sha256);
+        var repository = new WebsiteCertificateRepository(db, keys, TimeProvider.System);
+        Assert.Equal("stored", (await repository.FindAsync(actor.Subject, saved.CertificateId, ct))!.KeyState);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.StoreAsync(actor, Id, "不同名称", runtime, Allowed, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.StoreAsync(actor with { LoginBinding = new string('B', 64) }, Id, label, runtime, Allowed, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CompleteAsync(actor, saved, publisher, Allowed, ct));
+        var archived = await db.Set<WebsiteAcmeOrderRecord>().AsNoTracking().SingleAsync(ct);
+        Assert.Equal("Stored", archived.State);
+        Assert.Null(archived.ProtectedKey);
+        Assert.Null(archived.ProtectedChain);
+        Assert.Null(archived.ProtectedOrder);
+        Assert.Equal(1, await db.WebsiteCertificateChanges.CountAsync(ct));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(a => a.Action == "websites.acme.stored", ct));
+        Assert.Equal(1, await db.AuditEvents.CountAsync(a => a.Action == "websites.certificates.save", ct));
+        Assert.Equal(1, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(ct)).PublishedVersion);
+        Assert.Equal(0, publisher.Published);
+        var deletion = new WebsiteCertificateWrite(actor.Subject, actor.LoginBinding!, actor.TraceId, Guid.NewGuid(),
+            saved.CertificateId, 1, "Delete", WebsiteCertificateManagement.Digest("delete"), "", "", "", "", "", null);
+        await repository.WriteAsync(deletion, Allowed, ct);
+        Assert.Null((await db.WebsiteCertificates.AsNoTracking().SingleAsync(ct)).ProtectedKey);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CompleteAsync(actor, saved, publisher, Allowed, ct));
+        Assert.Null(await repository.FindAsync(actor.Subject, saved.CertificateId, ct));
+        var uncertain = new WebsiteAcmeOrders(db, protection, new LostResult(), TimeProvider.System, keys);
         var unknown = saved with { Id = Guid.NewGuid(), CertificateId = Guid.NewGuid() };
         await Assert.ThrowsAsync<IOException>(() => uncertain.SubmitAsync(actor, unknown, Allowed, ct));
         Assert.Equal("Submitting", (await uncertain.SubmitAsync(actor, unknown, Allowed, ct)).State);

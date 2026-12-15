@@ -1,0 +1,66 @@
+name: website-acme-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-issuance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SDK: mcr.microsoft.com/dotnet/sdk@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa
+      PG: postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+      NGINX: nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Build the production components and integration tests
+        run: dotnet build tests/WhaleDeck.IntegrationTests -c Release
+      - name: Verify the pinned Pebble release and prepare container images
+        run: |
+          set -eu
+          lab="$RUNNER_TEMP/acme"
+          install -d -m 0700 "$lab"
+          curl -fsSL --retry 3 --max-time 90 https://github.com/letsencrypt/pebble/releases/download/v2.10.3/pebble-linux-amd64.tar.gz -o "$lab/pebble.tar.gz"
+          echo "7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2  $lab/pebble.tar.gz" | sha256sum -c
+          tar xf "$lab/pebble.tar.gz" -C "$lab" --strip-components=3 pebble-linux-amd64/linux/amd64/pebble
+          chmod 700 "$lab/pebble"
+          docker pull "$SDK"
+          docker pull "$PG"
+          docker pull "$NGINX"
+      - name: Verify HTTP-01, interrupted issuance, recovery and concurrent certificate saves
+        run: |
+          set -eu
+          lab="$RUNNER_TEMP/acme"
+          sdk=$(docker image inspect --format '{{.Id}}' "$SDK")
+          pg=$(docker image inspect --format '{{.Id}}' "$PG")
+          python3 -B deploy/validation/validate_website_acme_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --postgres-image "$pg" --output-parent "$lab"
+          python3 -B deploy/validation/validate_website_http01_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --output-parent "$lab"
+      - name: Require successful isolated tests and unchanged sources
+        run: |
+          python3 - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          import json, os
+          lab = Path(os.environ['RUNNER_TEMP']) / 'acme'
+          for prefix in ('website-acme', 'website-http01'):
+              result, = lab.glob(prefix + '.*/result.json')
+              report = json.loads(result.read_text())
+              assert report['passed'] is True
+              if prefix == 'website-acme':
+                  assert report['network'] == 'none' and report['postgres'] and not report['installed']
+                  assert all(report[key] for key in ('interruptedClaim', 'resumed', 'archiveHttpConcurrentSave',
+                             'archiveRollbackAndKeyRemoval', 'separateProcesses', 'wrongContentRejected'))
+              else:
+                  assert not report['hostPorts'] and not report['publicOrder']
+                  assert 'nginx@' + report['nginx'] == os.environ['NGINX']
+              manifest = json.loads((result.parent / 'manifest.json').read_text())
+              assert manifest and all(sha256(Path(p).read_bytes()).hexdigest() == h for p, h in manifest.items())
+          PY

@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
+import { ApiError } from '@/services/apiClient'
+import { websiteCertificates, type AcmeOrder } from '@/services/websiteCertificates'
+
+const props = defineProps<{ disabled: boolean }>()
+const emit = defineEmits<{ saving: [value: boolean]; saved: []; denied: [error: ApiError] }>()
+const states = {
+  Submitting: '提交结果待核实',
+  Ordered: '等待验证或签发',
+  Issued: '已签发，待保存',
+  Stored: '已保存',
+}
+const visible = ref(false)
+const busy = ref(false)
+const items = ref<AcmeOrder[]>([])
+const after = ref<string | null>(null)
+const selected = ref<AcmeOrder | null>(null)
+const name = ref('')
+const status = ref('')
+const unknown = ref(false)
+let request: AbortController | null = null
+
+function selectOrder(order: AcmeOrder) {
+  selected.value = order
+  name.value = order.domains[0]?.slice(0, 96) ?? ''
+}
+function close() {
+  request?.abort()
+  request = null
+  visible.value = false
+  selected.value = null
+  items.value = []
+  after.value = null
+  status.value = ''
+  unknown.value = false
+  name.value = ''
+  busy.value = false
+}
+onBeforeUnmount(close)
+
+async function run(order?: AcmeOrder, more = false) {
+  if (props.disabled || busy.value) return
+  if (
+    order &&
+    (order.state !== 'Issued' || selected.value !== order || !name.value.trim() || unknown.value)
+  )
+    return
+  const current = new AbortController()
+  request = current
+  status.value = ''
+  visible.value = true
+  busy.value = true
+  if (order) emit('saving', true)
+  try {
+    if (order) {
+      const result = await websiteCertificates.storeOrder(order, name.value.trim(), current.signal)
+      if (current.signal.aborted) return
+      const saved = result.certificate
+      if (
+        saved.origin !== 'Acme' ||
+        saved.id !== order.certificateId ||
+        saved.version !== order.expectedCertificateVersion + 1 ||
+        saved.state !== 'Active'
+      )
+        throw new Error('ACME_RECEIPT_INVALID')
+      order.state = 'Stored'
+      selected.value = null
+      name.value = ''
+      status.value = '证书已保存。要在网站上使用，请选择这个版本并重新发布。'
+      emit('saved')
+    } else {
+      selected.value = null
+      name.value = ''
+      if (!more) {
+        items.value = []
+        after.value = null
+      }
+      const page = await websiteCertificates.orders(
+        current.signal,
+        more ? (after.value ?? undefined) : undefined,
+      )
+      if (current.signal.aborted) return
+      if (
+        !Array.isArray(page?.items) ||
+        page.items.some(
+          (item) =>
+            !Object.prototype.hasOwnProperty.call(states, item.state) ||
+            !Array.isArray(item.domains) ||
+            !Number.isSafeInteger(item.expectedCertificateVersion),
+        )
+      )
+        throw new Error('ACME_PAGE_INVALID')
+      items.value = [...items.value, ...page.items]
+      after.value = page.nextAfter
+      if (unknown.value) emit('saved')
+      unknown.value = false
+      if (!items.value.length) status.value = '还没有签发订单。'
+    }
+  } catch (error) {
+    if (current.signal.aborted) return
+    if (error instanceof ApiError && [401, 403].includes(error.status)) {
+      emit('denied', error)
+      return
+    }
+    if (order) {
+      unknown.value = true
+      status.value =
+        error instanceof ApiError && [400, 404, 409, 422].includes(error.status)
+          ? '无法保存。请刷新订单，核对网站和证书版本。'
+          : '暂时无法确认保存结果。请刷新订单，查看是否已保存。'
+    } else status.value = '无法读取订单，请稍后刷新。'
+  } finally {
+    if (!current.signal.aborted) {
+      busy.value = false
+      if (order) emit('saving', false)
+    }
+  }
+}
+</script>
+<template>
+  <el-button v-if="!visible" :disabled="disabled" @click="run()">查看签发订单</el-button>
+  <section v-else aria-label="ACME 签发订单">
+    <h3>ACME 签发订单</h3>
+    <el-button :disabled="busy || disabled" @click="run()">刷新订单</el-button>
+    <el-button :disabled="busy" @click="close">收起订单</el-button>
+    <p v-if="status" role="status">{{ status }}</p>
+    <article v-for="order in items" :key="order.id">
+      <strong>{{ order.domains.join('、') }}</strong> · {{ states[order.state] }}
+      <p>
+        {{ new Date(order.updatedAtUtc).toLocaleString() }} · 网站发布版本
+        {{ order.publishedVersion }}
+      </p>
+      <details>
+        <summary>查看编号</summary>
+        <p>订单 {{ order.id }}</p>
+        <p>网站 {{ order.siteId }}</p>
+        <p>证书 {{ order.certificateId }}</p>
+      </details>
+      <p v-if="order.state === 'Submitting'">尚未收到签发服务的确认，请勿重复申请。</p>
+      <template v-if="order.state === 'Issued'">
+        <div v-if="selected === order">
+          <p v-if="order.expectedCertificateVersion">
+            将替换证书 {{ order.certificateId }} 的第
+            {{ order.expectedCertificateVersion }} 版。已发布的网站仍使用原版本。
+          </p>
+          <p v-else>将添加到证书库，不会自动发布到网站。</p>
+          <el-input
+            v-model="name"
+            aria-label="订单证书名称"
+            maxlength="96"
+            :disabled="busy || disabled || unknown"
+          />
+          <el-button
+            :disabled="busy || disabled || !name.trim() || unknown"
+            type="primary"
+            @click="run(order)"
+            >确认保存证书</el-button
+          >
+          <el-button :disabled="busy" @click="selected = null">取消</el-button>
+        </div>
+        <el-button v-else :disabled="disabled || busy || unknown" @click="selectOrder(order)"
+          >保存到证书库</el-button
+        >
+      </template>
+    </article>
+    <el-button v-if="after" :disabled="busy || disabled || unknown" @click="run(undefined, true)"
+      >更多订单</el-button
+    >
+  </section>
+</template>
+<style scoped>
+section {
+  overflow-wrap: anywhere;
+}
+details {
+  margin-bottom: 12px;
+}
+summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
+}
+article {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.el-input {
+  margin: 0 0 12px;
+}
+</style>

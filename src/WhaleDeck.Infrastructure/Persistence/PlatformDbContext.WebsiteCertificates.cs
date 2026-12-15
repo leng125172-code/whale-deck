@@ -26,7 +26,7 @@ public sealed partial class PlatformDbContext
             {
                 table.HasCheckConstraint("ck_website_certificate_identity", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND length(btrim(owner_subject)) > 0 AND length(btrim(display_name)) > 0 AND version >= 1");
                 table.HasCheckConstraint("ck_website_certificate_state", """
-                    origin IN ('Imported','SelfSigned') AND updated_at_utc >= created_at_utc AND
+                    origin IN ('Imported','SelfSigned','Acme') AND updated_at_utc >= created_at_utc AND
                     ((state = 'Active' AND octet_length(protected_key) BETWEEN 1 AND 32768) OR (state = 'Deleted' AND protected_key IS NULL)) IS TRUE
                     """);
                 table.HasCheckConstraint("ck_website_certificate_public", """

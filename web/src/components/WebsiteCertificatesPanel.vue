@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WebsiteAcmeOrders from './WebsiteAcmeOrders.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
@@ -87,7 +88,13 @@ const form = reactive({
   certificateChainPem: '',
   privateKeyPem: '',
 })
-const locked = computed(() => busy.value || pending.value !== null || denied.value)
+const storingOrder = ref(false)
+function orderDenied(failure: ApiError) {
+  error.value = message(failure)
+}
+const locked = computed(
+  () => storingOrder.value || busy.value || pending.value !== null || denied.value,
+)
 const valid = computed(
   () =>
     form.displayName.trim().length > 0 &&
@@ -183,6 +190,7 @@ function message(failure: unknown) {
       clearInspection()
       busy.value = false
       loading.value = false
+      storingOrder.value = false
       denied.value = true
       entries.value = []
       after.value = null
@@ -377,6 +385,7 @@ watch(
     error.value = ''
     details.value = null
     denied.value = false
+    storingOrder.value = false
     after.value = null
     pending.value = null
     retryAllowed.value = false
@@ -410,6 +419,14 @@ onBeforeUnmount(() => {
       <el-button :disabled="loading || busy" @click="load()">刷新证书</el-button>
       <el-button :disabled="locked || editing" @click="edit()">添加证书</el-button>
     </div>
+    <WebsiteAcmeOrders
+      v-if="!denied && authSession.authenticated.value && authSession.user.value?.isAdministrator"
+      :key="authSession.user.value.subject"
+      :disabled="busy || loading || editing || !!deleting || !!pending"
+      @saving="storingOrder = $event"
+      @saved="load()"
+      @denied="orderDenied"
+    />
     <p v-if="expiryError" role="status">暂时无法查询证书到期时间。请刷新证书列表再试。</p>
     <section v-if="expiry?.items.length" class="expiry" aria-label="证书到期提醒">
       <h3>证书到期提醒（{{ expiry.items.length }}）</h3>
@@ -510,6 +527,7 @@ onBeforeUnmount(() => {
     <el-button v-if="after" :disabled="loading || busy" @click="load(true)">加载更多证书</el-button>
     <section v-if="details" aria-label="网站证书详情">
       <h3>{{ details.certificate.displayName }}</h3>
+      <p v-if="details.certificate.origin === 'Acme'">来源：ACME 签发</p>
       <p>签发者：{{ details.certificate.information.issuer }}</p>
       <p>
         算法：{{ details.certificate.information.keyAlgorithm }} ·

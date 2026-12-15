@@ -1,0 +1,115 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Sites;
+using WhaleDeck.Domain.Entities;
+
+namespace WhaleDeck.Infrastructure.Persistence;
+
+public sealed partial class WebsiteAcmeOrders
+{
+    public async Task<WebsiteAcmePage> ListAsync(string owner, Guid? after, CancellationToken token)
+    {
+        const int take = 20;
+        var query = db.Set<WebsiteAcmeOrderRecord>().AsNoTracking().Where(row =>
+            row.OwnerSubject == owner && row.Authority == Authority);
+        if (after is { } cursor) query = query.Where(row => row.Id.CompareTo(cursor) > 0);
+        var rows = await query.OrderBy(row => row.Id).Take(take + 1)
+            .Select(row => new { row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest, row.State, row.UpdatedAtUtc })
+            .ToArrayAsync(token);
+        var items = rows.Take(take).Select(row =>
+        {
+            var spec = ReadRequest(owner, row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest);
+            return new WebsiteAcmeOrderView(spec.Id, spec.SiteId, spec.CertificateId, spec.PublishedVersion,
+                spec.ExpectedCertificateVersion, spec.Domains, row.State, row.UpdatedAtUtc);
+        }).ToArray();
+        return new(items, rows.Length > take ? items[^1].Id : null);
+    }
+
+    // Never contact the CA from this transaction. The order ID doubles as the certificate change ID.
+    public Task<WebsiteCertificateResult> StoreAsync(TerminalActor actor, Guid id, string displayName,
+        WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        if (id == Guid.Empty || string.IsNullOrWhiteSpace(displayName) || displayName.Length > 96 || displayName.Any(char.IsControl))
+            throw new ArgumentException("WEBSITE_CERTIFICATE_INPUT_INVALID");
+        var owner = actor.Subject;
+        return Locked(owner, async ct =>
+        {
+            if (db.ChangeTracker.Entries<WebsiteCertificateRecord>().Any()) throw Conflict();
+            var row = await Find(owner, id, ct) ?? throw new KeyNotFoundException("WEBSITE_ACME_NOT_FOUND");
+            var request = Status(row).Request.Normalize();
+            var digest = WebsiteCertificateManagement.Digest(JsonSerializer.Serialize(new
+                { action = "StoreAcme", row.RequestSha256, displayName }));
+            var repository = new WebsiteCertificateRepository(db, certificates, clock);
+            if (row.State == "Stored")
+            {
+                var result = await repository.ReplayAsync(owner, actor.LoginBinding!, id, digest, ct) ?? throw Invalid();
+                if (result.Certificate.Origin != "Acme" || result.Certificate.Id != request.CertificateId ||
+                    result.Certificate.Version != request.ExpectedCertificateVersion + 1) throw Invalid();
+                return result;
+            }
+            if (row.State != "Issued") throw new InvalidOperationException("WEBSITE_ACME_NOT_ISSUED");
+            // Match the order of locks used by the website publication repository.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(41307401)", ct);
+            var lockName = "whaledeck:website-certificates:" + owner;
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName},0))", ct);
+            await authorize(ct);
+            await RequireCurrentPublication(owner, request, policy, ct);
+            if (await repository.ReplayAsync(owner, actor.LoginBinding!, id, digest, ct) is not null) throw Conflict();
+            var scope = Scope(row);
+            using var leaf = OpenKey(scope.CreateProtector("leaf"), row.ProtectedKey ?? throw Invalid());
+            using var material = ReadIssued(row, scope, leaf);
+            var info = material.Information;
+            var now = clock.GetUtcNow();
+            if (info.NotBeforeUtc > now || info.NotAfterUtc <= now || info.IpAddresses.Count != 0 ||
+                !request.Domains.SequenceEqual(info.DnsNames.Order(StringComparer.Ordinal)))
+                throw new InvalidOperationException("WEBSITE_ACME_CERTIFICATE_INVALID");
+            using var certificate = X509Certificate2.CreateFromPem(material.ExportCertificateChainPem());
+            await WebsiteCertificateRevocationStore.RequireAllowedAsync(db, owner, certificate, ct);
+            var command = WebsiteCertificateManagement.ProtectMaterial(actor, id, request.CertificateId,
+                request.ExpectedCertificateVersion, displayName, "Acme", digest, material, certificates);
+            var snapshot = await repository.StageAsync(command, true, ct);
+            db.Attach(row);
+            row.State = "Stored";
+            row.ProtectedKey = null;
+            row.ProtectedOrder = null;
+            row.ProtectedChain = null;
+            if (row.UpdatedAtUtc < now) row.UpdatedAtUtc = now;
+            Audit(actor, id, "stored");
+            return new WebsiteCertificateResult(snapshot, false);
+        }, authorize, token);
+    }
+
+    private async Task RequireCurrentPublication(string owner, WebsiteAcmeRequest request, WebsitePublicationPolicy policy, CancellationToken token)
+    {
+        var host = await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token);
+        var binding = policy.Runtime;
+        if (host.HostResourceId != binding.HostResourceId || host.ContentRootId != binding.ContentRootId ||
+            host.RuntimeInstanceId != binding.InstanceId || host.TopologySha256 != binding.TopologySha256)
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
+        var runtime = new WebsiteRuntimeView(true, binding.Allocation, policy.SupportsTls);
+        var current = await (from published in db.WebsitePublishedSites.AsNoTracking()
+            join draft in db.WebsiteDrafts.AsNoTracking() on published.SiteId equals draft.Id
+            join revision in db.WebsiteDraftRevisions.AsNoTracking() on published.DraftRevisionId equals revision.Id
+            where published.SiteId == request.SiteId && published.IsActive && revision.SiteId == draft.Id &&
+                draft.OwnerSubject == owner && revision.ActorSubject == owner
+            select new { published.Version, revision.SnapshotJson, revision.SnapshotSha256 }).SingleOrDefaultAsync(token)
+            ?? throw new InvalidOperationException("WEBSITE_ACME_PUBLICATION_CHANGED");
+        var site = WebsiteDraftWrite.ReadSnapshot(current.SnapshotJson, current.SnapshotSha256);
+        if (host.ActiveIntentId is not null || site.ContentRootId != binding.ContentRootId)
+            throw new InvalidOperationException("WEBSITE_ACME_PUBLICATION_CHANGED");
+        WebsiteHttp01.RequireRevision(site, current.Version, runtime, request);
+    }
+
+    private static WebsiteCertificateMaterial ReadIssued(WebsiteAcmeOrderRecord row, IDataProtector scope, ECDsa leaf)
+    {
+        var pem = Encoding.ASCII.GetString(Unseal(scope, "chain", row.ProtectedChain ?? throw Invalid()));
+        var key = leaf.ExportPkcs8PrivateKey();
+        try { return WebsiteCertificateMaterial.ImportPkcs8(pem, key); }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+}
