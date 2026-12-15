@@ -62,6 +62,9 @@ public sealed class StaticSiteConfiguration
         return new(normalized.OrderBy(site => site.Id).ToArray());
     }
 
+    internal static bool SupportsHttp01(SiteListener listener) =>
+        listener.Port == 80 && IPAddress.TryParse(listener.Address, out var address) && !IPAddress.IsLoopback(address);
+
     internal static SiteListener NormalizeListener(SiteListener value)
     {
         if (value is null || value.Port is < 1 or > 65535 || string.IsNullOrEmpty(value.Address) ||

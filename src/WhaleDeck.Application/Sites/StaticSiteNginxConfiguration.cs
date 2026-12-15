@@ -89,7 +89,7 @@ public static class StaticSiteNginxConfiguration
                 AppendGeneration(text, generation);
                 text.AppendLine("    if ($request_method !~ ^(GET|HEAD)$) { return 405; }");
                 if (site.AllowHttp01 && !encrypted && runtime is not null && site.Hostnames.Count > 0 &&
-                    runtime.Bindings.Any(binding => binding.ContainerPort == socket.Port && WebsiteHttp01.Eligible(binding.Host)))
+                    runtime.Bindings.Any(binding => binding.ContainerPort == socket.Port && StaticSiteConfiguration.SupportsHttp01(binding.Host)))
                     AppendHttp01(text, generation);
                 text.AppendLine("    location ~ (^|/)\\. { return 404; }");
                 text.AppendLine("    location / { try_files $uri $uri/ =404; }");

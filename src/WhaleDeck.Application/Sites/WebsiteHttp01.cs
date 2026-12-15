@@ -1,16 +1,11 @@
-using System.Net;
-
 namespace WhaleDeck.Application.Sites;
 
 public static class WebsiteHttp01
 {
-    public static bool Eligible(SiteListener listener) =>
-        listener.Port == 80 && IPAddress.TryParse(listener.Address, out var address) && !IPAddress.IsLoopback(address);
-
     public static void RequireSelection(StaticSiteDefinition site, IReadOnlyList<SiteListener>? tls)
     {
         if (!site.AllowHttp01) return;
-        if (!site.Listeners.Any(listener => Eligible(listener) && tls?.Contains(listener) != true))
+        if (!site.Listeners.Any(listener => StaticSiteConfiguration.SupportsHttp01(listener) && tls?.Contains(listener) != true))
             throw new ArgumentException("WEBSITE_ACME_HTTP_REQUIRED");
         _ = WebsiteAcmeNames.Normalize(site.Hostnames);
     }
@@ -24,7 +19,7 @@ public static class WebsiteHttp01
             status.PublishedVersion != spec.PublishedVersion || published.State != "Draft")
             throw new InvalidOperationException("WEBSITE_ACME_PUBLICATION_CHANGED");
         if (!published.Routing.AllowHttp01 || !runtime.Enabled || !runtime.SupportsTls ||
-            !published.Routing.Listeners.Any(listener => Eligible(listener) && runtime.Allocation.Contains(listener) &&
+            !published.Routing.Listeners.Any(listener => StaticSiteConfiguration.SupportsHttp01(listener) && runtime.Allocation.Contains(listener) &&
                 published.Tls?.Listeners.Contains(listener) != true))
             throw new InvalidOperationException("WEBSITE_ACME_HTTP_REQUIRED");
         if (!spec.Domains.All(name => published.Routing.Hostnames.Contains(name, StringComparer.Ordinal)))
@@ -35,7 +30,7 @@ public static class WebsiteHttp01
     {
         var site = plan.HostConfiguration.Sites.SingleOrDefault(item => item.Id == siteId);
         if (site is null || !site.AllowHttp01 || !site.Hostnames.Contains(challenge.Hostname, StringComparer.Ordinal) ||
-            !site.Listeners.Any(listener => Eligible(listener) &&
+            !site.Listeners.Any(listener => StaticSiteConfiguration.SupportsHttp01(listener) &&
                 plan.TlsReferences?.Any(reference => reference.SiteId == siteId &&
                     reference.Selection.Listeners.Contains(listener)) != true))
             throw new InvalidOperationException("WEBSITE_ACME_HTTP_REQUIRED");
