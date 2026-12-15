@@ -17,6 +17,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      - name: Check website traffic receipt validation
+        run: |
+          node --test deploy/validation/test_installed_website_traffic.mjs
+          python3 -m py_compile deploy/validation/installed_website_business.py
       - name: Load immutable actual runtime and database fixtures
         run: |
           docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
@@ -36,6 +40,10 @@ jobs:
           assert len(reports)==1
           lab=reports[0].parent; result=json.loads(reports[0].read_text())
           assert result['status']=='passed' and result['sourceUnchanged']
+          traffic=result['siteTraffic']
+          assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
+          assert traffic['after404']==traffic['Requests']+1 and traffic['filtered']==traffic['exact404']==1
+          assert traffic['BodyBytes']>0
           assert result['buildExitCode']==result['workerExitCode']==0
           assert result['actualOwnerRoleAndFormalMigrations'] and result['actualBackgroundWorkerRootAndSql']
           assert result['installedOrAuthentikOrPublicUiAccepted'] is False and result['wholeGoalComplete'] is False

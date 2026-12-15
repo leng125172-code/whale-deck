@@ -36,7 +36,11 @@ def rows(include_deleted=False):
 
 def runtime():
  receipt=json.loads((RUNTIME/'runtime-receipt.json').read_bytes());assert receipt['Outcome']=='Ready'
- p=json.loads(POLICY[0].read_bytes());assert p['enabled'] and p['allocation']==[{'address':'127.0.0.1','port':19087}]
+ p=json.loads(POLICY[0].read_bytes())
+ http={'address':'127.0.0.1','port':19087}
+ tls={'address':'127.0.0.1','port':19088}
+ expected=[http,tls] if Path(__file__).with_name('installed_website_tls.py').is_file() else [http]
+ assert p['enabled'] and p['allocation']==expected
  c=json.loads(run(['docker','inspect',receipt['ContainerId']]))[0];assert c['Id']==receipt['ContainerId'] and c['Image']==p['imageId'] and c['State']['Running'] and not c['State']['Restarting'] and not c['State']['OOMKilled']
  assert c['Config']['User']==p['runtimeUser'] and c['HostConfig']['ReadonlyRootfs'] and c['HostConfig']['RestartPolicy']['Name']=='unless-stopped'
  network=json.loads(run(['docker','network','inspect',receipt['NetworkId']]))[0];assert set(network['Containers'])=={c['Id']}
@@ -44,10 +48,14 @@ def runtime():
  manual=json.loads((Path('/var/lib/docker/containers')/c['Id']/'config.v2.json').read_bytes());assert manual['HasBeenManuallyStopped'] is False
  return {'containerId':c['Id'],'networkId':network['Id'],'imageId':c['Image'],'runtimeUser':p['runtimeUser'],'rootPolicy':{str(path):metadata(path) for path in POLICY}}
 
-def request(host=HOST):
+def request(host=HOST, *, missing=False):
  connection=http.client.HTTPConnection('127.0.0.1',19087,timeout=5)
  try:
-  connection.request('GET','/',headers={'Host':host,'Connection':'close'});response=connection.getresponse();body=response.read(65537);assert len(body)<=65536
+  path = '/missing-traffic-marker?traffic-marker=1' if missing else '/'
+  connection.request('GET',path,headers={'Host':host,'Connection':'close'});response=connection.getresponse();body=response.read(65537);assert len(body)<=65536
+  if missing:
+   assert host == HOST and response.status == 404 and len(body) > 0
+   return {'status':response.status, 'bodyBytes':len(body), 'generation':response.getheader('X-WhaleDeck-Site-Generation')}
   return {'status':response.status,'bodySha256':hashlib.sha256(body).hexdigest(),'generation':response.getheader('X-WhaleDeck-Site-Generation')}
  except (ConnectionRefusedError,ConnectionResetError,BrokenPipeError,http.client.RemoteDisconnected) as error:
   return {'status':None,'errorType':type(error).__name__}
@@ -82,6 +90,10 @@ def main():
   assert actual['status'] in (None,404) and ('/srv/whaledeck/sites/'+row['siteId'].replace('-','')+'/public') not in (RUNTIME/'current.conf').read_text()
   if action in ('unpublished','retiring','deleted'):assert row['intentState']=='Applied' and row['action']=='Unpublish'
  value={'source':SOURCE,'siteId':row['siteId'],'publication':row,'content':files,'nativeHttp':actual,'runtime':runtime(),'bootId':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),'realWebsiteNativeCheck':True,'wholeWebsiteFeatureAccepted':False}
+ if active:
+  missing=request(missing=True)
+  assert missing['status']==404 and missing['generation']==row['generation']
+  value['missingRequest']=missing
  if action=='postboot':
   before=json.loads((ROOT/'republished.json').read_bytes());assert before['bootId']!=value['bootId']
   for key in ['source','siteId','publication','content','nativeHttp','runtime']:assert before[key]==value[key],key

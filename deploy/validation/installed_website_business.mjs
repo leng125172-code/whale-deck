@@ -9,6 +9,94 @@ const bodySha256 = createHash('sha256').update(body).digest('hex')
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
 const requestIs = (response, method, path) => response.request().method() === method && new URL(response.url()).pathname === path
 
+const trafficPath = id => '/api/v1/websites/' + id + '/traffic'
+
+function assertTraffic(report, siteId, version, status) {
+  const { requests, bodyBytes, clientErrors, serverErrors, recent } = report
+  assert.equal(report.siteId, siteId)
+  assert.equal(report.publishedVersion, version)
+  assert.equal(report.containerLineLimit, 256)
+  assert.equal(report.hours, 24)
+  assert.equal(report.status ?? null, status)
+  assert.equal(report.statusClass ?? null, null)
+  assert.ok(Number.isSafeInteger(requests) && requests >= 0 && requests <= 256)
+  assert.ok(Number.isSafeInteger(bodyBytes) && bodyBytes >= 0)
+  assert.equal(recent.length, Math.min(50, requests))
+  const allowed = new Set(['siteId', 'publishedVersion', 'checkedAtUtc', 'hours', 'statusClass', 'status',
+    'containerLineLimit', 'requests', 'bodyBytes', 'clientErrors', 'serverErrors', 'averageMs', 'recent'])
+  assert.ok(Object.keys(report).every(k => allowed.has(k)), 'Unexpected fields in site statistics')
+  assert.ok(Number.isFinite(Date.parse(report.checkedAtUtc)))
+  for (const row of recent) {
+    assert.deepEqual(Object.keys(row).sort(), ['atUtc', 'bodyBytes', 'durationMs', 'status'])
+    assert.ok(Number.isFinite(Date.parse(row.atUtc)))
+    assert.ok(Number.isSafeInteger(row.durationMs) && row.durationMs >= 0)
+    assert.ok(Number.isSafeInteger(row.bodyBytes) && row.bodyBytes >= 0)
+    assert.ok(Number.isSafeInteger(row.status) && row.status >= 100 && row.status <= 599)
+    if (status !== null) assert.equal(row.status, status)
+  }
+  if (status === 404) {
+    assert.equal(clientErrors, requests)
+    assert.equal(serverErrors, 0)
+    // These isolated tests generate fewer than 50 missing requests. Verify the complete sum.
+    assert.equal(recent.length, requests)
+    assert.equal(bodyBytes, recent.reduce((sum, row) => sum + row.bodyBytes, 0))
+  }
+}
+
+export function verifyTrafficDelta(before, all, filtered, native) {
+  const { siteId, publication, missingRequest } = native
+  assert.ok(uuid(siteId) && publication.active && publication.siteId === siteId)
+  const version = publication.publishedVersion
+  assert.ok(Number.isSafeInteger(version) && version > 0)
+  assert.equal(missingRequest.status, 404)
+  assert.ok(Number.isSafeInteger(missingRequest.bodyBytes) && missingRequest.bodyBytes > 0)
+  assert.equal(missingRequest.generation, publication.generation)
+  assert.equal(native.nativeHttp.status, 200)
+  assert.equal(native.nativeHttp.bodySha256, bodySha256)
+  assertTraffic(before, siteId, version, 404)
+  assertTraffic(all, siteId, version, null)
+  assertTraffic(filtered, siteId, version, 404)
+  assert.ok(all.recent.some(row => row.status === 200 && row.bodyBytes === body.length))
+  assert.equal(filtered.requests, before.requests + 1)
+  assert.equal(filtered.bodyBytes, before.bodyBytes + missingRequest.bodyBytes)
+  assert.equal(filtered.recent[0].bodyBytes, missingRequest.bodyBytes)
+  assert.ok(all.clientErrors >= filtered.requests && all.bodyBytes >= filtered.bodyBytes + body.length)
+  return { publishedVersion: version, requests: all.requests, before404: before.requests,
+    after404: filtered.requests, beforeBytes: before.bodyBytes, afterBytes: filtered.bodyBytes,
+    missingBytes: missingRequest.bodyBytes }
+}
+
+async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
+  const path = trafficPath(id)
+  const before = await read(page, path + '?hours=24&status=404')
+  assert.equal(before.status, 200)
+  // The guest makes exactly one missing request on the published host, plus an unrelated host's 404.
+  const native = JSON.parse(guest(verb))
+  assert.equal(native.siteId, id)
+  const panel = page.getByRole('region', { name: '网站访问统计' })
+  await expect(panel).toHaveCount(0)
+  const query = async (status, click) => {
+    const reply = page.waitForResponse(response => requestIs(response, 'GET', path) &&
+      new URL(response.url()).searchParams.get('status') === status)
+    await click()
+    const response = await reply
+    assert.equal(response.status(), 200)
+    assert.match(response.headers()['cache-control'] || '', /no-store/i)
+    return response.json()
+  }
+  const all = await query(null, () => page.getByRole('button', { name: '查看访问统计', exact: true }).click())
+  await expect(panel).toContainText('平均耗时')
+  await panel.locator('.el-select').filter({ has: page.getByRole('combobox', { name: '响应状态' }) }).click()
+  const filtered = await query('404', () => page.getByRole('option', { name: '404', exact: true }).click())
+  const evidence = verifyTrafficDelta(before.data, all, filtered, native)
+  await panel.getByText('查看最近 ' + filtered.requests + ' 条记录', { exact: true }).click()
+  await expect(panel.getByRole('cell', { name: '404', exact: true })).toHaveCount(filtered.requests)
+  await panel.screenshot({ path: lab + '/' + verb + '-traffic.png', animations: 'disabled' })
+  await panel.getByRole('button', { name: '收起统计' }).click()
+  await expect(panel).toHaveCount(0)
+  return { native, evidence }
+}
+
 async function openSite(page, expect) {
   await page.goto(new URL('/websites', page.url()).href)
   const row = page.locator('tr.el-table__row').filter({ has: page.getByText(displayName, { exact: true }) })
@@ -18,7 +106,7 @@ async function openSite(page, expect) {
 }
 
 export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, login }) {
-  const jobs = [], authorization = []
+  const jobs = [], authorization = [], traffic = []
   let phase = 'setup'
   async function savePhase() {
     await writeFile(lab + '/website-ui-phase.json', JSON.stringify({ phase, jobs, authorization }, null, 2) + '\n', { mode: 0o600 })
@@ -50,7 +138,7 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   assert.deepEqual(draft.routing.listeners, [{ address: '127.0.0.1', port: 19087 }])
   assert.deepEqual(draft.routing.hostnames, [hostname])
   const publicPath = draft.siteId.replaceAll('-', '') + '/public'
-  const paths = ['/api/v1/websites', '/api/v1/websites/runtime', '/api/v1/websites/' + draft.siteId]
+  const paths = ['/api/v1/websites', '/api/v1/websites/runtime', '/api/v1/websites/' + draft.siteId, trafficPath(draft.siteId)]
   for (const path of paths) {
     const result = await read(page, path, 'omit'); assert.equal(result.status, 401)
     authorization.push({ role: 'anonymous', path, status: result.status })
@@ -125,7 +213,17 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
     const result = await status(intent.id, '/api/v1/websites/publications/', 'Applied', ['Applied', 'Restored', 'Unknown', 'Cancelled'])
     jobs.push({ id: intent.id, kind: action, state: result.state }); await savePhase()
     await expect(page.getByRole('region', { name: '发布任务' })).toContainText('配置已发布', { timeout: 30000 })
-    const native = JSON.parse(guest(verb)); assert.equal(native.siteId, draft.siteId)
+    let native
+    if (action === 'Publish') {
+      await openSite(page, expect)
+      const sample = await measureTraffic({ page, read, expect, guest, lab }, draft.siteId, verb)
+      native = sample.native
+      traffic.push(sample.evidence)
+    } else {
+      native = JSON.parse(guest(verb))
+      assert.equal(native.siteId, draft.siteId)
+      assert.equal((await read(page, trafficPath(draft.siteId))).status, 404)
+    }
     await page.screenshot({ path: lab + '/website-ui-' + verb + '.png', fullPage: false, animations: 'disabled' })
     return native
   }
@@ -133,7 +231,7 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   await publish('Unpublish', 'website-unpublished')
   const final = await publish('Publish', 'website-republished')
   phase = 'awaiting-real-reboot'; await savePhase()
-  const receipt = { source: final.source, siteId: draft.siteId, bodySha256, authorization, jobs, realWebsiteUiWorkflow: true,
+  const receipt = { source: final.source, siteId: draft.siteId, bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
     actualBffWorkerAgentNativeHttp: true, originalRuntimeKept: true, postbootAccepted: false, wholeWebsiteFeatureAccepted: false }
   await writeFile(lab + '/website-ui-preboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   return receipt
@@ -145,7 +243,8 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   const result = await read(page, '/api/v1/websites/' + before.siteId)
   assert.equal(result.status, 200); assert.equal(result.data.draft.displayName, displayName)
   assert.ok(result.data.publishedDraft)
-  const native = JSON.parse(guest('website-postboot')); assert.equal(native.siteId, before.siteId)
+  const { native, evidence } = await measureTraffic({ page, read, expect, guest, lab }, before.siteId, 'website-postboot')
+  assert.equal(evidence.publishedVersion, before.traffic[1].publishedVersion)
   await page.screenshot({ path: lab + '/website-ui-postboot.png', fullPage: false, animations: 'disabled' })
   const planned = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/' + before.siteId + '/publication-plans'))
   await page.getByRole('button', { name: '预览停用', exact: true }).click()
@@ -165,7 +264,9 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   }, { timeout: 150000, intervals: [1500] }).toBe(true)
   assert.equal(final.state, 'Applied')
   assert.equal(JSON.parse(guest('website-retiring')).publication.active, false)
+  assert.equal((await read(page, trafficPath(before.siteId))).status, 404)
   await openSite(page, expect)
+  await expect(page.getByRole('button', { name: '查看访问统计', exact: true })).toHaveCount(0)
   await page.getByText('仅删除草稿，保留内容文件和历史记录', { exact: true }).click()
   const removed = page.waitForResponse(value => requestIs(value, 'POST', '/api/v1/websites/' + before.siteId + '/draft/delete'))
   await page.getByRole('button', { name: '删除草稿', exact: true }).click()
@@ -182,7 +283,7 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   await expect(page.getByRole('button', { name: '刷新列表', exact: true })).toBeEnabled()
   const retained = JSON.parse(guest('website-deleted'))
   await expect(page.locator('tr.el-table__row').filter({ has: page.getByText(displayName, { exact: true }) })).toHaveCount(0)
-  const receipt = { ...before, postbootAccepted: true, actualDifferentGuestBoot: true, native,
+  const receipt = { ...before, postbootTraffic: evidence, postbootAccepted: true, actualDifferentGuestBoot: true, native,
     deletionAfterUnpublishAccepted: true, contentAndHistoryRetainedAfterDeletion: true,
     deletionNative: retained, postbootUnpublishIntent: intent.id }
   await writeFile(lab + '/website-ui-postboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
