@@ -524,6 +524,38 @@ load_release_images() {
     docker image tag "whaledeck-release/$image:$release_source_revision" "whaledeck-$image:latest"
   done
   load_release_purchase_image
+  load_release_site_examples
+}
+
+load_release_site_examples() {
+  local catalog="$release_directory/images/site-examples/catalog.json" name expected identity pinned
+  [[ -f $catalog ]] || return 0
+  [[ $release_architecture == amd64 ]] || fail 'Site examples require Linux amd64.'
+  pinned=$(python3 -I - "$catalog" <<'PY'
+import json
+import re
+import sys
+
+with open(sys.argv[1], 'rb') as stream:
+    catalog = json.loads(stream.read(16385))
+if catalog['platform'] != 'linux/amd64':
+    sys.exit('Unsupported site example platform.')
+for name in ('dotnet', 'node', 'python'):
+    image = catalog['images'][name]['manifest']
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', image):
+        sys.exit('Invalid site image digest.')
+    print(name, image)
+PY
+  ) || fail 'Cannot read the verified site catalog.'
+  while read -r name expected; do
+    docker image load --input "$release_directory/images/site-examples/$name.oci.tar" ||
+      fail "Cannot load the $name site example."
+    identity=$(docker image inspect --platform linux/amd64 --format '{{.Id}} {{.Os}}/{{.Architecture}} {{.Config.User}}' "$expected") ||
+      fail "The $name site example is missing after loading."
+    [[ $identity == "$expected linux/amd64 1000:1000" ]] ||
+      fail "The $name site example does not match its catalog entry."
+  done <<< "$pinned"
+  log 'The three site example images are available. No example was started.'
 }
 
 load_release_purchase_image() {

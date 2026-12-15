@@ -253,7 +253,7 @@ public sealed record CatalogApplicationDto(
     string? State,
     string Source = "xuanyuan", string TemplateId = "xuanyuan", string TemplateVersion = "1",
     bool Available = true, string? UnavailableReason = null, string? DefaultPorts = null,
-    string? PersistentDataTarget = null);
+    string? PersistentDataTarget = null, decimal? DefaultCpus = null, int? DefaultMemoryMiB = null);
 
 public sealed record CatalogResultDto(
     IReadOnlyCollection<CatalogApplicationDto> Applications,

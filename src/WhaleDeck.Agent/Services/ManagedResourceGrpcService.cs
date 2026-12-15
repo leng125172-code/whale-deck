@@ -34,6 +34,15 @@ public sealed class ManagedResourceGrpcService(
             _ = registry.Require(ManagedResourcePlanner.NormalizeResourceId("Compose", "install", request.Resource.ResourceId), "install");
             await docker.ValidateBundledApplicationAsync(bundled, request.Parameters["slug"], context.CancellationToken);
             var plan = planner.Create(request);
+            if (bundled.SiteExample is not null)
+            {
+                var site = SiteExampleInstall.Parse(bundled, request.Parameters);
+                site.CheckPort();
+                plan.Changes.Add($"安装 {bundled.Name} {bundled.Version}，仅本机可访问。");
+                plan.Changes.Add($"本机端口 {site.HostPort}，CPU 上限 {site.Cpus} 核，内存上限 {site.MemoryMiB} MiB。");
+                plan.Warnings.Add("示例不创建数据卷。启动失败时会保留配置，可修改后重试。");
+                return plan;
+            }
             plan.Changes.Add($"安装随包应用 {bundled.Name} {bundled.Version}；使用本机固定镜像，不拉取或构建镜像");
             plan.Changes.Add($"保留应用数据卷：{BundledApplicationInstall.VolumeName(request.Parameters["slug"])} → {bundled.DataTarget}");
             plan.Warnings.Add("首次安装失败会保留配置和数据，请显式修复。卸载默认保留数据，只有明确选择删除数据卷时才会删除。");
@@ -364,6 +373,8 @@ public sealed class ManagedResourceGrpcService(
             {
                 BundledApplicationInstall.ValidateManualLifecycle(request.Parameters);
                 await docker.ValidateBundledApplicationAsync(bundled, request.Parameters["slug"], cancellationToken, requireExistingVolume: true);
+                if (bundled.SiteExample is not null)
+                    return preview with { Changes = [.. preview.Changes, $"按当前配置重新启动 {bundled.Name} {bundled.Version}，使用本机已有镜像。"] };
                 return preview with { Changes = [.. preview.Changes,
                     $"重新应用已安装的随包版本 {bundled.Name} {bundled.Version}；使用本机固定镜像，不拉取或构建镜像",
                     "保留当前配置和数据卷；启动失败时请显式修复"] };

@@ -371,3 +371,127 @@ for (const width of [1440, 390]) {
     })
   }
 }
+
+for (const width of [1440, 390]) {
+  test(`${width}px local site example uses pinned image, resource limits and staged settings`, async ({
+    page,
+  }) => {
+    const entry = {
+      id: 'packing-node',
+      name: '装箱计算器 · Node / Vue',
+      description: '网站示例',
+      source: 'site-example',
+      templateId: 'bundled-packing-node',
+      version: '24.15.0',
+      templateVersion: '24.15.0',
+      image: 'sha256:' + '2'.repeat(64),
+      installed: false,
+      available: true,
+      defaultPorts: '127.0.0.1:18772:8080/tcp',
+      defaultCpus: 0.5,
+      defaultMemoryMiB: 192,
+    }
+    const writes: { path: string; body: Record<string, unknown> }[] = []
+    await page.setViewportSize({ width, height: 960 })
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' })
+    await page.addInitScript(() =>
+      sessionStorage.setItem('whaledeck-preview-authenticated', 'true'),
+    )
+    await page.route('**/api/v1/**', async (route) => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname.replace('/api/v1/', '')
+      if (request.method() === 'POST') {
+        writes.push({ path, body: request.postDataJSON() })
+        if (path === 'secrets/stage') return route.fulfill({ json: { token: 'example-ticket' } })
+        if (path === 'applications/install/plan')
+          return route.fulfill({
+            json: { planHash: 'example-plan', changes: ['仅本机访问'], warnings: [] },
+          })
+        if (path === 'applications/install')
+          return route.fulfill({ status: 202, json: { id: 'example-job' } })
+        return route.fulfill({ status: 500, json: { title: 'Unexpected mutation' } })
+      }
+      return route.fulfill({
+        json:
+          platformSessionResponse(request.url()) ??
+          (path === 'applications/popular'
+            ? {
+                applications: [
+                  entry,
+                  {
+                    ...entry,
+                    id: 'unavailable',
+                    name: '未安装镜像',
+                    available: false,
+                    unavailableReason: '缺少示例镜像',
+                  },
+                ],
+                isStale: false,
+              }
+            : (fixtures[path] ?? [])),
+      })
+    })
+    await page.goto('/applications')
+    await page.locator('.app-toolbar .el-radio-button').filter({ hasText: '热门目录' }).click()
+    await expect(
+      page.locator('.catalog-card').filter({ hasText: '未安装镜像' }).getByRole('button'),
+    ).toBeDisabled()
+    const card = page.locator('.catalog-card').filter({ hasText: entry.name })
+    await expect(card).not.toContainText(entry.image)
+    await card.getByRole('button', { name: '安装' }).click()
+    const dialog = page.getByRole('dialog', { name: '安装应用' })
+    await expect(dialog).not.toContainText('数据卷')
+    await expect(dialog).not.toContainText('环境变量')
+    await expect(dialog).not.toContainText('自动更新')
+    const number = (label: string) =>
+      dialog.locator('.el-form-item').filter({ hasText: label }).getByRole('spinbutton')
+    const submit = dialog.getByRole('button', { name: '预检并安装' })
+    await expect(number('本机端口')).toHaveValue('18772')
+    await number('本机端口').fill('8081')
+    await number('本机端口').blur()
+    await expect(submit).toBeDisabled()
+    for (const [field, value] of [
+      ['本机端口', '28772'],
+      ['每箱件数', '25'],
+      ['CPU 上限', '0.75'],
+      ['内存上限', '256'],
+    ] as const) {
+      await number(field).fill(value)
+      await number(field).blur()
+    }
+    await expect(submit).toBeEnabled()
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+    await page.screenshot({ path: test.info().outputPath('runtime-install.png'), scale: 'css' })
+    await submit.click()
+    await page.locator('.el-message-box').getByRole('button', { name: '安装', exact: true }).click()
+    await expect(page.getByText('安装任务已提交：example-job')).toBeVisible()
+    expect(writes.map((write) => write.path)).toEqual([
+      'secrets/stage',
+      'applications/install/plan',
+      'applications/install',
+    ])
+    expect(writes[0]!.body).toEqual({ value: 'BOX_CAPACITY=25', generate: false })
+    expect(writes[1]!.body.parameters).toEqual(
+      expect.objectContaining({
+        slug: entry.id,
+        image: entry.image,
+        ports: '127.0.0.1:28772:8080/tcp',
+        cpus: '0.75',
+        memoryMb: '256',
+        templateId: entry.templateId,
+        templateVersion: entry.version,
+        inputTicket: 'example-ticket',
+        inputKind: 'environment',
+        autoupdate: 'false',
+      }),
+    )
+    expect(writes[2]!.body).toEqual(
+      expect.objectContaining({
+        parameters: writes[1]!.body.parameters,
+        planHash: 'example-plan',
+        confirmed: true,
+      }),
+    )
+    expect(JSON.stringify(writes.slice(1))).not.toContain('BOX_CAPACITY')
+  })
+}

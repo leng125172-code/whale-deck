@@ -13,7 +13,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
-TEMPLATES = json.loads((ROOT / 'templates.json').read_text())
+TEMPLATES = json.loads((ROOT.parents[2] / 'src/WhaleDeck.Contracts/Applications/site-examples.json').read_text())
 VUE = ROOT.parents[2] / 'web/node_modules/vue'
 FILES = {'dotnet': ['Packing.csproj', 'Program.cs'], 'node': ['app.mjs'], 'python': ['app.py']}
 VUE_ASSETS = {
@@ -80,7 +80,7 @@ def verify(name, archive):
     with archive.open('rb') as stream:
         actual = file_digest(stream, 'sha256').hexdigest()
     if actual != spec['archiveSha256']:
-        raise ValueError(f'{name} archive differs from templates.json ({actual})')
+        raise ValueError(f'{name} archive differs from site-examples.json ({actual})')
     with tarfile.open(archive, 'r:') as bundle:
         entry, = json.load(bundle.extractfile('index.json'))['manifests']
         if (entry['digest'] != spec['manifest']

@@ -13,7 +13,9 @@
         "Packing.dll"
       ],
       "manifest": "sha256:37802bc756d0e94b7db26102d886decbd374c31c9bf319f82727630b873420ae",
-      "archiveSha256": "ea245068e7ff6debc903e6bc1a368b0f4ac3194a314bc67d5f2b92d2e4b25332"
+      "archiveSha256": "ea245068e7ff6debc903e6bc1a368b0f4ac3194a314bc67d5f2b92d2e4b25332",
+      "hostPort": 18771,
+      "title": ".NET / C#"
     },
     "node": {
       "version": "24.15.0",
@@ -25,7 +27,9 @@
         "app.mjs"
       ],
       "manifest": "sha256:4230cb36914f89f3d1671528c693aba513e80f1aad7a095ef4a19557d26b9e2b",
-      "archiveSha256": "9f2fae66a236ff169c794fbd2675dcd1940fa166cd137a45ab47c70c0713bb99"
+      "archiveSha256": "9f2fae66a236ff169c794fbd2675dcd1940fa166cd137a45ab47c70c0713bb99",
+      "hostPort": 18772,
+      "title": "Node / Vue"
     },
     "python": {
       "version": "3.12.16",
@@ -37,7 +41,9 @@
         "app.py"
       ],
       "manifest": "sha256:164349ba07478ef1ab1a653fba49bc03c50383969f44ff9d420e61cca79a644d",
-      "archiveSha256": "ac2cd92ce406ebf140ba7b280888359f1149acf605ee905964006d0b175fdc2d"
+      "archiveSha256": "ac2cd92ce406ebf140ba7b280888359f1149acf605ee905964006d0b175fdc2d",
+      "hostPort": 18773,
+      "title": "Python"
     }
   }
 }

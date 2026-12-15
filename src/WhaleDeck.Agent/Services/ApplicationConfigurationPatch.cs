@@ -149,7 +149,10 @@ public static class ApplicationConfigurationPatch
         if (nextManifest["templateId"]?.ToString().StartsWith("bundled-", StringComparison.Ordinal) == true)
             nextManifest["image"] = services["app"]?["image"]?.DeepClone();
         if (BundledApplicationInstall.InstalledDefinition(JsonSerializer.SerializeToElement(nextManifest), slug) is { } bundled)
+        {
+            if (bundled.SiteExample is not null) SiteExampleInstall.ValidateEnvironment(nextEnvironment);
             BundledApplicationInstall.ValidateInstalledModel(model, slug, bundled);
+        }
         ComposeProjectManager.ValidateProjectIdentity(model.ToJsonString(), "whaledeck-app-" + slug, registry);
         var apply = input["apply"]?.GetValue<bool>() ?? false;
         if (model.ToJsonString().Length > 65_536 || nextManifest.ToJsonString().Length > 65_536) throw Invalid();

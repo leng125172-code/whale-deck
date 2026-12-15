@@ -123,3 +123,63 @@ export async function verifyBundledApplicationInstallation({ page, read, expect,
   return { initialUiInstallationPassed: true, displayNameProven: true, displayName, nativeCatalogUiInstallationProven: true, manualImageOrDataVolumeConfiguration: false, job: { id: job.id, state: terminal.state }, ...actual,
     persistenceOrRecoveryProven: false, productionDataRead: false }
 }
+
+// Runs after the purchase and website reboot checks, only on a disposable QA installation.
+export async function verifyInstalledSiteExamples({ page, read, expect, lab }) {
+  const installed = []
+  for (const [runtime, port] of [['dotnet', 18771], ['node', 18772], ['python', 18773]]) {
+    const id = 'packing-' + runtime
+    const templateId = 'bundled-' + id
+    const catalog = await read(page, '/api/v1/applications/popular')
+    assert.equal(catalog.status, 200)
+    const item = catalog.data.applications.find(entry => entry.id === id)
+    assert.equal(item?.source, 'site-example')
+    assert.equal(item.templateId, templateId)
+    assert.equal(item.available, true)
+    assert.equal(item.installed, false)
+    assert.match(item.image, /^sha256:[0-9a-f]{64}$/)
+    assert.equal(item.defaultPorts, '127.0.0.1:' + port + ':8080/tcp')
+    await page.goto(new URL('/applications', page.url()).href)
+    await page.locator('.app-toolbar .el-radio-button').filter({ hasText: '热门目录' }).click()
+    const tile = page.locator('.catalog-card').filter({ has: page.getByText(item.name, { exact: true }) })
+    await tile.getByRole('button', { name: '安装', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '安装应用', exact: true })
+    await expect(dialog).not.toContainText('数据卷')
+    const capacity = dialog.locator('.el-form-item').filter({ hasText: '每箱件数' }).getByRole('spinbutton')
+    await capacity.fill('25')
+    await capacity.blur()
+    await dialog.screenshot({ path: lab + '/example-' + runtime + '.png', animations: 'disabled' })
+    await dialog.getByRole('button', { name: '预检并安装', exact: true }).click()
+    const confirm = page.locator('.el-message-box')
+    await expect(confirm).toContainText('本机端口 ' + port)
+    const queued = page.waitForResponse(response => response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/v1/applications/install')
+    await confirm.getByRole('button', { name: '安装', exact: true }).click()
+    const response = await queued
+    assert.equal(response.status(), 202)
+    const parameters = response.request().postDataJSON().parameters
+    assert.equal(parameters.templateId, templateId)
+    assert.equal(parameters.image, item.image)
+    assert.equal(parameters.ports, item.defaultPorts)
+    assert.equal(parameters.inputKind, 'environment')
+    assert.equal(parameters.environment, undefined)
+    const job = await response.json()
+    await expect.poll(async () => {
+      const result = await read(page, '/api/v1/jobs/' + job.id)
+      assert.equal(result.status, 200)
+      return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(result.data.state) ? result.data.state : 'waiting'
+    }, { timeout: 150000, intervals: [1500] }).not.toBe('waiting')
+    assert.equal((await read(page, '/api/v1/jobs/' + job.id)).data.state, 'Succeeded')
+    await expect.poll(async () => {
+      const apps = await read(page, '/api/v1/applications')
+      const records = await read(page, '/api/v1/applications/installations')
+      const catalog = await read(page, '/api/v1/applications/popular')
+      const found = apps.data?.find(app => app.id === 'application:' + id)
+      const record = records.data?.find(entry => entry.catalogAppId === id)
+      return found?.attributes?.bundledApplicationId === id && record?.templateId === templateId &&
+        record?.templateVersion === item.version && catalog.data?.applications?.some(entry => entry.id === id && entry.installed)
+    }, { timeout: 30000, intervals: [1500] }).toBe(true)
+    installed.push({ id, templateId, port, version: item.version, image: item.image, jobId: job.id, state: 'Succeeded' })
+    await writeFile(lab + '/site-examples-installed.json', JSON.stringify(installed, null, 2) + '\n', { mode: 0o600 })
+  }
+}

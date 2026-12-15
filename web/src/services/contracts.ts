@@ -259,6 +259,8 @@ export interface CatalogApplication {
   unavailableReason?: string | null
   defaultPorts?: string | null
   persistentDataTarget?: string | null
+  defaultCpus?: number | null
+  defaultMemoryMiB?: number | null
 }
 
 export interface ApplicationImageMetadata {

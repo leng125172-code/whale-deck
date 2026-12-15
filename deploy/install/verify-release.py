@@ -40,6 +40,10 @@ LAYOUT_CONTRACT = 'capabilities/managed-layout.json'
 DATABASE_LAYOUT_CONTRACT = 'capabilities/database-storage-layout.json'
 RESOURCE_CONTRACT = 'capabilities/resource-profiles.json'
 RUNTIME_REFERENCE = re.compile(r'[a-z0-9][a-z0-9._/-]{2,199}@sha256:[0-9a-f]{64}\Z')
+EXAMPLE_DEFINITION = 'src/WhaleDeck.Contracts/Applications/site-examples.json'
+EXAMPLE_LOCK = 'images/site-examples/catalog.json'
+EXAMPLE_IMAGES = {name: 'images/site-examples/' + name + '.oci.tar' for name in ('dotnet', 'node', 'python')}
+EXAMPLE_FILES = frozenset((EXAMPLE_LOCK, *EXAMPLE_IMAGES.values()))
 PURCHASE_ROOT = 'applications/purchase-list-generator/'
 PURCHASE_METADATA = PURCHASE_ROOT + 'metadata.json'
 PURCHASE_SOURCE = PURCHASE_ROOT + 'source.tar'
@@ -82,7 +86,7 @@ def unique_object(pairs):
 
 def valid_name(name):
     return (isinstance(name, str) and
-            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT, RESOURCE_CONTRACT) or
+            (name in REQUIRED or name in REPOSITORIES or name in PURCHASE_FILES or name in EXAMPLE_FILES or name in (RELEASE_IMAGE_LOCK, RUNTIME_LOCK, LAYOUT_CONTRACT, DATABASE_LAYOUT_CONTRACT, RESOURCE_CONTRACT) or
              HOST_FILE.fullmatch(name) is not None or
              PACKAGE_FILE.fullmatch(name) is not None or RUNTIME_FILE.fullmatch(name) is not None))
 
@@ -107,6 +111,8 @@ def parse_manifest(data):
     files = manifest['files']
     if not isinstance(files, dict) or not REQUIRED <= files.keys() or len(files) > MAX_FILES:
         raise InvalidRelease('Incomplete release file manifest')
+    if EXAMPLE_FILES.intersection(files) and (not EXAMPLE_FILES <= files.keys() or target['architecture'] != 'amd64'):
+        raise InvalidRelease('Supply all three linux/amd64 site examples and their catalog together')
     if PURCHASE_FILES.intersection(files) and (not PURCHASE_FILES <= files.keys() or target['architecture'] != 'amd64'):
         raise InvalidRelease('The complete amd64 purchase application payload must be supplied together')
     total = 0
@@ -119,6 +125,8 @@ def parse_manifest(data):
             raise InvalidRelease('Release database image lock exceeds the size limit')
         if name == RUNTIME_LOCK and item['bytes'] > 16384:
             raise InvalidRelease('Release runtime lock exceeds the size limit')
+        if name in EXAMPLE_FILES and item['bytes'] > (16384 if name == EXAMPLE_LOCK else GIB):
+            raise InvalidRelease('Site example exceeds the size limit')
         if name in PURCHASE_FILES and item['bytes'] > (4 * GIB if name == PURCHASE_IMAGE else 64 * 1024 * 1024 if name == PURCHASE_SOURCE else 1024 * 1024):
             raise InvalidRelease('Purchase application payload exceeds the size limit')
         total += item['bytes']
@@ -178,6 +186,49 @@ def check_purchase_source(data):
     if not PURCHASE_SOURCE_ROOTS <= files.keys():
         raise InvalidRelease('Purchase runtime source is incomplete')
     return files
+
+
+def site_example_catalog(repository, revision):
+    """Read the same definition that the Agent embeds, even in a dirty checkout."""
+    try:
+        if not REVISION.fullmatch(revision):
+            raise ValueError()
+        git = layout_tools().git
+        row = git(repository, 'ls-tree', revision, '--', EXAMPLE_DEFINITION)
+        if row.returncode:
+            raise ValueError()
+        if not row.stdout:
+            return None  # Compatibility with releases from before the examples existed.
+        match = re.fullmatch(rb'100644 blob ([a-f0-9]{40})\t' + re.escape(EXAMPLE_DEFINITION.encode()) + rb'\n', row.stdout)
+        if not match:
+            raise ValueError()
+        oid = match[1].decode()
+        size = git(repository, 'cat-file', '-s', oid)
+        if size.returncode or not 0 < int(size.stdout) <= 16384:
+            raise ValueError()
+        raw = git(repository, 'cat-file', 'blob', oid)
+        if raw.returncode or len(raw.stdout) != int(size.stdout):
+            raise ValueError()
+        return raw.stdout
+    except (ValueError, OSError, subprocess.SubprocessError):
+        raise InvalidRelease('Cannot read the site example catalog from the pinned revision') from None
+
+
+def check_site_examples(raw, files):
+    try:
+        catalog = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
+        images = catalog['images']
+        if catalog['platform'] != 'linux/amd64' or set(images) != set(EXAMPLE_IMAGES):
+            raise ValueError()
+        for name, path in EXAMPLE_IMAGES.items():
+            image = images[name]
+            if (not re.fullmatch(r'sha256:[0-9a-f]{64}', image['manifest'])
+                    or image['archiveSha256'] != files[path]['sha256']):
+                raise ValueError()
+        if len({image['manifest'] for image in images.values()}) != len(EXAMPLE_IMAGES):
+            raise ValueError()
+    except (TypeError, KeyError, AttributeError, ValueError, UnicodeError, RecursionError):
+        raise InvalidRelease('Site images do not match the bundled catalog') from None
 
 
 def check_purchase_definition(repository, revision, metadata):
@@ -335,6 +386,9 @@ def check_payload(stream, staging=None, platform=None):
                     initial = data.read()
                     try: resource_tools().contract(initial, manifest['source'], manifest['database'])
                     except (ValueError, TypeError, KeyError, OSError): raise InvalidRelease('Invalid release resource contract') from None
+                if name == EXAMPLE_LOCK:
+                    initial = data.read()
+                    check_site_examples(initial, files)
                 if name == PURCHASE_METADATA:
                     purchase_metadata = data.read()
                     initial = purchase_metadata
@@ -428,6 +482,18 @@ def create_release(staging, destination, platform, source, database, purchase=No
         raise InvalidRelease('Incomplete release staging directory')
 
     generated = {}
+    if EXAMPLE_LOCK in names:
+        raise InvalidRelease('The site catalog must come from the source revision')
+    if EXAMPLE_FILES.intersection(names):
+        if source_repository is None:
+            raise InvalidRelease('Site examples require the pinned source repository')
+        catalog = site_example_catalog(source_repository, source)
+        if catalog is None:
+            raise InvalidRelease('The source revision does not define any site examples')
+        generated[EXAMPLE_LOCK] = catalog
+        names.add(EXAMPLE_LOCK)
+    elif purchase is not None and source_repository is not None and site_example_catalog(source_repository, source) is not None:
+        raise InvalidRelease('Full application releases must include all three site examples')
     if source_repository is not None:
         try:
             declaration = resource_tools().declaration(source_repository, source, database_repository, database)
@@ -501,6 +567,8 @@ def create_release(staging, destination, platform, source, database, purchase=No
                     raise InvalidRelease('Release input changed during hashing')
                 versions[name] = version
 
+        if EXAMPLE_LOCK in generated:
+            check_site_examples(generated[EXAMPLE_LOCK], files)
         manifest = {'schemaVersion': 1, 'platform': platform, 'source': source, 'database': database, 'files': files}
         metadata = json.dumps(manifest, ensure_ascii=True, separators=(',', ':'), sort_keys=True).encode('utf-8')
         if len(metadata) > MAX_MANIFEST_BYTES:

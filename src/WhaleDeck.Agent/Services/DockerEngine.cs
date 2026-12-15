@@ -124,6 +124,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
             image.Architecture != definition.Architecture || !NativeImagePlatform.Matches(image.Os, image.Architecture) ||
             image.Config?.User != "1000:1000")
             throw new InvalidOperationException("The bundled application requires its exact local Linux amd64 image and non-root user.");
+        if (definition.SiteExample is not null) return;
         var existing = (await ListVolumesAsync(cancellationToken)).SingleOrDefault(
             item => item.Name == BundledApplicationInstall.VolumeName(slug));
         if (existing is null && requireExistingVolume)

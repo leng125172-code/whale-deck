@@ -43,7 +43,28 @@ const stale = ref(false)
 const loading = ref(false)
 const installVisible = ref(false)
 const selectedCatalog = ref<CatalogApplication | null>(null)
-const bundledInstall = computed(() => selectedCatalog.value?.source === 'bundled')
+const siteExample = computed(() => selectedCatalog.value?.source === 'site-example')
+const bundledInstall = computed(
+  () => siteExample.value || selectedCatalog.value?.source === 'bundled',
+)
+const example = reactive({ hostPort: 0, capacity: 12, cpus: 0.5, memoryMb: 192 })
+const invalidExample = computed(
+  () =>
+    siteExample.value &&
+    (!Number.isInteger(example.hostPort) ||
+      example.hostPort < 1024 ||
+      example.hostPort > 65535 ||
+      [8080, 8081, 18080, 18081].includes(example.hostPort) ||
+      !Number.isInteger(example.capacity) ||
+      example.capacity < 1 ||
+      example.capacity > 999999 ||
+      !Number.isInteger(example.cpus * 4) ||
+      example.cpus < 0.25 ||
+      example.cpus > 4 ||
+      !Number.isInteger(example.memoryMb) ||
+      example.memoryMb < 128 ||
+      example.memoryMb > 4096),
+)
 const submitting = ref(false)
 const inspectingImage = ref(false)
 const imageMetadata = ref<ApplicationImageMetadata | null>(null)
@@ -110,7 +131,8 @@ function catalogFor(item: ManagedResource) {
   return catalog.value.find(
     (entry) =>
       entry.id === record?.catalogAppId ||
-      (entry.source === 'bundled' && entry.templateId === record?.templateId),
+      ((entry.source === 'bundled' || entry.source === 'site-example') &&
+        entry.templateId === record?.templateId),
   )
 }
 function relatedContainers(item: ManagedResource) {
@@ -167,6 +189,14 @@ function openInstall(item?: CatalogApplication) {
     return
   }
   selectedCatalog.value = item ?? null
+  if (siteExample.value) {
+    Object.assign(example, {
+      hostPort: Number(item?.defaultPorts?.split(':')[1]),
+      capacity: 12,
+      cpus: item?.defaultCpus ?? 0.5,
+      memoryMb: item?.defaultMemoryMiB ?? 192,
+    })
+  }
   Object.assign(form, {
     slug: item?.id || '',
     displayName: item?.name || '',
@@ -208,6 +238,7 @@ async function inspectImage() {
 }
 
 async function install() {
+  if (invalidExample.value) return
   submitting.value = true
   try {
     const parameters: Record<string, string> = { slug: form.slug.trim(), image: form.image.trim() }
@@ -220,8 +251,14 @@ async function install() {
     parameters.maintenanceWindow = form.maintenanceWindow.trim()
     if (form.dependencies.trim()) parameters.dependencies = form.dependencies.trim()
     if (bundledInstall.value || form.ports.trim()) parameters.ports = form.ports.trim()
-    if (form.environment.trim()) {
-      const ticket = await stageSecret(form.environment)
+    if (siteExample.value) {
+      parameters.ports = `127.0.0.1:${example.hostPort}:8080/tcp`
+      parameters.cpus = String(example.cpus)
+      parameters.memoryMb = String(example.memoryMb)
+    }
+    const environment = siteExample.value ? `BOX_CAPACITY=${example.capacity}` : form.environment
+    if (environment.trim()) {
+      const ticket = await stageSecret(environment)
       parameters.inputTicket = ticket.token
       parameters.inputKind = 'environment'
     }
@@ -443,9 +480,13 @@ watch(
           <div>
             <strong>{{ item.name }}</strong>
             <el-tag v-if="item.source === 'bundled'" size="small" type="info">随包应用</el-tag>
+            <el-tag v-if="item.source === 'site-example'" size="small" type="info">网站示例</el-tag>
             <p>{{ item.description }}</p>
             <p v-if="item.available === false" role="status">{{ item.unavailableReason }}</p>
             <small v-if="item.source === 'bundled'">随包版本 {{ item.version }} · 本机部署</small>
+            <small v-else-if="item.source === 'site-example'"
+              >运行环境 {{ item.version }} · 仅本机访问</small
+            >
             <small v-else>{{ item.version }} · {{ item.image }}</small>
           </div>
           <el-button
@@ -571,7 +612,11 @@ watch(
 
     <ApplicationBackups v-model="backupsVisible" :resource-id="backupsResourceId" />
     <el-dialog v-model="installVisible" title="安装应用" width="min(640px, calc(100vw - 32px))">
-      <el-alert v-if="bundledInstall" type="info" :closable="false" show-icon>
+      <el-alert v-if="siteExample" type="info" :closable="false" show-icon>
+        <template #title>{{ selectedCatalog?.name }} · {{ selectedCatalog?.version }}</template>
+        示例只在本机运行。关闭页面后不保存计算记录。
+      </el-alert>
+      <el-alert v-else-if="bundledInstall" type="info" :closable="false" show-icon>
         <template #title>随包版本使用固定镜像，自动创建独立数据卷。</template>
         数据目录：{{
           selectedCatalog?.persistentDataTarget
@@ -606,12 +651,40 @@ watch(
             <span>Entrypoint：{{ imageMetadata.entrypoint.join(' ') || '默认' }}</span>
             <span>Cmd：{{ imageMetadata.command.join(' ') || '默认' }}</span>
           </div> </el-alert
-        ><el-form-item label="端口映射"
+        ><template v-if="siteExample">
+          <el-form-item label="本机端口">
+            <el-input-number v-model="example.hostPort" :min="1024" :max="65535" :precision="0" />
+            <small class="form-tip"
+              >仅绑定 127.0.0.1。8080、8081、18080 和 18081 留给面板使用。</small
+            >
+          </el-form-item>
+          <el-form-item label="每箱件数">
+            <el-input-number v-model="example.capacity" :min="1" :max="999999" :precision="0" />
+          </el-form-item>
+          <el-form-item label="CPU 上限（核）">
+            <el-input-number
+              v-model="example.cpus"
+              :min="0.25"
+              :max="4"
+              :step="0.25"
+              step-strictly
+            />
+          </el-form-item>
+          <el-form-item label="内存上限（MiB）">
+            <el-input-number
+              v-model="example.memoryMb"
+              :min="128"
+              :max="4096"
+              :step="64"
+              :precision="0"
+            />
+          </el-form-item> </template
+        ><el-form-item v-else label="端口映射"
           ><el-input v-model="form.ports" placeholder="0.0.0.0:8088:80/tcp" /><small
             class="form-tip"
             >多个映射用逗号分隔；0.0.0.0 对所有网卡开放，127.0.0.1 仅供本机访问。</small
           ></el-form-item
-        ><el-form-item label="环境变量（可选）"
+        ><el-form-item v-if="!siteExample" label="环境变量（可选）"
           ><el-input
             v-model="form.environment"
             type="textarea"
@@ -648,7 +721,7 @@ watch(
         ><el-button
           type="primary"
           :loading="submitting"
-          :disabled="!form.slug || !form.image"
+          :disabled="!form.slug || !form.image || invalidExample"
           @click="install"
           >预检并安装</el-button
         ></template

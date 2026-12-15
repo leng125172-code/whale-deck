@@ -11,5 +11,6 @@
     <Protobuf Include="Protos\agent.proto" GrpcServices="Both" />
     <Protobuf Include="Protos\website_publication.proto" GrpcServices="Both" />
     <EmbeddedResource Include="Applications\purchase-list-generator.json" />
+    <EmbeddedResource Include="Applications\site-examples.json" />
   </ItemGroup>
 </Project>

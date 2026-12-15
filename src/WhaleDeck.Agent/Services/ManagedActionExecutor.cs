@@ -255,6 +255,7 @@ public sealed partial class ManagedActionExecutor(
         {
             var bundled = BundledApplicationInstall.Definition(parameters);
             if (bundled is not null) await docker.ValidateBundledApplicationAsync(bundled, slug, cancellationToken);
+            if (bundled?.SiteExample is not null) SiteExampleInstall.Parse(bundled, parameters).CheckPort();
             if (Directory.Exists(directory) || bundled is not null &&
                 (File.Exists(directory) || new DirectoryInfo(directory).LinkTarget is not null))
                 throw new InvalidOperationException("The application is already installed or its name is occupied.");
@@ -294,7 +295,8 @@ public sealed partial class ManagedActionExecutor(
                 AtomicWrite(Path.Combine(staging, "README.md"), $"# {slug}\n\nManaged by Whale Deck.\n");
                 if (bundled is not null)
                 {
-                    await docker.EnsureBundledApplicationVolumeAsync(slug, cancellationToken);
+                    if (bundled.DataTarget is not null)
+                        await docker.EnsureBundledApplicationVolumeAsync(slug, cancellationToken);
                     Directory.Move(staging, directory);
                 }
                 await ComposeAsync(directory, bundled is null ? ["up", "-d", "--remove-orphans"] :
@@ -690,7 +692,15 @@ public sealed partial class ManagedActionExecutor(
             }
         }
         builder.Append("    env_file:\n      - .env\n");
-        if (bundled is not null)
+        if (bundled?.SiteExample is { } defaults)
+        {
+            var site = SiteExampleInstall.Parse(bundled, parameters);
+            builder.Append("    user: \"1000:1000\"\n    read_only: true\n    tmpfs:\n      - /tmp:size=16m,mode=1777,nosuid,nodev,noexec\n")
+                .Append("    cpus: ").Append(site.Cpus.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append("\n    mem_limit: ").Append(site.MemoryMiB).Append("m\n    pids_limit: ").Append(defaults.Pids)
+                .Append("\n    pull_policy: never\n");
+        }
+        else if (bundled?.DataTarget is not null)
         {
             builder.Append("    user: \"1000:1000\"\n    read_only: true\n    tmpfs:\n      - /tmp:size=16m,mode=1777,nosuid,nodev\n    cpus: 1\n    mem_limit: 384m\n    pids_limit: 64\n    pull_policy: never\n");
             builder.Append("    volumes:\n      - type: volume\n        source: data\n        target: ")

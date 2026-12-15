@@ -19,6 +19,8 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
     BoundedProcessRunner processes, IConfiguration configuration)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
+    private readonly string _composeHome = configuration["Agent:ComposeHome"] ?? "/var/lib/whaledeck-agent";
+    private readonly string _preflightRoot = configuration["Agent:ConfigurationPreflightDirectory"] ?? "/run/whaledeck/config-preflight";
     private readonly string _keyFile = configuration["Agent:CapabilityKeyFile"] ?? "/etc/whaledeck/agent-capability.key";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -180,7 +182,7 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
         string slug, string[] approvedNetworks, CancellationToken cancellationToken)
     {
         var model = candidate.Model;
-        var temporaryRoot = Path.Combine("/run/whaledeck", "config-preflight");
+        var temporaryRoot = _preflightRoot;
         Directory.CreateDirectory(temporaryRoot);
         var temporary = Path.Combine(temporaryRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
@@ -198,6 +200,9 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
             foreach (var service in resolved["services"]!.AsObject().Select(item => item.Value!.AsObject())) service.Remove("env_file");
             ComposeProjectManager.ValidateProjectIdentity(resolved.ToJsonString(), project, registry);
             ApplicationConfigurationPatch.ValidateSafety(resolved, directory, slug);
+            if (BundledApplicationInstall.InstalledDefinition(JsonSerializer.SerializeToElement(candidate.Manifest), slug)
+                is { SiteExample: not null } example)
+                SiteExampleInstall.ValidateModel(resolved, slug, example);
             var bindings = new List<string>();
             var nativeNetworks = await docker.ListNetworksAsync(cancellationToken);
             foreach (var service in resolved["services"]!.AsObject().Select(item => item.Value!.AsObject()))
@@ -300,7 +305,7 @@ public sealed class ApplicationConfigurationManager(ResourceRegistry registry, D
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                ["HOME"] = "/var/lib/whaledeck-agent", ["LANG"] = "C.UTF-8"
+                ["HOME"] = _composeHome, ["LANG"] = "C.UTF-8"
             }, clearEnvironment: true);
 
     private static async Task PrivateWriteAsync(string path, string value, CancellationToken cancellationToken)

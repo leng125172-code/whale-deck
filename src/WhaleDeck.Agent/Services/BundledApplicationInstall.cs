@@ -14,7 +14,8 @@ internal static partial class BundledApplicationInstall
         if (definition is null) return null;
         if (parameters.Keys.Any(key => key is not ("slug" or "image" or "catalogAppId" or "templateId" or
             "templateVersion" or "displayName" or "autoupdate" or "versionRange" or "maintenanceWindow" or
-            "dependencies" or "ports" or "environment" or "inputTicket" or "inputKind")) ||
+            "dependencies" or "ports" or "environment" or "inputTicket" or "inputKind") &&
+            !(definition.SiteExample is not null && key is "cpus" or "memoryMb")) ||
             parameters.GetValueOrDefault("image") != definition.Image ||
             parameters.GetValueOrDefault("catalogAppId") != parameters.GetValueOrDefault("slug") ||
             parameters.GetValueOrDefault("templateVersion") != definition.Version ||
@@ -22,6 +23,11 @@ internal static partial class BundledApplicationInstall
             parameters.TryGetValue("autoupdate", out var autoUpdate) &&
                 (!bool.TryParse(autoUpdate, out var enabled) || enabled))
             throw new InvalidOperationException("Bundled application identity or update policy does not match this release.");
+        if (definition.SiteExample is not null)
+        {
+            _ = SiteExampleInstall.Parse(definition, parameters);
+            return definition;
+        }
         var ports = parameters.GetValueOrDefault("ports", definition.DefaultPorts);
         var entries = string.IsNullOrWhiteSpace(ports) ? [] : ports.Split(',', StringSplitOptions.TrimEntries);
         if (entries.Length > 16 || entries.Any(port => !Port().IsMatch(port) ||
@@ -63,6 +69,11 @@ internal static partial class BundledApplicationInstall
 
     internal static void ValidateInstalledModel(JsonObject model, string slug, BundledApplicationDefinition definition)
     {
+        if (definition.SiteExample is not null)
+        {
+            SiteExampleInstall.ValidateModel(model, slug, definition);
+            return;
+        }
         var services = model["services"]?.AsObject();
         var app = services?["app"]?.AsObject();
         var mounts = app?["volumes"]?.AsArray();
