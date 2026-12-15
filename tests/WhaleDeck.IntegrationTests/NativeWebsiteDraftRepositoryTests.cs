@@ -169,6 +169,21 @@ public sealed class NativeWebsiteDraftRepositoryTests
         var reused = await Save(Write(Actor("new-owner"), Guid.NewGuid(), "Create", 0, "释放后的绑定", "example.com"));
         Assert.Equal(6, reused.Draft.CatalogRevision); Assert.Equal("Draft", reused.Draft.State);
         await AssertCatalog(6, 4, 6);
+        var route = new StaticSiteDefinition(Guid.NewGuid(), [new("0.0.0.0", 80)], ["acme.example.test"]);
+        var optIn = WebsiteDraftWrite.Create(owner, Guid.NewGuid(), "Create", 0, "域名验证", "sites", route with { AllowHttp01 = true });
+        var enabled = await Save(optIn);
+        Assert.True(enabled.Draft.Routing.AllowHttp01);
+        await using (var db = new PlatformDbContext(options))
+            Assert.True((await new WebsiteDraftRepository(db, TimeProvider.System).FindOwnedAsync(owner.Subject, route.Id, default))!.Routing.AllowHttp01);
+        await Save(WebsiteDraftWrite.Create(owner, Guid.NewGuid(), "Replace", 1, "域名验证", "sites", route));
+        await using (var db = new PlatformDbContext(options))
+        {
+            var repository = new WebsiteDraftRepository(db, TimeProvider.System);
+            Assert.False((await repository.FindOwnedAsync(owner.Subject, route.Id, default))!.Routing.AllowHttp01);
+            Assert.True((await repository.FindRevisionOwnedAsync(owner.Subject, route.Id, 1, default))!.Routing.AllowHttp01);
+        }
+        await AssertCatalog(8, 5, 8);
+
         // The formal Down path must refuse to erase durable site drafts/history.
         await using (var db = new PlatformDbContext(options))
         {
@@ -179,7 +194,7 @@ public sealed class NativeWebsiteDraftRepositoryTests
             Assert.Contains("website_draft_session_binding_downgrade_requires_empty_history", error.MessageText);
             Assert.Contains(migrations.Single(migration => migration.EndsWith("_WebsiteDraftSessionBindings", StringComparison.Ordinal)), await db.Database.GetAppliedMigrationsAsync());
         }
-        await AssertCatalog(6, 4, 6);
+        await AssertCatalog(8, 5, 8);
 
         async Task<WebsiteDraftWriteResult> Save(WebsiteDraftWrite command, IReadOnlyList<SiteListener>? protectedListeners = null)
         {

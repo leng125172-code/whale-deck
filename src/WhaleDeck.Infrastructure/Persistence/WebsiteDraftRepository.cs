@@ -73,7 +73,7 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
             if (command.Action == "DeleteDraft")
             {
                 var previous = snapshots.Single(row => row.SiteId == command.Routing.Id);
-                if (previous.DisplayName != command.DisplayName ||
+                if (previous.DisplayName != command.DisplayName || previous.Routing.AllowHttp01 != command.Routing.AllowHttp01 ||
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([previous.Routing], [])) !=
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([command.Routing], [])) ||
                     System.Text.Json.JsonSerializer.Serialize(WebsiteDraftTls.Change(previous.Tls)) !=
@@ -198,18 +198,21 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
         var revisions = await (from revision in db.WebsiteDraftRevisions.AsNoTracking()
             join draft in db.WebsiteDrafts.AsNoTracking() on revision.SiteId equals draft.Id
             where ids.Contains(draft.Id) && revision.SiteVersion == draft.Version
-            select new { revision.SiteId, revision.SnapshotSha256 }).ToDictionaryAsync(row => row.SiteId, token);
+            select new { revision.SiteId, revision.SnapshotSha256, revision.SnapshotJson }).ToDictionaryAsync(row => row.SiteId, token);
         return rows.Select(row =>
         {
+            if (!revisions.TryGetValue(row.Id, out var revision))
+                throw new InvalidOperationException("WEBSITE_DRAFT_CATALOG_INCONSISTENT");
+            // The opt-in is part of the existing immutable revision and is covered by its digest.
+            var allowHttp01 = WebsiteDraftWrite.ReadSnapshot(revision.SnapshotJson, revision.SnapshotSha256).Routing.AllowHttp01;
             var routing = new StaticSiteDefinition(row.Id, listeners.Where(item => item.SiteId == row.Id)
                 .OrderBy(item => item.Address, StringComparer.Ordinal).ThenBy(item => item.Port)
                 .Select(item => new SiteListener(item.Address, item.Port)).ToArray(),
-                names.Where(item => item.SiteId == row.Id).Select(item => item.Name).Order(StringComparer.Ordinal).ToArray(), row.IsDefault);
+                names.Where(item => item.SiteId == row.Id).Select(item => item.Name).Order(StringComparer.Ordinal).ToArray(), row.IsDefault) { AllowHttp01 = allowHttp01 };
             routing = StaticSiteConfiguration.Create([routing], []).Sites[0];
             var snapshot = new WebsiteDraftSnapshot(row.Id, row.DisplayName, row.ContentRootId, routing, row.Version,
                 row.CatalogRevision, row.State, row.CreatedAtUtc, row.UpdatedAtUtc, ReadTls(row, listeners, routing));
-            if (!revisions.TryGetValue(row.Id, out var revision) ||
-                revision.SnapshotSha256 != WebsiteDraftWrite.Hash(WebsiteDraftWrite.SerializeSnapshot(snapshot)))
+            if (revision.SnapshotSha256 != WebsiteDraftWrite.Hash(WebsiteDraftWrite.SerializeSnapshot(snapshot)))
                 throw new InvalidOperationException("WEBSITE_DRAFT_CATALOG_INCONSISTENT");
             return snapshot;
         }).ToArray();

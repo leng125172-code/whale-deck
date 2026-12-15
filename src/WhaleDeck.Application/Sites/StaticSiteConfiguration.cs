@@ -7,7 +7,11 @@ namespace WhaleDeck.Application.Sites;
 public sealed record SiteListener(string Address, int Port);
 
 public sealed record StaticSiteDefinition(Guid Id, IReadOnlyList<SiteListener> Listeners,
-    IReadOnlyList<string> Hostnames, bool IsDefault = false);
+    IReadOnlyList<string> Hostnames, bool IsDefault = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AllowHttp01 { get; init; }
+}
 
 /// <summary>
 /// An immutable, validated complete static-site configuration. This does not grant permission
@@ -53,7 +57,7 @@ public sealed class StaticSiteConfiguration
                         names.Intersect(previous.Hostnames, StringComparer.Ordinal).Any()) throw Invalid();
                 }
             }
-            normalized.Add(new(site.Id, Array.AsReadOnly(listeners), Array.AsReadOnly(names), site.IsDefault));
+            normalized.Add(new(site.Id, Array.AsReadOnly(listeners), Array.AsReadOnly(names), site.IsDefault) { AllowHttp01 = site.AllowHttp01 });
         }
         return new(normalized.OrderBy(site => site.Id).ToArray());
     }

@@ -4,7 +4,7 @@ namespace WhaleDeck.Application.Sites;
 
 public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation, bool SupportsTls = false);
 public sealed record WebsiteDraftChange(string DisplayName, IReadOnlyList<SiteListener> Listeners,
-    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null);
+    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null, bool AllowHttp01 = false);
 public sealed record WebsitePublicationStatus(WebsiteDraftSnapshot Draft, long PublishedVersion, long HostVersion,
     WebsiteDraftSnapshot? PublishedDraft, bool HostBusy, WebsitePublicationView? ActivePublication, WebsitePublicationView? LatestPublication);
 public sealed record WebsiteDraftPage(IReadOnlyList<WebsiteDraftSnapshot> Items, Guid? NextAfter);
@@ -45,7 +45,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         var current = await drafts.FindOwnedAsync(actor.Subject, siteId, token) ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
         await Require(actor, token);
         return await WriteAsync(actor, key, siteId, "DeleteDraft", new(current.DisplayName, current.Routing.Listeners,
-            current.Routing.Hostnames, current.Routing.IsDefault, version, WebsiteDraftTls.Change(current.Tls)), token);
+            current.Routing.Hostnames, current.Routing.IsDefault, version, WebsiteDraftTls.Change(current.Tls), current.Routing.AllowHttp01), token);
     }
 
     public async Task<WebsitePublicationStatus> GetAsync(TerminalActor actor, Guid siteId, CancellationToken token)
@@ -57,6 +57,13 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         return result ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
     }
 
+    public async Task RequireHttp01Async(TerminalActor actor, WebsiteAcmeRequest request, CancellationToken token)
+    {
+        var runtime = await RuntimeAsync(actor, token);
+        var status = await GetAsync(actor, request.SiteId, token);
+        WebsiteHttp01.RequirePublished(status, runtime, request);
+    }
+
     public async Task<WebsiteDraftWriteResult> WriteAsync(TerminalActor actor, Guid key, Guid siteId, string action,
         WebsiteDraftChange change, CancellationToken token)
     {
@@ -65,9 +72,9 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         if (action == "Save") action = change.ExpectedVersion == 0 ? "Create" : "Replace";
         if (action is not ("Create" or "Replace" or "DeleteDraft")) throw new ArgumentException("WEBSITE_DRAFT_INPUT_INVALID");
         var policy = await Policy(actor, token);
-        if (change.Tls is not null && action != "DeleteDraft" && !policy.SupportsTls)
+        if ((change.Tls is not null || change.AllowHttp01) && action != "DeleteDraft" && !policy.SupportsTls)
             throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
-        var routing = new StaticSiteDefinition(siteId, change.Listeners, change.Hostnames, change.IsDefault);
+        var routing = new StaticSiteDefinition(siteId, change.Listeners, change.Hostnames, change.IsDefault) { AllowHttp01 = change.AllowHttp01 };
         var command = WebsiteDraftWrite.Create(actor, key, action, change.ExpectedVersion, change.DisplayName,
             policy.Runtime.ContentRootId, routing, change.Tls);
         _ = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([command.Routing], policy.ProtectedListeners), policy.Runtime.Allocation);

@@ -16,17 +16,17 @@ public static class StaticSiteNginxConfiguration
     {
         ArgumentNullException.ThrowIfNull(configuration);
         return RenderCore(configuration.Runtime.ContainerConfiguration, generation,
-            (id, socket) => configuration.CertificateFor(id, socket)?.Directory, configuration.Bindings.Count > 0);
+            (id, socket) => configuration.CertificateFor(id, socket)?.Directory, configuration.Bindings.Count > 0, configuration.Runtime);
     }
 
     public static string RenderTlsPlan(StaticSiteRuntimePlan plan, string? generation = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return RenderCore(plan.ContainerConfiguration, generation, plan.CertificateDirectoryFor, plan.TlsReferences is not null);
+        return RenderCore(plan.ContainerConfiguration, generation, plan.CertificateDirectoryFor, plan.TlsReferences is not null, plan);
     }
 
     private static string RenderCore(StaticSiteConfiguration configuration, string? generation,
-        Func<Guid, SiteListener, string?>? certificateDirectory, bool hasTls)
+        Func<Guid, SiteListener, string?>? certificateDirectory, bool hasTls, StaticSiteRuntimePlan? runtime = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if (generation is not null && (generation.Length != 64 || generation.Any(c => !char.IsAsciiHexDigitLower(c))))
@@ -88,12 +88,38 @@ public static class StaticSiteNginxConfiguration
                 text.AppendLine("    add_header X-Content-Type-Options nosniff always;");
                 AppendGeneration(text, generation);
                 text.AppendLine("    if ($request_method !~ ^(GET|HEAD)$) { return 405; }");
+                if (site.AllowHttp01 && !encrypted && runtime is not null && site.Hostnames.Count > 0 &&
+                    runtime.Bindings.Any(binding => binding.ContainerPort == socket.Port && WebsiteHttp01.Eligible(binding.Host)))
+                    AppendHttp01(text, generation);
                 text.AppendLine("    location ~ (^|/)\\. { return 404; }");
                 text.AppendLine("    location / { try_files $uri $uri/ =404; }");
                 text.AppendLine("  }");
             }
         }
         return text.ToString();
+    }
+
+    private static void AppendHttp01(StringBuilder text, string? generation)
+    {
+        // Only a short-lived, separate HTTP responder can serve this prefix. Never use the site's files.
+        text.AppendLine("    location ^~ /.well-known/acme-challenge/ {");
+        text.AppendLine("      access_log off;");
+        text.AppendLine("      error_log /dev/null crit;");
+        text.AppendLine("      if ($http_host = '') { return 404; }");
+        text.AppendLine("      if ($request_uri !~ \"^/[.]well-known/acme-challenge/[A-Za-z0-9_-]{22,512}$\") { return 404; }");
+        text.AppendLine("      proxy_pass_request_headers off;");
+        text.AppendLine("      proxy_pass_request_body off;");
+        text.AppendLine("      proxy_set_header Content-Length '';");
+        text.AppendLine("      proxy_set_header Host $host;");
+        text.AppendLine("      proxy_set_header X-Website-Id $site_id;");
+        text.Append("      proxy_set_header X-Website-Generation ").Append(generation ?? "pending").AppendLine(";");
+        text.AppendLine("      proxy_connect_timeout 1s;");
+        text.AppendLine("      proxy_read_timeout 3s;");
+        text.AppendLine("      proxy_next_upstream off;");
+        text.AppendLine("      error_page 502 503 504 =404 @acme_absent;");
+        text.AppendLine("      proxy_pass http://unix:/runtime/http01.sock:;");
+        text.AppendLine("    }");
+        text.AppendLine("    location @acme_absent { return 404; }");
     }
 
     private static void AppendGeneration(StringBuilder text, string? generation)

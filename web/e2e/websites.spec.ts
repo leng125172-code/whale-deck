@@ -34,6 +34,7 @@ const operation = {
 async function fixture(
   page: Page,
   options: {
+    http01?: boolean
     offline?: boolean
     lost?: boolean
     disabled?: boolean
@@ -72,7 +73,13 @@ async function fixture(
             json: { title: '网站运行环境暂不可用', code: 'WEBSITE_RUNTIME_UNAVAILABLE' },
           })
         : route.fulfill({
-            json: { enabled: !options.disabled, allocation: options.disabled ? [] : [listener] },
+            json: options.http01
+              ? {
+                  enabled: true,
+                  supportsTls: true,
+                  allocation: [{ address: '0.0.0.0', port: 80 }, listener],
+                }
+              : { enabled: !options.disabled, allocation: options.disabled ? [] : [listener] },
           })
     if (path === 'websites/certificates')
       return route.fulfill({ json: { items: [], nextAfter: null } })
@@ -206,6 +213,7 @@ async function fixture(
           listeners: input.listeners,
           hostnames: input.hostnames,
           isDefault: input.isDefault,
+          ...(input.allowHttp01 ? { allowHttp01: true } : {}),
         },
         version: 1,
       }
@@ -376,6 +384,40 @@ test('ordinary production identity cannot enter the administrator website route'
   await expect(page).toHaveURL(/\/forbidden$/)
   await expect(page.getByRole('heading', { name: '没有管理权限' })).toBeVisible()
   expect(submitted).toEqual([])
+})
+
+test('HTTP-01 needs explicit consent and a public listener, and can be turned off', async ({
+  page,
+}) => {
+  const requests = await fixture(page, { http01: true })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '创建静态网站' }).click()
+  const editor = page.getByRole('region', { name: '编辑网站草稿' })
+  const toggle = editor.getByRole('checkbox', { name: /HTTP-01/ })
+  const save = editor.getByRole('button', { name: '保存草稿' })
+  await expect(toggle).not.toBeChecked()
+  await editor.getByLabel('网站名称', { exact: true }).fill('验证测试')
+  const names = editor.getByLabel('域名（最多 32 个）', { exact: true })
+  await names.fill('*.example.test')
+  await editor.getByText(/允许通过 HTTP/).click()
+  await expect(save).toBeDisabled()
+  await names.fill('site.example.test')
+  await editor.getByText('127.0.0.1:8088', { exact: true }).click()
+  await editor.getByText('0.0.0.0:80', { exact: true }).click()
+  await expect(save).toBeDisabled()
+  await editor.getByText('0.0.0.0:80', { exact: true }).click()
+  await save.click()
+  const details = page.getByRole('region', { name: '网站详情' })
+  await expect(details).toContainText('已选择 HTTP-01')
+  expect(requests[0]?.body.allowHttp01).toBe(true)
+  await details.getByRole('button', { name: '编辑草稿' }).click()
+  await expect(toggle).toBeChecked()
+  await editor.getByText(/允许通过 HTTP/).click()
+  await save.click()
+  await expect(editor).toBeHidden()
+  await expect(details).not.toContainText('已选择 HTTP-01')
+  expect(requests).toHaveLength(2)
+  expect(requests[1]?.body).not.toHaveProperty('allowHttp01')
 })
 
 test('creating an IDN draft saves only metadata and never implicitly publishes or creates files', async ({

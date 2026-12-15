@@ -63,6 +63,26 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
         _content.RequireReadable(_user);
     }
 
+    internal IWebsiteAcmeChallenges Http01Publisher(StaticSiteRuntimePlan plan, Guid siteId,
+        Func<CancellationToken, Task> authorize)
+    {
+        if (!_policy.SupportsTls || plan.TopologySha256 != Binding.TopologySha256)
+            throw new InvalidOperationException("WEBSITE_PUBLICATION_RUNTIME_CHANGED");
+        return new SiteAcmeHttpPublisher(_files.Root, plan, siteId, async ct =>
+        {
+            await authorize(ct);
+            await CheckReadyAsync(ct);
+            await SitePublicationFiles.ProcessGate.WaitAsync(ct);
+            try
+            {
+                using var locked = _files.Lock();
+                StaticSitePublication.RequireCertificateStageState(_files, plan.Generation, Binding.TopologySha256);
+            }
+            finally { SitePublicationFiles.ProcessGate.Release(); }
+            await authorize(ct);
+        });
+    }
+
     internal async Task<WebsiteCertificateStageReceipt> StageCertificateAsync(WebsitePublicationCertificateStage stage,
         WebsiteCertificateDeliveryCipher cipher, TimeProvider clock, CancellationToken token)
     {

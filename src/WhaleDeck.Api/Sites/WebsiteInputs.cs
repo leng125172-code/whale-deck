@@ -12,7 +12,7 @@ public sealed record WebsiteTlsBody([property: JsonRequired] Guid CertificateId,
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteDraftBody([property: JsonRequired] string DisplayName, [property: JsonRequired] WebsiteListenerBody[] Listeners,
     [property: JsonRequired] string[] Hostnames, [property: JsonRequired] bool IsDefault, [property: JsonRequired] long ExpectedVersion,
-    WebsiteTlsBody? Tls = null);
+    WebsiteTlsBody? Tls = null, bool AllowHttp01 = false);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteVersionBody([property: JsonRequired] long ExpectedVersion);

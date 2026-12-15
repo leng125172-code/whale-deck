@@ -9,6 +9,7 @@ export interface WebsiteRouting {
   listeners: WebsiteListener[]
   hostnames: string[]
   isDefault: boolean
+  allowHttp01?: boolean
 }
 export interface WebsiteTlsChange {
   certificateId: string
@@ -65,6 +66,7 @@ export interface WebsiteChange {
   listeners: WebsiteListener[]
   hostnames: string[]
   isDefault: boolean
+  allowHttp01?: boolean
   expectedVersion: number
 }
 export interface WebsitePlanCommand {

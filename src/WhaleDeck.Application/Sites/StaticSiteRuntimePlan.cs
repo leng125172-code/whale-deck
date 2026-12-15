@@ -79,7 +79,7 @@ public sealed class StaticSiteRuntimePlan
             throw new ArgumentException("The site runtime topology must be replaced before adding this listener.");
         var configuration = StaticSiteConfiguration.Create(hostConfiguration.Sites.Select(site =>
             new StaticSiteDefinition(site.Id, site.Listeners.Select(socket =>
-                new SiteListener("0.0.0.0", ports[socket])).ToArray(), site.Hostnames, site.IsDefault)).ToArray(), []);
+                new SiteListener("0.0.0.0", ports[socket])).ToArray(), site.Hostnames, site.IsDefault) { AllowHttp01 = site.AllowHttp01 }).ToArray(), []);
         return new(bindings, configuration, hostConfiguration);
     }
 

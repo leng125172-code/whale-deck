@@ -52,6 +52,7 @@ const editor = reactive({
   expectedVersion: 0,
   hostnames: '',
   isDefault: false,
+  allowHttp01: false,
   listeners: [] as string[],
   tls: null as WebsiteTlsChange | null,
 })
@@ -72,6 +73,26 @@ const allocated = computed(() => runtime.value?.allocation ?? [])
 const editorListeners = computed(() =>
   allocated.value.filter((listener) => editor.listeners.includes(websiteListenerLabel(listener))),
 )
+const editorDomains = computed(() => editor.hostnames.split(/\s+/).filter(Boolean))
+const canEnableHttp01 = computed(
+  () =>
+    tlsSupported.value &&
+    editorListeners.value.some(
+      ({ address, port }) =>
+        port === 80 &&
+        address !== '::1' &&
+        !address.startsWith('127.') &&
+        !editor.tls?.listeners.some((tls) => tls.address === address && tls.port === port),
+    ),
+)
+const http01NamesValid = computed(
+  () =>
+    editorDomains.value.length > 0 &&
+    editorDomains.value.length <= 16 &&
+    editorDomains.value.every(
+      (name) => name.includes('.') && !name.includes('*') && !/^[\d.]+$/.test(name),
+    ),
+)
 const editorValid = computed(
   () =>
     editor.displayName.trim().length > 0 &&
@@ -79,7 +100,8 @@ const editorValid = computed(
     editor.listeners.length > 0 &&
     editor.listeners.length <= 16 &&
     (editor.isDefault || editor.hostnames.trim().length > 0) &&
-    editor.hostnames.split(/\s+/).filter(Boolean).length <= 32 &&
+    editorDomains.value.length <= 32 &&
+    (!editor.allowHttp01 || (canEnableHttp01.value && http01NamesValid.value)) &&
     (!editor.tls ||
       (tlsSupported.value &&
         editorTlsValid.value &&
@@ -97,6 +119,7 @@ watch(
   () => {
     editing.value = false
     editor.siteId = ''
+    editor.allowHttp01 = false
     editor.displayName = ''
     editor.hostnames = ''
     editor.listeners = []
@@ -135,6 +158,7 @@ function edit(draft?: WebsiteDraft) {
   editor.displayName = draft?.displayName ?? ''
   editor.expectedVersion = draft?.version ?? 0
   editor.hostnames = draft?.routing.hostnames.join('\n') ?? ''
+  editor.allowHttp01 = draft?.routing.allowHttp01 ?? false
   editor.isDefault = draft?.routing.isDefault ?? false
   editor.listeners =
     draft?.routing.listeners.map(websiteListenerLabel) ??
@@ -149,7 +173,8 @@ async function save() {
     ...(editor.tls ? { tls: editor.tls } : {}),
     displayName: editor.displayName,
     expectedVersion: editor.expectedVersion,
-    hostnames: editor.hostnames.split(/\s+/).filter(Boolean),
+    hostnames: editorDomains.value,
+    ...(editor.allowHttp01 ? { allowHttp01: true } : {}),
     isDefault: editor.isDefault,
     listeners: editorListeners.value,
   })
@@ -331,6 +356,18 @@ async function openContent() {
           @valid="editorTlsValid = $event"
           @failure="center.reportFailure($event)"
         />
+        <div v-if="canEnableHttp01 || editor.allowHttp01">
+          <el-checkbox v-model="editor.allowHttp01" :disabled="busy || saveNeedsQuery"
+            >允许通过 HTTP 验证域名（HTTP-01）</el-checkbox
+          >
+          <p v-if="editor.allowHttp01 && !canEnableHttp01" role="alert">
+            请选择非回环地址的 HTTP 80 端口，或关闭域名验证。
+          </p>
+          <p v-else-if="editor.allowHttp01 && !http01NamesValid" role="alert">
+            请填写 1 至 16 个域名，不能使用 IP 地址或通配符。
+          </p>
+          <p v-else-if="editor.allowHttp01">发布后会预留验证路径，不会自动申请证书。</p>
+        </div>
         <p>
           站点编号：<code>{{ editor.siteId }}</code>
         </p>
@@ -361,6 +398,7 @@ async function openContent() {
           <p>{{ selected.draft.routing.hostnames.join('、') || '默认站点' }}</p>
           <p>{{ selected.draft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
           <p>{{ selected.draft.routing.isDefault ? '默认站点' : '按域名匹配' }}</p>
+          <p v-if="selected.draft.routing.allowHttp01">已选择 HTTP-01 域名验证</p>
           <WebsiteTlsSummary :tls="selected.draft.tls" />
         </article>
         <article>
@@ -375,6 +413,7 @@ async function openContent() {
             <p>
               {{ selected.publishedDraft.routing.listeners.map(websiteListenerLabel).join('、') }}
             </p>
+            <p v-if="selected.publishedDraft.routing.allowHttp01">已预留 HTTP-01 验证路径</p>
             <WebsiteTlsSummary :tls="selected.publishedDraft.tls"
           /></template>
           <p v-else>未发布或已停用</p>
@@ -463,6 +502,12 @@ async function openContent() {
         {{ approvalDraft.routing.isDefault ? '默认站点' : '按域名匹配' }}
       </p>
       <p>监听：{{ approvalDraft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
+      <p v-if="approval.action === 'Publish' && approvalDraft.routing.allowHttp01">
+        发布后将预留 HTTP-01 验证路径。
+      </p>
+      <p v-else-if="approval.action === 'Publish' && selected?.publishedDraft?.routing.allowHttp01">
+        发布后将关闭 HTTP-01 域名验证。
+      </p>
       <WebsiteTlsSummary :tls="approval.tls" />
       <p v-if="!approvalTlsMatches" role="alert">
         无法确认 HTTPS 证书版本。请关闭预览，重新查询网站。

@@ -56,8 +56,9 @@ public sealed class WebsiteDraftWrite
         var normalized = StaticSiteConfiguration.Create([routing], []).Sites[0];
         normalized = normalized with { Listeners = Array.AsReadOnly(normalized.Listeners
             .OrderBy(listener => listener.Address, StringComparer.Ordinal).ThenBy(listener => listener.Port).ToArray()) };
-        return new(actor, idempotencyKey, action, expectedVersion, displayName, contentRootId, normalized,
-            tls is null ? null : WebsiteDraftTls.Normalize(tls, normalized));
+        var selected = tls is null ? null : WebsiteDraftTls.Normalize(tls, normalized);
+        WebsiteHttp01.RequireSelection(normalized, selected?.Listeners);
+        return new(actor, idempotencyKey, action, expectedVersion, displayName, contentRootId, normalized, selected);
     }
 
     public static string SerializeSnapshot(WebsiteDraftSnapshot snapshot) => JsonSerializer.Serialize(snapshot, Json);
@@ -73,7 +74,9 @@ public sealed class WebsiteDraftWrite
             snapshot.UpdatedAtUtc < snapshot.CreatedAtUtc || !Text(snapshot.DisplayName, 96) || !Root(snapshot.ContentRootId))
             throw Invalid();
         var routing = StaticSiteConfiguration.Create([snapshot.Routing], []).Sites[0];
-        return snapshot with { Routing = routing, Tls = snapshot.Tls is null ? null : WebsiteDraftTls.Normalize(snapshot.Tls, routing) };
+        var selected = snapshot.Tls is null ? null : WebsiteDraftTls.Normalize(snapshot.Tls, routing);
+        WebsiteHttp01.RequireSelection(routing, selected?.Listeners);
+        return snapshot with { Routing = routing, Tls = selected };
     }
 
     public static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
