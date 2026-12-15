@@ -25,7 +25,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
             var runtime = WebsiteRuntimeBinding.Create(reply.HostResourceId, reply.ContentRootId, reply.RuntimeInstanceId,
                 reply.TopologySha256, reply.Allocation.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray());
             if (reply.SupportsTlsPublication) _ = await WebsitePublicationClient(token, requireTls: true);
-            var policy = new WebsitePublicationPolicy(runtime, reply.ProtectedListeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray(), reply.SupportsTlsPublication);
+            var policy = new WebsitePublicationPolicy(runtime, reply.ProtectedListeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray(), reply.SupportsTlsPublication, reply.SupportsTraffic);
             return policy;
         }
         catch (ArgumentException) { throw WebsiteReceiptInvalid(); }

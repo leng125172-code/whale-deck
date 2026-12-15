@@ -30,9 +30,10 @@ public interface IWebsitePublicationPlanningRepository
 }
 
 /// <summary>Installed server configuration, never populated from an HTTP request.</summary>
-public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false)
+public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false, bool supportsTraffic = false)
 {
     public bool SupportsTls { get; } = supportsTls;
+    public bool SupportsTraffic { get; } = supportsTraffic;
     public WebsiteRuntimeBinding Runtime { get; } = runtime ?? throw new ArgumentNullException(nameof(runtime));
     public IReadOnlyList<SiteListener> ProtectedListeners { get; } = CopyProtected(runtime, protectedListeners);
     private static System.Collections.ObjectModel.ReadOnlyCollection<SiteListener> CopyProtected(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> listeners)

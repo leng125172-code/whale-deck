@@ -73,6 +73,17 @@ public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException) { return false; }
     }
 
+    internal async Task<IReadOnlyList<WebsiteVisit>> ReadTrafficAsync(Guid siteId, string instance, string topology,
+        CancellationToken token)
+    {
+        var policy = await ReadPolicyAsync(token);
+        if (instance != policy.Runtime.InstanceId || topology != policy.Runtime.TopologySha256)
+            throw new RpcException(new(StatusCode.FailedPrecondition, "WEBSITE_RUNTIME_CHANGED"));
+        var sample = await _registration.ReadTrafficAsync(siteId, token);
+        _ = await ReadPolicyAsync(token);
+        return sample;
+    }
+
     internal async Task<WebsitePublicationPolicy> ReadPolicyAsync(CancellationToken token)
     { await _registrationGuard(token); await _registration.CheckReadyAsync(token); await _registrationGuard(token); return _registration.Policy; }
 
@@ -111,7 +122,7 @@ public sealed partial class WebsitePublicationGrpcService(IWebsitePublicationHos
         grant.Require(context, frozen);
         var result = new WebsitePublicationBindingReply { RequestBodySha256 = grant.BodySha256, HostResourceId = policy.Runtime.HostResourceId,
             ContentRootId = policy.Runtime.ContentRootId, RuntimeInstanceId = policy.Runtime.InstanceId, TopologySha256 = policy.Runtime.TopologySha256,
-            SupportsTlsPublication = policy.SupportsTls };
+            SupportsTlsPublication = policy.SupportsTls, SupportsTraffic = true };
         result.Allocation.AddRange(policy.Runtime.Allocation.Select(listener => new WebsitePublicationListener { Address = listener.Address, Port = listener.Port }));
         result.ProtectedListeners.AddRange(policy.ProtectedListeners.Select(listener => new WebsitePublicationListener { Address = listener.Address, Port = listener.Port }));
         return result;

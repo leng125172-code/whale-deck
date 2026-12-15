@@ -2,7 +2,7 @@ using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Sites;
 
-public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation, bool SupportsTls = false);
+public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation, bool SupportsTls = false, bool SupportsTraffic = false);
 public sealed record WebsiteDraftChange(string DisplayName, IReadOnlyList<SiteListener> Listeners,
     IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null, bool AllowHttp01 = false);
 public sealed record WebsitePublicationStatus(WebsiteDraftSnapshot Draft, long PublishedVersion, long HostVersion,
@@ -27,7 +27,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         await authorization.RequireAdministratorAsync(actor, token);
         if (!settings.Enabled) return new(false, []);
         var policy = await Policy(actor, token);
-        return new(true, policy.Runtime.Allocation, policy.SupportsTls);
+        return new(true, policy.Runtime.Allocation, policy.SupportsTls, policy.SupportsTraffic);
     }
 
     public async Task<WebsiteDraftPage> ListAsync(TerminalActor actor, Guid? after, int take, CancellationToken token)

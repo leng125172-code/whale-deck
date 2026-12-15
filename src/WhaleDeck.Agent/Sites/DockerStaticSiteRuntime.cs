@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using WhaleDeck.Agent.Services;
+using WhaleDeck.Application.Sites;
 
 namespace WhaleDeck.Agent.Sites;
 
@@ -54,6 +55,13 @@ public sealed partial class DockerStaticSiteRuntime : IStaticSitePublicationRunt
         content?.RequireReadable(runtimeUser);
         InstanceId = containerId;
         TopologySha256 = topologySha256;
+    }
+
+    internal async Task<IReadOnlyList<WebsiteVisit>> ReadTrafficAsync(Guid siteId, CancellationToken token)
+    {
+        var result = await CommandAsync(["logs", "--timestamps", "--tail",
+            WebsiteTraffic.LineLimit.ToString(CultureInfo.InvariantCulture), InstanceId], null, token);
+        return WebsiteAccessLog.Parse(siteId, result.StandardOutput);
     }
 
     public Task CheckIdentityAsync(CancellationToken cancellationToken) => CheckIdentityAsync(stopped: false, cancellationToken);

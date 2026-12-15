@@ -11,6 +11,16 @@ namespace WhaleDeck.Api.Controllers;
 [WebsiteJsonInput, WebsiteRpcErrors]
 public sealed class WebsitesController(WebsiteManagement websites, TerminalCookieIdentity identity) : ControllerBase
 {
+    [HttpGet("{id:guid}/traffic")]
+    public async Task<ActionResult<WebsiteTrafficReport>> Traffic(Guid id, [FromServices] WebsiteTraffic traffic,
+        [FromQuery] int hours = 24, [FromQuery] int? statusClass = null, [FromQuery] int? status = null,
+        CancellationToken token = default)
+    {
+        if (Request.Query.Any(pair => pair.Key is not ("hours" or "statusClass" or "status") || pair.Value.Count != 1 ||
+            string.IsNullOrWhiteSpace(pair.Value[0]))) return BadRequest();
+        return Ok(await traffic.ReadAsync((await identity.ReadAsync(HttpContext)).Actor, id, hours, statusClass, status, token));
+    }
+
     [HttpGet("runtime")]
     public async Task<WebsiteRuntimeView> Runtime(CancellationToken token) =>
         await websites.RuntimeAsync((await identity.ReadAsync(HttpContext)).Actor, token);

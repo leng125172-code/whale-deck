@@ -71,6 +71,9 @@ internal static class NativeWebsiteTlsHttpProbe
         builder.Services.AddScoped(provider => new WebsiteCertificateInspection(provider.GetRequiredService<WebsiteAuthorization>(),
             new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new WebsiteCertificateChainCheck(TimeProvider.System)));
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        builder.Services.AddScoped<IWebsiteTrafficReader, WebsiteTrafficReader>();
+        builder.Services.AddScoped(provider => new WebsiteTraffic(provider.GetRequiredService<WebsiteAuthorization>(),
+            provider.GetRequiredService<IWebsiteTrafficReader>(), rpc.Gateway, new(true), TimeProvider.System));
         builder.Services.AddScoped<IWebsiteExpiryReader, WebsiteExpiryReader>();
         builder.Services.AddScoped<WebsiteCertificateExpiry>();
         await using var app = builder.Build();
@@ -91,7 +94,7 @@ internal static class NativeWebsiteTlsHttpProbe
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, UseCookies = true, CookieContainer = cookies, AllowAutoRedirect = false }) { BaseAddress = address };
         var csrf = (await client.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Value;
         var runtime = (await client.GetFromJsonAsync<WebsiteRuntimeView>("/api/v1/websites/runtime"))!;
-        Require(runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
+        Require(runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
         var certificateId = Guid.NewGuid();
         var certificate = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "HTTP TLS 测试", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
@@ -184,6 +187,39 @@ internal static class NativeWebsiteTlsHttpProbe
         await RunWorker(plan.Id);
         var generation = await Generation(plan.Id);
         await Https(SslProtocols.Tls12); await Https(SslProtocols.Tls13);
+        var traffic = $"/api/v1/websites/{siteId:D}/traffic";
+        using (var denied = await anonymous.GetAsync(traffic))
+            Require(denied.StatusCode == HttpStatusCode.Unauthorized, "anonymous traffic rejected");
+        using (var invalid = await client.GetAsync(traffic + "?hours=24&hours=6"))
+            Require(invalid.StatusCode == HttpStatusCode.BadRequest, "duplicate filter rejected");
+        using (var missing = await client.GetAsync($"/api/v1/websites/{Guid.NewGuid():D}/traffic"))
+            Require(missing.StatusCode == HttpStatusCode.NotFound, "unknown site rejected");
+        setAdministrator(false);
+        try
+        {
+            using var denied = await client.GetAsync(traffic);
+            Require(denied.StatusCode == HttpStatusCode.Forbidden, "revoked administrator traffic rejected");
+        }
+        finally { setAdministrator(true); }
+        var baseline = await Read<WebsiteTrafficReport>(traffic);
+        Require(baseline.Requests >= 2 && baseline.BodyBytes >= 2 * "synthetic-site-one\n".Length &&
+            baseline.SiteId == siteId && baseline.ContainerLineLimit == 256 && baseline.Recent.Any(v => v.Status == 200),
+            "actual HTTPS website access recorded");
+        await Https(SslProtocols.Tls13, missing: true);
+        var after = await Read<WebsiteTrafficReport>(traffic + "?hours=1");
+        Require(after.Requests == baseline.Requests + 1 && after.ClientErrors == baseline.ClientErrors + 1 &&
+            after.BodyBytes > baseline.BodyBytes && after.AverageMs >= 0, "one additional 404 counted with response bytes");
+        var onlyErrors = await Read<WebsiteTrafficReport>(traffic + "?hours=1&statusClass=4");
+        Require(onlyErrors.Requests == after.ClientErrors && onlyErrors.Recent.All(v => v.Status == 404) &&
+            onlyErrors.Recent.Count > 0 && onlyErrors.ServerErrors == 0, "status filter applied to summary and details");
+        var exact = await Read<WebsiteTrafficReport>(traffic + "?status=404");
+        Require(exact.Status == 404 && exact.Requests == onlyErrors.Requests && exact.Recent.All(v => v.Status == 404),
+            "exact 404 filter");
+        using (var ambiguous = await client.GetAsync(traffic + "?status=404&statusClass=4"))
+            Require(ambiguous.StatusCode == HttpStatusCode.BadRequest, "ambiguous filter rejected");
+        var wire = await client.GetStringAsync(traffic);
+        Require(!wire.Contains("traffic-marker", StringComparison.Ordinal) && !wire.Contains("http-tls.example", StringComparison.Ordinal)
+            && !wire.Contains("127.0.0.1", StringComparison.Ordinal), "traffic report omitted URI, host and visitor address");
         Require(rpc.ApplyCalls == applies + 1 && rpc.StageCalls == stages + 1, "HTTP confirmed work physically applied exactly once");
         var replay = await Confirm(plan); Require(replay.Replayed, "HTTP confirmation replay resolved original operation");
         using (var idle = Worker()) Require(await idle.DispatchOnceAsync(default) is null, "HTTP replay did not execute again");
@@ -223,12 +259,16 @@ internal static class NativeWebsiteTlsHttpProbe
         var stop = await Plan("Unpublish"); _ = await Confirm(stop); await RunWorker(stop.Id);
         Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 2 && rpc.StageCalls == stages + 1, "HTTP stop released site without key delivery");
         Require(!(await Read<WebsiteExpiryReport>(expiryPath)).Items.Any(row => row.CertificateId == certificateId), "stop clears retired version");
+        using (var stopped = await client.GetAsync(traffic))
+            Require(stopped.StatusCode == HttpStatusCode.NotFound, "stopped site traffic no longer exposed");
         await store.RemoveAsync(login);
         using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
             passed = true, expiryTracksPublishedVersionAndOwnerInbox = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
-            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 3, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
+            siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
+                redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true },
+            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 4, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
             originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
             controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));
 
@@ -269,7 +309,7 @@ internal static class NativeWebsiteTlsHttpProbe
         }
         async Task<string> Generation(Guid id)
         { await using var scope = workerProvider.CreateAsyncScope(); return (await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == id)).TargetGeneration; }
-        async Task Https(SslProtocols protocol)
+        async Task Https(SslProtocols protocol, bool missing = false)
         {
             var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
             handler.ConnectCallback = async (_, token) => {
@@ -282,6 +322,12 @@ internal static class NativeWebsiteTlsHttpProbe
                 RemoteCertificateValidationCallback = (_, cert, _, errors) => cert is not null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None &&
                     cert.GetCertHashString(HashAlgorithmName.SHA256).Equals(certificate.Certificate.Information.Sha256, StringComparison.OrdinalIgnoreCase) };
             using var httpsClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            if (missing)
+            {
+                using var missingPage = await httpsClient.GetAsync("https://http-tls.example/missing-traffic-marker?traffic-marker=1");
+                Require(missingPage.StatusCode == HttpStatusCode.NotFound, "real TLS 404");
+                return;
+            }
             using var response = await httpsClient.GetAsync("https://http-tls.example/");
             Require(response.StatusCode == HttpStatusCode.OK && response.Headers.GetValues("X-WhaleDeck-Site-Generation").Single() == generation &&
                 (await response.Content.ReadAsStringAsync()).Contains("synthetic-site-one", StringComparison.Ordinal), "HTTP approval reached actual pinned TLS content and generation");

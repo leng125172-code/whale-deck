@@ -8,6 +8,7 @@ import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
 import WebsiteTlsEditor from '@/components/WebsiteTlsEditor.vue'
 import WebsiteTlsSummary from '@/components/WebsiteTlsSummary.vue'
+import WebsiteTrafficPanel from '@/components/WebsiteTrafficPanel.vue'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
 import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
@@ -428,6 +429,15 @@ async function openContent() {
           </p>
         </article>
       </div>
+      <WebsiteTrafficPanel
+        v-if="
+          selected.publishedDraft && administrator && runtime?.supportsTraffic && !selected.hostBusy
+        "
+        :key="'traffic-' + selected.draft.siteId + '-' + selected.publishedVersion"
+        :site-id="selected.draft.siteId"
+        :published-version="selected.publishedVersion"
+        @denied="center.reportFailure($event)"
+      />
       <WebsiteAcmeRequest
         v-if="selected.publishedDraft?.routing.allowHttp01 && tlsSupported && administrator"
         :key="selected.draft.siteId + '-' + selected.publishedVersion"

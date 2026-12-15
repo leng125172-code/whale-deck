@@ -8,7 +8,7 @@ WhaleDeck 在每台受支持的主机上独立安装，并管理该主机的应�
 
 | 版本 | 安装 | 登录后的操作 |
 | --- | --- | --- |
-| `772ab79f` | 安装器已核对 746 个文件，正在做首次在线安装 | 待测 |
+| `772ab79f` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试) | 待测 |
 | `7116a424` | [在线、无网卡离线均完成首次安装、重复安装和重启](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试) | [在线保存网站草稿后查询运行环境失败](qa/WEBSITE_RUNTIME_REFRESH.md)。[离线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果) |
 | `94971aec` | 两种方式都通过 | [网站、证书、采购单及重启后的数据检查均通过](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md) |
 

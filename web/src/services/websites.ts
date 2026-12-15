@@ -54,6 +54,7 @@ export interface WebsiteStatus {
 export interface WebsiteRuntime {
   enabled: boolean
   supportsTls?: boolean
+  supportsTraffic?: boolean
   allocation: WebsiteListener[]
 }
 export interface WebsitePage {
@@ -97,7 +98,28 @@ function write<T>(url: string, key: string, body: unknown, method = 'POST') {
     body: JSON.stringify(body),
   })
 }
+export interface WebsiteTraffic {
+  siteId: string
+  publishedVersion: number
+  checkedAtUtc: string
+  hours: number
+  statusClass: number | null
+  status: number | null
+  containerLineLimit: number
+  requests: number
+  bodyBytes: number
+  clientErrors: number
+  serverErrors: number
+  averageMs: number | null
+  recent: { atUtc: string; status: number; bodyBytes: number; durationMs: number }[]
+}
+
 export const websites = {
+  traffic: (id: string, hours: number, statusClass: number, signal: AbortSignal) => {
+    const query = new URLSearchParams({ hours: String(hours) })
+    if (statusClass) query.set(statusClass >= 100 ? 'status' : 'statusClass', String(statusClass))
+    return apiRequest<WebsiteTraffic>(`${path(id)}/traffic?${query}`, { signal })
+  },
   runtime: () => apiRequest<WebsiteRuntime>('websites/runtime'),
   list: (after?: string) =>
     apiRequest<WebsitePage>(

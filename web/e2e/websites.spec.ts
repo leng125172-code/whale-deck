@@ -755,3 +755,131 @@ test('a persistent runtime failure shows only the latest trace until refresh suc
   expect(reads).toBe(3)
   expect(submitted).toEqual([])
 })
+
+for (const width of [320, 1440])
+  test(`${width}px: site traffic is opt-in, scoped and cleared on errors`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 })
+    const submitted = await fixture(page)
+    await page.route('**/api/v1/websites/runtime', (route) =>
+      route.fulfill({ json: { enabled: true, allocation: [listener], supportsTraffic: true } }),
+    )
+    const second = {
+      ...draft,
+      siteId: planId,
+      displayName: '第二站',
+      routing: { ...draft.routing, id: planId },
+    }
+    await page.route('**/api/v1/websites?*', (route) =>
+      route.fulfill({ json: { items: [draft, second], nextAfter: null } }),
+    )
+    await page.route(`**/api/v1/websites/${planId}`, (route) =>
+      route.fulfill({
+        json: {
+          draft: second,
+          publishedDraft: second,
+          publishedVersion: 7,
+          hostVersion: 4,
+          hostBusy: false,
+          activePublication: null,
+          latestPublication: null,
+        },
+      }),
+    )
+    let queries = 0
+    let error = 0
+    let stale = false
+    await page.route(`**/api/v1/websites/${siteId}/traffic?*`, (route) => {
+      const request = route.request()
+      expect(request.method()).toBe('GET')
+      const params = new URL(request.url()).searchParams
+      queries++
+      if (error)
+        return route.fulfill({ status: error, json: { code: 'WEBSITE_RUNTIME_UNAVAILABLE' } })
+      const group = Number(params.get('statusClass')) || null
+      const exact = Number(params.get('status')) || null
+      const visit = { status: 404, bodyBytes: 182, atUtc: '2026-12-15T10:00:00Z', durationMs: 12 }
+      const recent =
+        group === 5
+          ? []
+          : group === 4 || exact === 404
+            ? [visit]
+            : [visit, { ...visit, status: 200, bodyBytes: 1024, durationMs: 6 }]
+      return route.fulfill({
+        json: {
+          siteId: stale ? planId : siteId,
+          publishedVersion: 2,
+          checkedAtUtc: '2026-12-15T10:05:00Z',
+          hours: Number(params.get('hours')),
+          statusClass: group,
+          status: exact,
+          containerLineLimit: 256,
+          requests: recent.length,
+          bodyBytes: recent.reduce((n, v) => n + v.bodyBytes, 0),
+          clientErrors: recent.length ? 1 : 0,
+          serverErrors: 0,
+          averageMs: group === 5 ? null : group === 4 || exact === 404 ? 12 : 9,
+          recent,
+        },
+      })
+    })
+    await page.goto('/websites')
+    const details = page.getByRole('button', { name: '查看', exact: true })
+    await details.first().click()
+    const show = page.getByRole('button', { name: '查看访问统计' })
+    await expect(show).toBeVisible()
+    expect(queries).toBe(0)
+    await show.click()
+    const panel = page.getByRole('region', { name: '网站访问统计' })
+    await expect(panel).toContainText('平均耗时')
+    await expect(panel).toContainText('9 ms')
+    await expect(panel).toContainText('最近 256 行')
+    await panel.getByText('查看最近 2 条记录').click()
+    await expect(panel.getByRole('cell', { name: '404' })).toBeVisible()
+    await panel.screenshot({ path: info.outputPath('traffic.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    )
+    const select = async (name: string, value: string) => {
+      const control = panel
+        .locator('.el-select')
+        .filter({ has: page.getByRole('combobox', { name, exact: true }) })
+      await control.scrollIntoViewIfNeeded()
+      await control.click({ timeout: 5000 })
+      await page.getByRole('option', { name: value, exact: true }).click()
+    }
+    await select('响应状态', '4xx')
+    await expect(panel).toContainText('查看最近 1 条记录')
+    await expect(panel).not.toContainText('9 ms')
+    await select('响应状态', '5xx')
+    await expect(panel).toContainText('没有符合条件')
+    await select('统计时段', '近 1 小时')
+    await expect.poll(() => queries).toBe(4)
+    await select('响应状态', '全部状态')
+    await expect(panel).toContainText('9 ms')
+    await select('响应状态', '404')
+    await expect(panel).toContainText('12 ms')
+    await expect(panel).toContainText('查看最近 1 条记录')
+    await select('响应状态', '全部状态')
+    await expect(panel).toContainText('9 ms')
+    const beforeSwitch = queries
+    await details.nth(1).click()
+    await expect(page.getByText('本站发布版本 7', { exact: false })).toBeVisible()
+    await expect(panel).toHaveCount(0)
+    await expect(show).toBeVisible()
+    expect(queries).toBe(beforeSwitch)
+    await details.first().click()
+    await expect(page.getByText('本站发布版本 2', { exact: false })).toBeVisible()
+    await show.click()
+    await expect(panel).toContainText('9 ms')
+    stale = true
+    await panel.getByRole('button', { name: '刷新统计' }).click()
+    await expect(panel).toContainText('暂时无法读取')
+    await expect(panel).not.toContainText('9 ms')
+    stale = false
+    error = 403
+    await panel.getByRole('button', { name: '刷新统计' }).click()
+    await expect(panel).toHaveCount(0)
+    expect(submitted).toEqual([])
+  })

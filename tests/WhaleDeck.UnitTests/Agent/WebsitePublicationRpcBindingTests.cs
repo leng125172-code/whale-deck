@@ -12,6 +12,33 @@ namespace WhaleDeck.UnitTests.Agent;
 public sealed class WebsitePublicationRpcBindingTests
 {
     [Fact]
+    public void TrafficNeedsThePublishedSiteCapabilityAndCanonicalIdentifiers()
+    {
+        var caps = new CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = WebsiteTrafficBinding.ProtocolMinor };
+        caps.Capabilities.Add(WebsitePublicationBinding.Capability);
+        Assert.False(WebsiteTrafficBinding.IsSupported(caps));
+        caps.Capabilities.Add(WebsiteTrafficBinding.Capability);
+        Assert.True(WebsiteTrafficBinding.IsSupported(caps));
+        caps.ProtocolMinor--;
+        Assert.False(WebsiteTrafficBinding.IsSupported(caps));
+        var query = new WebsiteTrafficQuery
+        {
+            SchemaVersion = 1, SiteId = Guid.NewGuid().ToString("N"), ActorSubject = "owner", LoginBinding = new('A', 64),
+            RuntimeInstanceId = new('b', 64), TopologySha256 = new('c', 64)
+        };
+        Assert.True(WebsiteTrafficBinding.IsValid(query));
+        Action<WebsiteTrafficQuery>[] changes = [
+            q => q.SchemaVersion++, q => q.ActorSubject = " ", q => q.LoginBinding = new('a', 64),
+            q => q.RuntimeInstanceId = "other", q => q.TopologySha256 = "", q => q.SiteId = Guid.Empty.ToString("N")];
+        foreach (var change in changes)
+        {
+            var other = query.Clone();
+            change(other);
+            Assert.False(WebsiteTrafficBinding.IsValid(other));
+        }
+    }
+
+    [Fact]
     public void BodyCapabilityBindsOwnerSessionLeaseRevisionsVersionsManifestsAndMethodAndIsSingleUse()
     {
         var path = Path.GetTempFileName(); var key = RandomNumberGenerator.GetBytes(32);

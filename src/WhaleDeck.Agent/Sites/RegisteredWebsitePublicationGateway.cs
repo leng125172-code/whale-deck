@@ -56,6 +56,9 @@ public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGat
         finally { SitePublicationFiles.ProcessGate.Release(); }
     }
 
+    internal Task<IReadOnlyList<WebsiteVisit>> ReadTrafficAsync(Guid id, CancellationToken token) =>
+        _runtime.ReadTrafficAsync(id, token);
+
     internal async Task CheckReadyAsync(CancellationToken token)
     {
         _content.RequireReadable(_user);
