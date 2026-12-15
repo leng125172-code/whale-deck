@@ -13,6 +13,30 @@ public sealed class SiteRuntimeNetworkingTests
 {
     private static readonly Guid Site = Guid.Parse("11111111-1111-4111-8111-111111111111");
 
+    [Fact]
+    public void OnlyInitialContainerCreationGetsTheColdInstallTimeout()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Assert.Equal(TimeSpan.FromSeconds(60), SiteRuntimeProvisioning.CommandTimeout(["create", "--name", "example"]));
+        foreach (var verb in new[] { "network", "start", "image", "ps", "inspect" })
+            Assert.Equal(TimeSpan.FromSeconds(15), SiteRuntimeProvisioning.CommandTimeout([verb, "create"]));
+    }
+
+    [Fact]
+    public void RuntimeFailureDoesNotChangeSerializedReceiptsOrIncludeProcessOutput()
+    {
+        var receipt = new SiteRuntimeProvisionReceipt(Guid.NewGuid(), "site", "hash", "topology", null, null, "Unknown");
+        var error = new InvalidOperationException("unexpected command output");
+        var diagnostic = new SiteRuntimeCreationFailure("create-container", SiteRuntimeCreationFailure.Classify(error, default), 15000);
+        Assert.Equal("Rejected", diagnostic.Kind);
+        var failed = receipt with { Failure = diagnostic };
+        Assert.Equal(JsonSerializer.Serialize(receipt), JsonSerializer.Serialize(failed));
+        Assert.DoesNotContain("Failure", JsonSerializer.Serialize(failed), StringComparison.Ordinal);
+        Assert.DoesNotContain(error.Message, JsonSerializer.Serialize(diagnostic), StringComparison.Ordinal);
+        Assert.Equal("Timeout", SiteRuntimeCreationFailure.Classify(new OperationCanceledException(), default));
+        Assert.Equal("Cancelled", SiteRuntimeCreationFailure.Classify(new OperationCanceledException(), new CancellationToken(true)));
+    }
+
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("127.0.0.2")]

@@ -310,6 +310,8 @@ internal static class ProvisionProbe
                 if (++collisionCalls == 2) { collision.Bind(new IPEndPoint(IPAddress.Loopback, port + 1)); collision.Listen(1); }
                 return Task.CompletedTask;
             }, default);
+            Require(failed.Failure is { Step: "start-container", Kind: "Rejected", ElapsedMilliseconds: >= 0 },
+                "late bind failure identified at docker start");
             Require(failed.Outcome == "Unknown" && failed.NetworkId is not null && failed.ContainerId is not null, "real Docker bind failure is unknown"); receipts.Add(failed);
         }
         var collisionBefore = Hashes(Root("collision"));
@@ -321,6 +323,8 @@ internal static class ProvisionProbe
         var revoked = Manager("revoked"); var revokeCalls = 0;
         var denied = await revoked.CreateAsync(Guid.NewGuid(), Plan(port + 2, "revoked.example"), [],
             _ => ++revokeCalls == 3 ? throw new UnauthorizedAccessException() : Task.CompletedTask, default);
+        Require(denied.Failure is { Step: "authorize-create", Kind: "Denied", ElapsedMilliseconds: >= 0 },
+            "revocation identified before docker create");
         Require(denied.Outcome == "Unknown" && denied.NetworkId is not null && denied.ContainerId is null, "late revoke stops before container creation"); receipts.Add(denied);
         var revokeBefore = Hashes(Root("revoked"));
         Require((await revoked.ObserveAsync(Plan(port + 2, "revoked.example"), default)).HasUnresolvedIntent, "revoked pending");

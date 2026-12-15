@@ -15,6 +15,7 @@ public sealed partial class WebsiteRuntimeService(WebsiteRuntimeRegistration reg
     {
         await Task.Yield();
         var stage = "registered-policy";
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             await registration.RequireCurrent(stoppingToken);
@@ -24,6 +25,12 @@ public sealed partial class WebsiteRuntimeService(WebsiteRuntimeRegistration reg
             stage = "runtime-creation";
             var receipt = await manager.CreateAsync(registration.OperationId, registration.Allocation, registration.ProtectedListeners,
                 registration.RequireCurrent, stoppingToken);
+            if (receipt.Failure is { } failure)
+            {
+                if (!stoppingToken.IsCancellationRequested)
+                    Deferred(logger, stage, failure.Step, failure.Kind, failure.ElapsedMilliseconds);
+                return;
+            }
             if (receipt.Outcome != "Ready") throw new InvalidOperationException("SITE_RUNTIME_UNRESOLVED");
             stage = "private-rpc";
             var host = await WebsitePublicationRpcHost.OpenAsync(manager, registration.Allocation, registration.ProtectedListeners,
@@ -32,14 +39,15 @@ public sealed partial class WebsiteRuntimeService(WebsiteRuntimeRegistration reg
             Volatile.Write(ref _host, host);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or
+        catch (Exception error) when (error is OperationCanceledException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or
             System.Text.Json.JsonException or System.ComponentModel.Win32Exception)
         {
             // Unknown creation remains fenced by the original durable operation. Do not retry it on a timer.
-            Deferred(logger, stage);
+            Deferred(logger, stage, "registration", SiteRuntimeCreationFailure.Classify(error, stoppingToken),
+                (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Website runtime remains unavailable with code WEBSITE_RUNTIME_REGISTRATION_DEFERRED at stage {Stage}")]
-    private static partial void Deferred(ILogger logger, string stage);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Website runtime remains unavailable with code WEBSITE_RUNTIME_REGISTRATION_DEFERRED at stage {Stage}, step {Step}, reason {Kind}, elapsed {ElapsedMilliseconds} ms")]
+    private static partial void Deferred(ILogger logger, string stage, string step, string kind, long elapsedMilliseconds);
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -9,7 +10,27 @@ using WhaleDeck.Application.Sites;
 namespace WhaleDeck.Agent.Sites;
 
 public sealed record SiteRuntimeProvisionReceipt(Guid OperationId, string ResourceId, string RequestSha256,
-    string TopologySha256, string? NetworkId, string? ContainerId, string Outcome);
+    string TopologySha256, string? NetworkId, string? ContainerId, string Outcome)
+{
+    // Diagnostics belong to this attempt, never to the durable intent or replay identity.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SiteRuntimeCreationFailure? Failure { get; internal init; }
+}
+
+public sealed record SiteRuntimeCreationFailure(string Step, string Kind, long ElapsedMilliseconds)
+{
+    internal static string Classify(Exception error, CancellationToken stopping) => error switch
+    {
+        OperationCanceledException when stopping.IsCancellationRequested => "Cancelled",
+        OperationCanceledException => "Timeout",
+        UnauthorizedAccessException => "Denied",
+        IOException => "IO",
+        JsonException => "InvalidData",
+        System.ComponentModel.Win32Exception => "Process",
+        ArgumentException => "InvalidInput",
+        _ => "Rejected"
+    };
+}
 public sealed record SiteRuntimeProvisionObservation(string Outcome, bool HasUnresolvedIntent, string? ContainerId, string? NetworkId);
 public sealed record SiteRuntimeResumePlan(Guid OperationId, string ContainerId, string NetworkId,
     string TopologySha256, string PlanSha256);
@@ -97,6 +118,13 @@ public sealed partial class SiteRuntimeProvisioning
             // error stays unresolved; creating another object would risk duplicating it.
             var intent = new SiteRuntimeProvisionReceipt(operationId, _resource.Id, digest, allocation.TopologySha256, null, null, "Prepared");
             _files.WriteJson("runtime-intent.json", intent);
+            var step = "initialize";
+            var started = Stopwatch.GetTimestamp();
+            void Begin(string next)
+            {
+                step = next;
+                started = Stopwatch.GetTimestamp();
+            }
             try
             {
                 if (_content is null) _files.EnsureContentDirectory();
@@ -105,28 +133,36 @@ public sealed partial class SiteRuntimeProvisioning
                     throw new InvalidOperationException("SITE_RUNTIME_SCRIPT_CHANGED");
                 _files.Write("run-nginx.sh", bridge);
                 StaticSitePublication.InitializeLocked(_files, allocation.TopologySha256);
+                Begin("create-network");
                 var network = await CommandAsync(["network", "create", "--driver", "bridge",
                     "--opt", "com.docker.network.bridge.enable_icc=false", "--opt", "com.docker.network.bridge.host_binding_ipv4=127.0.0.1",
                     "--opt", "com.docker.network.bridge.gateway_mode_ipv4=nat",
                     "--label", "io.whaledeck.protected=true", "--label", "io.whaledeck.site-host.resource=" + _resource.Id,
                     "--label", "io.whaledeck.site-host.provision=" + operationId.ToString("N"), _resource.ExternalId + "-network"], cancellationToken);
+                Begin("record-network");
                 var networkId = network.StandardOutput.Trim();
                 SitePublicationFiles.RequireGeneration(networkId);
                 intent = intent with { NetworkId = networkId, Outcome = "NetworkCreated" };
                 _files.WriteJson("runtime-intent.json", intent);
+                Begin("authorize-create");
                 await revalidateAuthorization(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 _content?.RequireReadable(_user);
                 var create = ContainerArguments(operationId, networkId, allocation);
+                Begin("create-container");
                 var container = await CommandAsync(create, cancellationToken);
+                Begin("record-container");
                 var containerId = container.StandardOutput.Trim();
                 SitePublicationFiles.RequireGeneration(containerId);
                 intent = intent with { ContainerId = containerId, Outcome = "ContainerCreated" };
                 _files.WriteJson("runtime-intent.json", intent);
+                Begin("authorize-start");
                 await revalidateAuthorization(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 _content?.RequireReadable(_user);
+                Begin("start-container");
                 await CommandAsync(["start", containerId], cancellationToken);
+                Begin("verify-container");
                 var runtime = Bind(intent, allocation);
                 using var ready = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 ready.CancelAfter(TimeSpan.FromSeconds(15));
@@ -135,6 +171,7 @@ public sealed partial class SiteRuntimeProvisioning
                     try { await runtime.VerifyAsync(Bootstrap, [], ready.Token); break; }
                     catch (InvalidOperationException) { await Task.Delay(TimeSpan.FromMilliseconds(100), ready.Token); }
                 }
+                Begin("record-ready");
                 var receipt = intent with { Outcome = "Ready" };
                 _files.WriteJson("runtime-receipt.json", receipt);
                 _files.Remove("runtime-intent.json");
@@ -142,7 +179,12 @@ public sealed partial class SiteRuntimeProvisioning
             }
             catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException or JsonException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
-                return intent with { Outcome = "Unknown" };
+                return intent with
+                {
+                    Outcome = "Unknown",
+                    Failure = new(step, SiteRuntimeCreationFailure.Classify(error, cancellationToken),
+                        (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds)
+                };
             }
         }
         finally { SitePublicationFiles.ProcessGate.Release(); }
@@ -309,8 +351,13 @@ public sealed partial class SiteRuntimeProvisioning
             throw new InvalidOperationException("SITE_RUNTIME_IMAGE_UNAVAILABLE");
     }
 
+    // On a cold installation Docker can store the container before returning its ID.
+    // Wait for this single create. Never repeat it after the durable intent has been written.
+    internal static TimeSpan CommandTimeout(string[] arguments) =>
+        TimeSpan.FromSeconds(arguments is ["create", ..] ? 60 : 15);
+
     private Task<ProcessResult> CommandAsync(string[] arguments, CancellationToken token) =>
-        _runner.RunAsync("/usr/bin/docker", arguments, null, TimeSpan.FromSeconds(15), "SITE_RUNTIME_PROVISION_COMMAND_FAILED", token);
+        _runner.RunAsync("/usr/bin/docker", arguments, null, CommandTimeout(arguments), "SITE_RUNTIME_PROVISION_COMMAND_FAILED", token);
     internal static string Csv(string value) => "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }

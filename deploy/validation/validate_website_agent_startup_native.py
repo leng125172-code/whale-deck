@@ -175,7 +175,13 @@ def main():
         result['differentImageRefusedWithoutReplacement'] = client('installed-unavailable', 'different-image-client')
         assert snapshot(state) == root_before
         stop_agent()
-        assert b'WEBSITE_RUNTIME_REGISTRATION_DEFERRED' in (lab / 'different-runtime-image.stdout.ndjson').read_bytes()
+        deferred = [json.loads(line) for line in (lab / 'different-runtime-image.stdout.ndjson').read_bytes().splitlines()
+                    if b'WEBSITE_RUNTIME_REGISTRATION_DEFERRED' in line]
+        assert len(deferred) == 1 and 'Exception' not in deferred[0]
+        props = deferred[0]['Properties']
+        assert props['Stage'] == 'runtime-creation' and props['Step'] == 'registration' and props['Kind'] == 'Rejected'
+        assert type(props['ElapsedMilliseconds']) is int and props['ElapsedMilliseconds'] >= 0
+        result['deferredReasonVerified'] = True
         root_role('invalid', 'cp /input /metadata/site-runtime.json', source_file=lab / 'invalid-profile.json')
         start_agent('invalid-registration')
         result['invalidRegistrationOtherServicesHealthy'] = client('installed-unavailable', 'invalid-client')
