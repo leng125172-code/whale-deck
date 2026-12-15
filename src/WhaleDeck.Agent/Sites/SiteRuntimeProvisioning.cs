@@ -101,7 +101,15 @@ public sealed partial class SiteRuntimeProvisioning
                 if (receipt.OperationId != operationId || receipt.ResourceId != _resource.Id || receipt.RequestSha256 != digest ||
                     receipt.TopologySha256 != allocation.TopologySha256 || receipt.Outcome != "Ready" ||
                     receipt.ContainerId is null || receipt.NetworkId is null) throw new InvalidOperationException("SITE_RUNTIME_REPLAY_MISMATCH");
-                await Bind(receipt, allocation).CheckIdentityAsync(cancellationToken);
+                await VerifyRecordedRuntimeAsync(
+                    token => Bind(receipt, allocation).CheckIdentityAsync(token),
+                    async token =>
+                    {
+                        await revalidateAuthorization(token);
+                        if (_files.Exists("runtime-intent.json") ||
+                            _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-receipt.json") != receipt)
+                            throw new InvalidOperationException("SITE_RUNTIME_REPLAY_MISMATCH");
+                    }, cancellationToken);
                 return receipt;
             }
             if (_files.Exists("state.json") || _files.Exists("current.conf") || _files.Exists("binding.json") || _files.Exists("pending.json"))
@@ -188,6 +196,22 @@ public sealed partial class SiteRuntimeProvisioning
             }
         }
         finally { SitePublicationFiles.ProcessGate.Release(); }
+    }
+
+    // A cold Docker daemon can outlive the first inspection deadline on reboot.
+    // Only a previously completed operation reaches this path, under the installation lock.
+    internal static async Task VerifyRecordedRuntimeAsync(Func<CancellationToken, Task> inspect,
+        Func<CancellationToken, Task> revalidate, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try { await inspect(token); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            await revalidate(token);
+            token.ThrowIfCancellationRequested();
+            await inspect(token);
+        }
+        token.ThrowIfCancellationRequested();
     }
 
     public async Task<SiteRuntimeProvisionObservation> ObserveAsync(StaticSiteRuntimePlan allocation, CancellationToken cancellationToken)
