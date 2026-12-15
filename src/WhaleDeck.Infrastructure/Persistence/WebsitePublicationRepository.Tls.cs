@@ -8,7 +8,7 @@ namespace WhaleDeck.Infrastructure.Persistence;
 
 public sealed partial class WebsitePublicationRepository
 {
-    public Task<WebsitePublicationLease> StartTlsAsync(TerminalActor actor, Guid id, long version,
+    public Task<WebsitePublicationStart> StartTlsAsync(TerminalActor actor, Guid id, long version,
         WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token) =>
         Start(actor, id, version, true, authorize, policy, token);
 

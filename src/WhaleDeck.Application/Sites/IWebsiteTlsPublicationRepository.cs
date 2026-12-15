@@ -7,6 +7,13 @@ public interface IWebsiteTlsPublicationRepository
 {
     Task<WebsitePublicationView> ConfirmTlsAsync(TerminalActor actor, WebsitePublicationPlanClaims claims,
         WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token);
-    Task<WebsitePublicationLease> StartTlsAsync(TerminalActor actor, Guid id, long version,
+    Task<WebsitePublicationStart> StartTlsAsync(TerminalActor actor, Guid id, long version,
         WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token);
+}
+
+public abstract record WebsitePublicationStart
+{
+    private WebsitePublicationStart() { }
+    public sealed record Started(WebsitePublicationLease Lease) : WebsitePublicationStart;
+    public sealed record Cancelled(WebsitePublicationView Publication) : WebsitePublicationStart;
 }

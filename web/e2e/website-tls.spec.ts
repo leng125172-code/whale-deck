@@ -268,7 +268,7 @@ test('a mismatched server revision cannot be confirmed', async ({ page }) => {
   const mutations = await fixture(page, { existingTls: true, mismatch: true })
   await page.getByRole('button', { name: '预览发布', exact: true }).click()
   const approval = page.getByRole('region', { name: '发布确认' })
-  await expect(approval).toContainText('无法核对本次 HTTPS 证书修订')
+  await expect(approval).toContainText('无法确认 HTTPS 证书版本')
   await approval.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
   await expect(approval.getByRole('checkbox')).toBeChecked()
   await expect(page.getByRole('button', { name: '确认执行', exact: true })).toBeDisabled()

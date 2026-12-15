@@ -298,6 +298,36 @@ for (const width of [1440, 390])
       expect(errors).toEqual([])
     })
 
+test('revocation cancels the queued publication and explains how to publish again', async ({
+  page,
+}) => {
+  const submitted = await fixture(page)
+  await page.route('**/api/v1/websites/publications/' + planId, (route) =>
+    route.fulfill({
+      json: {
+        ...operation,
+        state: 'Cancelled',
+        version: 2,
+        resultCode: 'WEBSITE_CERTIFICATE_REVOKED',
+      },
+    }),
+  )
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  await page.getByRole('button', { name: '预览发布', exact: true }).click()
+  const approval = page.getByRole('region', { name: '发布确认' })
+  await approval.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
+  await approval.getByRole('button', { name: '确认执行' }).click()
+  const task = page.getByRole('region', { name: '发布任务' })
+  await expect(task).toContainText('等待执行')
+  await task.getByRole('button', { name: '查询原任务' }).click()
+  await expect(task).toContainText('网站证书或中间证书已被撤销')
+  await expect(task).toContainText('更换证书后重新发布')
+  await expect(task).toContainText('WEBSITE_CERTIFICATE_REVOKED')
+  await expect(task.getByRole('button', { name: '取消尚未执行的任务' })).toHaveCount(0)
+  expect(submitted.filter((item) => item.path.endsWith('/confirm'))).toHaveLength(1)
+})
+
 test('lost confirmation queries the original registration without a second confirmation', async ({
   page,
 }) => {
@@ -308,10 +338,10 @@ test('lost confirmation queries the original registration without a second confi
   const approval = page.getByRole('region', { name: '发布确认' })
   await approval.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
   await approval.getByRole('button', { name: '确认执行' }).click()
-  await expect(approval).toContainText('还不能确定这次确认是否已提交')
+  await expect(approval).toContainText('暂时无法确认是否提交成功')
   await expect(approval.getByRole('button', { name: '关闭预览' })).toHaveCount(0)
   await approval.getByRole('button', { name: '查询提交结果' }).click()
-  await expect(approval).toContainText('还不能确定这次确认是否已提交')
+  await expect(approval).toContainText('暂时无法确认是否提交成功')
   await expect(approval.getByRole('button', { name: '确认执行' })).toHaveCount(0)
   await approval.getByRole('button', { name: '查询提交结果' }).click()
   await expect(page.getByRole('region', { name: '发布任务' })).toContainText(planId)

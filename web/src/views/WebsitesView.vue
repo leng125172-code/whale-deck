@@ -197,8 +197,8 @@ async function openContent() {
       center.reportFailure(reason)
     contentError.value =
       reason instanceof ApiError && [401, 403].includes(reason.status)
-        ? '文件管理授权已失效，请重新核对登录状态。'
-        : '暂时无法核对文件管理目录，请稍后查询。'
+        ? '文件管理权限已失效，请检查登录状态。'
+        : '暂时无法读取目录，请稍后再试。'
   } finally {
     if (current === contentGeneration) contentBusy.value = false
   }
@@ -249,7 +249,7 @@ async function openContent() {
     <el-alert
       v-if="previewUncertain"
       title="未能确认预览结果"
-      description="还未发送发布确认。请重新查询本次预览；查询不会发布网站。"
+      description="尚未提交发布请求。重新查询只会显示预览。"
       type="warning"
       :closable="false"
     >
@@ -292,7 +292,7 @@ async function openContent() {
       <h2>{{ editor.expectedVersion ? '编辑草稿' : '创建静态网站' }}</h2>
       <p>保存后仍是草稿。域名每行一个，可填写中文域名；不要包含协议、端口或路径。</p>
       <p v-if="saveNeedsQuery" role="status">
-        未能确认是否保存成功。请先查询原站点，核对内容后再继续；页面不会自动重新提交。
+        没收到保存结果。请先查看网站草稿，确认改动是否已保存。页面不会自动重试。
       </p>
       <el-form label-position="top" @submit.prevent="save">
         <el-form-item label="网站名称"
@@ -380,7 +380,7 @@ async function openContent() {
           </p>
         </article>
       </div>
-      <p>这里显示上次发布的配置。网站当前是否可访问，请打开网站检查。</p>
+      <p>这是上次发布的配置。要检查网站能否访问，请直接打开网站。</p>
       <p v-if="!tlsReady" role="status">当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。</p>
       <div class="website-actions">
         <el-button
@@ -462,14 +462,14 @@ async function openContent() {
       <p>监听：{{ approvalDraft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
       <WebsiteTlsSummary :tls="approval.tls" />
       <p v-if="!approvalTlsMatches" role="alert">
-        无法核对本次 HTTPS 证书修订，请关闭预览并重新查询站点。
+        无法确认 HTTPS 证书版本。请关闭预览，重新查询网站。
       </p>
       <p>
         到期时间：{{ new Date(approval.expiresAtUtc).toLocaleString() }}
         <strong v-if="expired">（已过期）</strong>
       </p>
       <p v-if="['Submitting', 'Uncertain', 'Ready'].includes(registration)" role="status">
-        还不能确定这次确认是否已提交，请点击“查询提交结果”，不要再次发布。
+        暂时无法确认是否提交成功。请点击“查询提交结果”，不要重复提交。
         即使暂时查不到任务，也要等本次确认完成或过期。离开页面或退出登录后，不再保留本次确认。
       </p>
       <p v-if="registration === 'Registered'" role="status">
@@ -508,9 +508,17 @@ async function openContent() {
       <p>
         任务编号：<code>{{ publication.id }}</code>
       </p>
+      <p
+        v-if="
+          publication.state === 'Cancelled' &&
+          publication.resultCode === 'WEBSITE_CERTIFICATE_REVOKED'
+        "
+      >
+        网站证书或中间证书已被撤销。请在草稿中更换证书后重新发布。
+      </p>
       <p v-if="publication.resultCode">结果代码：{{ publication.resultCode }}</p>
       <p v-if="publication.state === 'Unknown'">
-        结果未知，发布锁保留。请核实原任务与主机状态，不能直接重试或清除发布锁。
+        暂时无法确认发布结果。请先查询原任务并检查主机状态。请勿重复发布或手动解锁。
       </p>
       <div class="website-actions">
         <el-button :disabled="busy" @click="center.refreshPublication()">查询原任务</el-button

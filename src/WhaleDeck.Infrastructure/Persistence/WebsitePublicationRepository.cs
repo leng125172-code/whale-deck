@@ -112,12 +112,19 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
     }
 
     public Task<WebsitePublicationLease> StartAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        Start(actor, id, version, false, authorize, null, token);
+        StartWithoutTls(actor, id, version, false, authorize, token);
 
     public Task<WebsitePublicationLease> StartConfirmedAsync(TerminalActor actor, Guid id, long version, Func<CancellationToken, Task> authorize, CancellationToken token) =>
-        Start(actor, id, version, true, authorize, null, token);
+        StartWithoutTls(actor, id, version, true, authorize, token);
 
-    private Task<WebsitePublicationLease> Start(TerminalActor actor, Guid id, long version, bool confirmed,
+    private async Task<WebsitePublicationLease> StartWithoutTls(TerminalActor actor, Guid id, long version, bool confirmed,
+        Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        var started = await Start(actor, id, version, confirmed, authorize, null, token);
+        return ((WebsitePublicationStart.Started)started).Lease;
+    }
+
+    private Task<WebsitePublicationStart> Start(TerminalActor actor, Guid id, long version, bool confirmed,
         Func<CancellationToken, Task> authorize, WebsitePublicationPolicy? policy, CancellationToken token)
     {
         WebsitePublicationIntent? selected = null;
@@ -130,7 +137,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             if (selected is not null) await RequireCurrentPublicationMaterial(selected, ct);
         });
 
-        async Task<WebsitePublicationLease> Begin()
+        async Task<WebsitePublicationStart> Begin()
         {
             var intent = await Owned(actor, id, token); Validate(intent);
             var approval = confirmed ? await RequireRegistered(intent, token) : null;
@@ -140,8 +147,13 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             {
                 if (!confirmed || policy?.SupportsTls != true) throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
                 RequireRuntimePolicy(intent, policy);
+                try { await RequireCurrentPublicationMaterial(intent, token); }
+                catch (InvalidOperationException error) when (error.Message == "WEBSITE_CERTIFICATE_REVOKED")
+                {
+                    // No lease or host call exists yet. Settle under the same locks as the certificate check.
+                    return new WebsitePublicationStart.Cancelled(await CancelLocked(intent, job, error.Message, token));
+                }
                 selected = intent;
-                await RequireCurrentPublicationMaterial(intent, token);
             }
             var host = await Host(intent, token); var now = Now();
             if (now < intent.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
@@ -150,7 +162,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             job.State = "Running"; job.Phase = "ApplyingWebsitePublication"; job.StartedAtUtc = now; job.AgentOperationId = id; job.Version++;
             Event(intent, job, "WEBSITE_PUBLICATION_EXECUTING", now);
             _ = host;
-            return new WebsitePublicationLease(intent, intent.LeaseToken.Value, approval?.DraftVersion);
+            return new WebsitePublicationStart.Started(new(intent, intent.LeaseToken.Value, approval?.DraftVersion));
         }
     }
 
@@ -239,15 +251,23 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             var intent = await Owned(actor, id, token); Validate(intent);
             if (intent.State == "Cancelled") return View(intent, true);
             if (intent.State != "Queued" || intent.Version != version) throw new InvalidOperationException("WEBSITE_PUBLICATION_ALREADY_STARTED");
-            var host = await Host(intent, token); var now = Now();
-            if (now < intent.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
-            intent.State = "Cancelled"; intent.Version++; intent.CompletedAtUtc = now; intent.ResultCode = "WEBSITE_PUBLICATION_CANCELLED";
-            host.ActiveIntentId = null; host.Version++;
             var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
-            job.State = "Cancelled"; job.Phase = "Completed"; job.CancelRequestedAtUtc = now; job.CompletedAtUtc = now; job.Version++;
-            Event(intent, job, intent.ResultCode, now); await CompleteOutbox(id, now, token);
-            return View(intent, false);
+            return await CancelLocked(intent, job, "WEBSITE_PUBLICATION_CANCELLED", token);
         }, authorize, token);
+
+    private async Task<WebsitePublicationView> CancelLocked(WebsitePublicationIntent intent, OperationJob job,
+        string code, CancellationToken token)
+    {
+        if (intent.State != "Queued" || intent.LeaseToken is not null || intent.RootStartedAtUtc is not null ||
+            job.State != "Queued" || job.StartedAtUtc is not null || job.AgentOperationId is not null) throw Unavailable();
+        var host = await Host(intent, token); var now = Now();
+        if (now < intent.CreatedAtUtc) throw new InvalidOperationException("WEBSITE_PUBLICATION_CLOCK_INVALID");
+        intent.State = "Cancelled"; intent.Version++; intent.CompletedAtUtc = now; intent.ResultCode = code;
+        host.ActiveIntentId = null; host.Version++;
+        job.State = "Cancelled"; job.Phase = "Completed"; job.CancelRequestedAtUtc = now; job.CompletedAtUtc = now; job.Version++;
+        Event(intent, job, intent.ResultCode, now); await CompleteOutbox(intent.Id, now, token);
+        return View(intent, false);
+    }
 
     public async Task<WebsitePublicationView?> FindOwnedAsync(TerminalActor actor, Guid id, CancellationToken token)
     {

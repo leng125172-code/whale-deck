@@ -114,6 +114,56 @@ internal static class NativeWebsiteTlsHttpProbe
             missingCsrf.Headers.Remove("X-XSRF-TOKEN");
             using var rejected = await client.SendAsync(missingCsrf); Require(rejected.StatusCode == HttpStatusCode.BadRequest, "TLS write requires CSRF");
         }
+        var revokedId = Guid.NewGuid();
+        _ = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{revokedId:D}/self-signed", Guid.NewGuid(),
+            new { displayName = "排队后撤销", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
+        var blockedDraft = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(),
+            change with { tls = change.tls with { certificateId = revokedId } }, HttpStatusCode.OK);
+        var blockedPlan = await Plan("Publish");
+        var blocked = await Confirm(blockedPlan);
+        Require(blocked.State == "Queued", "confirmed before revocation");
+        await using (var scope = workerProvider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var pending = await new WebsitePublicationWorkSource(db).NextAsync(default) ?? throw new InvalidOperationException();
+            Require(pending.Id == blockedPlan.Id, "selected original queued job");
+            var material = await new WebsiteCertificatePublicReader(db).ReadAsync(pending.Actor.Subject, revokedId, default);
+            var auth = scope.ServiceProvider.GetRequiredService<WebsiteAuthorization>();
+            await new WebsiteCertificateRevocationStore(db, TimeProvider.System).RecordAsync(pending.Actor, material!,
+                ct => auth.RequireAdministratorAsync(pending.Actor, ct), default);
+            var calls = 0;
+            try
+            {
+                await new WebsitePublicationRepository(db, TimeProvider.System).StartTlsAsync(pending.Actor, pending.Id, pending.Version,
+                    policy, async ct => { await auth.RequireAdministratorAsync(pending.Actor, ct); if (++calls == 2) throw new UnauthorizedAccessException(); }, default);
+                throw new InvalidOperationException("Late denial did not roll back cancellation.");
+            }
+            catch (UnauthorizedAccessException) when (calls == 2) { }
+            Require((await new WebsitePublicationWorkSource(db).NextAsync(default))?.Id == pending.Id, "late denial preserved queue");
+        }
+        using (var worker = Worker())
+        {
+            var tick = await worker.DispatchOnceAsync(default);
+            Require(tick?.OperationId == blockedPlan.Id && tick.State == "Cancelled", "revoked queued job settled");
+            Require(await worker.DispatchOnceAsync(default) is null, "cancelled work not retried");
+        }
+        var cancelled = await Confirm(blockedPlan);
+        Require(cancelled.Replayed && cancelled.State == "Cancelled" && cancelled.ResultCode == "WEBSITE_CERTIFICATE_REVOKED",
+            "confirmation replay returns the cancellation reason");
+        await using (var scope = workerProvider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var job = await db.OperationJobs.AsNoTracking().SingleAsync(row => row.Id == blockedPlan.Id);
+            var intent = await db.WebsitePublicationIntents.AsNoTracking().SingleAsync(row => row.Id == blockedPlan.Id);
+            Require(job.State == "Cancelled" && job.AgentOperationId is null && job.StartedAtUtc is null &&
+                intent.LeaseToken is null && intent.RootStartedAtUtc is null && intent.CompletedAtUtc is not null, "no dispatch lease");
+            Require(await db.WebsitePublicationEvents.CountAsync(row => row.IntentId == blockedPlan.Id &&
+                row.MessageCode == "WEBSITE_CERTIFICATE_REVOKED") == 1 &&
+                await db.AuditEvents.CountAsync(row => row.JobId == blockedPlan.Id && row.Result == "Cancelled") == 1, "single cancellation event and audit");
+            Require(await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM outbox_messages WHERE message_type='WebsitePublicationRequested' AND payload_json->>'jobId'={blockedPlan.Id.ToString("D")} AND processed_at_utc IS NOT NULL").SingleAsync() == 1, "outbox completed");
+        }
+        Require(!(await Status()).HostBusy && rpc.ApplyCalls == applies && rpc.StageCalls == stages, "host released without staging or applying");
+        change = change with { expectedVersion = blockedDraft.Draft.Version };
         _ = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, $"/api/v1/websites/{siteId:D}/draft", Guid.NewGuid(), change, HttpStatusCode.OK);
         var plan = await Plan("Publish"); Require(plan.Tls?.CertificateId == certificateId && plan.Tls.CertificateVersion == 1 && plan.Tls.Listeners.SequenceEqual(listeners), "HTTP approval exposes the frozen public TLS revision");
         var queued = await Confirm(plan);
@@ -138,7 +188,7 @@ internal static class NativeWebsiteTlsHttpProbe
         using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
-            passed = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
+            passed = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
             publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 2, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
             originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
             controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));

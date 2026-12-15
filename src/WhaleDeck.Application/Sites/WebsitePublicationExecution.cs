@@ -121,9 +121,14 @@ public sealed class WebsitePublicationExecution(WebsiteAuthorization authorizati
     public async Task<WebsitePublicationView> ExecuteConfirmedAsync(TerminalActor actor, Guid id, long version, CancellationToken token)
     {
         await authorization.RequireAdministratorAsync(actor, token);
-        var lease = policy.SupportsTls && repository is IWebsiteTlsPublicationRepository tls
-            ? await tls.StartTlsAsync(actor, id, version, policy, ct => authorization.RequireAdministratorAsync(actor, ct), token)
-            : await repository.StartConfirmedAsync(actor, id, version, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+        WebsitePublicationLease lease;
+        if (policy.SupportsTls && repository is IWebsiteTlsPublicationRepository tls)
+        {
+            var result = await tls.StartTlsAsync(actor, id, version, policy, ct => authorization.RequireAdministratorAsync(actor, ct), token);
+            if (result is WebsitePublicationStart.Cancelled cancelled) return cancelled.Publication;
+            lease = ((WebsitePublicationStart.Started)result).Lease;
+        }
+        else lease = await repository.StartConfirmedAsync(actor, id, version, ct => authorization.RequireAdministratorAsync(actor, ct), token);
         var dispatch = WebsitePublicationDispatch.Create(actor, lease, policy);
         await authorization.RequireAdministratorAsync(actor, token);
         if (dispatch.RequiresCertificateStage)
