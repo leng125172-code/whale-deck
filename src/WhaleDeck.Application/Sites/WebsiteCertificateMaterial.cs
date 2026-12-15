@@ -212,7 +212,13 @@ public sealed class WebsiteCertificateMaterial : IDisposable
 
     private static WebsiteCertificateInformation Inspect(X509Certificate2 certificate, X509Certificate2[] chain)
     {
-        if (!certificate.HasPrivateKey || certificate.Extensions.Cast<X509Extension>()
+        if (!certificate.HasPrivateKey) throw Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID");
+        return InspectPublic(certificate, chain);
+    }
+
+    internal static WebsiteCertificateInformation InspectPublic(X509Certificate2 certificate, X509Certificate2[] chain)
+    {
+        if (certificate.Extensions.Cast<X509Extension>()
             .GroupBy(e => e.Oid?.Value, StringComparer.Ordinal).Any(group => group.Count() > 1))
             throw Reject("WEBSITE_CERTIFICATE_MATERIAL_INVALID");
         var fingerprints = new[] { certificate }.Concat(chain).Select(c => c.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant()).ToArray();
@@ -346,6 +352,9 @@ public sealed class WebsiteCertificateMaterial : IDisposable
         if (!remaining.Trim().IsEmpty || blocks.Count == 0) throw Reject("WEBSITE_CERTIFICATE_INPUT_INVALID");
         return blocks.ToArray();
     }
+
+    internal static string[] PublicCertificatePemBlocks(string text) =>
+        PemBlocks(text, MaximumChainPemCharacters, MaximumCertificates, ["CERTIFICATE"]);
 
     private static string NormalizeName(string value, bool allowWildcard)
     {

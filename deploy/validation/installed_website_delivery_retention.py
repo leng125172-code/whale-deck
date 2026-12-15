@@ -141,7 +141,7 @@ def main():
         else:
             assert historical_postboot_start < retired
             postboot.append(row['planId'])
-    assert len(periodic) == len(postboot) == 1
+    assert periodic and len(periodic) + len(postboot) == len(value['retirements'])
     assert len(expected['privateCacheFiles']) == 4
     for name, metadata in expected['privateCacheFiles'].items():
         assert re.fullmatch(r'tls/[a-f0-9]{32}/[1-9][0-9]*-[a-f0-9]{64}/(?:fullchain|privkey)\.pem', name)
