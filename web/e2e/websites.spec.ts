@@ -1315,6 +1315,62 @@ for (const width of [320, 1440]) {
   })
 }
 
+test('website availability after reboot requires a new automatic sample', async ({
+  page,
+}, info) => {
+  await fixture(page)
+  await page.route('**/api/v1/websites/runtime', (route) =>
+    route.fulfill({ json: { enabled: true, allocation: [listener], supportsHomepageCheck: true } }),
+  )
+  await page.route(`**/api/v1/websites/${siteId}`, (route) =>
+    route.fulfill({
+      json: {
+        draft,
+        publishedDraft: draft,
+        publishedVersion: 4,
+        hostVersion: 6,
+        hostBusy: false,
+        activePublication: null,
+        latestPublication: null,
+      },
+    }),
+  )
+  const methods: string[] = []
+  const first = '2026-12-16T01:05:00Z'
+  const next = '2026-12-16T01:10:00Z'
+  await page.route(`**/api/v1/websites/${siteId}/availability`, (route) => {
+    methods.push(route.request().method())
+    return route.fulfill({
+      headers: { 'cache-control': 'no-store' },
+      json: {
+        siteId,
+        publishedVersion: 4,
+        listenerIndex: 0,
+        hostnameIndex: 0,
+        revision: 1,
+        state: 'Up',
+        checkedAtUtc: methods.length === 1 ? first : next,
+        dueAtUtc: methods.length === 1 ? next : '2026-12-16T01:15:00Z',
+        consecutiveFailures: 0,
+        lastResult: 'Response',
+        lastStatus: 200,
+      },
+    })
+  })
+  const { checkSchedule } = await import('../../deploy/validation/installed_website_business.mjs')
+  await page.goto('/websites?siteId=' + siteId)
+  const proof = await checkSchedule(
+    { page, read: undefined, expect, lab: info.outputDir },
+    siteId,
+    4,
+    'website-postboot',
+  )
+  expect(methods).toEqual(['GET', 'GET'])
+  expect(proof.initialPostbootCheck?.checkedAtUtc).toBe(first)
+  expect(proof.availability.checkedAtUtc).toBe(next)
+  expect(proof.postbootRefreshCount).toBe(1)
+})
+
 test('website availability can be disabled when the runtime is temporarily unavailable', async ({
   page,
 }) => {

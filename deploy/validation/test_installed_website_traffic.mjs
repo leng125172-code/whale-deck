@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { availabilityDiagnostic, verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
+import { waitForScheduledSample, availabilityDiagnostic, verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -121,4 +121,39 @@ test('availability diagnostic limits output to known codes and never accepts a p
   assert.deepEqual(availabilityDiagnostic({ state: 'unexpected', issueCode: 'private', pausedAtUtc: 'unknown' }),
     { state: 'Unknown', issue: null, pausedAtUtc: null })
   assert.throws(() => verifyAvailability(data, siteId, 3, 'Up'), assert.AssertionError)
+})
+
+
+const saved = { siteId, publishedVersion: 3, revision: 1, state: 'Up', consecutiveFailures: 0,
+  listenerIndex: 0, hostnameIndex: 0, checkedAtUtc, dueAtUtc: '2026-12-15T08:35:00Z', lastResult: 'Response', lastStatus: 200 }
+
+test('a postboot HTTP 200 is evidence only after a newer scheduled check', async () => {
+  const newer = { ...saved, checkedAtUtc: saved.dueAtUtc, dueAtUtc: '2026-12-15T08:40:00Z' }
+  const queue = [saved, { ...saved, checkedAtUtc: '2026-12-15T16:30:00+08:00' }, newer]
+  const proof = await waitForScheduledSample(saved, siteId, 3, async () => queue.shift())
+  assert.equal(proof.attempt, 3)
+  assert.equal(proof.baseline.checkedAtUtc, checkedAtUtc)
+  assert.equal(proof.current.checkedAtUtc, newer.checkedAtUtc)
+  assert.equal(queue.length, 0)
+})
+
+test('a stale scheduled check times out, and a backwards clock fails immediately', async () => {
+  let calls = 0
+  await assert.rejects(waitForScheduledSample(saved, siteId, 3, async () => { calls++; return saved }),
+    /No new scheduled homepage check/)
+  assert.equal(calls, 39)
+  const earlier = { ...saved, checkedAtUtc: '2026-12-15T08:25:00Z', dueAtUtc: checkedAtUtc }
+  await assert.rejects(waitForScheduledSample(saved, siteId, 3, async () => earlier), /moved backwards/)
+})
+
+test('failed, paused or replaced schedules never pass by retrying an invalid observation', async () => {
+  for (const invalid of [{ ...saved, state: 'Paused' }, { ...saved, lastStatus: 503 },
+    { ...saved, publishedVersion: 4 }, { ...saved, issueCode: 'IdentityUnavailable' }, { ...saved, revision: 2 }]) {
+    let calls = 0
+    const read = async () => { calls++; return invalid }
+    await assert.rejects(waitForScheduledSample(invalid, siteId, 3, read), assert.AssertionError)
+    assert.equal(calls, 0)
+    await assert.rejects(waitForScheduledSample(saved, siteId, 3, read), assert.AssertionError)
+    assert.equal(calls, 1)
+  }
 })

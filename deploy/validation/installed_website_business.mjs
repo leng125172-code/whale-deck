@@ -143,7 +143,20 @@ export function availabilityDiagnostic(data) {
     ? new Date(pausedAt).toISOString() : null }
 }
 
-async function checkSchedule({page, read, expect, lab}, id, version, verb) {
+// An unchanged HTTP 200 can be the last sample saved before the reboot.
+// Require a second, newer observation while this boot is running.
+export async function waitForScheduledSample(initial, id, version, refresh) {
+  const baseline = verifyAvailability(initial, id, version, 'Up')
+  for (let attempt = 1; attempt <= 39; attempt++) {
+    const current = verifyAvailability(await refresh(), id, version, 'Up')
+    const delta = Date.parse(current.checkedAtUtc) - Date.parse(baseline.checkedAtUtc)
+    assert.ok(delta >= 0, 'Scheduled check time moved backwards')
+    if (delta > 0) return { baseline, current, attempt }
+  }
+  assert.fail('No new scheduled homepage check after reboot')
+}
+
+export async function checkSchedule({page, read, expect, lab}, id, version, verb) {
   const path = '/api/v1/websites/' + id + '/availability'
   const view = page.getByRole('region', { name: '首页自动检查', exact: true })
   const load = page.waitForResponse(response => requestIs(response, 'GET', path))
@@ -152,17 +165,31 @@ async function checkSchedule({page, read, expect, lab}, id, version, verb) {
   assert.equal(initial.status(), 200)
   assert.match(initial.headers()['cache-control'] || '', /no-store/i)
   if (verb === 'website-postboot') {
-    const current = await initial.json()
-    if (current?.state !== 'Up' || current?.issueCode != null || current?.lastStatus !== 200) {
+    let current = await initial.json()
+    try {
+      const sample = await waitForScheduledSample(current, id, version, async () => {
+        // Five-minute schedule plus a worker poll and request timeout. Never run a manual check.
+        await page.waitForTimeout(10000)
+        const [refreshed] = await Promise.all([
+          page.waitForResponse(reply => requestIs(reply, 'GET', path)),
+          view.getByRole('button', { name: '刷新检查状态', exact: true }).click(),
+        ])
+        assert.equal(refreshed.status(), 200)
+        assert.match(refreshed.headers()['cache-control'] || '', /no-store/i)
+        current = await refreshed.json()
+        return current
+      })
+      await expect(view).toHaveAttribute('aria-busy', 'false')
+      await expect(view).toContainText('HTTP 200')
+      return { availability: sample.current, initialPostbootCheck: sample.baseline, postbootRefreshCount: sample.attempt }
+    } catch (error) {
       await writeFile(lab + '/availability-postboot-diagnostic.json',
         JSON.stringify(availabilityDiagnostic(current)) + '\n', { mode: 0o600, flag: 'wx' })
+      throw error
     }
-    const result = verifyAvailability(current, id, version, 'Up')
-    await expect(view).toContainText('HTTP 200')
-    return result
   }
   const disabled = verifyAvailability(await initial.json(), id, version, 'Disabled')
-  if (verb === 'website-published') return disabled
+  if (verb === 'website-published') return { availability: disabled }
   assert.equal(verb, 'website-republished')
   const changed = page.waitForResponse(response => requestIs(response, 'PUT', path))
   await view.getByRole('button', { name: '开启自动检查' }).click()
@@ -183,7 +210,7 @@ async function checkSchedule({page, read, expect, lab}, id, version, verb) {
     const result = verifyAvailability(next.data, id, version, 'Up')
     await view.getByRole('button', { name: '刷新检查状态' }).click()
     await expect(view).toContainText('HTTP 200')
-    return result
+    return { availability: result }
   }
   assert.fail('Scheduled homepage check did not finish')
 }
@@ -238,7 +265,7 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   await expect(homepage).toContainText('首页正常')
   await expect(homepage).toContainText('HTTP 200')
   evidence.transferLimits = native.transferLimits
-  evidence.availability = await checkSchedule({page, read, expect, lab}, id, evidence.publishedVersion, verb)
+  Object.assign(evidence, await checkSchedule({page, read, expect, lab}, id, evidence.publishedVersion, verb))
   await homepage.screenshot({ path: lab + '/' + verb + '-homepage.png', animations: 'disabled' })
   return { native, evidence }
 }
@@ -416,7 +443,8 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   verifyTransferLimits(result.data.publishedDraft.routing.transferLimits)
   const { native, evidence } = await measureTraffic({ page, read, expect, guest, lab }, before.siteId, 'website-postboot')
   assert.equal(evidence.publishedVersion, before.traffic[1].publishedVersion)
-  assert.ok(Date.parse(evidence.availability.checkedAtUtc) >= Date.parse(before.traffic[1].availability.checkedAtUtc))
+  assert.ok(Date.parse(evidence.initialPostbootCheck.checkedAtUtc) >= Date.parse(before.traffic[1].availability.checkedAtUtc))
+  assert.ok(Date.parse(evidence.availability.checkedAtUtc) > Date.parse(evidence.initialPostbootCheck.checkedAtUtc))
   await page.screenshot({ path: lab + '/website-ui-postboot.png', fullPage: false, animations: 'disabled' })
   const planned = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/' + before.siteId + '/publication-plans'))
   await page.getByRole('button', { name: '预览停用', exact: true }).click()

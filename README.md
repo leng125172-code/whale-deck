@@ -6,7 +6,7 @@
 
 ## 哪个版本装过？
 
-[`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上通过了在线和离线安装。两台都测过首装、重复安装和重启，离线虚拟机没有网卡。包内有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。登录后的操作还在复测。
+[`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上通过了在线和离线安装。两台都测过首装、重复安装和重启，离线虚拟机没有网卡。包内有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。登录后的操作还在复测。
 
 最近一次两种安装方式都测完网站发布、HTTPS 换证、采购单更新、故障修复和重启后导出 Excel 的版本是 [`94971aec`](docs/qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
 
