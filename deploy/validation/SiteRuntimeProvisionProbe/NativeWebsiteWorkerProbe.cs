@@ -94,6 +94,7 @@ internal static class NativeWebsiteWorkerProbe
         await using (var scope = provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await NativeWebsiteMonitorUpgradeProbe.RunAsync(db, siteId, actor.Subject);
             var check = new WebsiteHomepage(scope.ServiceProvider.GetRequiredService<WebsiteAuthorization>(),
                 new WebsiteTrafficReader(db), new WebsitePublicationRepository(db, TimeProvider.System), rpc.Gateway,
                 new(true), TimeProvider.System);
@@ -135,7 +136,7 @@ internal static class NativeWebsiteWorkerProbe
         await Http("worker.example", 404, await Generation(second.Id));
         var result = new { actualOwnerRoleAndFormalMigrations = true, productionRetryPolicyEnabled = true,
             actualBackgroundWorkerAndPrivateUdsRootNginxSql = true, rawUnconfirmedIntentIgnored = true,
-            disabledAndCurrentAdminAndBffRefusedBeforeApply = true, actualHttpChecks = 3, plainHomepageChecks = 2, actualApplyCalls = rpc.ApplyCalls,
+            disabledAndCurrentAdminAndBffRefusedBeforeApply = true, actualHttpChecks = 3, plainHomepageChecks = 2, monitorUpgradeChecked = true, actualApplyCalls = rpc.ApplyCalls,
             actualConnectionAbortedAfterHostReceipt = true, executingSqlFenceRetainedOnLostResponse = true,
             freshWorkerOnlyInspectedPermanentReceipt = true, rootBytesKeptOnReconcile = true,
             currentBffUsesProductionStorageWithControlledIdentityDirectory = true, notAuthentikLoginOrInstalledPublicUi = true,

@@ -6,15 +6,11 @@
 
 ## 哪个版本装过？
 
-最新测试包 [`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 在无桌面的 Ubuntu 26.04 amd64 虚拟机上通过了在线首装、重复安装和重启。无网卡离线安装还在测试。包里有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。
+[`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上通过了在线和离线安装。两台都测过首装、重复安装和重启，离线虚拟机没有网卡。包内有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。登录后的操作还在复测。
 
-[`08ae407a`](docs/PORTABLE_HOST_INSTALLATION.md#08ae407a-安装记录) 在线和无网卡离线安装均通过首装、重复安装和重启。在线版重启后能导出采购单，随后[安装 .NET 示例时返回 400](docs/qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版重启后[首页自动检查暂停](docs/qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。
+最近一次两种安装方式都测完网站发布、HTTPS 换证、采购单更新、故障修复和重启后导出 Excel 的版本是 [`94971aec`](docs/qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
 
-[`b33f89ec`](docs/PORTABLE_HOST_INSTALLATION.md#b33f89ec-安装记录) 修复了[第二次查访问统计返回 409](docs/qa/WEBSITE_TRAFFIC.md#为什么第二次查询会失败)的问题。在线和无网卡离线安装都通过了首装、重复安装和重启。在线版登录后能发布网站、换证、安装采购单，重启后仍能导出 Excel。无网卡版[创建网站前四次收到 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#无网卡虚拟机重启后无法创建网站)，业务测试在这里停止。
-
-最近一次同时通过在线、无网卡离线安装和登录后操作的版本是 `94971aec`。两台无桌面 Ubuntu 26.04 虚拟机都完成了网站发布和停用、HTTPS 换证、采购单更新和启动故障修复。重启后，原网站仍可访问，采购单也能导出为 Excel。
-
-后续版本在[重复安装](docs/PORTABLE_HOST_INSTALLATION.md#重复安装时主机检查失败)和[登录后操作](docs/qa/WEBSITE_RUNTIME_REFRESH.md)时遇到过问题。各版结果见[安装记录](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
+[历次安装记录](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)列出了各版结果，包括[重复安装失败](docs/PORTABLE_HOST_INSTALLATION.md#重复安装时主机检查失败)、[查询网站返回 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md)、[示例安装返回 400](docs/qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)和[重启后检查暂停](docs/qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。
 
 ## 开发版还在改什么？
 

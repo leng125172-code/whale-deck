@@ -41,6 +41,9 @@ jobs:
           lab=reports[0].parent; result=json.loads(reports[0].read_text())
           assert result['status']=='passed' and result['sourceUnchanged']
           assert result['plainHomepageChecks']==2
+          assert result['monitorUpgradeChecked'] is True
+          for key in ('identityOutageRetried', 'revocationPaused', 'pauseReasonPersisted', 'approvalClearsReason'):
+              assert result['availability'][key] is True, key
           homepage=result['homepage']
           assert homepage['tls'] and homepage['healthy']==homepage['restored']==200
           assert homepage['missingStatus'] in (403, 404) and homepage['stoppedRefused']
@@ -63,6 +66,7 @@ jobs:
               assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,name
               assert hashlib.sha256((lab/'sources'/name).read_bytes()).hexdigest()==digest,name
           scenarios=json.loads((lab/'worker-scenarios.json').read_text())
+          assert scenarios['monitorUpgradeChecked'] is True
           assert hashlib.sha256((lab/'worker-scenarios.json').read_bytes()).hexdigest()==result['scenariosSha256']
           for key in ['actualOwnerRoleAndFormalMigrations','productionRetryPolicyEnabled','actualBackgroundWorkerAndPrivateUdsRootNginxSql',
                       'rawUnconfirmedIntentIgnored','disabledAndCurrentAdminAndBffRefusedBeforeApply','actualConnectionAbortedAfterHostReceipt',

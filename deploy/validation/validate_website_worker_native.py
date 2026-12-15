@@ -165,6 +165,8 @@ def main():
         assert runtime_read['capabilityReads'] == runtime_read['bindingReads'] == 1
         assert runtime_read['slowReplyMs'] >= 5200 and runtime_read['missingTlsRefused']
         evidence['runtimeRead'] = runtime_read
+        assert scenarios['monitorUpgradeChecked'] is True
+        evidence['monitorUpgradeChecked'] = True
         assert scenarios['plainHomepageChecks'] == 2
         evidence['plainHomepageChecks'] = scenarios['plainHomepageChecks']
         homepage = tls_http['homepage']
