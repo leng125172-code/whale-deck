@@ -110,10 +110,10 @@ def main():
         counters = next(item for item in root.iter() if item.tag.endswith('Counters')).attrib
         evidence['counters'] = counters
         assert evidence['actualTestExitCode'] == 0
-        assert counters['total'] == counters['executed'] == counters['passed'] == '58'
+        assert counters['total'] == counters['executed'] == counters['passed'] == '69'
         assert counters.get('notExecuted', '0') == counters.get('failed', '0') == '0'
         results = [item for item in root.iter() if item.tag.endswith('UnitTestResult')]
-        assert len(results) == 58 and all(item.attrib['outcome'] == 'Passed' for item in results)
+        assert len(results) == 69 and all(item.attrib['outcome'] == 'Passed' for item in results)
         assert any('ApiStoredKeyBecomesAnOperationBoundEnvelopeWithoutSharingItsProtectionProvider' in item.attrib['testName'] for item in results)
         assert any('RuntimeSealerUsesOnlyItsBoundedConfiguredCapabilityFileAndNeverRenewsTheBinding' in item.attrib['testName'] for item in results)
         retention = json.loads((lab / 'delivery-retention.json').read_text())

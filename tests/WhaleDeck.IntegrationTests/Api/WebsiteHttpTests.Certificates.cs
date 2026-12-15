@@ -80,11 +80,20 @@ public sealed partial class WebsiteHttpTests
     }
 
     // Recording contract for HTTP transport tests. Actual SQL, encryption and rollback run in NativeWebsiteCertificateTests.
-    private sealed class CertificateBackend : IWebsiteCertificateRepository
+    private sealed class CertificateBackend : IWebsiteCertificateRepository, IWebsiteCertificatePublicReader
     {
         private readonly Dictionary<Guid, (string Owner, WebsiteCertificateSnapshot Snapshot)> records = [];
         private readonly Dictionary<(string Owner, Guid Key), (string Login, string Hash, WebsiteCertificateSnapshot Snapshot)> changes = [];
+        private readonly Dictionary<Guid, WebsiteCertificatePublicMaterial> publicRecords = [];
+        public Action<int>? AfterPublicRead { get; set; }
+        public int PublicReads { get; private set; }
         public WebsiteCertificateWrite? LastWrite { get; private set; }
+        public Task<WebsiteCertificatePublicMaterial?> ReadAsync(string owner, Guid id, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested(); PublicReads++;
+            var result = publicRecords.TryGetValue(id, out var row) && row.Owner == owner ? row : null;
+            AfterPublicRead?.Invoke(PublicReads); return Task.FromResult(result);
+        }
         public Task<WebsiteCertificateEntry?> FindAsync(string owner, Guid id, CancellationToken token) =>
             Task.FromResult(records.TryGetValue(id, out var row) && row.Owner == owner && row.Snapshot.State == "Active" ? new WebsiteCertificateEntry(row.Snapshot, "stored") : null);
         public Task<WebsiteCertificatePage> ListAsync(string owner, Guid? after, int take, CancellationToken token) =>
@@ -106,6 +115,8 @@ public sealed partial class WebsiteHttpTests
                     JsonSerializer.Deserialize<WebsiteCertificateInformation>(command.InformationJson)!, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
             await authorize(token); LastWrite = command;
             records[command.Id] = (command.Owner, snapshot); changes[(command.Owner, command.Key)] = (command.LoginBinding, command.RequestSha256, snapshot);
+            if (command.Action == "Delete") publicRecords.Remove(command.Id);
+            else publicRecords[command.Id] = new(command.Owner, command.Id, snapshot.Version, command.CertificateChainPem, command.InformationJson, command.PublicSha256);
             return new(snapshot, false);
         }
     }

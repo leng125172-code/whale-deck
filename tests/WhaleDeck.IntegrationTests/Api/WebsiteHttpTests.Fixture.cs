@@ -60,8 +60,12 @@ public sealed partial class WebsiteHttpTests
             builder.Services.AddSingleton(new WebsiteManagement(new(enabled), new(fixture.Directory, sessions, TimeProvider.System),
                 fixture.Backend, fixture.Backend, fixture.Backend, fixture.Backend, fixture.Backend.Protector, fixture.Backend));
             if (certificateDatabase is null)
+            {
                 builder.Services.AddSingleton(new WebsiteCertificateManagement(new(fixture.Directory, sessions, TimeProvider.System),
                     fixture.Certificates, new WebsiteCertificateKeyProtector(protection), TimeProvider.System));
+                builder.Services.AddSingleton(new WebsiteCertificateInspection(new(fixture.Directory, sessions, TimeProvider.System),
+                    fixture.Certificates, new(TimeProvider.System)));
+            }
             else
             {
                 builder.Services.AddScoped<PlatformDbContext>(_ => new(certificateDatabase));
@@ -70,6 +74,8 @@ public sealed partial class WebsiteHttpTests
                     provider.GetRequiredService<PlatformDbContext>(), provider.GetRequiredService<IWebsiteCertificateKeyProtector>(), TimeProvider.System));
                 builder.Services.AddScoped(provider => new WebsiteCertificateManagement(new(fixture.Directory, sessions, TimeProvider.System),
                     provider.GetRequiredService<IWebsiteCertificateRepository>(), provider.GetRequiredService<IWebsiteCertificateKeyProtector>(), TimeProvider.System));
+                builder.Services.AddScoped(provider => new WebsiteCertificateInspection(new(fixture.Directory, sessions, TimeProvider.System),
+                    new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new(TimeProvider.System)));
             }
             fixture._app = builder.Build();
             fixture._app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));

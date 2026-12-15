@@ -1,0 +1,62 @@
+using System.Text;
+using System.Text.Json;
+using WhaleDeck.Application.Models;
+
+namespace WhaleDeck.Application.Sites;
+
+public sealed record WebsiteCertificatePublicMaterial(string Owner, Guid Id, long Version,
+    string CertificateChainPem, string InformationJson, string PublicSha256)
+{
+    public override string ToString() => "Website certificate public material [omitted]";
+}
+
+public interface IWebsiteCertificatePublicReader
+{
+    Task<WebsiteCertificatePublicMaterial?> ReadAsync(string owner, Guid id, CancellationToken token);
+}
+
+public sealed record WebsiteCertificateInspectionResult(Guid CertificateId, long CertificateVersion,
+    string PublicSha256, WebsiteCertificateChainReport Report);
+
+public sealed class WebsiteCertificateInspection(WebsiteAuthorization authorization,
+    IWebsiteCertificatePublicReader reader, WebsiteCertificateChainCheck checker)
+{
+    public async Task<WebsiteCertificateInspectionResult> CheckAsync(TerminalActor actor, Guid id,
+        long expectedVersion, CancellationToken token)
+    {
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (id == Guid.Empty || expectedVersion < 1) throw new ArgumentException("WEBSITE_CERTIFICATE_INPUT_INVALID");
+        var before = await reader.ReadAsync(actor.Subject, id, token);
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (before is null || before.Id != id || before.Owner != actor.Subject)
+            throw new KeyNotFoundException("WEBSITE_CERTIFICATE_NOT_FOUND");
+        if (before.Version != expectedVersion) throw Changed();
+        var information = Information(before);
+        WebsiteCertificateChainReport report;
+        try { report = checker.Check(before.CertificateChainPem, token); }
+        catch (WebsiteCertificateException) { throw InvalidMaterial(); }
+        if (report.LeafSha256 != information.Sha256) throw InvalidMaterial();
+        var after = await reader.ReadAsync(actor.Subject, id, token);
+        await authorization.RequireAdministratorAsync(actor, token);
+        if (before != after) throw Changed();
+        token.ThrowIfCancellationRequested();
+        return new(id, expectedVersion, before.PublicSha256, report);
+    }
+
+    private static WebsiteCertificateInformation Information(WebsiteCertificatePublicMaterial material)
+    {
+        if (material.CertificateChainPem is null || material.InformationJson is null ||
+            material.CertificateChainPem.Length > WebsiteCertificateMaterial.MaximumChainPemCharacters ||
+            Encoding.UTF8.GetByteCount(material.InformationJson) > 65536 ||
+            WebsiteCertificateManagement.Digest(material.CertificateChainPem + "\n" + material.InformationJson) != material.PublicSha256)
+            throw InvalidMaterial();
+        try
+        {
+            return JsonSerializer.Deserialize<WebsiteCertificateInformation>(material.InformationJson) ?? throw InvalidMaterial();
+        }
+        catch (JsonException) { throw InvalidMaterial(); }
+    }
+
+    private static InvalidOperationException Changed() => new("WEBSITE_CERTIFICATE_CHANGED");
+    private static InvalidOperationException InvalidMaterial() => new("WEBSITE_CERTIFICATE_PUBLIC_MATERIAL_INVALID");
+}

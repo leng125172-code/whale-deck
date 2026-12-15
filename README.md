@@ -17,7 +17,7 @@ WhaleDeck 是运行在单台 Linux 主机上的管理面板，用来部署应用
 
 完整目标有 59 项主任务：49 项部分实现，8 项待实现，2 项待最终验收。每项包含多个子功能，目前没有整项满足全部验收要求；不能把 49/59 当作总完成率。酒馆的 272 个 ST 条目、6 个 PET 类别及 16 个供应商/Live2D 子项也须分别验收。
 
-证书信任、吊销、ACME、续期和到期提醒仍待开发。其他系统和架构、最低资源、持续负载、实体工作站及最终 `master` 也未验收。各阶段状态见[开发进度](docs/PROGRESS_ESTIMATE.md)，完整要求见[P0–P5 目标第 1 节](docs/GOAL_P0_P5.md)，功能文档见[文档索引](docs/README.md)，保留和移出的功能见[项目范围](docs/SCOPE_SINGLE_WORKSTATION.md)。
+证书详情新增了本机信任和吊销缓存检查，API、页面及数据库测试通过，新版尚未实装。联网吊销、ACME、续期和到期提醒仍待开发。其他系统和架构、最低资源、持续负载、实体工作站及最终 `master` 也未验收。各阶段状态见[开发进度](docs/PROGRESS_ESTIMATE.md)，完整要求见[P0–P5 目标第 1 节](docs/GOAL_P0_P5.md)，功能文档见[文档索引](docs/README.md)，保留和移出的功能见[项目范围](docs/SCOPE_SINGLE_WORKSTATION.md)。
 
 ## 安装
 

@@ -6,6 +6,7 @@ import {
   websiteCertificates,
   type CertificateEntry,
   type CertificateResult,
+  type CertificateInspection,
 } from '@/services/websiteCertificates'
 
 const entries = ref<CertificateEntry[]>([])
@@ -17,6 +18,11 @@ const notice = ref('')
 const editing = ref(false)
 const deleting = ref<CertificateEntry | null>(null)
 const details = ref<CertificateEntry | null>(null)
+const inspection = ref<CertificateInspection | null>(null)
+const checking = ref(false)
+const inspectionError = ref('')
+let inspectionSequence = 0
+let inspectionController: AbortController | null = null
 const denied = ref(false)
 const confirmed = ref(false)
 const pending = ref<string | null>(null)
@@ -44,6 +50,65 @@ const valid = computed(
       ? form.certificateChainPem.trim().length > 0 && form.privateKeyPem.trim().length > 0
       : form.names.trim().length > 0 && form.days >= 1 && form.days <= 825),
 )
+const revocationText = computed(() => {
+  switch (inspection.value?.report.revocationStatus) {
+    case 'GoodFromCache':
+      return '本地缓存显示未撤销'
+    case 'Revoked':
+      return '已撤销'
+    case 'NotChecked':
+      return '本次未检查'
+    default:
+      return '未知，本地缓存不足'
+  }
+})
+
+function clearInspection() {
+  inspectionSequence++
+  inspectionController?.abort()
+  inspectionController = null
+  inspection.value = null
+  inspectionError.value = ''
+  checking.value = false
+}
+async function inspect() {
+  if (!details.value || locked.value || loading.value || checking.value) return
+  clearInspection()
+  const selected = details.value.certificate
+  const current = epoch
+  const sequence = inspectionSequence
+  const controller = new AbortController()
+  inspectionController = controller
+  checking.value = true
+  try {
+    const result = await websiteCertificates.inspect(
+      selected.id,
+      selected.version,
+      controller.signal,
+    )
+    if (current !== epoch || sequence !== inspectionSequence) return
+    if (
+      result.certificateId !== selected.id ||
+      result.certificateVersion !== selected.version ||
+      result.report.leafSha256 !== selected.information.sha256
+    )
+      throw new Error('CERTIFICATE_INSPECTION_BINDING_MISMATCH')
+    inspection.value = result
+  } catch (failure) {
+    if (current !== epoch || sequence !== inspectionSequence) return
+    if (failure instanceof ApiError && [401, 403].includes(failure.status)) {
+      error.value = message(failure)
+    } else if (failure instanceof ApiError && [404, 409].includes(failure.status)) {
+      details.value = null
+      error.value = '证书已变化或已删除，请刷新列表后重试。'
+    } else inspectionError.value = '检查未完成，请稍后重试。'
+  } finally {
+    if (current === epoch && sequence === inspectionSequence) {
+      checking.value = false
+      inspectionController = null
+    }
+  }
+}
 
 function clearForm() {
   editing.value = false
@@ -85,6 +150,8 @@ function message(failure: unknown) {
 async function load(more = false) {
   if (loading.value) return
   const current = epoch
+  details.value = null
+  clearInspection()
   loading.value = true
   error.value = ''
   try {
@@ -109,6 +176,7 @@ async function load(more = false) {
 function edit(entry?: CertificateEntry) {
   if (locked.value) return
   clearForm()
+  details.value = null
   const certificate = entry?.certificate
   Object.assign(form, {
     id: certificate?.id ?? createIdempotencyKey(),
@@ -123,6 +191,7 @@ function edit(entry?: CertificateEntry) {
   error.value = ''
 }
 function beginDelete(entry: CertificateEntry) {
+  details.value = null
   deleting.value = entry
   confirmed.value = false
 }
@@ -135,6 +204,8 @@ async function mutate(
   key = createIdempotencyKey(),
 ) {
   const current = epoch
+  details.value = null
+  clearInspection()
   busy.value = true
   retryAllowed.value = false
   error.value = ''
@@ -237,6 +308,7 @@ async function retry() {
     await mutate((value) => websiteCertificates.save(id, value, mode, body), key)
   }
 }
+watch(() => details.value?.certificate, clearInspection, { flush: 'sync' })
 watch(
   () => [
     authSession.authenticated.value,
@@ -245,6 +317,7 @@ watch(
   ],
   () => {
     epoch++
+    clearInspection()
     entries.value = []
     notice.value = ''
     error.value = ''
@@ -268,6 +341,8 @@ watch(
 )
 onBeforeUnmount(() => {
   epoch++
+  clearInspection()
+  details.value = null
   clearForm()
 })
 </script>
@@ -367,7 +442,37 @@ onBeforeUnmount(() => {
       <p>
         SHA-256：<code class="certificate-names">{{ details.certificate.information.sha256 }}</code>
       </p>
-      <p>尚未验证客户端信任和证书吊销状态。</p>
+      <p>尚未验证客户端信任。下面使用面板服务的信任库检查签发链和吊销缓存。</p>
+      <el-button :loading="checking" :disabled="locked || loading" @click="inspect"
+        >检查本机信任</el-button
+      >
+      <p v-if="inspectionError" role="alert">{{ inspectionError }}</p>
+      <section v-if="inspection" aria-label="本机证书检查结果" aria-live="polite">
+        <p>检查版本：v{{ inspection.certificateVersion }}</p>
+        <p>检查时间：{{ new Date(inspection.report.checkedAtUtc).toLocaleString() }}</p>
+        <p>
+          本机签发链：{{ inspection.report.systemChainTrusted ? '受信任' : '不受信任或链无效' }}
+        </p>
+        <p :role="inspection.report.revocationStatus === 'Revoked' ? 'alert' : undefined">
+          吊销状态：{{ revocationText }}
+        </p>
+        <p>本次只读取本地吊销缓存，没有联网检查，也未核对网站域名。</p>
+        <details
+          v-if="inspection.report.trustErrors.length || inspection.report.revocationErrors.length"
+        >
+          <summary>查看检查详情</summary>
+          <p v-if="inspection.report.trustErrors.length">
+            签发链：<code class="certificate-names">{{
+              inspection.report.trustErrors.join('、')
+            }}</code>
+          </p>
+          <p v-if="inspection.report.revocationErrors.length">
+            吊销缓存：<code class="certificate-names">{{
+              inspection.report.revocationErrors.join('、')
+            }}</code>
+          </p>
+        </details>
+      </section>
       <el-button @click="details = null">关闭证书详情</el-button>
     </section>
     <section v-if="editing" aria-label="保存网站证书">

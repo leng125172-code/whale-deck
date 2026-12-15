@@ -10,7 +10,8 @@ namespace WhaleDeck.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(2 * 1024 * 1024)]
 [WebsiteJsonInput(LimitBytes = 2 * 1024 * 1024,
     AllowedProperties = new[] { "displayName", "expectedVersion", "certificateChainPem", "privateKeyPem", "names", "algorithm", "days", "confirmed" })]
-public sealed class WebsiteCertificatesController(WebsiteCertificateManagement certificates, TerminalCookieIdentity identity) : ControllerBase
+public sealed class WebsiteCertificatesController(WebsiteCertificateManagement certificates, TerminalCookieIdentity identity,
+    WebsiteCertificateInspection inspection) : ControllerBase
 {
     [HttpGet]
     public async Task<WebsiteCertificatePage> List([FromQuery] Guid? after = null, [FromQuery] int take = 30, CancellationToken token = default) =>
@@ -19,6 +20,13 @@ public sealed class WebsiteCertificatesController(WebsiteCertificateManagement c
     [HttpGet("{id:guid}")]
     public async Task<WebsiteCertificateEntry> Get(Guid id, CancellationToken token) =>
         await certificates.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+
+    [HttpGet("{id:guid}/inspection")]
+    public async Task<ActionResult<WebsiteCertificateInspectionResult>> Inspect(Guid id, [FromQuery] long expectedVersion, CancellationToken token)
+    {
+        if (Request.Query.Count != 1 || Request.Query["expectedVersion"].Count != 1) return BadRequest();
+        return Ok(await inspection.CheckAsync((await identity.ReadAsync(HttpContext)).Actor, id, expectedVersion, token));
+    }
 
     [HttpGet("changes/{key:guid}")]
     public async Task<WebsiteCertificateResult> Receipt(Guid key, CancellationToken token) =>
