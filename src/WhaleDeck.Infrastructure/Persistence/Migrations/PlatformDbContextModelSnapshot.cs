@@ -8987,6 +8987,123 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAcmeAccountRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<string>("Authority")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("authority")
+                        .UseCollation("C");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<byte[]>("ProtectedKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_key");
+
+                    b.HasKey("OwnerSubject", "Authority");
+
+                    b.ToTable("website_acme_accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_acme_account", "length(btrim(owner_subject)) > 0 AND length(btrim(authority)) > 0\nAND octet_length(protected_key) BETWEEN 1 AND 4096");
+                        });
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord", b =>
+                {
+                    b.Property<string>("OwnerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Authority")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("authority")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("CertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("certificate_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<byte[]>("ProtectedChain")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_chain");
+
+                    b.Property<byte[]>("ProtectedKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_key");
+
+                    b.Property<byte[]>("ProtectedOrder")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_order");
+
+                    b.Property<byte[]>("ProtectedRequest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_request");
+
+                    b.Property<string>("RequestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256")
+                        .UseCollation("C");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("OwnerSubject", "Id");
+
+                    b.HasIndex("OwnerSubject", "Authority");
+
+                    b.HasIndex("OwnerSubject", "CertificateId")
+                        .IsUnique()
+                        .HasFilter("state <> 'Issued'");
+
+                    b.ToTable("website_acme_orders", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_acme_order", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND certificate_id <> '00000000-0000-0000-0000-000000000000'::uuid\nAND request_sha256 ~ '^[a-f0-9]{64}$' AND updated_at_utc >= created_at_utc\nAND octet_length(protected_request) BETWEEN 1 AND 16384 AND octet_length(protected_key) BETWEEN 1 AND 4096\nAND (protected_order IS NULL OR octet_length(protected_order) BETWEEN 1 AND 16384)\nAND (protected_chain IS NULL OR octet_length(protected_chain) BETWEEN 1 AND 1100000)");
+
+                            t.HasCheckConstraint("ck_acme_state", "((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)\nOR (state='Ordered' AND protected_order IS NOT NULL AND protected_chain IS NULL)\nOR (state='Issued' AND protected_order IS NOT NULL AND protected_chain IS NOT NULL))\nAND ((lease IS NULL AND lease_until_utc IS NULL) OR\n     (state='Ordered' AND lease IS NOT NULL AND lease_until_utc IS NOT NULL AND lease_until_utc > updated_at_utc))");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCatalogState", b =>
                 {
                     b.Property<int>("Id")
@@ -12685,6 +12802,15 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ChannelId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteAcmeAccountRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "Authority")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

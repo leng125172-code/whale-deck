@@ -110,7 +110,7 @@ public sealed class NativeWebsiteAcmeTests
         static Task Authorize(CancellationToken ct) { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; }
     }
 
-    private sealed class Publisher : IWebsiteAcmeChallenges
+    internal sealed class Publisher : IWebsiteAcmeChallenges
     {
         private volatile WebsiteAcmeChallenge? active;
         private readonly HashSet<string> verified = new(StringComparer.Ordinal);

@@ -8,7 +8,7 @@ HTTPS 已接通页面、API、Worker、私有证书传递和 Nginx。可以在�
 
 开发版可以[检查本机信任和吊销缓存](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以[手动联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)。[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)会列出仍使用旧版证书的网站。这些功能还要用新安装包验证。
 
-[ACME 客户端](qa/WEBSITE_ACME.md)已通过 Pebble 签发测试。正式网站的挑战路由、面板申请和自动续期尚未接入。
+[ACME 客户端](qa/WEBSITE_ACME.md)已通过 Pebble 签发和跨进程恢复测试。正式网站的挑战路由、面板申请和自动续期尚未接入。
 
 运行环境、反向代理、转发、日志统计和备份恢复，以及其他系统、合法 DNS 配置和实体工作站，也须按各项要求继续实现和验收。
 

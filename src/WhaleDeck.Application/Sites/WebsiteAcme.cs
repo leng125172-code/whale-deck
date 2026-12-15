@@ -17,11 +17,12 @@ public interface IWebsiteAcmeChallenges
 
 public interface IWebsiteAcmeClient
 {
+    Uri DirectoryUrl { get; }
     Task<string?> TermsAsync(CancellationToken token);
 
     // Both keys are caller-owned. Save the returned order before starting domain validation.
     Task<WebsiteAcmeOrder> OrderAsync(ECDsa account, IReadOnlyList<string> domains, string? acceptedTerms,
-        Func<CancellationToken, Task> authorize, CancellationToken token);
+        Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null);
 
     Task<WebsiteCertificateMaterial> CompleteAsync(WebsiteAcmeOrder order, ECDsa account, ECDsa certificate,
         IReadOnlyList<string> domains, IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize,

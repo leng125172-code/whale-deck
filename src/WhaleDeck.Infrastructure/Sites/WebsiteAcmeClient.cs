@@ -9,6 +9,8 @@ namespace WhaleDeck.Infrastructure.Sites;
 
 public sealed partial class WebsiteAcmeClient
 {
+    public Uri DirectoryUrl => directory;
+
     private static InvalidOperationException Failure(string code) => new("WEBSITE_ACME_" + code);
     private static string Text(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var value) &&
@@ -47,7 +49,7 @@ public sealed partial class WebsiteAcmeClient
     public async Task<string?> TermsAsync(CancellationToken token) => Terms(await DirectoryAsync(token));
 
     public async Task<WebsiteAcmeOrder> OrderAsync(ECDsa account, IReadOnlyList<string> domains, string? acceptedTerms,
-        Func<CancellationToken, Task> authorize, CancellationToken token)
+        Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null)
     {
         var names = WebsiteAcmeNames.Normalize(domains);
         _ = Jwk(account);
@@ -59,7 +61,9 @@ public sealed partial class WebsiteAcmeClient
             new { termsOfServiceAgreed = acceptedTerms is not null }, token);
         var kid = Endpoint(registration.Location);
         if (Text(registration.Json(), "status") != "valid") throw Failure("ACCOUNT_INVALID");
-        var order = await session.PostAsync(Endpoint(Text(doc, "newOrder")), kid,
+        var endpoint = Endpoint(Text(doc, "newOrder"));
+        if (beforeSubmit is not null) await beforeSubmit(token);
+        var order = await session.PostAsync(endpoint, kid,
             new { identifiers = names.Select(value => new { type = "dns", value }) }, token);
         if (order.Status != HttpStatusCode.Created) throw Failure("ORDER_INVALID");
         var result = new WebsiteAcmeOrder(kid, Endpoint(order.Location));
