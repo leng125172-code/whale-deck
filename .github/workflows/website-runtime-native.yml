@@ -21,6 +21,7 @@ jobs:
         run: docker pull nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
       - name: Verify real TLS, SNI, certificate rotation and process restart
         run: |
+          python3 -B -W error::ResourceWarning -m unittest discover -s deploy/validation -p test_site_tls_worker_retirement.py
           install -d -m 0700 "$HOME/whaledeck-site-tls-qa"
           site_tls_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
           python3 deploy/validation/validate_site_tls_native.py --image "$site_tls_image" --output-parent "$HOME/whaledeck-site-tls-qa"
@@ -35,10 +36,14 @@ jobs:
           assert result['status']=='passed' and result['buildExitCode']==result['generatorExitCode']==0
           assert len(result['requests'])==10 and len(result['refusals'])==6
           assert result['networklessUnprivilegedReadOnly'] and result['httpStillUsableWithoutRedirect']
+          assert result['reloadOldWorkersRetired']
+          assert result['oldWorkersBeforeReload'] and result['workersAfterReload']
+          assert all(result['workersAfterReload'].get(pid) != started for pid,started in result['oldWorkersBeforeReload'].items())
           assert result['wrongPrivateKeyCandidateRejectedWithoutActiveChange'] and result['actualSameContainerRestartKeptRotation']
           assert result['syntheticPrivateKeyFilesPrivate'] and result['syntheticPrivateKeyFilesRemoved']==4
           assert result['encryptedEnvelopeToPrivateCacheAccepted']
           assert result['structuredLogsExcludePrivateInput'] and result['sourceUnchanged'] and result['exactOwnedContainerRemoved']
+          assert hashlib.sha256(Path('deploy/validation/validate_site_tls_native.py').read_bytes()).hexdigest()==result['driverSha256']
           assert not result['installedHostAccepted'] and not result['privateKeyDeliveryAccepted'] and not result['siteApiOrUiAccepted']
           for name,expected in result['sourceSha256'].items():
               assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected,name

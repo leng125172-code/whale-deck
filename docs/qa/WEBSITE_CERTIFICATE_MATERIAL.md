@@ -1,6 +1,8 @@
 # 网站证书：保存与管理
 
-证书已接入数据库、管理 API 和网站页面，可以导入、自签名、查看、替换和删除。保存证书不会修改网站的访问方式。站点 HTTPS 绑定、信任及吊销验证、到期告警、续期和 ACME 尚未接通；P3-03 仍未完成。包含证书管理的新完整包已通过在线和无网卡离线安装、重复执行及重启，真实身份下的证书页面操作已在在线和无网卡离线两种副本通过。之前通过安装测试的旧包不含这部分功能。
+网站页的证书区域支持 PEM 导入、自签名、查看、替换和删除，私钥加密保存。`c6f26978` 完整包已通过在线和无网卡离线安装，以及两种模式下真实登录的证书页面操作和重启检查。下文记录该版本的测试。
+
+当前源码另已接通网站 HTTPS 配置和发布。`94971aec` 新包已通过在线和无网卡离线的安装与真实登录业务，见[API 与页面](WEBSITE_TLS_API_UI.md)及[安装后的业务测试](WEBSITE_TLS_INSTALLED_BUSINESS.md)。单独保存或替换证书不会改动运行中的网站。信任、吊销、ACME、自动续期和到期提醒仍待开发。
 
 管理逻辑见 [WebsiteCertificateManagement.cs](../../src/WhaleDeck.Application/Sites/WebsiteCertificateManagement.cs)，存储见 [WebsiteCertificateRepository.cs](../../src/WhaleDeck.Infrastructure/Persistence/WebsiteCertificateRepository.cs)。管理入口为 `/websites` 中的证书区域。
 

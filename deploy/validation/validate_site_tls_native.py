@@ -32,6 +32,50 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def nginx_workers(cid, deadline=None):
+    def inspect(arguments, check=True):
+        remaining = 60 if deadline is None else deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Nginx worker observation exceeded the reload budget')
+        return run(['docker', 'exec', cid, '/bin/busybox', *arguments], timeout=remaining, check=check)
+
+    children = inspect(['cat', '/proc/1/task/1/children']).stdout.split()
+    assert len(children) <= 63
+    workers = {}
+    for raw in children:
+        assert re.fullmatch(rb'[1-9][0-9]{0,9}', raw)
+        pid = raw.decode('ascii')
+        process = inspect(['cat', '/proc/' + pid + '/stat'], check=False)
+        if process.returncode:
+            assert inspect(['test', '-e', '/proc/' + pid], check=False).returncode == 1
+            continue
+        fields = process.stdout.decode().split(') ', 1)[1].split()
+        assert len(fields) >= 20 and fields[19].isdigit()
+        if fields[0] == 'Z':
+            continue
+        command = inspect(['cat', '/proc/' + pid + '/cmdline'], check=False)
+        if command.returncode:
+            assert inspect(['test', '-e', '/proc/' + pid], check=False).returncode == 1
+            continue
+        if command.stdout.startswith(b'nginx: worker process'):
+            workers[pid] = fields[19]
+    return workers
+
+
+def wait_for_worker_retirement(previous, observe, deadline, *, now=time.monotonic, pause=time.sleep):
+    assert previous, 'Reload requires observed original workers'
+    while True:
+        if now() >= deadline:
+            raise TimeoutError('Original Nginx workers did not retire within the reload budget')
+        current = observe()
+        remaining = deadline - now()
+        if remaining > 0 and current and all(current.get(pid) != started for pid, started in previous.items()):
+            return current
+        if remaining <= 0:
+            raise TimeoutError('Original Nginx workers did not retire within the reload budget')
+        pause(min(0.02, remaining))
+
+
 def exchange(cid, port, host, context, *, sni=None):
     """TLS over an owned docker-exec nc pipe; no host socket or virtual NIC is needed."""
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
@@ -269,9 +313,15 @@ http {
         request('invalid-candidate-kept-original', 'initial', 0, 'one.example', sni='one.example')
         evidence['wrongPrivateKeyCandidateRejectedWithoutActiveChange'] = True
         run(['docker', 'exec', cid, 'nginx', '-t', '-c', '/runtime/nginx-next.conf'])
+        workers_before = nginx_workers(cid)
+        assert workers_before
         os.replace(runtime / 'sites-next.conf', runtime / 'sites.conf')
         run(['docker', 'exec', cid, '/bin/busybox', 'kill', '-HUP', '1'])
         deadline = time.monotonic() + 5
+        workers_after = wait_for_worker_retirement(workers_before, lambda: nginx_workers(cid, deadline), deadline)
+        evidence['oldWorkersBeforeReload'] = workers_before
+        evidence['workersAfterReload'] = workers_after
+        evidence['reloadOldWorkersRetired'] = True
         while True:
             try:
                 request('rotated-certificate', 'next', 0, 'one.example', sni='one.example')
