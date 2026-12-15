@@ -77,7 +77,7 @@ public sealed class WebsiteCertificateRepository(PlatformDbContext db, IWebsiteC
     }
 
     // Caller holds the certificate owner lock. The surrounding transaction owns save, reauthorization and commit.
-    internal async Task<WebsiteCertificateSnapshot> StageAsync(WebsiteCertificateWrite command, bool issued, CancellationToken token)
+    internal async Task<WebsiteCertificateSnapshot> StageAsync(WebsiteCertificateWrite command, bool issued, CancellationToken token, bool renewing = false)
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("WEBSITE_CERTIFICATE_TRANSACTION_REQUIRED");
         var current = await db.WebsiteCertificates.SingleOrDefaultAsync(row => row.Id == command.Id, token);
@@ -89,6 +89,13 @@ public sealed class WebsiteCertificateRepository(PlatformDbContext db, IWebsiteC
         var now = clock.GetUtcNow();
         now = new(now.UtcTicks - now.UtcTicks % 10, TimeSpan.Zero);
         if (current is not null && now < current.UpdatedAtUtc) now = current.UpdatedAtUtc;
+        // A manual replacement or deletion cannot inherit consent for a different certificate.
+        if (current is not null && !renewing)
+            await db.Set<WebsiteAcmeRenewalRecord>().Where(r => r.CertificateId == command.Id &&
+                r.OwnerSubject == command.Owner && r.State != "Disabled").ExecuteUpdateAsync(set => set
+                    .SetProperty(r => r.State, "Disabled").SetProperty(r => r.Revision, r => r.Revision + 1)
+                    .SetProperty(r => r.DueAtUtc, (DateTimeOffset?)null).SetProperty(r => r.ProtectedGrant, (byte[]?)null)
+                    .SetProperty(r => r.Lease, (Guid?)null).SetProperty(r => r.LeaseUntilUtc, (DateTimeOffset?)null), token);
         if (command.Action == "Delete")
         {
             if (current is null) throw Missing();

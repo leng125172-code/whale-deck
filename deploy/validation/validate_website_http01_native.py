@@ -66,6 +66,9 @@ def main():
              repo / 'src/WhaleDeck.Agent/Services/AgentGrpcService.cs',
              repo / 'src/WhaleDeck.Contracts/WebsiteHttp01Binding.cs',
              repo / 'src/WhaleDeck.Contracts/Protos/website_publication.proto',
+             repo / 'src/WhaleDeck.Infrastructure/WebsitePublicationRegistration.cs',
+             repo / 'src/WhaleDeck.Infrastructure/Persistence/WebsiteCertificateRepository.cs',
+             repo / 'src/WhaleDeck.Application/Services/NotificationSources.cs',
              repo / 'src/WhaleDeck.Api/Program.cs',
              repo / 'src/WhaleDeck.Domain/Entities/WebsiteAcmeRecords.cs',
              repo / 'src/WhaleDeck.Infrastructure/Persistence/PlatformDbContext.WebsiteAcme.cs',
@@ -81,6 +84,8 @@ def main():
     (root / 'content').mkdir(mode=0o700)
     tag = uuid.uuid4().hex
     script = SCRIPT.replace('"httpPort":5002', '"httpPort":20000').replace('NativeWebsiteAcmeTests', 'NativeWebsiteHttp01Tests')
+    assert script.count('"httpPort":20000') == 1
+    script = script.replace('"httpPort":20000', '"httpPort":20000,"profiles":{"default":{"description":"QA","validityPeriod":120}}')
     with postgres(args.postgres_image, tag) as mounts, owned(tag, ['--network', 'none', '--add-host', 'alpha.whaledeck.test:127.0.0.1',
                      '--add-host', 'beta.whaledeck.test:127.0.0.1',
                      '--mount', f'type=bind,src={root},dst=/runtime,readonly',
@@ -107,7 +112,9 @@ def main():
             assert inspect(nginx)['State']['Running']
     assert before == {str(p.relative_to(repo)): sha256(p.read_bytes()).hexdigest() for p in files}
     evidence = dict(passed=True, nginx=NGINX, pebble=PEBBLE, sdk=args.sdk_image, hostPorts=False, publicOrder=False, postgres=args.postgres_image, privateRpc=True, bff=True,
-                    backgroundVerification=True, sessionRevoked=True, exclusiveClaim=True, receiptRecovered=True)
+                    backgroundVerification=True, sessionRevoked=True, exclusiveClaim=True, receiptRecovered=True,
+                    renewalLifetimeSeconds=120, renewedAfterLogout=True, renewalCancellation=True, renewalAdminRevoked=True,
+                    renewalDowngradeRefused=True, manualReplacementClearedGrant=True)
     (lab / 'result.json').write_text(json.dumps(evidence, indent=2))
     print(json.dumps(evidence))
 

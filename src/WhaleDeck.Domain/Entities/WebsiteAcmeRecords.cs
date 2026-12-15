@@ -27,3 +27,17 @@ public sealed class WebsiteAcmeOrderRecord
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
 }
+
+public sealed class WebsiteAcmeRenewalRecord
+{
+    public Guid CertificateId { get; init; }
+    public required string OwnerSubject { get; init; }
+    public Guid SourceOrderId { get; set; }
+    public long CertificateVersion { get; set; }
+    public long Revision { get; set; }
+    public string State { get; set; } = "Disabled";
+    public byte[]? ProtectedGrant { get; set; }
+    public DateTimeOffset? DueAtUtc { get; set; }
+    public Guid? Lease { get; set; }
+    public DateTimeOffset? LeaseUntilUtc { get; set; }
+}

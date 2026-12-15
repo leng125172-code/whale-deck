@@ -4,7 +4,11 @@
 
 ## 做到哪里了
 
-WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在线和无网卡离线安装，以及网站、证书和采购单操作测试；数据库版本为 `06041db0`。
+最新测试包 `7116a424` 已通过[在线安装和无网卡离线安装](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试)。两种方式都测了首装、重复安装和重启。包里包含采购单生成器和证书后台签发功能。登录后的操作还在测试。
+
+上一版 `94971aec` 已通过安装和登录后的业务测试。两个版本的数据库组件均为 `06041db0`。
+
+## `94971aec` 测过哪些操作
 
 两种模式都在干净的无桌面 Ubuntu 26.04 amd64 虚拟机上，完成了首次安装、重复安装和重启。配置为 8 vCPU、16 GiB 内存、160 GiB 普通系统盘。安装后登录账号，测试了以下操作：
 
@@ -15,8 +19,6 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 这还不代表其他系统、架构、最低资源、长期负载或实体工作站已经通过。较早版本的不同配置测试保留在[主机安装记录](PORTABLE_HOST_INSTALLATION.md)；业务操作见[网站与采购单测试](qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)及[证书管理测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)。
 
-包含证书后台签发的候选包 `e6dd5464` 已核对 746 个文件。首次在线安装时，[读取 Authentik 内网应用配置超时](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#2026-12-15-在线安装超时)。开发版已给安装过程加了一次只读重试，尚需重新打包验证。
-
 ## 开发版有什么变化
 
 现在可以在证书详情里[检查本机信任](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以手动[联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)。如果证书或签发链中的证书已被撤销，面板会记住网站证书的指纹。[同一账号重新导入这张证书也无法发布](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#已撤销证书的发布限制)。还在排队的发布会被取消。已经上线的网站会继续运行，需要换证后重新发布。
@@ -25,7 +27,7 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 开发版已加上[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。如果你换了证书却忘了重新发布，网站页会列出仍在使用旧版的网站。
 
-开发版可以从已发布的网站[手动申请证书](qa/WEBSITE_ACME.md#手动申请与域名验证)。如果下单时只收到了订单地址，可以[核对原订单](qa/WEBSITE_ACME.md#下单后没有收到完整回复)。提交[后台验证](qa/WEBSITE_ACME.md#关闭页面后如何查看结果)后可以关闭页面。隔离测试里，面板接口经 Agent 开通验证路径，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md#网站如何响应验证请求)并签发测试证书。尚未在公网签发，自动续期还没实现。
+开发版可以从已发布的网站[手动申请证书](qa/WEBSITE_ACME.md#手动申请与域名验证)。如果下单时只收到了订单地址，可以[核对原订单](qa/WEBSITE_ACME.md#下单后没有收到完整回复)。提交[后台验证](qa/WEBSITE_ACME.md#关闭页面后如何查看结果)后可以关闭页面。隔离测试里，面板接口经 Agent 开通验证路径，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md#网站如何响应验证请求)并签发测试证书。开发版还通过了[自动续期测试](qa/WEBSITE_ACME.md#自动续期测试)。安装包 `7116a424` 尚不含自动续期，公网签发也未测试。
 
 证书签发后，在订单中[确认保存](qa/WEBSITE_ACME.md#保存已签发证书)，再发布到网站。[ACME 客户端](qa/WEBSITE_ACME.md)会加密保存订单和密钥。[签发进程意外退出后](qa/WEBSITE_ACME.md#跨进程恢复测试)，新进程可以继续处理原订单。
 

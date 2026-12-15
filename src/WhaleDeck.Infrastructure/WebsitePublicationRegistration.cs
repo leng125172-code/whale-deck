@@ -20,7 +20,10 @@ public static class WebsitePublicationRegistration
         services.AddScoped<WebsiteCertificateInspection>();
         services.AddScoped<WebsiteCertificateExpiry>();
         services.AddSingleton<IWebsiteAcmeClient, Sites.WebsiteAcmeClient>();
-        services.AddScoped<IWebsiteAcmeOrders, WebsiteAcmeOrders>();
+        services.AddScoped<WebsiteAcmeOrders>();
+        services.AddScoped<IWebsiteAcmeOrders>(sp => sp.GetRequiredService<WebsiteAcmeOrders>());
+        services.AddScoped<IWebsiteAcmeRenewalStore>(sp => sp.GetRequiredService<WebsiteAcmeOrders>());
+        services.AddScoped<WebsiteAcmeRenewals>();
         services.AddScoped<WebsiteAcmeManagement>();
         services.AddScoped<WebsiteAcmeIssuance>();
         services.AddSingleton<IWebsiteHttp01Gateway>(provider => provider.GetRequiredService<AgentGateway>());

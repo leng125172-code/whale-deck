@@ -9116,6 +9116,67 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAcmeRenewalRecord", b =>
+                {
+                    b.Property<Guid>("CertificateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("certificate_id");
+
+                    b.Property<long>("CertificateVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("certificate_version");
+
+                    b.Property<DateTimeOffset?>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at_utc");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<string>("OwnerSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_subject")
+                        .UseCollation("C");
+
+                    b.Property<byte[]>("ProtectedGrant")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_grant");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("SourceOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_order_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("CertificateId");
+
+                    b.HasIndex("DueAtUtc", "CertificateId")
+                        .HasFilter("due_at_utc IS NOT NULL");
+
+                    b.HasIndex("OwnerSubject", "SourceOrderId");
+
+                    b.ToTable("website_acme_renewals", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_acme_renewal", "revision > 0 AND certificate_version > 0\nAND ((state = 'Scheduled' AND due_at_utc IS NOT NULL AND protected_grant IS NOT NULL\n      AND octet_length(protected_grant) BETWEEN 1 AND 16384)\n    OR (state IN ('Disabled','Paused') AND due_at_utc IS NULL AND protected_grant IS NULL AND lease IS NULL))\nAND ((lease IS NULL AND lease_until_utc IS NULL) OR (lease IS NOT NULL AND lease_until_utc IS NOT NULL))");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteCatalogState", b =>
                 {
                     b.Property<int>("Id")
@@ -12822,6 +12883,21 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasOne("WhaleDeck.Domain.Entities.WebsiteAcmeAccountRecord", null)
                         .WithMany()
                         .HasForeignKey("OwnerSubject", "Authority")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WebsiteAcmeRenewalRecord", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteCertificateRecord", null)
+                        .WithMany()
+                        .HasForeignKey("CertificateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSubject", "SourceOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -140,7 +140,7 @@ public sealed class WebsiteAcmeIssuance(WebsiteAuthorization authorization, IWeb
         await Authorize(actor, token);
     }
 
-    private sealed class Challenges(IWebsiteHttp01Gateway gateway, WebsiteAcmeRoute route,
+    internal sealed class Challenges(IWebsiteHttp01Gateway gateway, WebsiteAcmeRoute route,
         Func<CancellationToken, Task> check) : IWebsiteAcmeChallenges
     {
         public async Task<IAsyncDisposable> PublishAsync(WebsiteAcmeChallenge challenge, CancellationToken token)

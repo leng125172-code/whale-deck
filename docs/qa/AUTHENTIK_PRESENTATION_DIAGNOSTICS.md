@@ -12,9 +12,25 @@ stage=internal-application-read, kind=timeout, elapsedMs=20023
 
 [同步程序](../../deploy/install/sync-authentik-presentation.py)在安装器使用本机网关时，遇到 GET 超时会等 2 秒再读一次。一次同步只有一次重试机会。再次超时会停止安装。HTTP 拒绝、图标上传和配置写入都不会触发重试。手动运行时默认不重试。
 
-[回环 HTTP 测试](../../tests/test_platform_portable_presentation_http.py)让第一次读取内网应用超过原定的 20 秒。随后相同的 GET 成功，整个流程共 16 个请求，上传 2 次、修改配置 4 次，与正常流程的写入次数一致。另有[逐步故障测试](../../tests/test_platform_authentik_presentation.py)，覆盖安装器和手动入口、长时间无响应、HTTP 错误、写入超时及日志内容。平台测试 314 项通过，安装器命令行检查通过。回环测试只验证重试逻辑，仍需用新包在干净的虚拟机上复测。
+[回环 HTTP 测试](../../tests/test_platform_portable_presentation_http.py)让第一次读取内网应用超过原定的 20 秒。随后相同的 GET 成功，整个流程共 16 个请求，上传 2 次、修改配置 4 次，与正常流程的写入次数一致。另有[逐步故障测试](../../tests/test_platform_authentik_presentation.py)，覆盖安装器和手动入口、长时间无响应、HTTP 错误、写入超时及日志内容。平台测试 314 项通过，安装器命令行检查通过。
 
 原包 SHA-256 为 `8bf067b7f6c9fa70b18dc516a70f295ed266a4b8ae99f4867085a8ac281841b9`。在线失败记录保存在 `full-acme-receipts-8x16.lvsn45hu/full-online-first.log`，SHA-256 为 `dc3b9dba7b64d84d3ac2507e88f7e6dde30e8d2a8911d65f9ba7c126ace49cf4`。
+
+`e6dd5464` 在不带网卡的虚拟机上通过了首次安装、重复安装和重启。在线安装失败，整轮测试退出码为 1。
+
+### 修复后的安装测试
+
+12 月 15 日，`7116a424` 在无桌面 Ubuntu 26.04 amd64 上完成两轮安装。每轮从干净的系统盘开始，分配 8 个虚拟 CPU、16 GiB 内存和 160 GiB 系统盘。在线安装从本地 HTTPS 服务下载安装包。离线安装直接读取介质，虚拟机没有网卡。
+
+| 安装方式 | 首次安装 | 重复安装 | 重启 | OIDC 检查 | 最长响应 |
+| --- | --- | --- | --- | --- | --- |
+| 在线 | 通过 | 通过 | 通过 | 18 次 | 656 毫秒 |
+| 离线 | 通过 | 通过 | 通过 | 18 次 | 692 毫秒 |
+
+两轮都成功配置了内网和外网应用。读取均未超时，只有上面的回环测试实际触发了重试。每一步都核对了 11 个容器和资源限制。两轮各检查了 17 份保留文件和 PostgreSQL 测试标记。初始系统盘未变。登录后的操作另测。
+
+- 安装包共 746 个文件，SHA-256 为 `5ce445f9f9fb9e0d5c622a0b6a94c1e8941a6847443fab5452570ba1c00d46de`。
+- 日志目录为 `full-presentation-retry-8x16.jung42r7`。安装与独立检查均退出 0。`presentation-retry-matrix-independent.json` 的 SHA-256 为 `21abe5f4f5cda528c128d25fc56c04d2d953fda345367357f727145af71ec77f`。
 
 ## 2026-12-10 离线安装记录
 

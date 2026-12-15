@@ -442,3 +442,75 @@ test('ACME local closure needs confirmation and never submits a replacement afte
   await expect(close).toHaveCount(0)
   expect(posts).toBe(1)
 })
+
+test('ACME renewal requires consent, handles a lost reply and stops on the current revision', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 320, height: 900 })
+  const order = {
+    id: '11111111-1111-4111-8111-111111111111',
+    siteId: '22222222-2222-4222-8222-222222222222',
+    certificateId: '33333333-3333-4333-8333-333333333333',
+    state: 'Stored',
+    expectedCertificateVersion: 2,
+    publishedVersion: 1,
+    updatedAtUtc: '2026-12-15T00:00:00Z',
+    domains: ['site.example.test'],
+  }
+  let renewal: { revision: number; state: string; dueAtUtc: string | null } = {
+    revision: 0,
+    state: 'Disabled',
+    dueAtUtc: null,
+  }
+  const requests: unknown[] = []
+  await page.route('**/api/v1/websites/certificates/acme**', async (route) => {
+    const request = route.request()
+    if (request.method() === 'GET')
+      return route.fulfill({
+        json: {
+          items: [
+            { ...order, renewal },
+            { ...order, id: order.siteId, expectedCertificateVersion: 1, renewal: null },
+          ],
+          nextAfter: null,
+        },
+      })
+    expect(new URL(request.url()).pathname).toBe(
+      `/api/v1/websites/certificates/acme/${order.id}/renewal`,
+    )
+    expect(request.headers()['idempotency-key']).toBe(order.id)
+    requests.push(request.postDataJSON())
+    if (requests.length === 1) {
+      renewal = { revision: 1, state: 'Scheduled', dueAtUtc: '2027-01-15T00:00:00Z' }
+      return route.fulfill({ status: 503, json: { code: 'UPSTREAM_LOST' } })
+    }
+    renewal = { revision: 2, state: 'Disabled', dueAtUtc: null }
+    return route.fulfill({ json: renewal })
+  })
+  await page.goto('/websites')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('查看签发订单').click()
+  await expect(button('开启自动续期')).toHaveCount(1)
+  await button('开启自动续期').click()
+  const region = page.getByRole('region', { name: 'ACME 签发订单' })
+  await expect(region).toContainText('退出登录后')
+  await expect(region).toContainText('网站仍使用原版本')
+  expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await region.getByRole('button', { name: '取消' }).click()
+  expect(requests).toHaveLength(0)
+  await button('开启自动续期').click()
+  await button('确认开启续期').click()
+  await expect(region).toContainText('无法确认续期设置')
+  await expect(button('确认开启续期')).toBeDisabled()
+  await button('刷新订单').click()
+  await expect(region).toContainText('计划续期时间')
+  await button('关闭自动续期').click()
+  await button('确认关闭续期').click()
+  await expect(region).toContainText('已关闭自动续期')
+  const base = { certificateId: order.certificateId, certificateVersion: 3, confirmed: true }
+  expect(requests).toEqual([
+    { ...base, enabled: true, revision: 0 },
+    { ...base, enabled: false, revision: 1 },
+  ])
+})

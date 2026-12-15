@@ -5,6 +5,7 @@ namespace WhaleDeck.Application.Sites;
 public sealed record WebsiteAcmeOrderView(Guid Id, Guid SiteId, Guid CertificateId, long PublishedVersion,
     long ExpectedCertificateVersion, IReadOnlyList<string> Domains, string State, DateTimeOffset UpdatedAtUtc)
 {
+    public WebsiteRenewalView? Renewal { get; init; }
     public static readonly TimeSpan CloseDelay = TimeSpan.FromMinutes(10);
     public DateTimeOffset? CloseAfterUtc => State is "Submitting" or "ReceiptPending" ? UpdatedAtUtc + CloseDelay : null;
 }

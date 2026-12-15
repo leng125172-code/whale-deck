@@ -25,6 +25,11 @@ public sealed record WebsiteAcmeConfirmBody([property: JsonRequired] bool Confir
 public sealed record WebsiteAcmeCloseBody([property: JsonRequired] Guid CertificateId,
     [property: JsonRequired] string ExpectedState, [property: JsonRequired] bool Confirmed);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteRenewalBody([property: JsonRequired] Guid CertificateId,
+    [property: JsonRequired] long CertificateVersion, [property: JsonRequired] long Revision,
+    [property: JsonRequired] bool Enabled, [property: JsonRequired] bool Confirmed);
+
 [ApiController, Authorize(Policy = "Administrator"), Route("api/v1/websites/certificates/acme")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(8192)]
 [WebsiteRpcErrors, WebsiteJsonInput(LimitBytes = 8192)]
@@ -80,6 +85,15 @@ public sealed class WebsiteAcmeController(WebsiteAcmeManagement orders, Terminal
     {
         if (!Matches(id)) return BadRequest();
         return Ok(await issuance.CompleteAsync((await identity.ReadAsync(HttpContext)).Actor, id, body.Confirmed, token));
+    }
+
+    [HttpPost("{id:guid}/renewal"), Consumes("application/json")]
+    public async Task<ActionResult<WebsiteRenewalView>> Renewal(Guid id, WebsiteRenewalBody body,
+        [FromServices] WebsiteAcmeRenewals renewals, CancellationToken token)
+    {
+        if (!Matches(id)) return BadRequest();
+        var change = new WebsiteRenewalChange(id, body.CertificateId, body.CertificateVersion, body.Revision, body.Enabled);
+        return Ok(await renewals.ChangeAsync((await identity.ReadAsync(HttpContext)).Actor, change, body.Confirmed, token));
     }
 
     private bool Matches(Guid id)

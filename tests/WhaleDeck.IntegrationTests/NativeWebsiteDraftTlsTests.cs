@@ -369,6 +369,12 @@ public sealed class NativeWebsiteDraftTlsTests
                 Assert.False(await db.WebsitePublicationDeliveries.AnyAsync(row => row.PlanId == command.Id));
                 var downgrade = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(previous));
                 Assert.Contains("website_revocation_downgrade_requires_empty_history", downgrade.MessageText, StringComparison.Ordinal);
+                // Earlier Down steps can commit before the revocation history guard rejects the downgrade.
+                Assert.Single(await db.Set<WebsiteCertificateRevocation>().AsNoTracking().ToArrayAsync());
+                await db.Database.MigrateAsync();
+                Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+                Assert.Single(await db.Set<WebsiteCertificateRevocation>().AsNoTracking().ToArrayAsync());
+                Assert.Empty(await db.Set<WebsiteAcmeRenewalRecord>().AsNoTracking().ToArrayAsync());
             }
             await SaveCertificate(actor.Subject, blockedId, 1, ["one.example"]);
             await using (var db = new PlatformDbContext(options))

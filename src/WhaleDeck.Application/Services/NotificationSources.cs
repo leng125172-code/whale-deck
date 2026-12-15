@@ -31,6 +31,8 @@ public static class NotificationSources
 
     public static (string Title, string Summary) Text(NotificationEvent item) => item.MessageCode switch
     {
+        "WEBSITE_RENEWAL_SAVED" => ("网站证书已续期", "新证书已保存。请在网站草稿中选择新版本并重新发布。"),
+        "WEBSITE_RENEWAL_PAUSED" => ("网站证书续期已暂停", "请检查签发订单、网站域名和 HTTP 验证设置。原证书未更换。"),
         "WEBSITE_EXPIRY_MONTH" => ("网站证书将在 30 天内到期", "请在网站页面查看到期时间，提前准备新证书。"),
         "WEBSITE_EXPIRY_WEEK" => ("网站证书将在 7 天内到期", "请检查受影响的网站，换证后重新发布。"),
         "WEBSITE_EXPIRY_DAY" => ("网站证书将在 24 小时内到期", "请尽快换证。已发布的网站需要重新发布才能使用新证书。"),

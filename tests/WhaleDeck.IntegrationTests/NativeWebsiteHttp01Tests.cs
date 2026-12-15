@@ -40,7 +40,7 @@ public sealed class NativeWebsiteHttp01Tests
             }
             if (response.StatusCode == HttpStatusCode.Created && request.RequestUri == newOrder)
             {
-                Orders++;
+                if (++Orders != 1) return response;
                 Assert.NotNull(response.Headers.Location);
                 response.Content.Dispose();
                 response.Content = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
@@ -130,7 +130,7 @@ public sealed class NativeWebsiteHttp01Tests
         using var truncated = new TruncatedOrder();
         using var interrupted = new WebsiteAcmeClient(acme.DirectoryUrl, truncated);
         await Api.WebsiteHttpTests.VerifyHttp01Async(plan, Site, Names, interrupted, Authorize, token);
-        Assert.Equal(1, truncated.Orders);
+        Assert.Equal(2, truncated.Orders);
         Assert.Equal(config, await File.ReadAllTextAsync(Root + "/nginx.conf", token));
         await Fetch("/", Names[0], HttpStatusCode.OK, "site-content");
         Assert.Equal("not-a-challenge", await File.ReadAllTextAsync(Path.Combine(shadow, challenge.Token), token));

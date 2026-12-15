@@ -22,19 +22,44 @@ public sealed partial class WebsiteAcmeOrders
             .Select(row => new { row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest, row.State, row.UpdatedAtUtc,
                 Pending = row.ProtectedVerification != null, row.VerificationFailed, row.LeaseUntilUtc })
             .ToArrayAsync(token);
+        var ids = rows.Where(r => r.State == "Stored").Select(r => r.CertificateId).Distinct().ToArray();
+        var active = await db.WebsiteCertificates.AsNoTracking().Where(r => ids.Contains(r.Id) && r.OwnerSubject == owner &&
+            r.State == "Active" && r.Origin == "Acme").ToDictionaryAsync(r => r.Id, r => r.Version, token);
+        var preferences = await db.Set<WebsiteAcmeRenewalRecord>().AsNoTracking().Where(r => ids.Contains(r.CertificateId) &&
+            r.OwnerSubject == owner).Select(r => new { r.CertificateId, r.Revision, r.State, r.DueAtUtc })
+            .ToDictionaryAsync(r => r.CertificateId, token);
         var items = rows.Take(take).Select(row =>
         {
             var spec = ReadRequest(owner, row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest);
+            WebsiteRenewalView? renewal = null;
+            if (row.State == "Stored" && active.GetValueOrDefault(row.CertificateId) == spec.ExpectedCertificateVersion + 1)
+                renewal = preferences.TryGetValue(row.CertificateId, out var saved) ?
+                    new(saved.Revision, saved.State, saved.DueAtUtc) : new(0, "Disabled", null);
             return new WebsiteAcmeOrderView(spec.Id, spec.SiteId, spec.CertificateId, spec.PublishedVersion,
                 spec.ExpectedCertificateVersion, spec.Domains,
-                DisplayState(row.State, row.Pending, row.VerificationFailed, row.LeaseUntilUtc, clock.GetUtcNow()), row.UpdatedAtUtc);
+                DisplayState(row.State, row.Pending, row.VerificationFailed, row.LeaseUntilUtc, clock.GetUtcNow()), row.UpdatedAtUtc) { Renewal = renewal };
         }).ToArray();
         return new(items, rows.Length > take ? items[^1].Id : null);
     }
 
     // Never contact the CA from this transaction. The order ID doubles as the certificate change ID.
     public Task<WebsiteCertificateResult> StoreAsync(TerminalActor actor, Guid id, string displayName,
-        WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token)
+        WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        StoreCore(actor, id, displayName, policy, authorize, null, token);
+
+    public Task SaveRenewedAsync(WebsiteRenewalJob job, WebsitePublicationPolicy policy,
+        Func<CancellationToken, Task> authorize, CancellationToken token) =>
+        StoreCore(job.Approver, job.Request.Id, job.DisplayName, policy, authorize, job, token);
+
+    private async Task LockPublication(string owner, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(41307401)", ct);
+        var lockName = "whaledeck:website-certificates:" + owner;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName},0))", ct);
+    }
+
+    private Task<WebsiteCertificateResult> StoreCore(TerminalActor actor, Guid id, string displayName,
+        WebsitePublicationPolicy policy, Func<CancellationToken, Task> authorize, WebsiteRenewalJob? job, CancellationToken token)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(displayName) || displayName.Length > 96 || displayName.Any(char.IsControl))
             throw new ArgumentException("WEBSITE_CERTIFICATE_INPUT_INVALID");
@@ -56,9 +81,13 @@ public sealed partial class WebsiteAcmeOrders
             }
             if (row.State != "Issued") throw new InvalidOperationException("WEBSITE_ACME_NOT_ISSUED");
             // Match the order of locks used by the website publication repository.
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(41307401)", ct);
-            var lockName = "whaledeck:website-certificates:" + owner;
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName},0))", ct);
+            await LockPublication(owner, ct);
+            if (job is not null)
+            {
+                var current = await LoadAsync(job.Claim, ct);
+                if (current.Approver.Subject != owner || current.Approver.LoginBinding != actor.LoginBinding ||
+                    Digest(current.Request) != row.RequestSha256 || current.DisplayName != displayName) throw Conflict();
+            }
             await authorize(ct);
             await RequireCurrentPublication(owner, request, policy, ct);
             if (await repository.ReplayAsync(owner, actor.LoginBinding!, id, digest, ct) is not null) throw Conflict();
@@ -74,7 +103,18 @@ public sealed partial class WebsiteAcmeOrders
             await WebsiteCertificateRevocationStore.RequireAllowedAsync(db, owner, certificate, ct);
             var command = WebsiteCertificateManagement.ProtectMaterial(actor, id, request.CertificateId,
                 request.ExpectedCertificateVersion, displayName, "Acme", digest, material, certificates);
-            var snapshot = await repository.StageAsync(command, true, ct);
+            var snapshot = await repository.StageAsync(command, true, ct, renewing: job is not null);
+            if (job is not null)
+            {
+                await RequireClaimAsync(job.Claim, ct);
+                var renewal = await Renewal(owner, request.CertificateId, ct) ?? throw Conflict();
+                db.Attach(renewal);
+                renewal.SourceOrderId = id;
+                Schedule(renewal, actor, Guid.NewGuid(), snapshot, policy);
+                if (renewal.DueAtUtc <= now) throw Invalid();
+                Notify(renewal, true);
+                Audit(actor, id, "renewed");
+            }
             db.Attach(row);
             row.State = "Stored";
             row.ProtectedKey = null;

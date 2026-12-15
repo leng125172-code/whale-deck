@@ -112,7 +112,13 @@ export interface CertificateExpiry {
     publishedSites: { siteId: string; displayName: string }[]
   }[]
 }
+export interface AcmeRenewal {
+  revision: number
+  state: 'Scheduled' | 'Paused' | 'Disabled'
+  dueAtUtc: string | null
+}
 export interface AcmeOrder {
+  renewal?: AcmeRenewal | null
   id: string
   siteId: string
   certificateId: string
@@ -165,6 +171,19 @@ export const websiteCertificates = {
       timeoutMs: 65000,
       headers: { 'Idempotency-Key': id },
       body: JSON.stringify({ confirmed: true }),
+    }),
+  setRenewal: (order: AcmeOrder, enabled: boolean, signal: AbortSignal) =>
+    apiRequest<AcmeRenewal>(`${base}/acme/${encodeURIComponent(order.id)}/renewal`, {
+      method: 'POST',
+      signal,
+      headers: { 'Idempotency-Key': order.id },
+      body: JSON.stringify({
+        certificateId: order.certificateId,
+        certificateVersion: order.expectedCertificateVersion + 1,
+        revision: order.renewal?.revision,
+        enabled,
+        confirmed: true,
+      }),
     }),
   closeOrder: (order: AcmeOrder, signal: AbortSignal) =>
     apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(order.id)}/close`, {

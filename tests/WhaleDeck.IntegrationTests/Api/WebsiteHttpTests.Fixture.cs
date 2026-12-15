@@ -86,8 +86,15 @@ public sealed partial class WebsiteHttpTests
                 builder.Services.AddScoped(provider => new WebsiteAcmeManagement(new(fixture.Directory, sessions, TimeProvider.System),
                     provider.GetRequiredService<IWebsiteAcmeOrders>(), new(enabled), fixture.Backend));
                 if (gateway is not null)
+                {
+                    builder.Services.AddScoped<IWebsiteAcmeRenewalStore>(provider =>
+                        (WebsiteAcmeOrders)provider.GetRequiredService<IWebsiteAcmeOrders>());
+                    builder.Services.AddScoped(provider => new WebsiteAcmeRenewals(new(fixture.Directory, sessions, TimeProvider.System),
+                        fixture.Directory, provider.GetRequiredService<IWebsiteAcmeRenewalStore>(),
+                        provider.GetRequiredService<IWebsiteAcmeOrders>(), new(enabled), fixture.Backend, gateway, TimeProvider.System));
                     builder.Services.AddScoped(provider => new WebsiteAcmeIssuance(new(fixture.Directory, sessions, TimeProvider.System),
                         provider.GetRequiredService<IWebsiteAcmeOrders>(), new(enabled), fixture.Backend, gateway, acme));
+                }
             }
             builder.Services.AddScoped<IWebsiteCertificateRevocationStore>(provider => provider.GetService<PlatformDbContext>() is { } context
                 ? new WebsiteCertificateRevocationStore(context, TimeProvider.System) : new RejectUnexpectedRevocation());

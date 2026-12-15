@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using WhaleDeck.Agent.Services;
@@ -239,6 +241,19 @@ public sealed partial class WebsiteHttpTests
         Assert.Equal(names, result.Certificate.Information.DnsNames);
         Assert.Equal("Acme", result.Certificate.Origin);
         Assert.Equal(plan.Generation, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token)).Generation);
+        // A short-lived Pebble profile reaches the real renewal window during the stale path test.
+        var preference = new { certificateId = cert, certificateVersion = 1, revision = 0, enabled = true, confirmed = true };
+        using var unsigned = await Post("renewal", preference with { confirmed = false }, HttpStatusCode.BadRequest);
+        using var wrongCertificate = await Post("renewal", preference with { certificateId = Guid.NewGuid() }, HttpStatusCode.Conflict);
+        using var wrongSource = await Post("renewal", preference with { certificateVersion = 2 }, HttpStatusCode.Conflict);
+        using var enabled = await Post("renewal", preference);
+        var scheduled = (await enabled.Content.ReadFromJsonAsync<WebsiteRenewalView>(token))!;
+        Assert.Equal("Scheduled", scheduled.State);
+        Assert.Equal(1, scheduled.Revision);
+        Assert.InRange(scheduled.DueAtUtc!.Value - DateTimeOffset.UtcNow, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(81));
+        using var replayConsent = await Post("renewal", preference, HttpStatusCode.Conflict);
+        await using (var fresh = fixture.Scopes.CreateAsyncScope())
+            Assert.False(await fresh.ServiceProvider.GetRequiredService<WebsiteAcmeRenewals>().ProcessNextAsync(token));
         // Simulate a stopped client without renewing its lease. The server must close the path on its own.
         var testRequest = new WebsiteAcmeRequest(Guid.NewGuid(), site, 1, Guid.NewGuid(), 0, names, null);
         var orders = new WebsiteAcmeOrders(db, protection, acme, TimeProvider.System, new WebsiteCertificateKeyProtector(protection));
@@ -274,6 +289,99 @@ public sealed partial class WebsiteHttpTests
         }
         await using (await gateway.OpenAsync(route, challenge, token)) await Fetch(HttpStatusCode.OK);
         await Fetch(HttpStatusCode.NotFound);
+        var wait = scheduled.DueAtUtc.Value - DateTimeOffset.UtcNow;
+        if (wait > TimeSpan.Zero) await Task.Delay(wait + TimeSpan.FromMilliseconds(200), token);
+        await using var scopeA = fixture.Scopes.CreateAsyncScope();
+        await using var scopeB = fixture.Scopes.CreateAsyncScope();
+        var firstStore = scopeA.ServiceProvider.GetRequiredService<IWebsiteAcmeRenewalStore>();
+        var secondStore = scopeB.ServiceProvider.GetRequiredService<IWebsiteAcmeRenewalStore>();
+        var due = await Task.WhenAll(firstStore.ClaimDueAsync(token), secondStore.ClaimDueAsync(token));
+        var claimed = Assert.Single(due.OfType<WebsiteRenewalClaim>());
+        var original = await firstStore.LoadAsync(claimed, token);
+        await firstStore.EndAsync(claimed, true, token);
+        var reclaimed = Assert.IsType<WebsiteRenewalClaim>(await secondStore.ClaimDueAsync(token));
+        Assert.NotEqual(claimed.Lease, reclaimed.Lease);
+        Assert.Equal(original.Request.Id, (await secondStore.LoadAsync(reclaimed, token)).Request.Id);
+        await firstStore.EndAsync(claimed, false, token);
+        await secondStore.RequireClaimAsync(reclaimed, token);
+        using var disabled = await Post("renewal", preference with { enabled = false, revision = 1 });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => secondStore.RequireClaimAsync(reclaimed, token));
+        using var staleEnable = await Post("renewal", preference, HttpStatusCode.Conflict);
+        using var again = await Post("renewal", preference with { revision = 2 });
+        fixture.Directory.Administrator = false;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            scopeA.ServiceProvider.GetRequiredService<WebsiteAcmeRenewals>().ProcessNextAsync(token));
+        fixture.Directory.Administrator = true;
+        var paused = Assert.Single((await client.GetFromJsonAsync<WebsiteAcmePage>(path, token))!.Items);
+        Assert.Equal("Paused", paused.Renewal!.State);
+        Assert.Equal(4, paused.Renewal.Revision);
+        Assert.Null(paused.Renewal.DueAtUtc);
+        Assert.Equal(1, (await db.WebsiteCertificates.AsNoTracking().SingleAsync(token)).Version);
+        using var approving = await fixture.Client();
+        using (var enable = Write(approving, HttpMethod.Post, $"{path}/{id:D}/renewal", await Csrf(approving),
+            JsonContent.Create(preference with { revision = 4 }), id))
+        {
+            using var approval = await approving.SendAsync(enable, token);
+            Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+            await fixture.Logout();
+        }
+        var before = opened;
+        using var renewalWorker = new WhaleDeck.Api.Sites.WebsiteRenewalBackgroundService(fixture.Scopes, new(true),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<WhaleDeck.Api.Sites.WebsiteRenewalBackgroundService>.Instance);
+        await renewalWorker.StartAsync(token);
+        WhaleDeck.Domain.Entities.WebsiteAcmeRenewalRecord current;
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            deadline.CancelAfter(TimeSpan.FromSeconds(55));
+            do
+            {
+                await Task.Delay(250, deadline.Token);
+                current = await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeRenewalRecord>().AsNoTracking().SingleAsync(deadline.Token);
+            } while (current.Revision == 5);
+        }
+        await renewalWorker.StopAsync(token);
+        Assert.Equal("Scheduled", current.State);
+        Assert.Equal(6, current.Revision);
+        Assert.Null(current.Lease);
+        Assert.True(current.DueAtUtc > DateTimeOffset.UtcNow);
+        Assert.Equal(before + 2, opened);
+        var renewed = await db.WebsiteCertificates.AsNoTracking().SingleAsync(token);
+        Assert.Equal(cert, renewed.Id);
+        Assert.Equal(2, renewed.Version);
+        Assert.Equal("测试签发", renewed.DisplayName);
+        Assert.NotEqual(result.Certificate.Information.Sha256,
+            System.Text.Json.JsonSerializer.Deserialize<WebsiteCertificateInformation>(renewed.InformationJson)!.Sha256);
+        Assert.Equal(2, await db.WebsiteCertificateChanges.CountAsync(token));
+        Assert.Equal(plan.Generation, (await db.WebsitePublicationHosts.AsNoTracking().SingleAsync(token)).Generation);
+        var notices = await db.NotificationEvents.Where(r => r.SourceId == cert && r.RecipientSubject == actor.Subject)
+            .Select(r => r.MessageCode).OrderBy(r => r).ToArrayAsync(token);
+        Assert.Equal(["WEBSITE_RENEWAL_PAUSED", "WEBSITE_RENEWAL_SAVED"], notices);
+        var history = (await client.GetFromJsonAsync<WebsiteAcmePage>(path, token))!.Items;
+        Assert.Equal(2, history.Count);
+        Assert.All(history, item => Assert.Equal("Stored", item.State));
+        Assert.Null(history.Single(item => item.Id == id).Renewal);
+        Assert.Equal("Scheduled", history.Single(item => item.Id == current.SourceOrderId).Renewal!.State);
+        using var staleDisable = await Post("renewal", preference with { enabled = false, revision = 5 }, HttpStatusCode.Conflict);
+        Assert.False(await scopeB.ServiceProvider.GetRequiredService<WebsiteAcmeRenewals>().ProcessNextAsync(token));
+        var downgrade = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            db.GetService<IMigrator>().MigrateAsync("20261215112741_WebsiteAcmeReceipts", token));
+        Assert.Equal("Cannot remove existing website ACME renewal preferences", downgrade.MessageText);
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync(token));
+        var replacePath = $"/api/v1/websites/certificates/{cert:D}/self-signed";
+        using var replace = Write(client, HttpMethod.Put, replacePath, csrf, JsonContent.Create(new
+        {
+            displayName = "手动换证", expectedVersion = 2, names = InspectionReplacementNames, algorithm = "EcdsaP256", days = 30
+        }));
+        using var replacement = await client.SendAsync(replace, token);
+        Assert.Equal(HttpStatusCode.OK, replacement.StatusCode);
+        var stopped = await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeRenewalRecord>().AsNoTracking().SingleAsync(token);
+        Assert.Equal(7, stopped.Revision);
+        Assert.Equal("Disabled", stopped.State);
+        Assert.Null(stopped.DueAtUtc);
+        Assert.Null(stopped.ProtectedGrant);
+        Assert.All((await client.GetFromJsonAsync<WebsiteAcmePage>(path, token))!.Items, item => Assert.Null(item.Renewal));
+        using var oldGrant = await Post("renewal", preference with { revision = 7 }, HttpStatusCode.Conflict);
+        Assert.Equal("SelfSigned", (await db.WebsiteCertificates.AsNoTracking().SingleAsync(token)).Origin);
         await app.StopAsync(token);
     }
 }

@@ -53,5 +53,25 @@ public sealed partial class PlatformDbContext
             entity.HasIndex(row => new { row.UpdatedAtUtc, row.Id }).HasFilter("protected_verification IS NOT NULL");
             entity.HasIndex(row => new { row.OwnerSubject, row.CertificateId }).IsUnique().HasFilter("state NOT IN ('Issued','Stored','Closed')");
         });
+        builder.Entity<WebsiteAcmeRenewalRecord>(entity =>
+        {
+            entity.ToTable("website_acme_renewals", table => table.HasCheckConstraint("ck_acme_renewal", """
+                revision > 0 AND certificate_version > 0
+                AND ((state = 'Scheduled' AND due_at_utc IS NOT NULL AND protected_grant IS NOT NULL
+                      AND octet_length(protected_grant) BETWEEN 1 AND 16384)
+                    OR (state IN ('Disabled','Paused') AND due_at_utc IS NULL AND protected_grant IS NULL AND lease IS NULL))
+                AND ((lease IS NULL AND lease_until_utc IS NULL) OR (lease IS NOT NULL AND lease_until_utc IS NOT NULL))
+                """));
+            entity.HasKey(row => row.CertificateId);
+            entity.Property(row => row.CertificateId).ValueGeneratedNever();
+            entity.Property(row => row.OwnerSubject).HasMaxLength(256).UseCollation("C");
+            entity.Property(row => row.State).HasMaxLength(16);
+            entity.Property(row => row.Revision).IsConcurrencyToken();
+            entity.HasOne<WebsiteAcmeOrderRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.SourceOrderId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<WebsiteCertificateRecord>().WithMany().HasForeignKey(row => row.CertificateId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(row => new { row.DueAtUtc, row.CertificateId }).HasFilter("due_at_utc IS NOT NULL");
+        });
     }
 }

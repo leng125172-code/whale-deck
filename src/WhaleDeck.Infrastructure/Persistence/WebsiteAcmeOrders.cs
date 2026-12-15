@@ -10,7 +10,7 @@ using WhaleDeck.Domain.Entities;
 namespace WhaleDeck.Infrastructure.Persistence;
 
 public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtectionProvider protection,
-    IWebsiteAcmeClient client, TimeProvider clock, IWebsiteCertificateKeyProtector certificates) : IWebsiteAcmeOrders
+    IWebsiteAcmeClient client, TimeProvider clock, IWebsiteCertificateKeyProtector certificates) : IWebsiteAcmeOrders, IWebsiteAcmeRenewalStore
 {
     private string Authority => client.DirectoryUrl.AbsoluteUri;
     private const string Purpose = "WhaleDeck.WebsiteAcme.v1";
@@ -270,7 +270,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
             finally
             {
                 foreach (var entry in db.ChangeTracker.Entries().Where(e => !tracked.Contains(e.Entity) &&
-                    e.Entity is WebsiteAcmeAccountRecord or WebsiteAcmeOrderRecord or WebsiteCertificateRecord or WebsiteCertificateChange or AuditEvent).ToArray())
+                    e.Entity is WebsiteAcmeAccountRecord or WebsiteAcmeOrderRecord or WebsiteCertificateRecord or WebsiteCertificateChange or WebsiteAcmeRenewalRecord or NotificationEvent or AuditEvent).ToArray())
                     entry.State = EntityState.Detached;
             }
         }, token);
