@@ -80,6 +80,7 @@
     "e2e/telemetry.spec.ts",
     "e2e/websites.spec.ts",
     "e2e/website-certificates.spec.ts",
-    "e2e/website-tls.spec.ts"
+    "e2e/website-tls.spec.ts",
+    "e2e/website-certificate-inspection.spec.ts"
   ]
 }

@@ -68,6 +68,8 @@ internal static class NativeWebsiteTlsHttpProbe
             new WebsitePublicationRepository(provider.GetRequiredService<PlatformDbContext>(), TimeProvider.System, keyProtector, sealer), signer, rpc.Gateway));
         builder.Services.AddScoped(provider => new WebsiteCertificateManagement(provider.GetRequiredService<WebsiteAuthorization>(),
             new WebsiteCertificateRepository(provider.GetRequiredService<PlatformDbContext>(), keyProtector, TimeProvider.System), keyProtector, TimeProvider.System));
+        builder.Services.AddScoped(provider => new WebsiteCertificateInspection(provider.GetRequiredService<WebsiteAuthorization>(),
+            new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new WebsiteCertificateChainCheck(TimeProvider.System)));
         await using var app = builder.Build();
         app.UseExceptionHandler(error => error.Run(TraceAndErrors.WriteProblemAsync));
         app.UseAuthentication(); app.Use(SameOriginWriteProtection.InvokeAsync); app.UseAuthorization(); app.UseAntiforgery(); app.MapControllers();
@@ -88,6 +90,16 @@ internal static class NativeWebsiteTlsHttpProbe
         var certificateId = Guid.NewGuid();
         var certificate = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "HTTP TLS 测试", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
+        using (var checkedCertificate = await client.GetAsync($"/api/v1/websites/certificates/{certificateId:D}/inspection?expectedVersion=1"))
+        {
+            Require(checkedCertificate.StatusCode == HttpStatusCode.OK && checkedCertificate.Headers.CacheControl?.NoStore == true,
+                "actual certificate inspection is available and uncached");
+            var report = (await checkedCertificate.Content.ReadFromJsonAsync<WebsiteCertificateInspectionResult>())!;
+            Require(report.CertificateId == certificateId && report.CertificateVersion == 1 &&
+                report.Report.LeafSha256 == certificate.Certificate.Information.Sha256 &&
+                !report.Report.SystemChainTrusted && !report.Report.NetworkChecksPerformed && !report.Report.HostnameChecked,
+                "actual public inspection binds the saved self-signed version without claiming client trust");
+        }
         var listeners = runtime.Allocation.Where(item => item.Address is "127.0.0.1" or "::1").ToArray();
         var previous = await Status();
         var change = new { displayName = "实际 HTTP TLS", expectedVersion = previous.Draft.Version, listeners,

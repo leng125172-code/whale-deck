@@ -28,8 +28,8 @@ public sealed partial class WebsiteHttpTests
         Assert.NotNull(plan.Tls); Assert.Equal(fixture.Backend.Draft!.Tls!.CertificateId, plan.Tls.CertificateId);
         Assert.Equal(fixture.Backend.Draft.Tls.Listeners.ToArray(), plan.Tls.Listeners.ToArray());
         Assert.Equal(3, plan.Tls.CertificateVersion); Assert.Equal(new string('d', 64), plan.Tls.PublicSha256);
-        Assert.DoesNotContain("pem", text, StringComparison.OrdinalIgnoreCase); Assert.DoesNotContain("ciphertext", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("privateKey", text, StringComparison.OrdinalIgnoreCase);
+        using var json = JsonDocument.Parse(text);
+        AssertNoCertificateSecrets(json.RootElement);
         Assert.Equal(0, fixture.Backend.Confirmations);
     }
 
@@ -77,5 +77,28 @@ public sealed partial class WebsiteHttpTests
         using var refused = await client.SendAsync(tls); Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode); Assert.Equal(0, fixture.Backend.Writes);
         using var http = Write(client, HttpMethod.Put, $"/api/v1/websites/{Guid.NewGuid():D}/draft", csrf, JsonContent.Create(DraftBody()));
         using var saved = await client.SendAsync(http); Assert.Equal(HttpStatusCode.OK, saved.StatusCode); Assert.Equal(1, fixture.Backend.Writes);
+    }
+
+    private static void AssertNoCertificateSecrets(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in value.EnumerateObject())
+            {
+                Assert.DoesNotContain("pem", property.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("ciphertext", property.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("privateKey", property.Name, StringComparison.OrdinalIgnoreCase);
+                AssertNoCertificateSecrets(property.Value);
+            }
+        }
+        else if (value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in value.EnumerateArray()) AssertNoCertificateSecrets(item);
+        }
+        else if (value.ValueKind == JsonValueKind.String)
+        {
+            // Opaque signatures may contain "pem" by chance; actual PEM must never be returned.
+            Assert.DoesNotContain("-----BEGIN ", value.GetString()!, StringComparison.Ordinal);
+        }
     }
 }

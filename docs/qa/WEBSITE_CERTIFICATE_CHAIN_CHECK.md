@@ -24,7 +24,7 @@
 
 链构建关闭 AIA 下载，吊销使用 `Offline` 模式。微软文档分别说明了 [AIA 下载开关](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509chainpolicy.disablecertificatedownloads?view=net-10.0)和[只使用缓存的吊销模式](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509revocationmode?view=net-10.0)。受控联网吊销检查仍须实现。
 
-全量后端单测 6,760 项通过、零跳过；集成回归 1,339 项通过、66 项需专用依赖而跳过。解决方案构建零警告、零错误。独立检查确认数据库测试的 1,979 份源码及七个受测程序集保持不变，前端源码、测试和产物共 768 份文件记录校验值。`134e2025` 的 10 个工作流、主 CI 13 个任务已通过；本次 API 与页面改动的 CI 尚待提交后运行。
+全量后端单测 6,760 项通过、零跳过；集成回归 1,339 项通过、66 项需专用依赖而跳过。解决方案构建零警告、零错误。独立检查确认数据库测试的 1,979 份源码及七个受测程序集保持不变，前端源码、测试和产物共 768 份文件记录校验值。`134e2025` 的 10 个工作流、主 CI 13 个任务已通过；`fef23d34` 的 8 个工作流通过，Worker 与主 CI 失败：新增浏览器文件漏加分片清单；TLS 测试把随机签名中偶然出现的 `pem` 当成泄露；独立 Worker HTTP 测试宿主漏注册新增服务，构造控制器时失败。已补清单与测试宿主注册，并改为递归检查 JSON 字段名及实际 PEM 标记，修正后，10 项分片契约测试及 1,277 项浏览器收集通过，分片无遗漏或重复；真实 SQL/Worker/UDS/Nginx 链路、附加的只读检查接口和 69 项原生证书回归均通过，原超时与权限保持。新提交的 CI 尚待验证。
 
 ## 早期组件测试
 
