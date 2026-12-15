@@ -1,0 +1,20 @@
+:root { font: 16px/1.6 system-ui, sans-serif; color: #1b3037; background: #f2f5f6; }
+* { box-sizing: border-box; }
+body { margin: 0; display: grid; min-height: 100svh; place-items: center; }
+main { width: min(31rem, 94vw); background: white; padding: clamp(18px, 5vw, 36px); border: 1px solid #dbe5e8; border-radius: 16px; }
+header, .entry, #summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+header, small, p { color: #50636d; }
+header { font-size: 0.875rem; }
+.brand { font-weight: 750; color: #09675c; }
+h1 { margin: 1.4rem 0 0; font-size: 1.75rem; }
+p { margin: 0.4rem 0 1.5rem; }
+label { font-weight: 600; }
+.entry { margin: 6px 0; }
+input, button { border-radius: 8px; font: inherit; padding: 10px 14px; }
+input { width: 100%; min-width: 0; border: 1px solid #879da4; color: inherit; }
+button { background: #086859; color: white; border: none; flex: none; padding-inline: 22px; cursor: pointer; }
+button:hover { background: #075348; }
+:focus-visible { outline: 3px solid #389cee; outline-offset: 3px; }
+#summary { background: #edf6f3; padding: 16px; margin-top: 1.25rem; border-radius: 10px; flex-wrap: wrap; }
+#summary div { flex: 1; min-width: 80px; }
+strong { display: block; color: #06574f; font-size: 1.625rem; font-variant-numeric: tabular-nums; }
