@@ -1,12 +1,8 @@
 # 本机网站中心
 
-当前已接通静态站点的草稿、内容准备、文件上传、发布、停用和删除。使用已登记的本机内容目录，监听地址、端口和域名经过校验；发布先预检，再由 Worker 和 Agent 执行，页面可查看任务结果。
+在“网站”里创建静态网站，保存草稿后准备目录、上传首页，再预览发布。发布前要核对监听地址、端口和域名。要用 HTTPS，还需在草稿里选证书版本。确认后，页面会显示发布结果。
 
-`7116a424` 通过了[在线和无网卡离线安装](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试)。登录在线安装的系统后，网站草稿保存成功，但读取运行环境返回 503，无法继续创建目录。详见[故障记录](qa/WEBSITE_RUNTIME_REFRESH.md)。
-
-最近一次把安装、网站、证书和采购单操作都测完的版本是 `94971aec`。两轮测试都使用无桌面 Ubuntu 26.04 amd64、8 核、16 GiB 内存和 160 GiB 普通系统盘。其他配置与历史失败见[安装和页面测试](qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)及[证书管理测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)。
-
-HTTPS 已接通页面、API、Worker、私有证书传递和 Nginx。可以在草稿中选择证书版本和监听地址，再预览并确认发布。包含这些改动的新包已通过六项安装测试；两种模式下真实登录的 HTTPS、原网站、证书和采购单业务均通过独立检查，见[安装后的页面操作](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md)。
+`7116a424` 在线安装后曾遇到保存草稿成功、查询运行环境返回 503 的问题。`772ab79f` [在线复测](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)通过，已测试发布、停用、换证和重启后访问。不同安装方式的结果见[主机安装记录](PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
 
 开发版可以[检查本机信任和吊销缓存](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以[手动联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)。[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)会列出仍使用旧版证书的网站。这些功能还要用新安装包验证。
 

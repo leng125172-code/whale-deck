@@ -8,11 +8,12 @@ WhaleDeck 在每台受支持的主机上独立安装，并管理该主机的应�
 
 | 版本 | 安装 | 登录后的操作 |
 | --- | --- | --- |
-| `772ab79f` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试) | 待测 |
+| `d490708c` | [安装包校验通过](qa/WEBSITE_TRAFFIC.md#测试安装包)，正在做在线首装 | 待测 |
+| `772ab79f` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试) | [在线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)，无网卡离线复测中 |
 | `7116a424` | [在线、无网卡离线均完成首次安装、重复安装和重启](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试) | [在线保存网站草稿后查询运行环境失败](qa/WEBSITE_RUNTIME_REFRESH.md)。[离线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果) |
 | `94971aec` | 两种方式都通过 | [网站、证书、采购单及重启后的数据检查均通过](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md) |
 
-以上三版的目标配置为无桌面 Ubuntu 26.04 amd64、8 vCPU、16 GiB 内存、160 GiB 普通系统盘。安装包自带采购单生成器。选用在线安装的测试使用本地 HTTPS 下载源。
+上表的测试配置为无桌面 Ubuntu 26.04 amd64、8 vCPU、16 GiB 内存、160 GiB 普通系统盘。安装包自带采购单生成器。选用在线安装的测试使用本地 HTTPS 下载源。
 
 ## 如何分配网站端口
 
