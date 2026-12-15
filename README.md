@@ -6,9 +6,11 @@
 
 ## 哪个版本装过？
 
-最新测试包 [`08ae407a`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 已通过 750 个文件的校验。包里有采购单生成器和[三种网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。一台虚拟机联网，另一台没有网卡，两台都通过了首装、重复安装和重启。在线版重启后仍可打开网站、导出采购单，随后[安装 .NET 示例时返回 400](docs/qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版还在测试。
+最新测试包 [`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#新版安装包) 已通过 750 个文件的校验，正在测试安装。包里有采购单生成器和[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。
 
-上一版 [`b33f89ec`](docs/PORTABLE_HOST_INSTALLATION.md#b33f89ec-安装记录) 修复了[第二次查访问统计返回 409](docs/qa/WEBSITE_TRAFFIC.md#为什么第二次查询会失败)的问题。在线和无网卡离线安装都通过了首装、重复安装和重启。在线版登录后能发布网站、换证、安装采购单，重启后仍能导出 Excel。无网卡版[创建网站前四次收到 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#无网卡虚拟机重启后无法创建网站)，业务测试在这里停止。
+[`08ae407a`](docs/PORTABLE_HOST_INSTALLATION.md#08ae407a-安装记录) 在线和无网卡离线安装均通过首装、重复安装和重启。在线版重启后能导出采购单，随后[安装 .NET 示例时返回 400](docs/qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版重启后[首页自动检查暂停](docs/qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。
+
+[`b33f89ec`](docs/PORTABLE_HOST_INSTALLATION.md#b33f89ec-安装记录) 修复了[第二次查访问统计返回 409](docs/qa/WEBSITE_TRAFFIC.md#为什么第二次查询会失败)的问题。在线和无网卡离线安装都通过了首装、重复安装和重启。在线版登录后能发布网站、换证、安装采购单，重启后仍能导出 Excel。无网卡版[创建网站前四次收到 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#无网卡虚拟机重启后无法创建网站)，业务测试在这里停止。
 
 最近一次同时通过在线、无网卡离线安装和登录后操作的版本是 `94971aec`。两台无桌面 Ubuntu 26.04 虚拟机都完成了网站发布和停用、HTTPS 换证、采购单更新和启动故障修复。重启后，原网站仍可访问，采购单也能导出为 Excel。
 

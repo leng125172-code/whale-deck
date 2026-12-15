@@ -100,6 +100,11 @@ public sealed class WebsiteAvailability(WebsiteAuthorization authorization, IPri
             result = report.Observation.Result;
             status = report.Observation.Status;
         }
+        catch (UnauthorizedAccessException error) when (error.InnerException is IdentityDirectoryUnavailableException)
+        {
+            // No request is allowed without a fresh decision. Keep the schedule for the next check.
+            result = "CheckFailed";
+        }
         catch (UnauthorizedAccessException) { result = "Paused"; }
         catch (Exception) when (!stopping.IsCancellationRequested)
         {

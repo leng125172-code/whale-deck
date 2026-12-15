@@ -32,7 +32,8 @@ public sealed class AuthentikIdentityDirectory(
         if (!resolution.Authoritative)
         {
             await cache.RemoveAsync(key, cancellationToken);
-            throw new UnauthorizedAccessException("Authoritative Authentik identity is required for this action.");
+            throw new UnauthorizedAccessException("Authoritative Authentik identity is required for this action.",
+                resolution.TemporarilyUnavailable ? new IdentityDirectoryUnavailableException() : null);
         }
         var administrator = resolution.Groups.Any(administrators.GroupIds.Contains);
         var expires = DateTimeOffset.UtcNow.Add(PermissionTtl);
@@ -208,7 +209,8 @@ public sealed class AuthentikIdentityDirectory(
             using var response = await Client().GetAsync(
                 $"core/users/?uuid={Uri.EscapeDataString(userUuid.ToString())}&include_groups=true&page_size=2",
                 cancellationToken);
-            if (!response.IsSuccessStatusCode) return new GroupResolution([], false);
+            if (!response.IsSuccessStatusCode)
+                return new GroupResolution([], false, TemporarilyUnavailable: (int)response.StatusCode is 408 or 429 or >= 500);
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             if (!document.RootElement.TryGetProperty("results", out var results) || results.GetArrayLength() != 1)
                 return new GroupResolution([], false);
@@ -225,9 +227,9 @@ public sealed class AuthentikIdentityDirectory(
                     : !privileged && group.TryGetProperty("name", out var displayName) ? displayName.GetString() : null)
                 .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!).ToArray(), true);
         }
-        catch (HttpRequestException) when (!allowClaimFallback)
+        catch (HttpRequestException error) when (!allowClaimFallback)
         {
-            return new GroupResolution([], false);
+            return new GroupResolution([], false, TemporarilyUnavailable: (int?)error.StatusCode is null or 408 or 429 or >= 500);
         }
         catch (HttpRequestException) when (allowClaimFallback)
         {
@@ -362,6 +364,6 @@ public sealed class AuthentikIdentityDirectory(
     }
 
     private sealed record PermissionSnapshot(string[] Groups, bool Administrator, DateTimeOffset ExpiresAtUtc, string? MappingRevision);
-    private sealed record GroupResolution(string[] Groups, bool Authoritative);
+    private sealed record GroupResolution(string[] Groups, bool Authoritative, bool TemporarilyUnavailable = false);
     private sealed record AdministratorGroupSelection(HashSet<string> GroupIds, string Revision);
 }

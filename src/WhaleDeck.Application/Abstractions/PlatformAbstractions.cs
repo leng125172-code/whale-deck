@@ -97,6 +97,9 @@ public interface IIdentityManager
     Task ExecuteAsync(string action, string? resourceId, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken);
 }
 
+/// <summary>The directory could not answer. This never grants access or permits cached authorization.</summary>
+public sealed class IdentityDirectoryUnavailableException() : Exception("Identity directory temporarily unavailable.");
+
 /// <summary>Authoritative action-time identity, independent of cached navigation permissions and OIDC claims.</summary>
 public interface IPrivilegedIdentityDirectory
 {

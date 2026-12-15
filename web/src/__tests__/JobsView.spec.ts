@@ -279,9 +279,11 @@ describe('Job retry', () => {
         .find((item) => item.text() === '重新预检')!
         .trigger('click')
       await flushPromises()
-      if (inputKind === 'environment' && jobType !== 'applications.configure') {
-        expect(stage).toHaveBeenCalledWith(replacement, 'environment')
-      } else expect(stage).toHaveBeenCalledWith(replacement)
+      const expectedArgs =
+        inputKind === 'environment' && jobType !== 'applications.configure'
+          ? [replacement, 'environment']
+          : [replacement]
+      expect(stage.mock.calls).toEqual([expectedArgs])
       const preview = request.mock.calls.find(([path]) => path.endsWith('/retry/plan'))
       expect(JSON.parse(preview![1]!.body as string)).toEqual({ inputTicket: 'restaged-ticket' })
       expect(preview![1]!.body).not.toContain(replacement)

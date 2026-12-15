@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using WhaleDeck.Application.Abstractions;
 using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Sites;
 using WhaleDeck.Domain.Entities;
 using WhaleDeck.Infrastructure.Identity;
 
@@ -222,6 +223,57 @@ public sealed class PermissionSnapshotTests
     {
         results = new[] { new { uuid = Subject, is_active = active, groups_obj = administrator ? new[] { new { pk = "admin-id" } } : [] } }
     });
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "CheckFailed")]
+    [InlineData(HttpStatusCode.BadGateway, "CheckFailed")]
+    [InlineData(HttpStatusCode.RequestTimeout, "CheckFailed")]
+    [InlineData(HttpStatusCode.TooManyRequests, "CheckFailed")]
+    [InlineData(HttpStatusCode.Unauthorized, "Paused")]
+    [InlineData(HttpStatusCode.Forbidden, "Paused")]
+    [InlineData(HttpStatusCode.NotFound, "Paused")]
+    [InlineData(HttpStatusCode.OK, "Paused")]
+    public async Task ScheduledCheckStopsBeforeReadingTheSiteWhenAuthorityIsMissing(HttpStatusCode status, string expected)
+    {
+        var cache = NewCache();
+        var warm = Directory(new StubClientFactory(HttpStatusCode.OK, LiveUser(true, true)), cache, "test-token");
+        Assert.True((await warm.ResolveCurrentAsync(Subject, "User", [], default)).IsAdministrator);
+        var identity = Directory(new StubClientFactory(status, LiveUser(false, true)), cache,
+            "test-token", allowClaimFallback: true);
+        var store = new CheckStore();
+        var monitor = new WebsiteAvailability(null!, identity, store, store, null!, new(true), TimeProvider.System);
+        Assert.True(await monitor.ProcessNextAsync(default));
+        Assert.Equal(expected, store.Result);
+        Assert.False(store.SiteRead);
+        Assert.Null(await cache.GetStringAsync($"whaledeck:authz:{Subject}"));
+    }
+
+    private sealed class CheckStore : IWebsiteAvailabilityStore, IWebsiteTrafficReader
+    {
+        public string? Result { get; private set; }
+        public bool SiteRead { get; private set; }
+        public Task<WebsiteAvailabilityClaim?> ClaimAsync(CancellationToken token) =>
+            Task.FromResult<WebsiteAvailabilityClaim?>(new(Guid.NewGuid(), 1, 0, 0, Guid.NewGuid(), Subject));
+        public Task<WebsiteAvailabilityApproval> ApprovalAsync(WebsiteAvailabilityClaim claim, CancellationToken token) =>
+            Task.FromResult(new WebsiteAvailabilityApproval(new(Subject, "User", [], "test", "trace", null), "test", "topology"));
+        public Task<bool> CurrentAsync(WebsiteAvailabilityClaim claim, CancellationToken token) => Task.FromResult(true);
+        public Task<WebsiteTrafficScope?> FindAsync(string owner, Guid siteId, CancellationToken token)
+        {
+            SiteRead = true;
+            throw new InvalidOperationException();
+        }
+        public Task FinishAsync(WebsiteAvailabilityClaim claim, WebsiteTrafficScope? scope, string result, int? status,
+            CancellationToken token)
+        {
+            Assert.Null(scope);
+            Assert.Null(status);
+            Result = result;
+            return Task.CompletedTask;
+        }
+        public Task<WebsiteAvailabilityView> ReadAsync(string owner, Guid id, CancellationToken token) => throw new NotSupportedException();
+        public Task<WebsiteAvailabilityView> ChangeAsync(TerminalActor actor, WebsiteTrafficScope scope, WebsiteAvailabilityChange change,
+            Func<CancellationToken, Task> authorize, CancellationToken token) => throw new NotSupportedException();
+    }
 
     private static MemoryDistributedCache NewCache() => new(Options.Create(new MemoryDistributedCacheOptions()));
 
