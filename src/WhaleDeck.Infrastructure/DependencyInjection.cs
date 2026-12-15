@@ -75,6 +75,7 @@ public static class DependencyInjection
         {
             client.BaseAddress = new Uri(configuration["Catalog:Xuanyuan:BaseUrl"] ?? "https://xuanyuan.cloud/");
             client.Timeout = TimeSpan.FromSeconds(20);
+            client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
             client.DefaultRequestHeaders.UserAgent.ParseAdd("WhaleDeck/0.1 (+internal-workstation)");
         });
         services.AddHttpClient("ServiceHealth", client => client.Timeout = TimeSpan.FromSeconds(5));
@@ -309,6 +310,7 @@ public static class DependencyInjection
         services.AddScoped<IIdentityManager>(provider => provider.GetRequiredService<IIdentityDirectory>() as IIdentityManager
             ?? throw new InvalidOperationException("The identity directory does not support management operations."));
         services.AddScoped<XuanyuanCatalogProvider>();
+        services.AddScoped<ICatalogRefresher>(provider => provider.GetRequiredService<XuanyuanCatalogProvider>());
         services.AddScoped<ICatalogProvider>(provider => new BundledCatalogProvider(
             provider.GetRequiredService<XuanyuanCatalogProvider>(), provider.GetRequiredService<IAgentGateway>()));
         services.AddSingleton<AgentGateway>();

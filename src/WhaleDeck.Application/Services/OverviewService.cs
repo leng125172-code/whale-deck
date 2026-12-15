@@ -19,6 +19,7 @@ public sealed class OverviewService(PortalService portals, IAgentGateway agent, 
         var metrics = health.Available ? await agent.GetMetricsSnapshotAsync(cancellationToken) : [];
         var popular = await catalog.GetPopularAsync(cancellationToken);
         return new OverviewDto("Administrator", health.Status, health.ObservedAtUtc, visiblePortals, health, host, resources,
-            metrics, popular.Applications, popular.IsStale);
+            metrics, popular.Recommendations(),
+            popular.IsStale);
     }
 }

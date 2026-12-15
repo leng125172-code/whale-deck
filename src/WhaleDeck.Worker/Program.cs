@@ -25,6 +25,7 @@ builder.Services.AddHostedService<WebsitePublicationWorker>();
 builder.Services.AddHostedService<WebsiteDeliveryRetentionWorker>();
 builder.Services.AddHostedService<WebsiteExpiryWorker>();
 builder.Services.AddHostedService<Worker>();
+builder.Services.AddHostedService<CatalogRefreshWorker>();
 builder.Services.AddHostedService<HostMetricIngestionWorker>();
 builder.Services.AddHostedService<MonitoringAlertWorker>();
 builder.Services.AddHostedService<NotificationRetentionWorker>();

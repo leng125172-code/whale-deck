@@ -13,16 +13,19 @@ import {
   invalidExampleSettings,
   type SiteExampleForm,
 } from '@/components/applications/siteExampleForm'
+import ApplicationCatalog from '@/components/applications/ApplicationCatalog.vue'
 import ApplicationBackups from '@/components/applications/ApplicationBackups.vue'
 import type {
   ApplicationImageMetadata,
   ApplicationDetail,
   ApplicationInstallation,
   CatalogApplication,
+  CatalogResult,
   ManagedResource,
 } from '@/services/contracts'
 
-const catalog = ref<CatalogApplication[]>([])
+const catalogSnapshot = ref<CatalogResult | null>(null)
+const catalog = computed(() => catalogSnapshot.value?.applications ?? [])
 const route = useRoute()
 const router = useRouter()
 const installed = ref<ManagedResource[]>([])
@@ -44,7 +47,6 @@ function openConfiguration(item: ManagedResource) {
   configurationVisible.value = true
 }
 const detailLoading = ref(false)
-const stale = ref(false)
 const loading = ref(false)
 const installVisible = ref(false)
 const selectedCatalog = ref<CatalogApplication | null>(null)
@@ -93,13 +95,6 @@ const visibleInstalled = computed(() =>
           )
         : left.name.localeCompare(right.name),
     ),
-)
-const visibleCatalog = computed(() =>
-  catalog.value.filter((item) =>
-    `${item.name} ${item.description} ${item.image}`
-      .toLowerCase()
-      .includes(search.value.trim().toLowerCase()),
-  ),
 )
 function isManaged(item: ManagedResource) {
   return (
@@ -150,15 +145,14 @@ async function load() {
   loadError.value = ''
   try {
     const [popular, apps, records] = await Promise.all([
-      apiRequest<{ applications: CatalogApplication[]; isStale: boolean }>('applications/popular'),
+      apiRequest<CatalogResult>('applications/popular'),
       apiRequest<ManagedResource[]>('applications'),
       apiRequest<ApplicationInstallation[]>('applications/installations'),
     ])
     if (generation !== loadGeneration) return
     if (!Array.isArray(popular.applications) || !Array.isArray(apps) || !Array.isArray(records))
       throw new Error('应用接口响应格式无效，请重试或检查后端状态。')
-    catalog.value = popular.applications
-    stale.value = popular.isStale
+    catalogSnapshot.value = popular
     installed.value = apps
     installations.value = records
   } catch (error) {
@@ -332,7 +326,7 @@ async function closeDetail() {
 function clearPrivateData() {
   loadGeneration++
   detailGeneration++
-  catalog.value = []
+  catalogSnapshot.value = null
   installed.value = []
   installations.value = []
   detail.value = null
@@ -426,7 +420,7 @@ watch(
       <div>
         <span class="panel__eyebrow">APPLICATIONS</span>
         <h1>应用管理</h1>
-        <p>从随包应用、热门目录或自定义镜像安装；应用写入独立目录并受 Whale Deck 管理。</p>
+        <p>从目录安装应用，或用自己的镜像创建应用。</p>
       </div>
       <div class="page-heading__actions">
         <el-button :loading="loading" @click="load">刷新</el-button
@@ -434,13 +428,6 @@ watch(
       </div>
     </header>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
-    <el-alert
-      v-if="stale"
-      title="热门目录当前使用最近一次有效快照"
-      type="warning"
-      show-icon
-      :closable="false"
-    />
     <section class="panel app-toolbar">
       <el-radio-group v-model="activeTab" aria-label="应用视图">
         <el-radio-button value="installed">已安装</el-radio-button>
@@ -454,42 +441,13 @@ watch(
         <el-input v-model="search" placeholder="搜索名称或镜像" clearable aria-label="搜索应用" />
       </div>
     </section>
-    <section v-if="activeTab === 'catalog'" class="panel app-section">
-      <div class="panel__header">
-        <div>
-          <span class="panel__eyebrow">APPLICATION CATALOG</span>
-          <h2>随包与热门应用</h2>
-        </div>
-      </div>
-      <div class="catalog-grid">
-        <article v-for="item in visibleCatalog" :key="item.id" class="catalog-card">
-          <div class="catalog-card__icon">
-            <img v-if="item.iconUrl" :src="item.iconUrl" alt="" /><el-icon v-else :size="28"
-              ><Box
-            /></el-icon>
-          </div>
-          <div>
-            <strong>{{ item.name }}</strong>
-            <el-tag v-if="item.source === 'bundled'" size="small" type="info">随包应用</el-tag>
-            <el-tag v-if="item.source === 'site-example'" size="small" type="info">网站示例</el-tag>
-            <p>{{ item.description }}</p>
-            <p v-if="item.available === false" role="status">{{ item.unavailableReason }}</p>
-            <small v-if="item.source === 'bundled'">随包版本 {{ item.version }} · 本机部署</small>
-            <small v-else-if="item.source === 'site-example'"
-              >运行环境 {{ item.version }} · 仅本机访问</small
-            >
-            <small v-else>{{ item.version }} · {{ item.image }}</small>
-          </div>
-          <el-button
-            type="primary"
-            plain
-            :disabled="item.installed || item.available === false"
-            @click="openInstall(item)"
-            >{{ item.installed ? '已安装' : '安装' }}</el-button
-          >
-        </article>
-      </div>
-    </section>
+    <ApplicationCatalog
+      v-if="activeTab === 'catalog'"
+      :snapshot="catalogSnapshot"
+      v-model:search="search"
+      :loading="loading"
+      @install="openInstall"
+    />
     <section v-else class="panel app-section">
       <div class="panel__header">
         <div>
@@ -506,7 +464,7 @@ watch(
       />
       <div v-else class="installed-list">
         <article v-for="item in visibleInstalled" :key="item.id" class="installed-row">
-          <div class="installed-row__icon catalog-card__icon">
+          <div class="installed-row__icon">
             <img
               v-if="catalogFor(item)?.iconUrl"
               :src="catalogFor(item)?.iconUrl || undefined"
@@ -805,22 +763,7 @@ watch(
 .app-section {
   overflow: hidden;
 }
-.catalog-grid,
-.installed-list {
-  display: grid;
-}
-.catalog-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--el-border-color-extra-light);
-}
-.catalog-card:last-child {
-  border-bottom: 0;
-}
-.catalog-card__icon {
+.installed-row__icon {
   display: grid;
   width: 46px;
   height: 46px;
@@ -830,17 +773,11 @@ watch(
   color: var(--el-color-primary);
   font-weight: 700;
 }
-.catalog-card__icon img {
+.installed-row__icon img {
   width: 34px;
   height: 34px;
   object-fit: contain;
 }
-.catalog-card p {
-  margin: 3px 0;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-.catalog-card small,
 .installed-row small,
 .form-tip {
   display: block;
@@ -848,6 +785,7 @@ watch(
   font-size: 11px;
 }
 .installed-list {
+  display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: 16px;
   padding: 18px;
@@ -941,12 +879,6 @@ watch(
   font-size: 14px;
 }
 @media (max-width: 760px) {
-  .catalog-card {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .catalog-card > .el-button {
-    grid-column: 2;
-  }
   .installed-list {
     padding: 12px;
   }

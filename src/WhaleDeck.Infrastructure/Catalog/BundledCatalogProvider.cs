@@ -19,7 +19,13 @@ public sealed class BundledCatalogProvider(ICatalogProvider popular, IAgentGatew
         var remote = await remoteTask;
         var local = await localTask;
         var reserved = local.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return remote with { Applications = [.. local, .. remote.Applications.Where(item => !reserved.Contains(item.Id))] };
+        var inventory = (await resources).GroupBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var external = remote.Applications.Where(item => !reserved.Contains(item.Id)).Select(item =>
+            inventory.TryGetValue("application:" + item.Id, out var resource)
+                ? item with { Installed = true, State = resource.State }
+                : item);
+        return remote with { Applications = [.. local, .. external] };
     }
 
     private async Task<IReadOnlyCollection<ManagedResourceDto>> ReadApplicationsAsync(CancellationToken cancellationToken)
@@ -54,6 +60,7 @@ public sealed class BundledCatalogProvider(ICatalogProvider popular, IAgentGatew
         return new(definition.Id, definition.Name, definition.Description, definition.Image, definition.Version,
             null, resource is not null, resource?.State, definition.SiteExample is null ? "bundled" : "site-example",
             definition.TemplateId, definition.Version, available, reason, definition.DefaultPorts, definition.DataTarget,
-            definition.SiteExample?.Cpu, definition.SiteExample?.MemoryMiB);
+            definition.SiteExample?.Cpu, definition.SiteExample?.MemoryMiB,
+            definition.SiteExample is null ? "办公" : "网站示例");
     }
 }

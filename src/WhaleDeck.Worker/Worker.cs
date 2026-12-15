@@ -27,7 +27,6 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         new EventId(1003, "IdentityProviderRejected"),
         "Identity operation in outbox message {MessageId} was rejected: {ProviderDetail}");
 
-    private DateTimeOffset _nextCatalogRefresh = DateTimeOffset.MinValue;
     private DateTimeOffset _nextRetentionSweep = DateTimeOffset.MinValue;
     private DateTimeOffset _nextMetricPartitionMaintenance = DateTimeOffset.MinValue;
     private readonly string _workerInstanceId = $"{Environment.MachineName}:{Environment.ProcessId}:{Guid.NewGuid():N}";
@@ -82,11 +81,6 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         await ApplyRollups(db, cancellationToken);
         await BackupCapacityAlerts.EvaluateAsync(db, agent, cancellationToken);
 
-        if (_nextCatalogRefresh <= DateTimeOffset.UtcNow)
-        {
-            await scope.ServiceProvider.GetRequiredService<ICatalogProvider>().GetPopularAsync(cancellationToken);
-            _nextCatalogRefresh = DateTimeOffset.UtcNow.AddHours(1);
-        }
         if (_nextRetentionSweep <= DateTimeOffset.UtcNow)
         {
             await ApplyRetention(db, cancellationToken);

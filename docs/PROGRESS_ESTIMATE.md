@@ -4,7 +4,7 @@
 
 ## 做到哪里了
 
-[`08ae407a`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 在线首装、重复安装和重启均已通过，正在测试无网卡安装。本地 6,923 个单元测试通过。集成测试通过 1,400 个，跳过 69 个。
+[`08ae407a`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 在线和无网卡离线安装均通过了首装、重复安装和重启。现在测登录后的操作。本地 6,923 个单元测试通过。集成测试通过 1,400 个，跳过 69 个。
 
 [`b33f89ec`](PORTABLE_HOST_INSTALLATION.md#b33f89ec-安装记录) 在联网和无网卡的 Ubuntu 虚拟机上都通过了首装、重复安装和重启。在线版通过网站发布、HTTPS 换证和采购单导出测试。无网卡版[查询运行环境返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#无网卡虚拟机重启后无法创建网站)，还没测到采购单。
 
@@ -22,6 +22,8 @@
 这还不代表其他系统、架构、最低资源、长期负载或实体工作站已经通过。较早版本的不同配置测试保留在[主机安装记录](PORTABLE_HOST_INSTALLATION.md)；业务操作见[网站与采购单测试](qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)及[证书管理测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)。
 
 ## 开发版有什么变化
+
+[热门目录](qa/APPLICATION_CATALOG.md)可以按来源、分类和版本筛选。后台拿到了 20 个不同镜像，首页只显示前 6 个。这个改动和下面的参数页更新都在 `08ae407a` 打包之后。
 
 [.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。开发版参数页会分别显示运行中的端口和资源上限，以及上次保存的配置。安装包还要在虚拟机上从面板操作一遍。
 

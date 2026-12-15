@@ -253,12 +253,18 @@ public sealed record CatalogApplicationDto(
     string? State,
     string Source = "xuanyuan", string TemplateId = "xuanyuan", string TemplateVersion = "1",
     bool Available = true, string? UnavailableReason = null, string? DefaultPorts = null,
-    string? PersistentDataTarget = null, decimal? DefaultCpus = null, int? DefaultMemoryMiB = null);
+    string? PersistentDataTarget = null, decimal? DefaultCpus = null, int? DefaultMemoryMiB = null, string Category = "其他");
 
 public sealed record CatalogResultDto(
     IReadOnlyCollection<CatalogApplicationDto> Applications,
-    DateTimeOffset FetchedAtUtc,
-    bool IsStale);
+    DateTimeOffset? FetchedAtUtc,
+    bool IsStale,
+    DateTimeOffset? ExpiresAtUtc = null,
+    bool IsFallback = false)
+{
+    public CatalogApplicationDto[] Recommendations() =>
+        Applications.Where(item => item.Source is "xuanyuan" or "builtin").Take(6).ToArray();
+}
 
 public sealed record ApplicationInstallationDto(
     Guid Id,

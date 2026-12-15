@@ -55,6 +55,11 @@ public interface IHostProcessGateway
     Task<HostProcessDto> GetProcessAsync(int pid, string instanceId, CancellationToken cancellationToken);
 }
 
+public interface ICatalogRefresher
+{
+    Task<DateTimeOffset?> RefreshAsync(CancellationToken cancellationToken);
+}
+
 public interface ICatalogProvider
 {
     Task<CatalogResultDto> GetPopularAsync(CancellationToken cancellationToken);

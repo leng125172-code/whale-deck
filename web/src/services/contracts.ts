@@ -243,7 +243,15 @@ export interface MetricSeriesSnapshot {
   resolutionSeconds?: number
 }
 
+export interface CatalogResult {
+  applications: CatalogApplication[]
+  fetchedAtUtc?: string | null
+  expiresAtUtc?: string | null
+  isStale: boolean
+  isFallback?: boolean
+}
 export interface CatalogApplication {
+  category?: string
   id: string
   name: string
   description: string

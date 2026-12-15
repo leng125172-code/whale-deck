@@ -228,16 +228,12 @@ async function confirmContainerAction(
   const confirmText = `确认${actionLabel}`
 
   try {
-    await ElMessageBox.confirm(
-      `将${actionLabel} ${app.name} ${app.installedVersion ?? ''}。操作会提交到工作站任务队列。`,
-      `${actionLabel}容器确认`,
-      {
-        type: 'warning',
-        confirmButtonText: confirmText,
-        cancelButtonText: '取消',
-        distinguishCancelAndClose: true,
-      },
-    )
+    await ElMessageBox.confirm(`确认${actionLabel} ${app.name}？`, `${actionLabel}容器确认`, {
+      type: 'warning',
+      confirmButtonText: confirmText,
+      cancelButtonText: '取消',
+      distinguishCancelAndClose: true,
+    })
   } catch {
     return
   }
@@ -530,12 +526,12 @@ onBeforeUnmount(() => {
         <section id="containers" class="panel overview-panel content-anchor">
           <header class="overview-panel__header application-header">
             <div>
-              <span class="panel__eyebrow">XUANYUAN POPULAR</span>
-              <h2>轩辕热门应用</h2>
+              <span class="panel__eyebrow">APPLICATIONS</span>
+              <h2>应用推荐</h2>
               <p>
-                后端定时同步轩辕热门目录；无法联网时保留最近一次有效快照。
+                每小时更新一次。断网时显示上次的榜单或内置推荐。
                 <el-tag v-if="snapshot.catalogIsStale" size="small" type="warning" effect="plain"
-                  >快照已过期</el-tag
+                  >目录暂未更新</el-tag
                 >
               </p>
             </div>
@@ -550,12 +546,12 @@ onBeforeUnmount(() => {
               v-for="app in snapshot.applications"
               :key="app.id"
               class="application-card"
-              :class="{ 'application-card--installed': app.installedVersion }"
+              :class="{ 'application-card--installed': app.installed }"
             >
               <span class="application-card__icon" :class="`application-card__icon--${app.icon}`">
                 <el-icon><component :is="applicationIcons[app.icon]" /></el-icon>
                 <span
-                  v-if="app.installedVersion"
+                  v-if="app.installed"
                   class="application-card__state"
                   :class="`application-card__state--${app.state}`"
                   role="status"
@@ -580,10 +576,10 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="application-card__version">
-                  <span>推荐 {{ app.version }}</span>
-                  <span v-if="app.installedVersion">已装 {{ app.installedVersion }}</span>
+                  <span>标签 {{ app.version }}</span>
+                  <span v-if="app.installed">已安装</span>
                   <span
-                    v-if="app.installedVersion"
+                    v-if="app.installed"
                     class="application-card__state-label"
                     :class="`application-card__state-label--${app.state}`"
                   >
@@ -592,7 +588,7 @@ onBeforeUnmount(() => {
                 </div>
 
                 <footer class="application-card__actions">
-                  <template v-if="app.installedVersion">
+                  <template v-if="app.installed">
                     <el-button
                       link
                       type="danger"
@@ -619,7 +615,7 @@ onBeforeUnmount(() => {
               </div>
 
               <el-button
-                v-if="!app.installedVersion"
+                v-if="!app.installed"
                 class="application-card__primary-action"
                 type="primary"
                 plain

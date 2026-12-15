@@ -134,7 +134,7 @@ export interface RecommendedApplication {
   category: string
   icon: 'gateway' | 'database' | 'cache' | 'ai' | 'runtime' | 'developer'
   state: ContainerState
-  installedVersion?: string
+  installed: boolean
 }
 
 export interface WorkstationOverviewSnapshot {
@@ -251,10 +251,10 @@ export async function fetchWorkstationOverview(
     name: app.name,
     version: app.version,
     description: app.description,
-    category: '容器应用',
+    category: app.category || '容器应用',
     icon: (['gateway', 'database', 'cache', 'ai', 'runtime', 'developer'] as const)[index % 6]!,
     state: applicationState(app.installed, app.state),
-    installedVersion: app.installed ? app.version : undefined,
+    installed: app.installed,
   }))
 
   return {
