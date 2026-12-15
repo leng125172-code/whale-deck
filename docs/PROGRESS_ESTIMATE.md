@@ -4,7 +4,9 @@
 
 ## 做到哪里了
 
-测试包 `d490708c` 增加了网站访问统计和错误追踪号。[在线和无网卡离线安装](qa/WEBSITE_TRAFFIC.md#测试安装包)都通过了，正在复测登录后的操作。
+测试包 `7fad42cc` 新增首页检查，减少了一次重复的运行环境查询。[安装器校验](qa/WEBSITE_HOMEPAGE.md#测试包)通过，正在实装。
+
+`d490708c` 的[在线和无网卡离线安装](qa/WEBSITE_TRAFFIC.md#测试安装包)都通过了。登录后，[在线保存草稿](qa/WEBSITE_RUNTIME_REFRESH.md#保存草稿时也可能收到-503)和[离线检查证书](qa/WEBSITE_RUNTIME_REFRESH.md#离线检查证书时返回-503)都返回了 503。两次测试都没走到访问统计和采购单。
 
 `772ab79f` 已通过[在线和无网卡离线安装测试](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试)，两种方式都完成了首装、重复安装和重启。[在线登录后](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)，网站发布、证书更换、采购单更新和重启后的数据检查都通过了。[离线登录后](qa/WEBSITE_RUNTIME_REFRESH.md#离线安装后连续两次返回-503)，读取网站运行环境两次返回 503，未能创建草稿。
 

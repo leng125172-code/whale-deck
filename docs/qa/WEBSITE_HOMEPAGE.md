@@ -23,6 +23,15 @@ Agent 用已登记的本机地址和已发布的网站配置确定目标。监�
 
 一次检查会在网站访问日志中留下一条请求。耗时从发起连接算起，页面等待时还要加上权限和运行环境检查的时间。
 
+## 测试包
+
+`7fad42cc` 是首个带首页检查的安装包。数据库组件为 `06041db0`。同一份脚本分别用相对路径、绝对路径校验发布包，均核对了 746 个文件。安装进度见[主机安装记录](../PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
+
+| 文件 | 大小 | SHA-256 |
+| --- | ---: | --- |
+| `release.tar` | 2,544,373,760 字节 | `f4c3b92fe8951a194a8737505be29696d29cd2714ab7b84013cc5afd5d35449e` |
+| `whaledeck-install.sh` | 245,338 字节 | `72ddcd815ece2f288362c3ce3ef64b18cb5ffc9ba4b9f62fcc6351fb9207195e` |
+
 ## 2026-12-15 测试
 
 在隔离环境中，`deploy/validation/validate_website_worker_native.py` 通过 PostgreSQL、Worker、Agent 和 Nginx 发布测试网站。IPv4 和 IPv6 两个本机 HTTP 监听地址都返回了 200。
