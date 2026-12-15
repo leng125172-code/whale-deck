@@ -32,6 +32,8 @@ Agent 用已登记的本机地址和已发布的网站配置确定目标。监�
 | `release.tar` | 2,544,373,760 字节 | `f4c3b92fe8951a194a8737505be29696d29cd2714ab7b84013cc5afd5d35449e` |
 | `whaledeck-install.sh` | 245,338 字节 | `72ddcd815ece2f288362c3ce3ef64b18cb5ffc9ba4b9f62fcc6351fb9207195e` |
 
+2026-12-16，在线和无网卡离线两种方式均完成首次安装、重复安装和重启。每个步骤都核对了 11 个容器的健康状态和资源限制、网站运行配置及续期表结构。两台虚拟机的安装进程均已结束，安装驱动和执行脚本退出码均为 0。登录后的操作单独验证。
+
 ## 2026-12-15 测试
 
 在隔离环境中，`deploy/validation/validate_website_worker_native.py` 通过 PostgreSQL、Worker、Agent 和 Nginx 发布测试网站。IPv4 和 IPv6 两个本机 HTTP 监听地址都返回了 200。
