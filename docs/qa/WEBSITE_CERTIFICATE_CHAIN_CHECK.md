@@ -56,6 +56,8 @@ python3 deploy/validation/validate_certificate_chain_native.py \
 
 首次构建因四个常量属性及一个返回类型的分析规则失败，修正后通过。首轮测试有一项夹具缺少 PEM 分隔换行，45 项通过、1 项失败；补上换行后 46 项通过，输入检查未放宽。首次容器使用 UID 0 且去除了所有 capabilities，无法读取 UID 1000 的私有构建目录；改为文件所属 UID 1000 后通过，目录权限未改。原失败记录均保留。
 
+另已新增[完整 CRL 核验组件](WEBSITE_CERTIFICATE_CRL_CHECK.md)，验证签名、适用范围和序列号，但尚未用于联网检查。
+
 ## 尚未完成
 
 新版安装包及安装后的登录业务尚未验证。受控联网吊销、实际撤销证书的拒绝、ACME、续期及到期提醒仍待实现。

@@ -1,0 +1,36 @@
+name: website-crl-native
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website-crl-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Prepare independent verifier and syscall observer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openssl strace
+      - name: Publish the actual CRL checker probe
+        run: dotnet publish deploy/validation/CertificateCrlCheckProbe/CertificateCrlCheckProbe.csproj -c Release -o "$RUNNER_TEMP/whaledeck-crl-probe"
+      - name: Compare twelve fresh cases and require no internet sockets
+        run: |
+          install -d -m 0700 "$RUNNER_TEMP/whaledeck-crl-qa"
+          python3 deploy/validation/validate_certificate_crl_native.py --publish-dir "$RUNNER_TEMP/whaledeck-crl-probe" --output-parent "$RUNNER_TEMP/whaledeck-crl-qa"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: website-crl-native-results
+          path: ${{ runner.temp }}/whaledeck-crl-qa/
+          if-no-files-found: error
+          retention-days: 7
