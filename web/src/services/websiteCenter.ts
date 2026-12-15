@@ -146,17 +146,33 @@ export function createWebsiteCenter() {
     clearError()
     try {
       // A failed Agent must not hide durable drafts and publication history.
-      const [policy, page] = await Promise.allSettled([
+      const [firstPolicy, page] = await Promise.allSettled([
         websites.runtime(),
         websites.list(more ? nextAfter.value! : undefined),
       ])
       if (!live(current)) return
+      let policy = firstPolicy
+      // Only repeat the read. A draft or publication may already have been committed.
+      if (
+        page.status === 'fulfilled' &&
+        firstPolicy.status === 'rejected' &&
+        firstPolicy.reason instanceof ApiError &&
+        firstPolicy.reason.status === 503 &&
+        (firstPolicy.reason.retryAfterSeconds ?? 0) <= 1
+      ) {
+        runtime.value = null
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (!live(current)) return
+        const [retry] = await Promise.allSettled([websites.runtime()])
+        if (!live(current)) return
+        policy = retry
+      }
       if (policy.status === 'fulfilled') {
         runtime.value = policy.value
         runtimeError.value = ''
       } else {
         runtime.value = null
-        runtimeError.value = '网站运行环境暂不可用；仍可查询草稿和原任务。'
+        runtimeError.value = '网站运行环境暂不可用。仍可查询草稿和原任务。请稍后点“刷新列表”重试。'
         if (policy.reason instanceof ApiError && [401, 403].includes(policy.reason.status)) {
           failure(policy.reason)
           return

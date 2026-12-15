@@ -695,3 +695,32 @@ for (const lost of [false, true])
       ...(lost ? ['verify'] : []),
     ])
   })
+
+test('one runtime 503 after saving a draft allows directory preview without replaying the save', async ({
+  page,
+}) => {
+  const submitted = await fixture(page, { content: true })
+  let reads = 0
+  await page.route('**/api/v1/websites/runtime', async (route) => {
+    expect(route.request().method()).toBe('GET')
+    reads++
+    if (reads === 2)
+      return route.fulfill({ status: 503, json: { code: 'WEBSITE_RUNTIME_UNAVAILABLE' } })
+    return route.fallback()
+  })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '创建静态网站' }).click()
+  const editor = page.getByRole('region', { name: '编辑网站草稿' })
+  await editor.getByLabel('网站名称', { exact: true }).fill('保存后重试')
+  await editor.getByLabel('域名（最多 32 个）', { exact: true }).fill('retry.example.test')
+  await editor.getByRole('button', { name: '保存草稿' }).click()
+  const panel = page.getByRole('region', { name: '内容准备' })
+  await panel.getByRole('button', { name: '核对内容准备', exact: true }).click()
+  await panel.getByRole('button', { name: '预览新建目录', exact: true }).click()
+  await expect(panel.getByRole('region', { name: '内容操作确认' })).toContainText('0755')
+  expect(reads).toBe(3)
+  expect(submitted.map((entry) => entry.path)).toEqual([
+    expect.stringMatching(/^websites\/[0-9a-f-]{36}\/draft$/),
+    'files/operations/plan',
+  ])
+})

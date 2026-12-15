@@ -130,6 +130,58 @@ afterEach(() => {
 })
 
 describe('website confirmation and identity lifecycle', () => {
+  it('only retries a temporarily unavailable runtime once, never the draft or list', async () => {
+    await start()
+    vi.mocked(websites.runtime).mockRejectedValueOnce(new ApiError('offline', 503, {}))
+    const reload = center.load()
+    await flushPromises()
+    expect(center.runtime.value).toBeNull()
+    expect(center.canWrite.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(websites.runtime).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    await reload
+    expect(websites.runtime).toHaveBeenCalledTimes(3)
+    expect(websites.list).toHaveBeenCalledTimes(2)
+    expect(websites.save).not.toHaveBeenCalled()
+    expect(center.canWrite.value).toBe(true)
+    expect(center.runtimeError.value).toBe('')
+  })
+  it('keeps writes disabled after two failures and allows a manual refresh', async () => {
+    vi.mocked(websites.runtime).mockRejectedValue(new ApiError('offline', 503, {}))
+    await start()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(websites.runtime).toHaveBeenCalledTimes(2)
+    expect(center.canWrite.value).toBe(false)
+    expect(center.runtimeError.value).toContain('刷新列表')
+    expect(center.items.value).toHaveLength(1)
+    vi.mocked(websites.runtime).mockResolvedValue({ enabled: true, allocation: [listener] })
+    await center.load()
+    expect(center.canWrite.value).toBe(true)
+  })
+  it.each([401, 403, 429, 500, 503])(
+    'does not retry denied, unrelated, or deferred responses (%i)',
+    async (code) => {
+      vi.mocked(websites.runtime).mockRejectedValue(
+        new ApiError('offline', code, {}, code === 503 ? 60 : null),
+      )
+      await start()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(websites.runtime).toHaveBeenCalledTimes(1)
+      expect(center.canWrite.value).toBe(false)
+    },
+  )
+  it('does not retry after the administrator logs out during the delay', async () => {
+    vi.mocked(websites.runtime).mockRejectedValueOnce(new ApiError('offline', 503, {}))
+    await start()
+    authenticated.value = false
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(websites.runtime).toHaveBeenCalledTimes(1)
+    expect(center.items.value).toHaveLength(0)
+    expect(center.canWrite.value).toBe(false)
+  })
+
   it('a late detail read cannot replace a newly selected site', async () => {
     const late = deferred<WebsiteStatus>()
     vi.mocked(websites.get)
