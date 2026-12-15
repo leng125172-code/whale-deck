@@ -30,7 +30,9 @@ def main():
     for executable in ['dotnet', 'openssl', 'strace']:
         assert shutil.which(executable), executable
     repo = Path(__file__).resolve().parents[2]
-    sources = [repo / 'src/WhaleDeck.Application/Sites/WebsiteCertificateCrlCheck.cs', Path(__file__).resolve(),
+    sites = repo / 'src/WhaleDeck.Application/Sites'
+    sources = [sites / 'WebsiteCertificateCrlCheck.cs', sites / 'WebsiteCrlDistributionPoint.cs',
+               sites / 'WebsiteCrlPathCheck.cs', Path(__file__).resolve(),
                *sorted((repo / 'deploy/validation/CertificateCrlCheckProbe').glob('*.cs')),
                *sorted((repo / 'deploy/validation/CertificateCrlCheckProbe').glob('*.csproj'))]
     before = {str(path.relative_to(repo)): digest(path) for path in sources}

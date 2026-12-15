@@ -4,9 +4,34 @@
 
 服务只检查系统实际构建的路径，跳过根证书。任何一级确认撤销，整条路径都显示已撤销。只有每一级都拿到有效完整列表，且目标序列号都未列出，才会显示未列出。其他情况显示未知。检查不核对网站域名。若确认撤销，面板会阻止当前用户继续用这张证书发布。
 
-每级选择一个完整 URI，优先 HTTPS。只支持默认端口的 HTTP 和 HTTPS。遇到分区、间接签发、增量或其他不支持的格式，无法确定状态。下载不跟随跳转，不使用代理、Cookie 或凭据。解析结果含私网或受限地址时拒绝连接，连接时直接使用通过检查的 IP。地址限制参考 [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry) 和 [IPv6 特殊用途登记表](https://www.iana.org/assignments/iana-ipv6-special-registry)。
+每级选择一个分发地址，优先 HTTPS。只支持默认端口的 HTTP 和 HTTPS。下载不跟随跳转，不使用代理、Cookie 或凭据。解析结果含私网或受限地址时拒绝连接，连接时直接使用通过检查的 IP。地址限制参考 [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry) 和 [IPv6 特殊用途登记表](https://www.iana.org/assignments/iana-ipv6-special-registry)。
 
 每个面板服务最多同时下载两份列表，连接限 3 秒，单次下载含等待限 8 秒，整条路径的下载限 20 秒。响应超过 8 MiB、带有内容编码或返回非 200 状态时拒绝使用。未设置自动下载或定期任务。
+
+## 公网测试
+
+2026-12-15，用 [Let’s Encrypt 提供的 X2 测试站](https://letsencrypt.org/certificates/)核对了两个结果。测试通过系统信任库验证站点身份，取出公开证书链，再调用 WhaleDeck 的下载和检查代码。每条链实际下载三份列表，OpenSSL 3.5.5 分别验证了六份签名，并使用同一组证书和列表复查。
+
+| 测试站 | WhaleDeck | OpenSSL |
+| --- | --- | --- |
+| `valid.x2.test-certs.letsencrypt.org` | 三层均未列出 | 通过 |
+| `revoked.x2.test-certs.letsencrypt.org` | 网站证书已撤销，两级上级证书未列出 | 第 0 层证书已撤销，错误 23 |
+
+首次检查正常样本时，OpenSSL 通过，WhaleDeck 三层都返回 `CRL_CRITICAL_EXTENSION_UNSUPPORTED`。签发机构把网站证书按地址分组，并把 CA 证书单独列出。旧版无法判断每份列表管哪些证书，因此返回“未知”。
+
+现在会检查签名覆盖的分发范围（[RFC 5280 第 5.2.5 节](https://datatracker.ietf.org/doc/html/rfc5280#section-5.2.5)和[第 6.3.3 节](https://datatracker.ietf.org/doc/html/rfc5280#section-6.3.3)）。如果列表指定分发地址，证书必须只列出一个地址且原文完全相同。如果列表限定证书类型，网站证书和 CA 证书必须各自匹配。范围不符时，即使在列表中找到了序列号，也只返回“未知”。
+
+相关单测 94 项、网站 HTTP 和下载服务集成测试 82 项均通过，零跳过。离线 OpenSSL 对照 12 项通过。公网测试、离线对照和单测使用的 Application 程序集 SHA-256 相同。
+
+这次测试没有网站私钥，不导入证书，也没有在安装后的面板里登录操作。测试样本会随签发机构换证而变化。以下脚本会联网，需要普通用户、Python 3.13 或更高版本、.NET 10 和 OpenSSL。测试输出目录须已存在。
+
+```bash
+dotnet publish deploy/validation/PublicCrlProbe -c Release -o "$public_crl_probe_dir"
+python3 deploy/validation/validate_certificate_crl_public.py \
+  --publish-dir "$public_crl_probe_dir" --output-parent "$crl_results_parent"
+```
+
+[检查脚本](../../deploy/validation/validate_certificate_crl_public.py)保存公开证书、下载的列表、签名核对结果和文件校验值。首次失败记录在 `public-crl._r0ym_6f`，逐份验签后的通过记录在 `public-crl.n3t7jvfy`。两次记录都保留在本地测试目录。
 
 ## 公开材料核验
 
@@ -20,7 +45,7 @@
 | `Revoked` | 这份有效列表列出了该证书 |
 | `Unknown` | 材料无效、过期或超出当前支持范围，不给出未撤销结论 |
 
-当前支持 v2 完整列表、RSA PKCS#1 或 ECDSA 配合 SHA-256/384/512。RSA-PSS、增量、分片、间接列表、需要增量处理的目标证书和未知关键扩展返回 `Unknown`。列表限 8 MiB、10 万条记录，扩展最多 64 个；取消请求会继续抛出取消异常。签名有效也不能跳过范围检查，否则分片中没有某个序列号会被误读为未撤销。字段和适用范围参考 [RFC 5280 第 5 节及第 6.3 节](https://www.rfc-editor.org/rfc/rfc5280.html#section-5)。
+当前支持 v2 完整列表、RSA PKCS#1 或 ECDSA 配合 SHA-256/384/512。RSA-PSS、增量、仅列出部分撤销原因的列表、间接列表、需要增量处理的目标证书和未知关键扩展返回 `Unknown`。列表限 8 MiB、10 万条记录，扩展最多 64 个；取消请求会继续抛出取消异常。签名有效也不能跳过范围检查，否则分片中没有某个序列号会被误读为未撤销。字段和适用范围参考 [RFC 5280 第 5 节及第 6.3 节](https://www.rfc-editor.org/rfc/rfc5280.html#section-5)。
 
 ## 实际测试
 
@@ -49,7 +74,7 @@ python3 deploy/validation/validate_certificate_crl_native.py \
 
 三级证书链用进程独立的临时根和内存中的签名列表测试。6 个场景覆盖全部未列出、叶证书撤销、中间证书撤销、下载失败、下载失败同时上级撤销，以及第二次下载前撤权。首次在运行中设置根证书时正常样本未通过，改由父进程在启动前指定根文件后通过。
 
-26 项传输测试包括混合地址拒绝、URL 限制和本机 Kestrel 实际响应。首次测试宿主沿用了面板的域名限制，7 项请求未到达处理程序。仅为测试宿主配置测试域名后通过。HTTP 测试替换域名解析与连接目标，使用自有回环服务。路径和 HTTP 分开验证，尚未验证公网 CA、安装后的登录操作或发布期间的全部竞态。
+26 项传输测试包括混合地址拒绝、URL 限制和本机 Kestrel 实际响应。首次测试宿主沿用了面板的域名限制，7 项请求未到达处理程序。仅为测试宿主配置测试域名后通过。HTTP 测试替换域名解析与连接目标，使用自有回环服务。这组测试将路径和 HTTP 分开验证，未覆盖公网 CA、安装后的登录操作或发布期间的全部竞态。
 
 接口专项 11 项通过。独立 PostgreSQL 回归 69 项通过，零跳过。前端 30 项相关单测、类型、lint、生产构建通过。Chrome 生产预览用受控接口数据检查 17 项，包括取消后不发请求、确认后携带 CSRF 和版本、三种结果显示。首次类型检查发现 Object.hasOwn 与编译目标不兼容、状态字段未判定类型，修正后通过。前端与真实公网 CA 的联合测试仍待完成。
 

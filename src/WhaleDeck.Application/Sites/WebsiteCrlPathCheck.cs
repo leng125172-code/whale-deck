@@ -1,4 +1,3 @@
-using System.Formats.Asn1;
 using System.Security.Cryptography.X509Certificates;
 
 namespace WhaleDeck.Application.Sites;
@@ -27,7 +26,7 @@ public sealed class WebsiteCrlPathCheck(WebsiteCertificateChainCheck chain, Webs
             using var current = X509CertificateLoader.LoadCertificate(path[index]);
             using var issuer = X509CertificateLoader.LoadCertificate(path[index + 1]);
             WebsiteCertificateCrlResult result;
-            var uri = DistributionPoint(current);
+            var uri = WebsiteCrlDistributionPoint.Select(current);
             if (uri is null) result = new("Unknown", "CRL_DISTRIBUTION_UNSUPPORTED");
             else if (deadline.IsCancellationRequested) result = new("Unknown", "CRL_SOURCE_TIMEOUT");
             else
@@ -51,39 +50,5 @@ public sealed class WebsiteCrlPathCheck(WebsiteCertificateChainCheck chain, Webs
             entries.All(item => item.Result.Status == "NotListed" && item.Result.NextUpdateUtc > now && item.Result.ThisUpdateUtc <= now)
                 ? "NotListed" : "Unknown";
         return new(local, status, entries.AsReadOnly());
-    }
-
-    // Accept full-name URI distribution points only. Reasons or cRLIssuer require separate scope handling.
-    private static Uri? DistributionPoint(X509Certificate2 certificate)
-    {
-        var extension = certificate.Extensions["2.5.29.31"];
-        if (extension is null || extension.RawData.Length > 16384 || certificate.Extensions["2.5.29.46"] is not null) return null;
-        try
-        {
-            var reader = new AsnReader(extension.RawData, AsnEncodingRules.DER);
-            var points = reader.ReadSequence();
-            reader.ThrowIfNotEmpty();
-            var tag = new Asn1Tag(TagClass.ContextSpecific, 0, true);
-            Uri? selected = null;
-            var count = 0;
-            while (points.HasData)
-            {
-                var point = points.ReadSequence();
-                var name = point.ReadSequence(tag);
-                var names = name.ReadSequence(tag);
-                point.ThrowIfNotEmpty();
-                name.ThrowIfNotEmpty();
-                if (!names.HasData) return null;
-                while (names.HasData)
-                {
-                    if (++count > 8) return null;
-                    var text = names.ReadCharacterString(UniversalTagNumber.IA5String, new Asn1Tag(TagClass.ContextSpecific, 6));
-                    if (text.Length > 2048 || !Uri.TryCreate(text, UriKind.Absolute, out var uri)) return null;
-                    if (uri.Scheme == "https" || selected is null && uri.Scheme == "http") selected = uri;
-                }
-            }
-            return selected;
-        }
-        catch (AsnContentException) { return null; }
     }
 }

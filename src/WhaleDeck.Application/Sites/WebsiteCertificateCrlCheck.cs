@@ -7,7 +7,7 @@ namespace WhaleDeck.Application.Sites;
 public sealed record WebsiteCertificateCrlResult(string Status, string? ErrorCode,
     DateTimeOffset? ThisUpdateUtc = null, DateTimeOffset? NextUpdateUtc = null, string? CrlSha256 = null);
 
-/// <summary>Verifies a complete, direct-issuer CRL for one certificate. NotListed is not a chain-trust result.
+/// <summary>Verifies an applicable, all-reasons direct-issuer CRL for one certificate. NotListed is not a chain-trust result.
 /// No network, trust-store or private-key access occurs here. Unsupported CRL scopes return Unknown.</summary>
 public sealed class WebsiteCertificateCrlCheck(TimeProvider clock)
 {
@@ -69,7 +69,7 @@ public sealed class WebsiteCertificateCrlCheck(TimeProvider clock)
                 }
             }
             var extensions = body.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true));
-            CrlExtensions(extensions.ReadSequence(), issuer);
+            CrlExtensions(extensions.ReadSequence(), issuer, certificate);
             extensions.ThrowIfNotEmpty(); body.ThrowIfNotEmpty();
             token.ThrowIfCancellationRequested();
             return new(listed ? "Revoked" : "NotListed", null, thisUpdate, nextUpdate,
@@ -157,15 +157,19 @@ public sealed class WebsiteCertificateCrlCheck(TimeProvider clock)
         return result;
     }
 
-    private static void CrlExtensions(AsnReader reader, X509Certificate2 issuer)
+    private static void CrlExtensions(AsnReader reader, X509Certificate2 issuer, X509Certificate2 certificate)
     {
         var values = Extensions(reader);
         Require(values.Any(value => value.Oid == AuthorityKeyIdentifier) && values.Any(value => value.Oid == CrlNumber), "CRL_REQUIRED_EXTENSION_MISSING");
         foreach (var value in values)
         {
+            if (value.Oid == "2.5.29.28")
+            {
+                RequireApplicableScope(value, certificate);
+                continue;
+            }
             Require(!value.Critical, "CRL_CRITICAL_EXTENSION_UNSUPPORTED");
-            // A partitioned, indirect or delta list cannot establish absence in a complete issuer list.
-            Require(value.Oid is not ("2.5.29.27" or "2.5.29.28" or "2.5.29.46"), "CRL_SCOPE_UNSUPPORTED");
+            Require(value.Oid is not ("2.5.29.27" or "2.5.29.46"), "CRL_SCOPE_UNSUPPORTED");
             if (value.Oid == AuthorityKeyIdentifier)
             {
                 var data = new AsnReader(value.Value, AsnEncodingRules.DER); var authority = data.ReadSequence();
@@ -181,6 +185,38 @@ public sealed class WebsiteCertificateCrlCheck(TimeProvider clock)
                 data.ThrowIfNotEmpty();
             }
         }
+    }
+
+    // RFC 5280 §§5.2.5, 6.3.3. Accept a single full-name URI and/or a certificate class.
+    // A matching serial outside the signed scope cannot prove revocation either.
+    private static void RequireApplicableScope(Extension extension, X509Certificate2 certificate)
+    {
+        const string unsupported = "CRL_SCOPE_UNSUPPORTED";
+        Require(extension.Critical && extension.Value.Length <= 16384, unsupported);
+        var data = new AsnReader(extension.Value, AsnEncodingRules.DER);
+        var fields = data.ReadSequence();
+        data.ThrowIfNotEmpty();
+        Require(fields.HasData, unsupported);
+        var nameTag = new Asn1Tag(TagClass.ContextSpecific, 0, true);
+        if (fields.PeekTag() == nameTag)
+        {
+            var point = fields.ReadSequence(nameTag);
+            var names = point.ReadSequence(nameTag);
+            var uri = names.ReadCharacterString(UniversalTagNumber.IA5String, new Asn1Tag(TagClass.ContextSpecific, 6));
+            names.ThrowIfNotEmpty();
+            point.ThrowIfNotEmpty();
+            var expected = WebsiteCrlDistributionPoint.Select(certificate, single: true);
+            Require(expected is not null && expected.IsWellFormedOriginalString() &&
+                string.Equals(expected.OriginalString, uri, StringComparison.Ordinal), unsupported);
+        }
+        if (fields.HasData)
+        {
+            var ca = certificate.Extensions.OfType<X509BasicConstraintsExtension>().SingleOrDefault()?.CertificateAuthority == true;
+            var expected = new Asn1Tag(TagClass.ContextSpecific, ca ? 2 : 1);
+            Require(fields.PeekTag() == expected && fields.ReadBoolean(expected), unsupported);
+        }
+        // Reject conflicting classes, partial reasons, indirect lists and attribute certificates.
+        Require(!fields.HasData, unsupported);
     }
 
     private enum Reason { Unspecified, KeyCompromise, CaCompromise, AffiliationChanged, Superseded, CessationOfOperation, CertificateHold,

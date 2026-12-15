@@ -19,7 +19,7 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 现在可以在证书详情里[检查本机信任](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以手动[联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)。如果证书或签发链中的证书已被撤销，面板会记住网站证书的指纹。[同一账号重新导入这张证书也无法发布](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#已撤销证书的发布限制)。还在排队的发布会被取消。已经上线的网站会继续运行，需要换证后重新发布。
 
-安装包 `94971aec` 不含这些改动。接下来要用公网 CA 验证联网检查，再测试新版安装包。自动申请证书（ACME）、续期和到期提醒也还没做完。
+[公网测试](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)中，WhaleDeck 正确区分了 Let’s Encrypt 提供的有效证书和已撤销证书。安装包 `94971aec` 不含这些改动，还要用新版安装包验证页面操作。自动申请证书（ACME）、续期和到期提醒也还没做完。
 
 ## 整体还差多少
 
@@ -74,7 +74,7 @@ WhaleDeck 已有包含采购单生成器的安装包。`94971aec` 通过了在�
 
 [证书链检查](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)已接入只读 API 和证书详情，区分系统信任与吊销缓存结果。5 项原生容器检查及 API、页面、数据库回归通过；新版还没有打包实装。
 
-新增[完整 CRL 核验组件](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)，51 项单测及 12 项 OpenSSL 独立对照通过；手动联网检查已接入 API 和页面，公网 CA 与安装后操作待验。
+新增[完整 CRL 核验组件](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)，51 项单测及 12 项 OpenSSL 独立对照通过；手动联网检查已接入 API 和页面，当时还没测公网 CA 和安装后的页面操作。
 
 `67c0cf28` 的 11 个工作流均已通过。这个版本只包含列表核验组件，联网检查从 `2dd42af4` 开始提供。
 

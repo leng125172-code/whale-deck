@@ -99,6 +99,60 @@ public sealed class WebsiteCertificateCrlCheckTests
         Assert.Equal("Unknown", Check(fixture, crl).Status);
     }
 
+    private const string Point = "http://issuer.example/shard/41.crl";
+
+    private static byte[] Scope(string? uri, params int[] flags)
+    {
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        writer.PushSequence();
+        if (uri is not null)
+        {
+            var tag = new Asn1Tag(TagClass.ContextSpecific, 0, true);
+            writer.PushSequence(tag);
+            writer.PushSequence(tag);
+            writer.WriteCharacterString(UniversalTagNumber.IA5String, uri, new Asn1Tag(TagClass.ContextSpecific, 6));
+            writer.PopSequence(tag);
+            writer.PopSequence(tag);
+        }
+        foreach (var flag in flags)
+            writer.WriteBoolean(true, new Asn1Tag(TagClass.ContextSpecific, flag));
+        writer.PopSequence();
+        return writer.Encode();
+    }
+
+    [Theory]
+    [InlineData(false, false)][InlineData(false, true)]
+    [InlineData(true, false)][InlineData(true, true)]
+    public void SignedScopeMustApplyForBothRevocationAndAbsence(bool ca, bool listed)
+    {
+        using var fixture = new Fixture(ca: ca, points: [Point]);
+        var list = fixture.List(listed);
+        var flag = ca ? 2 : 1;
+        foreach (var scope in new[] { Scope(Point, flag), Scope(null, flag), Scope(Point) })
+        {
+            var crl = fixture.RewriteExtensions(list, values => [.. values, Extension("2.5.29.28", scope, true)]);
+            Assert.Equal(listed ? "Revoked" : "NotListed", Check(fixture, crl).Status);
+        }
+        foreach (var scope in new[] { Scope(null), Scope(Point, ca ? 1 : 2), Scope(Point, 1, 2),
+            Scope(Point, 3), Scope(null, 4), Scope(null, 5), Scope(Point, flag, 4),
+            Scope("http://issuer.example/shard/42.crl", flag), Scope("http://issuer.example/shard/./41.crl") })
+        {
+            var crl = fixture.RewriteExtensions(list, values => [.. values, Extension("2.5.29.28", scope, true)]);
+            Unknown(Check(fixture, crl), "CRL_SCOPE_UNSUPPORTED");
+        }
+        var noncritical = fixture.RewriteExtensions(list, values => [.. values, Extension("2.5.29.28", Scope(Point), false)]);
+        Unknown(Check(fixture, noncritical), "CRL_SCOPE_UNSUPPORTED");
+    }
+
+    [Theory]
+    [InlineData(false)][InlineData(true)]
+    public void NamedShardRequiresASingleCertificateDistributionPoint(bool multiple)
+    {
+        using var fixture = new Fixture(points: multiple ? [Point, "https://issuer.example/other"] : null);
+        var crl = fixture.RewriteExtensions(fixture.List(), values => [.. values, Extension("2.5.29.28", Scope(Point, 1), true)]);
+        Unknown(Check(fixture, crl), "CRL_SCOPE_UNSUPPORTED");
+    }
+
     [Fact]
     public void UnknownNoncriticalExtensionsDoNotChangeACompleteList()
     {
@@ -327,7 +381,7 @@ public sealed class WebsiteCertificateCrlCheckTests
         internal X509Certificate2 Leaf { get; }
         private readonly HashAlgorithmName hash;
         private readonly bool rsa;
-        internal Fixture(bool rsa = false, HashAlgorithmName hash = default)
+        internal Fixture(bool rsa = false, HashAlgorithmName hash = default, bool ca = false, string[]? points = null)
         {
             this.rsa = rsa; this.hash = hash.Name is null ? HashAlgorithmName.SHA256 : hash;
             using var rootRsa = rsa ? RSA.Create(2048) : null; using var rootEc = rsa ? null : ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -338,7 +392,9 @@ public sealed class WebsiteCertificateCrlCheckTests
             Root = request.CreateSelfSigned(Now.AddDays(-30), Now.AddDays(90));
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var leaf = new CertificateRequest("CN=crl-check.test", key, this.hash);
-            leaf.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+            leaf.CertificateExtensions.Add(new X509BasicConstraintsExtension(ca, false, 0, true));
+            if (points is not null)
+                leaf.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(points, false));
             var generator = rsa ? X509SignatureGenerator.CreateForRSA(rootRsa!, RSASignaturePadding.Pkcs1) : X509SignatureGenerator.CreateForECDsa(rootEc!);
             Leaf = leaf.Create(Root.SubjectName, generator, Now.AddDays(-1), Now.AddDays(30), new byte[] { 0x80, 0x00, 0x11 });
         }
