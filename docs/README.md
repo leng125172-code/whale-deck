@@ -25,7 +25,7 @@
 | [证书私有传递 RPC](qa/WEBSITE_CERTIFICATE_STAGE_RPC.md)                 | Worker 读取原包、Agent 私有缓存和拒绝检查                            |
 | [HTTPS 运行检查](qa/WEBSITE_TLS_RUNTIME_CHECKS.md)                      | 实际证书、配置版本、换证书和恢复检查                                 |
 | [TLS 后台发布](qa/WEBSITE_TLS_WORKER.md) | 实际 Worker 首次发布、换证书、丢失回复恢复和停用 |
-| [HTTPS API 与页面](qa/WEBSITE_TLS_API_UI.md) | 公开接口实际发布、证书与监听选择及浏览器操作；新版整包和真实登录待验收 |
+| [HTTPS API 与页面](qa/WEBSITE_TLS_API_UI.md) | 发布接口、证书与监听选择及浏览器测试；安装后的登录操作另见下方记录 |
 | [HTTPS 候选安装包](qa/WEBSITE_TLS_RELEASE.md) | 在线与无网卡离线的安装、重复执行、重启及页面业务通过独立检查 |
 | [HTTPS 安装后的页面业务](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md) | 同包在线、无网卡离线业务均通过；保留证书加载及原控制中断记录 |
 | [DEVELOPMENT_WORKSPACES.md](DEVELOPMENT_WORKSPACES.md)                  | P3-13–P3-18：多语言开发空间、代码导入、远程调试/测试、报告、隔离及验收                      |
