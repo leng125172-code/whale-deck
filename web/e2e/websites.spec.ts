@@ -883,3 +883,119 @@ for (const width of [320, 1440])
     await expect(panel).toHaveCount(0)
     expect(submitted).toEqual([])
   })
+
+for (const width of [320, 1440]) {
+  test(`${width}px: homepage check uses published endpoints and clears obsolete results`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 })
+    const submitted = await fixture(page)
+    const secure = { address: '127.0.0.1', port: 8443 }
+    const publishedDraft = {
+      ...draft,
+      routing: {
+        ...draft.routing,
+        hostnames: ['one.example', 'two.example'],
+        listeners: [listener, secure],
+      },
+      tls: {
+        certificateId: planId,
+        certificateVersion: 1,
+        listeners: [secure],
+        publicSha256: 'a'.repeat(64),
+      },
+    }
+    await page.route('**/api/v1/websites/runtime', (route) =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          allocation: [listener, secure],
+          supportsTls: true,
+          supportsHomepageCheck: true,
+        },
+      }),
+    )
+    await page.route(`**/api/v1/websites/${siteId}`, (route) =>
+      route.fulfill({
+        json: {
+          draft,
+          publishedDraft,
+          publishedVersion: 4,
+          hostVersion: 6,
+          hostBusy: false,
+          activePublication: null,
+          latestPublication: null,
+        },
+      }),
+    )
+    const requests: unknown[] = []
+    let result = 'Response'
+    let status: number | null = 200
+    let stale = false
+    let failure = 0
+    await page.route(`**/api/v1/websites/${siteId}/homepage-checks`, (route) => {
+      const request = route.request()
+      expect(request.method()).toBe('POST')
+      const input = request.postDataJSON()
+      requests.push(input)
+      if (failure)
+        return route.fulfill({ status: failure, json: { code: 'WEBSITE_PUBLICATION_CHANGED' } })
+      return route.fulfill({
+        json: {
+          siteId,
+          publishedVersion: stale ? 3 : 4,
+          listenerIndex: input.listenerIndex,
+          hostnameIndex: input.hostnameIndex,
+          checkedAtUtc: '2026-12-15T14:10:00Z',
+          observation: { tls: input.listenerIndex === 1, result, status, elapsedMs: 17 },
+        },
+      })
+    })
+    await page.goto('/websites')
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+    const panel = page.getByRole('region', { name: '首页检查' })
+    const check = panel.getByRole('button', { name: '检查首页' })
+    await expect(check).toBeVisible()
+    expect(requests).toEqual([])
+    await check.click()
+    await expect(panel).toContainText('首页正常')
+    await expect(panel).toContainText('HTTP 200')
+    expect(requests).toEqual([{ publishedVersion: 4, listenerIndex: 0, hostnameIndex: 0 }])
+    const select = async (name: string, option: RegExp) => {
+      await panel
+        .locator('.el-select')
+        .filter({ has: page.getByRole('combobox', { name, exact: true }) })
+        .click()
+      await page.getByRole('option', { name: option }).click()
+    }
+    await select('首页域名', /two\.example/)
+    await expect(panel).not.toContainText('HTTP 200')
+    await select('首页监听地址', /8443/)
+    await expect(panel).toContainText('HTTPS')
+    status = 404
+    await check.click()
+    await expect(panel).toContainText('首页响应异常')
+    await expect(panel).toContainText('HTTP 404')
+    expect(requests[1]).toEqual({ publishedVersion: 4, listenerIndex: 1, hostnameIndex: 1 })
+    await panel.screenshot({ path: info.outputPath('homepage.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    )
+    result = 'TlsFailed'
+    status = null
+    await check.click()
+    await expect(panel).toContainText('未能验证 HTTPS')
+    await expect(panel).not.toContainText('HTTP 404')
+    stale = true
+    await check.click()
+    await expect(panel).toContainText('未能完成检查')
+    failure = 409
+    await check.click()
+    await expect(panel).toContainText('请刷新网站详情')
+    failure = 403
+    await check.click()
+    await expect(panel).toHaveCount(0)
+    expect(requests).toHaveLength(6)
+    expect(submitted).toEqual([])
+  })
+}

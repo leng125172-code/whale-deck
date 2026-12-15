@@ -55,6 +55,7 @@ export interface WebsiteRuntime {
   enabled: boolean
   supportsTls?: boolean
   supportsTraffic?: boolean
+  supportsHomepageCheck?: boolean
   allocation: WebsiteListener[]
 }
 export interface WebsitePage {
@@ -114,7 +115,34 @@ export interface WebsiteTraffic {
   recent: { atUtc: string; status: number; bodyBytes: number; durationMs: number }[]
 }
 
+export interface WebsiteHomepageReport {
+  siteId: string
+  publishedVersion: number
+  listenerIndex: number
+  hostnameIndex: number
+  checkedAtUtc: string
+  observation: {
+    result: 'Response' | 'Timeout' | 'ConnectionFailed' | 'GenerationMismatch' | 'TlsFailed'
+    status: number | null
+    elapsedMs: number
+    tls: boolean
+  }
+}
+
 export const websites = {
+  checkHomepage: (
+    id: string,
+    publishedVersion: number,
+    listenerIndex: number,
+    hostnameIndex: number,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<WebsiteHomepageReport>(`${path(id)}/homepage-checks`, {
+      method: 'POST',
+      body: JSON.stringify({ publishedVersion, listenerIndex, hostnameIndex }),
+      timeoutMs: 25000,
+      signal,
+    }),
   traffic: (id: string, hours: number, statusClass: number, signal: AbortSignal) => {
     const query = new URLSearchParams({ hours: String(hours) })
     if (statusClass) query.set(statusClass >= 100 ? 'status' : 'statusClass', String(statusClass))

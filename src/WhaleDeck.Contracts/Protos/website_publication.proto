@@ -59,6 +59,7 @@ message WebsitePublicationBindingReply {
   repeated WebsitePublicationListener protected_listeners = 7;
   bool supports_tls_publication = 8;
   bool supports_traffic = 9;
+  bool supports_homepage_check = 10;
 }
 // Encrypted, operation-bound material only. Never part of Apply/Inspect or a browser response.
 message WebsiteCertificateStageRequest {
@@ -129,8 +130,25 @@ message WebsiteTrafficReply {
   string request_body_sha256 = 1;
   repeated WebsiteVisitRecord visits = 2;
 }
+message WebsiteHomepageQuery {
+  WebsiteTrafficQuery scope = 1;
+  int64 published_version = 2;
+  string generation = 3;
+  string sites_json = 4;
+  string sites_sha256 = 5;
+  int32 listener_index = 6;
+  int32 hostname_index = 7;
+}
+message WebsiteHomepageReply {
+  string request_body_sha256 = 1;
+  string result = 2;
+  int32 status = 3;
+  int32 elapsed_ms = 4;
+  bool tls = 5;
+}
 // Registered only when installed runtime, protected listeners and content policy are valid.
 service WebsitePublicationService {
+  rpc CheckHomepage(WebsiteHomepageQuery) returns (WebsiteHomepageReply);
   rpc ReadTraffic(WebsiteTrafficQuery) returns (WebsiteTrafficReply);
   rpc Http01(WebsiteHttp01Request) returns (WebsiteHttp01Reply);
   rpc GetBinding(WebsitePublicationBindingQuery) returns (WebsitePublicationBindingReply);

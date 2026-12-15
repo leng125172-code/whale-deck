@@ -30,9 +30,10 @@ public interface IWebsitePublicationPlanningRepository
 }
 
 /// <summary>Installed server configuration, never populated from an HTTP request.</summary>
-public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false, bool supportsTraffic = false)
+public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false, bool supportsTraffic = false, bool supportsHomepageCheck = false)
 {
     public bool SupportsTls { get; } = supportsTls;
+    public bool SupportsHomepageCheck { get; } = supportsHomepageCheck;
     public bool SupportsTraffic { get; } = supportsTraffic;
     public WebsiteRuntimeBinding Runtime { get; } = runtime ?? throw new ArgumentNullException(nameof(runtime));
     public IReadOnlyList<SiteListener> ProtectedListeners { get; } = CopyProtected(runtime, protectedListeners);

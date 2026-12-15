@@ -21,6 +21,7 @@ public sealed partial class WebsiteHttpTests
         public WebsitePublicationCommand? LastPlan { get; private set; }
         public WebsiteDraftSnapshot? Draft { get; private set; }
         public bool Unavailable { get; set; }
+        public string? FailedStage { get; set; }
         public WebsitePublicationPolicy? AcmePolicy { get; set; }
         public bool SupportsTls { get; set; }
         public Func<Task>? DuringPolicy { get; set; }
@@ -31,7 +32,12 @@ public sealed partial class WebsiteHttpTests
         {
             PolicyCalls++;
             if (DuringPolicy is not null) await DuringPolicy();
-            if (Unavailable) throw new RpcException(new(StatusCode.Unavailable, "private-agent-detail-must-not-leak"));
+            if (Unavailable)
+            {
+                var error = new RpcException(new(StatusCode.Unavailable, "private-agent-detail-must-not-leak"));
+                if (FailedStage is not null) error.Data["WebsitePolicyStage"] = FailedStage;
+                throw error;
+            }
             if (AcmePolicy is not null) return AcmePolicy;
             var plan = StaticSiteRuntimePlan.CreateAllocated(StaticSiteConfiguration.Create([], []), [new("127.0.0.1", 18981)]);
             return new(WebsiteRuntimeBinding.Create("whaledeck.sites", "whaledeck.files.sites", new('f', 64),

@@ -13,6 +13,6 @@ public sealed class WebsiteTrafficReader(PlatformDbContext db) : IWebsiteTraffic
          where draft.Id == siteId && draft.OwnerSubject == owner && draft.State == "Draft" && published.IsActive &&
              revision.SiteId == siteId && revision.ActorSubject == owner && host.Id == 1 && host.ActiveIntentId == null &&
              host.ContentRootId == draft.ContentRootId && host.RuntimeInstanceId != null && host.TopologySha256 != null
-         select new WebsiteTrafficScope(siteId, host.RuntimeInstanceId!, host.TopologySha256!, published.Version, host.Version))
+         select new WebsiteTrafficScope(siteId, host.RuntimeInstanceId!, host.TopologySha256!, published.Version, host.Version, host.Generation))
          .SingleOrDefaultAsync(token);
 }

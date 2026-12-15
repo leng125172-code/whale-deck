@@ -12,6 +12,54 @@ namespace WhaleDeck.UnitTests.Agent;
 public sealed class WebsitePublicationRpcBindingTests
 {
     [Fact]
+    public void HomepageChecksRequireTheirOwnCapabilityAndBoundedPublishedIndexes()
+    {
+        var caps = new CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = WebsiteHomepageBinding.ProtocolMinor };
+        caps.Capabilities.Add(WebsitePublicationBinding.Capability);
+        Assert.False(WebsiteHomepageBinding.IsSupported(caps));
+        caps.Capabilities.Add(WebsiteHomepageBinding.Capability);
+        Assert.True(WebsiteHomepageBinding.IsSupported(caps));
+        caps.ProtocolMinor--;
+        Assert.False(WebsiteHomepageBinding.IsSupported(caps));
+        var query = new WebsiteHomepageQuery
+        {
+            Scope = new()
+            {
+                SchemaVersion = 1, SiteId = Guid.NewGuid().ToString("N"), ActorSubject = "owner", LoginBinding = new('A', 64),
+                RuntimeInstanceId = new('b', 64), TopologySha256 = new('c', 64)
+            },
+            PublishedVersion = 1, SitesJson = "[{}]", SitesSha256 = new('a', 64), Generation = new('d', 64),
+            HostnameIndex = 31, ListenerIndex = 15
+        };
+        Assert.True(WebsiteHomepageBinding.IsValid(query));
+        var modified = query.Clone();
+        modified.ListenerIndex = 16;
+        Assert.False(WebsiteHomepageBinding.IsValid(modified));
+        modified = query.Clone();
+        modified.HostnameIndex = 32;
+        Assert.False(WebsiteHomepageBinding.IsValid(modified));
+        var unknown = WebsiteHomepageQuery.Parser.ParseFrom(query.ToByteArray().Concat(new byte[] { 64, 1 }).ToArray());
+        Assert.False(WebsiteHomepageBinding.IsValid(unknown));
+        var path = Path.GetTempFileName();
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            File.WriteAllBytes(path, key);
+            var validator = new CapabilityValidator(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Agent:CapabilityKeyFile"] = path }).Build());
+            var method = WebsiteHomepageBinding.Method;
+            var token = Token(key, query, method, 45);
+            modified = query.Clone();
+            modified.ListenerIndex = 0;
+            Assert.False(validator.ValidateWebsiteHomepage(token, method, modified));
+            Assert.False(validator.ValidateWebsiteHomepage(token, WebsiteTrafficBinding.Method, query));
+            Assert.True(validator.ValidateWebsiteHomepage(token, method, query));
+            Assert.False(validator.ValidateWebsiteHomepage(token, method, query));
+        }
+        finally { File.Delete(path); CryptographicOperations.ZeroMemory(key); }
+    }
+
+    [Fact]
     public void TrafficNeedsThePublishedSiteCapabilityAndCanonicalIdentifiers()
     {
         var caps = new CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = WebsiteTrafficBinding.ProtocolMinor };

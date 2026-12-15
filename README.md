@@ -2,13 +2,13 @@
 
 用 WhaleDeck 可以在一台 Linux 主机上部署应用、管理容器和文件，也可以管理数据库、备份、开发空间和网站。每台主机独立安装，无需连接开发机，也不限于 Precision 7920。安装包自带采购单生成器。
 
-测试包 `d490708c` 新增[网站访问统计](docs/qa/WEBSITE_TRAFFIC.md)，可以按时段和状态码查最近的请求。[安装测试](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)还在进行。
+测试包 `d490708c` 新增[网站访问统计](docs/qa/WEBSITE_TRAFFIC.md)，可以按时段和状态码查最近的请求。[在线和离线安装都已通过](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)，登录后的业务还在测试。
 
 ## 哪个版本装过？
 
 `772ab79f` 已通过[在线和无网卡离线安装](docs/qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试)。两台无桌面 Ubuntu 26.04 amd64 虚拟机都完成了首次安装、重复安装和重启。配置为 8 vCPU、16 GiB 内存和 160 GiB 普通系统盘。
 
-这个版本加入了证书自动续期。保存草稿后，如果查询网站运行环境返回 503，页面会等一秒再查一次。[在线复测](docs/qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)时，保存草稿后可以继续创建目录和发布网站。无网卡离线系统的业务操作还在复测。
+`772ab79f` [在线安装后](docs/qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)可以发布网站、换证和导出采购单。无网卡离线安装后，网站页[连续两次返回 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#离线安装后连续两次返回-503)，没能创建草稿。
 
 同时通过两种安装和登录后操作测试的最近版本是 `94971aec`。当时在相同配置下测了以下操作。
 

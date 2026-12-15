@@ -4,9 +4,9 @@
 
 ## 做到哪里了
 
-测试包 `d490708c` 增加了网站访问统计和错误追踪号。[安装器校验](qa/WEBSITE_TRAFFIC.md#测试安装包)通过，正在做[实装测试](PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
+测试包 `d490708c` 增加了网站访问统计和错误追踪号。[在线和无网卡离线安装](qa/WEBSITE_TRAFFIC.md#测试安装包)都通过了，正在复测登录后的操作。
 
-`772ab79f` 已通过[在线和无网卡离线安装测试](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试)，两种方式都完成了首装、重复安装和重启。[在线登录后](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)，网站发布、证书更换、采购单更新和重启后的数据检查都通过了。还在复测离线系统。
+`772ab79f` 已通过[在线和无网卡离线安装测试](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试)，两种方式都完成了首装、重复安装和重启。[在线登录后](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)，网站发布、证书更换、采购单更新和重启后的数据检查都通过了。[离线登录后](qa/WEBSITE_RUNTIME_REFRESH.md#离线安装后连续两次返回-503)，读取网站运行环境两次返回 503，未能创建草稿。
 
 `7116a424` 的[离线业务测试](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果)通过了。在线安装后，证书导入和替换成功，但保存草稿后[查询网站运行环境返回 503](qa/WEBSITE_RUNTIME_REFRESH.md)，没能继续创建目录。
 
@@ -24,6 +24,8 @@
 这还不代表其他系统、架构、最低资源、长期负载或实体工作站已经通过。较早版本的不同配置测试保留在[主机安装记录](PORTABLE_HOST_INSTALLATION.md)；业务操作见[网站与采购单测试](qa/WEBSITE_MANAGED_ANCESTOR_ACCESS.md)及[证书管理测试](qa/WEBSITE_CERTIFICATE_MATERIAL.md)。
 
 ## 开发版有什么变化
+
+网站已发布，访问时却报错，可以点[检查首页](WEBSITE_HOSTING.md#网站已发布为什么打不开)查看响应状态。开发版还减少了一次重复的宿主查询。两项改动都要再用安装包验证。
 
 在已发布的网站详情中，点[查看访问统计](qa/WEBSITE_TRAFFIC.md)可以查到最近有多少次 404、平均耗时和响应体流量。只查网站容器最近 256 行，访问量大时会漏掉较早的请求。
 

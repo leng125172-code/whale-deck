@@ -40,6 +40,13 @@ jobs:
           assert len(reports)==1
           lab=reports[0].parent; result=json.loads(reports[0].read_text())
           assert result['status']=='passed' and result['sourceUnchanged']
+          assert result['plainHomepageChecks']==2
+          homepage=result['homepage']
+          assert homepage['tls'] and homepage['healthy']==homepage['restored']==200
+          assert homepage['missingStatus'] in (403, 404) and homepage['stoppedRefused']
+          runtime=result['runtimeRead']
+          assert runtime['capabilityReads']==runtime['bindingReads']==1
+          assert runtime['slowReplyMs']>=5200 and runtime['missingTlsRefused']
           traffic=result['siteTraffic']
           assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
           assert traffic['after404']==traffic['Requests']+1 and traffic['filtered']==traffic['exact404']==1

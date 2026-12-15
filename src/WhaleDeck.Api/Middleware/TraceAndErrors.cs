@@ -226,6 +226,10 @@ public static class TraceAndErrors
                 (StatusCodes.Status409Conflict, "WEBSITE_CERTIFICATE_BUDGET", "证书或操作记录已达到当前存储上限。"),
             InvalidOperationException { Message: "WEBSITE_CERTIFICATE_KEY_UNAVAILABLE" or "WEBSITE_CERTIFICATE_STORAGE_INVALID" } =>
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CERTIFICATE_KEY_UNAVAILABLE", "证书密钥暂不可用，请检查服务端密钥存储。"),
+            InvalidOperationException { Message: "WEBSITE_PUBLICATION_CHANGED" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_PUBLICATION_CHANGED", "网站已变更，请刷新详情后重试。"),
+            InvalidOperationException { Message: "WEBSITE_HOMEPAGE_INDETERMINATE" } =>
+                (StatusCodes.Status503ServiceUnavailable, "WEBSITE_HOMEPAGE_INDETERMINATE", "没有收到有效的首页检查结果。"),
             InvalidOperationException { Message: "WEBSITE_CENTER_DISABLED" } =>
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CENTER_DISABLED", "Website hosting is not enabled on this host."),
             UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "AUTH_FORBIDDEN", "The operation is not permitted."),

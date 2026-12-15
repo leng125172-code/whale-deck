@@ -66,6 +66,22 @@ export function verifyTrafficDelta(before, all, filtered, native) {
     missingBytes: missingRequest.bodyBytes }
 }
 
+export function verifyHomepageReport(value, native) {
+  assert.deepEqual(Object.keys(value).sort(), ['checkedAtUtc', 'hostnameIndex', 'listenerIndex', 'observation', 'publishedVersion', 'siteId'])
+  assert.ok(uuid(native.siteId) && native.publication.active)
+  assert.equal(value.siteId, native.siteId)
+  assert.equal(value.publishedVersion, native.publication.publishedVersion)
+  assert.equal(value.listenerIndex, 0)
+  assert.equal(value.hostnameIndex, 0)
+  assert.ok(Number.isFinite(Date.parse(value.checkedAtUtc)))
+  assert.equal(native.nativeHttp.status, 200)
+  assert.equal(native.nativeHttp.bodySha256, bodySha256)
+  const { elapsedMs } = value.observation
+  assert.ok(Number.isSafeInteger(elapsedMs) && elapsedMs >= 0 && elapsedMs <= 15000)
+  assert.deepEqual(value.observation, { result: 'Response', status: 200, tls: false, elapsedMs })
+  return value.observation
+}
+
 async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   const path = trafficPath(id)
   const before = await read(page, path + '?hours=24&status=404')
@@ -94,6 +110,18 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   await panel.screenshot({ path: lab + '/' + verb + '-traffic.png', animations: 'disabled' })
   await panel.getByRole('button', { name: '收起统计' }).click()
   await expect(panel).toHaveCount(0)
+  const homepage = page.getByRole('region', { name: '首页检查' })
+  const checked = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/websites/' + id + '/homepage-checks'))
+  await homepage.getByRole('button', { name: '检查首页', exact: true }).click()
+  const response = await checked
+  assert.equal(response.status(), 200)
+  assert.deepEqual(response.request().postDataJSON(), {
+    publishedVersion: native.publication.publishedVersion, listenerIndex: 0, hostnameIndex: 0,
+  })
+  evidence.homepage = verifyHomepageReport(await response.json(), native)
+  await expect(homepage).toContainText('首页正常')
+  await expect(homepage).toContainText('HTTP 200')
+  await homepage.screenshot({ path: lab + '/' + verb + '-homepage.png', animations: 'disabled' })
   return { native, evidence }
 }
 
@@ -267,6 +295,7 @@ export async function verifyWebsiteBusinessReboot({ page, read, expect, guest, l
   assert.equal((await read(page, trafficPath(before.siteId))).status, 404)
   await openSite(page, expect)
   await expect(page.getByRole('button', { name: '查看访问统计', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '首页检查' })).toHaveCount(0)
   await page.getByText('仅删除草稿，保留内容文件和历史记录', { exact: true }).click()
   const removed = page.waitForResponse(value => requestIs(value, 'POST', '/api/v1/websites/' + before.siteId + '/draft/delete'))
   await page.getByRole('button', { name: '删除草稿', exact: true }).click()

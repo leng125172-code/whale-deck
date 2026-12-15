@@ -161,6 +161,16 @@ def main():
         assert tls_worker['lastTlsSiteUnpublishedWithoutKeyDelivery'] and tls_worker['latestCertificateReplacementDidNotForceKeyRedelivery']
         tls_http = json.loads((lab / 'tls-http-scenarios.json').read_text())
         assert tls_http['passed'] and tls_http['actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql']
+        runtime_read = tls_http['runtimeRead']
+        assert runtime_read['capabilityReads'] == runtime_read['bindingReads'] == 1
+        assert runtime_read['slowReplyMs'] >= 5200 and runtime_read['missingTlsRefused']
+        evidence['runtimeRead'] = runtime_read
+        assert scenarios['plainHomepageChecks'] == 2
+        evidence['plainHomepageChecks'] = scenarios['plainHomepageChecks']
+        homepage = tls_http['homepage']
+        assert homepage['healthy'] == homepage['restored'] == 200 and homepage['missingStatus'] in (403, 404)
+        assert homepage['tls'] and homepage['stoppedRefused']
+        evidence['homepage'] = homepage
         traffic = tls_http['siteTraffic']
         assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
         assert traffic['Requests'] >= 2 and traffic['after404'] == traffic['Requests'] + 1

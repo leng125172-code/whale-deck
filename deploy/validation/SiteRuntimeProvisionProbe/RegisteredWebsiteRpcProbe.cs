@@ -31,6 +31,10 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
     internal Rpc.WebsitePublicationService.WebsitePublicationServiceClient Client { get; }
     private RegisteredWebsiteRpcProbe(WebApplication app, GrpcChannel channel, byte[] key, string keyFile, string socket, AgentGateway gateway, FaultControl faults)
     { _app = app; _channel = channel; _key = key; _keyFile = keyFile; _socket = socket; Gateway = gateway; Client = new(channel); _faults = faults; }
+    internal int CapabilityCalls => Volatile.Read(ref _faults.CapabilityCalls);
+    internal int BindingCalls => Volatile.Read(ref _faults.BindingCalls);
+    internal void DelayNextCapabilities() => Interlocked.Exchange(ref _faults.DelayCapabilities, 1);
+    internal void OmitNextTlsCapability() => Interlocked.Exchange(ref _faults.OmitTls, 1);
     internal int ApplyCalls => Volatile.Read(ref _faults.ApplyCalls);
     internal string CapabilityKeyFile => _keyFile;
     internal Task AbortedResponse => _faults.Aborted.Task;
@@ -171,6 +175,10 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
 
     private sealed class FaultControl
     {
+        internal int CapabilityCalls;
+        internal int BindingCalls;
+        internal int DelayCapabilities;
+        internal int OmitTls;
         internal int AbortNextApply;
         internal int ApplyCalls;
         internal int StageCalls;
@@ -183,7 +191,16 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
         {
             if (context.Method == WebsitePublicationBinding.Apply) Interlocked.Increment(ref faults.ApplyCalls);
             if (context.Method == WebsiteCertificateStageBinding.Method) Interlocked.Increment(ref faults.StageCalls);
+            if (context.Method == WebsitePublicationBinding.GetBinding) Interlocked.Increment(ref faults.BindingCalls);
             var reply = await continuation(request, context);
+            if (reply is Rpc.CapabilitiesResponse capabilities)
+            {
+                Interlocked.Increment(ref faults.CapabilityCalls);
+                if (Interlocked.Exchange(ref faults.DelayCapabilities, 0) == 1)
+                    await Task.Delay(5200, context.CancellationToken);
+                if (Interlocked.Exchange(ref faults.OmitTls, 0) == 1)
+                    capabilities.Capabilities.Remove(WebsiteTlsPublicationBinding.Capability);
+            }
             if (context.Method == WebsitePublicationBinding.Apply && reply is Rpc.WebsitePublicationApplyReply publication)
             {
                 if (Interlocked.Exchange(ref faults.AbortNextApply, 0) == 1)

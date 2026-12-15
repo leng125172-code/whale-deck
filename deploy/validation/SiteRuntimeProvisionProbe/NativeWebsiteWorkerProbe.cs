@@ -91,6 +91,19 @@ internal static class NativeWebsiteWorkerProbe
         Require(rpc.ApplyCalls == 1, "actual BackgroundService dispatched exactly once");
         await Http("worker.example", 200, await Generation(first.Id));
         await AssertCompleted(first.Id, 1);
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var check = new WebsiteHomepage(scope.ServiceProvider.GetRequiredService<WebsiteAuthorization>(),
+                new WebsiteTrafficReader(db), new WebsitePublicationRepository(db, TimeProvider.System), rpc.Gateway,
+                new(true), TimeProvider.System);
+            foreach (var listener in new[] { 0, 1 })
+            {
+                var page = await check.CheckAsync(actor, siteId, 1, listener, 0, default);
+                Require(page.Observation is { Result: "Response", Status: 200, Tls: false } &&
+                    page.ListenerIndex == listener, "published plain HTTP homepage on each loopback listener");
+            }
+        }
         var firstFiles = Hashes(root);
         using (var worker = NewWorker()) Require(await worker.DispatchOnceAsync(default) is null, "settled task not dispatched again");
         Require(firstFiles == Hashes(root) && rpc.ApplyCalls == 1, "settled Worker replay is read-free and effect-free");
@@ -122,7 +135,7 @@ internal static class NativeWebsiteWorkerProbe
         await Http("worker.example", 404, await Generation(second.Id));
         var result = new { actualOwnerRoleAndFormalMigrations = true, productionRetryPolicyEnabled = true,
             actualBackgroundWorkerAndPrivateUdsRootNginxSql = true, rawUnconfirmedIntentIgnored = true,
-            disabledAndCurrentAdminAndBffRefusedBeforeApply = true, actualHttpChecks = 3, actualApplyCalls = rpc.ApplyCalls,
+            disabledAndCurrentAdminAndBffRefusedBeforeApply = true, actualHttpChecks = 3, plainHomepageChecks = 2, actualApplyCalls = rpc.ApplyCalls,
             actualConnectionAbortedAfterHostReceipt = true, executingSqlFenceRetainedOnLostResponse = true,
             freshWorkerOnlyInspectedPermanentReceipt = true, rootBytesKeptOnReconcile = true,
             currentBffUsesProductionStorageWithControlledIdentityDirectory = true, notAuthentikLoginOrInstalledPublicUi = true,

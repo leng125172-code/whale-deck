@@ -15,6 +15,10 @@ public sealed record WebsiteDraftBody([property: JsonRequired] string DisplayNam
     WebsiteTlsBody? Tls = null, bool AllowHttp01 = false);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteHomepageBody([property: JsonRequired] long PublishedVersion,
+    [property: JsonRequired] int ListenerIndex, [property: JsonRequired] int HostnameIndex);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteVersionBody([property: JsonRequired] long ExpectedVersion);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

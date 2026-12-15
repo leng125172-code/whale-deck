@@ -8,6 +8,7 @@ import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
 import WebsiteTlsEditor from '@/components/WebsiteTlsEditor.vue'
 import WebsiteTlsSummary from '@/components/WebsiteTlsSummary.vue'
+import WebsiteHomepageCheck from '@/components/WebsiteHomepageCheck.vue'
 import WebsiteTrafficPanel from '@/components/WebsiteTrafficPanel.vue'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
 import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
@@ -429,6 +430,18 @@ async function openContent() {
           </p>
         </article>
       </div>
+      <WebsiteHomepageCheck
+        v-if="
+          selected.publishedDraft &&
+          administrator &&
+          runtime?.supportsHomepageCheck &&
+          !selected.hostBusy
+        "
+        :key="'homepage-' + selected.draft.siteId + '-' + selected.publishedVersion"
+        :site="selected.publishedDraft"
+        :published-version="selected.publishedVersion"
+        @denied="center.reportFailure($event)"
+      />
       <WebsiteTrafficPanel
         v-if="
           selected.publishedDraft && administrator && runtime?.supportsTraffic && !selected.hostBusy

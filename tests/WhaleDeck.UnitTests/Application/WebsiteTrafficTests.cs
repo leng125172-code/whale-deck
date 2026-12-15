@@ -11,7 +11,7 @@ public sealed class WebsiteTrafficTests
     private sealed class Source : IWebsiteTrafficReader, IWebsiteTrafficGateway, IPrivilegedIdentityDirectory
     {
         public readonly TerminalActor Actor = new("owner", null, [], BffSessionValidation.Binding(new string('c', 64)), "traffic", null);
-        public WebsiteTrafficScope Scope = new(Guid.NewGuid(), new('a', 64), new('b', 64), 1, 2);
+        public WebsiteTrafficScope Scope = new(Guid.NewGuid(), new('a', 64), new('b', 64), 1, 2, new('c', 64));
         public WebsiteVisit[] Sample = [];
         public bool Administrator = true;
         public Action? WhenRead;

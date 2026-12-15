@@ -71,6 +71,11 @@ internal static class NativeWebsiteTlsHttpProbe
         builder.Services.AddScoped(provider => new WebsiteCertificateInspection(provider.GetRequiredService<WebsiteAuthorization>(),
             new WebsiteCertificatePublicReader(provider.GetRequiredService<PlatformDbContext>()), new WebsiteCertificateChainCheck(TimeProvider.System)));
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        builder.Services.AddScoped<IWebsiteHomepageSource>(sp =>
+            new WebsitePublicationRepository(sp.GetRequiredService<PlatformDbContext>(), TimeProvider.System));
+        builder.Services.AddScoped(sp => new WebsiteHomepage(sp.GetRequiredService<WebsiteAuthorization>(),
+            sp.GetRequiredService<IWebsiteTrafficReader>(), sp.GetRequiredService<IWebsiteHomepageSource>(),
+            rpc.Gateway, new(true), TimeProvider.System));
         builder.Services.AddScoped<IWebsiteTrafficReader, WebsiteTrafficReader>();
         builder.Services.AddScoped(provider => new WebsiteTraffic(provider.GetRequiredService<WebsiteAuthorization>(),
             provider.GetRequiredService<IWebsiteTrafficReader>(), rpc.Gateway, new(true), TimeProvider.System));
@@ -93,8 +98,18 @@ internal static class NativeWebsiteTlsHttpProbe
         var cookies = new CookieContainer(); cookies.Add(address, new Cookie("whaledeck.session", ticketFormat.Protect(reference), "/"));
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, UseCookies = true, CookieContainer = cookies, AllowAutoRedirect = false }) { BaseAddress = address };
         var csrf = (await client.GetFromJsonAsync<CsrfToken>("/test/csrf"))!.Value;
+        rpc.OmitNextTlsCapability();
+        using (var incomplete = await client.GetAsync("/api/v1/websites/runtime"))
+            Require(incomplete.StatusCode == HttpStatusCode.ServiceUnavailable, "binding must not override a missing TLS capability");
+        var capabilityCount = rpc.CapabilityCalls;
+        var bindingCount = rpc.BindingCalls;
+        rpc.DelayNextCapabilities();
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var runtime = (await client.GetFromJsonAsync<WebsiteRuntimeView>("/api/v1/websites/runtime"))!;
-        Require(runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
+        elapsed.Stop();
+        Require(elapsed.ElapsedMilliseconds >= 5200 && rpc.CapabilityCalls == capabilityCount + 1 &&
+            rpc.BindingCalls == bindingCount + 1, "one capability read and one binding after a slow reply");
+        Require(runtime.SupportsHomepageCheck && runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
         var certificateId = Guid.NewGuid();
         var certificate = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "HTTP TLS 测试", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
@@ -221,6 +236,45 @@ internal static class NativeWebsiteTlsHttpProbe
         Require(!wire.Contains("traffic-marker", StringComparison.Ordinal) && !wire.Contains("http-tls.example", StringComparison.Ordinal)
             && !wire.Contains("127.0.0.1", StringComparison.Ordinal), "traffic report omitted URI, host and visitor address");
         Require(rpc.ApplyCalls == applies + 1 && rpc.StageCalls == stages + 1, "HTTP confirmed work physically applied exactly once");
+        var homepage = $"/api/v1/websites/{siteId:D}/homepage-checks";
+        var publishedVersion = (await Status()).PublishedVersion;
+        var check = new { publishedVersion, listenerIndex = 0, hostnameIndex = 0 };
+        async Task RefuseCheck(object input, HttpStatusCode expected, bool removeCsrf = false)
+        {
+            using var message = Request(HttpMethod.Post, homepage, Guid.NewGuid(), input);
+            if (removeCsrf) message.Headers.Remove("X-XSRF-TOKEN");
+            using var reply = await client.SendAsync(message);
+            Require(reply.StatusCode == expected, "homepage check refusal " + (int)expected + " got " + (int)reply.StatusCode);
+        }
+        await RefuseCheck(check, HttpStatusCode.BadRequest, removeCsrf: true);
+        await RefuseCheck(check with { publishedVersion = publishedVersion + 1 }, HttpStatusCode.Conflict);
+        await RefuseCheck(check with { hostnameIndex = 1 }, HttpStatusCode.BadRequest);
+        await RefuseCheck(new { publishedVersion, listenerIndex = 0, hostnameIndex = 0, url = "unsupported" }, HttpStatusCode.BadRequest);
+        setAdministrator(false);
+        try { await RefuseCheck(check, HttpStatusCode.Forbidden); }
+        finally { setAdministrator(true); }
+        async Task<int> Homepage()
+        {
+            var result = await Call<WebsiteHomepageReport>(HttpMethod.Post, homepage, Guid.NewGuid(), check, HttpStatusCode.OK);
+            Require(result.SiteId == siteId && result.PublishedVersion == publishedVersion &&
+                result.Observation is { Result: "Response", Tls: true, ElapsedMs: >= 0 }, "real TLS homepage probe");
+            return result.Observation.Status!.Value;
+        }
+        Require(await Homepage() == 200, "published homepage healthy");
+        var content = Path.Combine(lab, "registered, 网站 data", "sites", siteId.ToString("N"), "public");
+        var index = Path.Combine(content, "index.html");
+        Require(await File.ReadAllTextAsync(index) == "synthetic-site-one\n", "isolated synthetic homepage only");
+        var held = Path.Combine(lab, "synthetic-homepage.held");
+        File.Move(index, held);
+        int missingStatus;
+        try
+        {
+            missingStatus = await Homepage();
+            Require(missingStatus is 403 or 404, "published site missing its homepage was detected");
+        }
+        finally { File.Move(held, index); }
+        Require(await Homepage() == 200 && rpc.ApplyCalls == applies + 1 && rpc.StageCalls == stages + 1,
+            "restored file available without republishing");
         var replay = await Confirm(plan); Require(replay.Replayed, "HTTP confirmation replay resolved original operation");
         using (var idle = Worker()) Require(await idle.DispatchOnceAsync(default) is null, "HTTP replay did not execute again");
         using (var response = await client.GetAsync(expiryPath))
@@ -259,6 +313,7 @@ internal static class NativeWebsiteTlsHttpProbe
         var stop = await Plan("Unpublish"); _ = await Confirm(stop); await RunWorker(stop.Id);
         Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 2 && rpc.StageCalls == stages + 1, "HTTP stop released site without key delivery");
         Require(!(await Read<WebsiteExpiryReport>(expiryPath)).Items.Any(row => row.CertificateId == certificateId), "stop clears retired version");
+        await RefuseCheck(check, HttpStatusCode.NotFound);
         using (var stopped = await client.GetAsync(traffic))
             Require(stopped.StatusCode == HttpStatusCode.NotFound, "stopped site traffic no longer exposed");
         await store.RemoveAsync(login);
@@ -266,6 +321,8 @@ internal static class NativeWebsiteTlsHttpProbe
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
             passed = true, expiryTracksPublishedVersionAndOwnerInbox = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
+            runtimeRead = new { capabilityReads = 1, bindingReads = 1, slowReplyMs = elapsed.ElapsedMilliseconds, missingTlsRefused = true },
+            homepage = new { healthy = 200, missingStatus, restored = 200, tls = true, stoppedRefused = true },
             siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
                 redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true },
             publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 4, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,

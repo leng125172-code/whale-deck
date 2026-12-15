@@ -20,7 +20,7 @@ internal static class SiteTlsHealthProbe
 
     internal static string PeerName(string host) => host.StartsWith('[') && host.EndsWith(']') ? host[1..^1] : host;
 
-    internal static async Task VerifyAsync(Stream transport, X509Certificate2 expected, string host, string generation,
+    internal static async Task<int> VerifyAsync(Stream transport, X509Certificate2 expected, string host, string generation,
         TimeProvider clock, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(expected);
@@ -54,10 +54,11 @@ internal static class SiteTlsHealthProbe
                 {
                     var lines = Encoding.ASCII.GetString(bytes, 0, end).Split("\r\n", StringSplitOptions.None);
                     var markers = lines.Skip(1).Where(line => line.StartsWith("X-WhaleDeck-Site-Generation:", StringComparison.OrdinalIgnoreCase)).ToArray();
-                    if (lines[0].Length >= 12 && (lines[0].StartsWith("HTTP/1.0 ", StringComparison.Ordinal) || lines[0].StartsWith("HTTP/1.1 ", StringComparison.Ordinal)) &&
+                    if (lines[0].Length >= 12 && (lines[0].Length == 12 || lines[0][12] == ' ') && (lines[0].StartsWith("HTTP/1.0 ", StringComparison.Ordinal) || lines[0].StartsWith("HTTP/1.1 ", StringComparison.Ordinal)) &&
                         char.IsAsciiDigit(lines[0][9]) && char.IsAsciiDigit(lines[0][10]) && char.IsAsciiDigit(lines[0][11]) &&
                         clock.GetUtcNow() >= new DateTimeOffset(expected.NotBefore.ToUniversalTime()) && clock.GetUtcNow() < new DateTimeOffset(expected.NotAfter.ToUniversalTime()) && markers.Length == 1 &&
-                        markers[0]["X-WhaleDeck-Site-Generation:".Length..].Trim() == generation) return;
+                        markers[0]["X-WhaleDeck-Site-Generation:".Length..].Trim() == generation)
+                        return int.Parse(lines[0].AsSpan(9, 3), System.Globalization.CultureInfo.InvariantCulture);
                     break;
                 }
             }

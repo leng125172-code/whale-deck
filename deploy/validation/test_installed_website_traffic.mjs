@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { verifyTrafficDelta } from './installed_website_business.mjs'
+import { verifyHomepageReport, verifyTrafficDelta } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -52,3 +52,17 @@ for (const [reason, alter] of Object.entries({
     assert.throws(() => verifyTrafficDelta(x.before, x.all, x.filtered, x.native), assert.AssertionError)
   })
 }
+
+test('compares the panel check with the published HTTP homepage and the guest response', () => {
+  const { native } = sample()
+  const observation = { result: 'Response', status: 200, tls: false, elapsedMs: 8 }
+  const report = { siteId, checkedAtUtc, publishedVersion: 3, hostnameIndex: 0, listenerIndex: 0, observation }
+  assert.deepEqual(verifyHomepageReport(report, native), observation)
+  for (const invalid of [
+    { siteId: 'other' }, { publishedVersion: 2 }, { listenerIndex: 1 }, { hostnameIndex: 1 },
+    { observation: { ...observation, status: 404 } }, { observation: { ...observation, tls: true } },
+    { observation: { ...observation, elapsedMs: -1 } }, { observation: { ...observation, detail: 'unexpected' } },
+  ]) assert.throws(() => verifyHomepageReport({ ...report, ...invalid }, native), assert.AssertionError)
+  native.nativeHttp.status = 403
+  assert.throws(() => verifyHomepageReport(report, native), assert.AssertionError)
+})

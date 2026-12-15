@@ -2,7 +2,7 @@ using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Sites;
 
-public sealed record WebsiteTrafficScope(Guid SiteId, string InstanceId, string Topology, long PublishedVersion, long HostVersion);
+public sealed record WebsiteTrafficScope(Guid SiteId, string InstanceId, string Topology, long PublishedVersion, long HostVersion, string Generation);
 public sealed record WebsiteVisit(DateTimeOffset AtUtc, int Status, long BodyBytes, int DurationMs);
 public sealed record WebsiteTrafficReport(Guid SiteId, long PublishedVersion, DateTimeOffset CheckedAtUtc, int Hours,
     int? StatusClass, int? Status, int ContainerLineLimit, int Requests, long BodyBytes, int ClientErrors, int ServerErrors,

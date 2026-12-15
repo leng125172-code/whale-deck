@@ -14,6 +14,9 @@ public static class WebsitePublicationRegistration
         services.AddSingleton<IWebsitePublicationPlanProtector, WebsitePublicationPlanProtector>();
         services.AddScoped<IWebsitePublicationStatusRepository, WebsitePublicationRepository>();
         services.AddScoped<WebsiteManagement>();
+        services.AddScoped<WebsiteHomepage>();
+        services.AddScoped<IWebsiteHomepageSource, WebsitePublicationRepository>();
+        services.AddScoped<IWebsiteHomepageGateway>(sp => sp.GetRequiredService<AgentGateway>());
         services.AddScoped<WebsiteTraffic>();
         services.AddScoped<IWebsiteTrafficReader, WebsiteTrafficReader>();
         services.AddScoped<IWebsiteTrafficGateway>(sp => sp.GetRequiredService<AgentGateway>());

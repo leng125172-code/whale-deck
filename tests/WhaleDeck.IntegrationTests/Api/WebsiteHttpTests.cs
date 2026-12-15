@@ -12,6 +12,25 @@ public sealed partial class WebsiteHttpTests
     private static object DraftBody() => new { displayName = "本机网站", listeners = new[] { new { address = "127.0.0.1", port = 18981 } },
         hostnames = new[] { "site.example" }, isDefault = false, expectedVersion = 0 };
 
+    [Theory]
+    [InlineData("Capabilities", true)]
+    [InlineData("GetBinding", true)]
+    [InlineData("untrusted-value", false)]
+    public async Task RuntimeLogsOnlyKnownPolicyStagesAndKeepsThemOutOfApiResponses(string stage, bool expected)
+    {
+        await using var fixture = await Fixture.Start();
+        using var client = await fixture.Client();
+        fixture.Backend.Unavailable = true;
+        fixture.Backend.FailedStage = stage;
+        using var response = await client.GetAsync("/api/v1/websites/runtime");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(stage, body, StringComparison.Ordinal);
+        var log = Assert.Single(fixture.Warnings.Entries);
+        if (expected) Assert.Contains("Websites.Runtime." + stage, log, StringComparison.Ordinal);
+        else Assert.DoesNotContain(stage, log, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task CookieBoundDraftPlanConfirmResolveAndStatusUseServerRuntimeAndNeverExecute()
     {

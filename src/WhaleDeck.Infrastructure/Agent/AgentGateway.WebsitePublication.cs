@@ -14,22 +14,49 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
 {
     public async Task<WebsitePublicationPolicy> GetWebsitePublicationPolicyAsync(CancellationToken token)
     {
-        var request = new Rpc.WebsitePublicationBindingQuery { SchemaVersion = 1 };
-        var client = await WebsitePublicationClient(token);
-        var reply = await client.GetBindingAsync(request, WebsitePublicationHeaders(WebsitePublicationBinding.GetBinding, request),
-            deadline: DateTime.UtcNow.AddSeconds(15), cancellationToken: token);
-        if (reply.CalculateSize() > WebsitePublicationBinding.MaximumReplyBytes || reply.RequestBodySha256 != WebsitePublicationBinding.Hash(request) ||
-            reply.Allocation.Count is < 1 or > 128 || reply.ProtectedListeners.Count > 128) throw WebsiteReceiptInvalid();
+        // A single read obtains both flags. GetBinding rechecks the installed runtime independently.
+        var stage = "Capabilities";
+        var deadline = DateTime.UtcNow.AddSeconds(12);
         try
         {
+            var caps = await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(8),
+                cancellationToken: token);
+            stage = "CapabilityCheck";
+            if (!WebsitePublicationBinding.IsSupported(caps))
+                throw new RpcException(new(StatusCode.Unimplemented, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
+            if (_capabilityKey is not { Length: >= 32 })
+                throw new RpcException(new(StatusCode.PermissionDenied, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
+            stage = "GetBinding";
+            var request = new Rpc.WebsitePublicationBindingQuery { SchemaVersion = 1 };
+            var client = new Rpc.WebsitePublicationService.WebsitePublicationServiceClient(_channel);
+            var reply = await client.GetBindingAsync(request, WebsitePublicationHeaders(WebsitePublicationBinding.GetBinding, request),
+                deadline: deadline, cancellationToken: token);
+            stage = "BindingCheck";
+            if (reply.CalculateSize() > WebsitePublicationBinding.MaximumReplyBytes ||
+                reply.RequestBodySha256 != WebsitePublicationBinding.Hash(request) ||
+                reply.Allocation.Count is < 1 or > 128 || reply.ProtectedListeners.Count > 128) throw WebsiteReceiptInvalid();
+            if (reply.SupportsTlsPublication && !WebsiteTlsPublicationBinding.IsSupported(caps))
+                throw new RpcException(new(StatusCode.Unimplemented, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
             var runtime = WebsiteRuntimeBinding.Create(reply.HostResourceId, reply.ContentRootId, reply.RuntimeInstanceId,
                 reply.TopologySha256, reply.Allocation.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray());
-            if (reply.SupportsTlsPublication) _ = await WebsitePublicationClient(token, requireTls: true);
-            var policy = new WebsitePublicationPolicy(runtime, reply.ProtectedListeners.Select(listener => new SiteListener(listener.Address, listener.Port)).ToArray(), reply.SupportsTlsPublication, reply.SupportsTraffic);
-            return policy;
+            return new WebsitePublicationPolicy(runtime, reply.ProtectedListeners.Select(listener =>
+                new SiteListener(listener.Address, listener.Port)).ToArray(), reply.SupportsTlsPublication,
+                reply.SupportsTraffic && WebsiteTrafficBinding.IsSupported(caps),
+                reply.SupportsHomepageCheck && WebsiteHomepageBinding.IsSupported(caps));
         }
-        catch (ArgumentException) { throw WebsiteReceiptInvalid(); }
+        catch (RpcException failure)
+        {
+            failure.Data["WebsitePolicyStage"] = stage;
+            throw;
+        }
+        catch (ArgumentException)
+        {
+            var failure = WebsiteReceiptInvalid();
+            failure.Data["WebsitePolicyStage"] = stage;
+            throw failure;
+        }
     }
+
     public async Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
     {
         var request = WebsitePublicationWire.Request(dispatch);

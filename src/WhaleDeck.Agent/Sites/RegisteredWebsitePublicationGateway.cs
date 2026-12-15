@@ -8,7 +8,7 @@ namespace WhaleDeck.Agent.Sites;
 /// The authorization callback must check the current caller; this is not a public RPC registration.
 /// </summary>
 [SupportedOSPlatform("linux")]
-public sealed class RegisteredWebsitePublicationGateway : IWebsitePublicationGateway
+public sealed partial class RegisteredWebsitePublicationGateway : IWebsitePublicationGateway
 {
     private readonly StaticSitePublication _publication;
     private readonly DockerStaticSiteRuntime _runtime;

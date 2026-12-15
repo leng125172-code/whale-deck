@@ -30,7 +30,7 @@ public interface IWebsitePublicationHostResolver
 }
 
 [SupportedOSPlatform("linux")]
-public sealed class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
+public sealed partial class WebsitePublicationRpcHost : IWebsitePublicationHostResolver
 {
     public WebsitePublicationRpcHost CurrentHost => this;
     internal WebsiteHttp01Host Challenges { get; }
@@ -118,11 +118,14 @@ public sealed partial class WebsitePublicationGrpcService(IWebsitePublicationHos
     {
         var frozen = request.Clone(); var grant = Grant(frozen, context);
         if (!WebsitePublicationBinding.IsValid(frozen)) throw new RpcException(new(StatusCode.InvalidArgument, "WEBSITE_PUBLICATION_BINDING_QUERY_INVALID"));
-        var policy = await Host.ReadPolicyAsync(context.CancellationToken);
+        var host = Host;
+        var policy = await host.ReadPolicyAsync(context.CancellationToken);
         grant.Require(context, frozen);
+        if (!ReferenceEquals(host, Host))
+            throw new RpcException(new(StatusCode.Unavailable, "WEBSITE_RUNTIME_CHANGED"));
         var result = new WebsitePublicationBindingReply { RequestBodySha256 = grant.BodySha256, HostResourceId = policy.Runtime.HostResourceId,
             ContentRootId = policy.Runtime.ContentRootId, RuntimeInstanceId = policy.Runtime.InstanceId, TopologySha256 = policy.Runtime.TopologySha256,
-            SupportsTlsPublication = policy.SupportsTls, SupportsTraffic = true };
+            SupportsTlsPublication = policy.SupportsTls, SupportsTraffic = true, SupportsHomepageCheck = true };
         result.Allocation.AddRange(policy.Runtime.Allocation.Select(listener => new WebsitePublicationListener { Address = listener.Address, Port = listener.Port }));
         result.ProtectedListeners.AddRange(policy.ProtectedListeners.Select(listener => new WebsitePublicationListener { Address = listener.Address, Port = listener.Port }));
         return result;
