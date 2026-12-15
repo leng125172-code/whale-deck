@@ -78,6 +78,29 @@ public sealed class WebsiteAcmeProtocolTests
         Assert.Equal(posts, exchange.Posts);
     }
 
+    [Theory]
+    [InlineData("pending", true)]
+    [InlineData("ready", true)]
+    [InlineData("invalid", false)]
+    [InlineData("valid", false)]
+    [InlineData("processing", false)]
+    [InlineData("mismatch", false)]
+    [InlineData("moved", false)]
+    public async Task ReviewReadsOneSignedOrderWithoutCreatingOrFinalizing(string variant, bool accepted)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var exchange = new Exchange { Variant = variant, Account = key };
+        using var client = new WebsiteAcmeClient(DirectoryUrl, exchange);
+        var receipt = new WebsiteAcmeOrder(new Uri("https://ca.example/account/1"), new Uri("https://ca.example/order/1"));
+        Task Review() => client.CheckReceiptAsync(receipt, key, Names, Allowed, default);
+        if (accepted) await Review();
+        else await Assert.ThrowsAsync<InvalidOperationException>(Review);
+        Assert.Equal(1, exchange.Posts);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.CheckReceiptAsync(receipt with { Order = new Uri("https://other.example/order/1") }, key, Names, Allowed, default));
+        Assert.Equal(1, exchange.Posts);
+    }
+
     private sealed class Exchange : HttpMessageHandler
     {
         public int Requests { get; private set; }
@@ -121,6 +144,16 @@ public sealed class WebsiteAcmeProtocolTests
             Assert.Equal(registration, header.RootElement.TryGetProperty("jwk", out _));
             Assert.NotEqual(registration, header.RootElement.TryGetProperty("kid", out _));
             Posts++;
+            if (request.RequestUri.AbsolutePath == "/order/1")
+            {
+                Assert.Empty(payload);
+                Assert.Equal("https://ca.example/account/1", header.RootElement.GetProperty("kid").GetString());
+                return Response(new
+                {
+                    status = Variant is "moved" or "mismatch" ? "pending" : Variant,
+                    identifiers = new[] { new { type = "dns", value = Variant == "mismatch" ? "other.example" : Names[0] } }
+                }, HttpStatusCode.OK, Variant == "moved" ? "different" : null);
+            }
             if (Variant == "rate") return Response(new { }, HttpStatusCode.TooManyRequests);
             if (Variant == "exhausted" || Variant == "badNonce" && Posts == 1)
                 return Response(new { type = "urn:ietf:params:acme:error:badNonce" }, HttpStatusCode.BadRequest);

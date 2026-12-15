@@ -393,3 +393,52 @@ test('Unconfirmed orders cannot be saved and the panel forgets them when access 
   await expect(page.getByText('private.example.test')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'ACME 签发订单' })).toHaveCount(0)
 })
+
+test('ACME local closure needs confirmation and never submits a replacement after a lost response', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 320, height: 850 })
+  const order = {
+    id: '11111111-1111-4111-8111-111111111111',
+    siteId: '22222222-2222-4222-8222-222222222222',
+    certificateId: '33333333-3333-4333-8333-333333333333',
+    state: 'Submitting',
+    expectedCertificateVersion: 0,
+    publishedVersion: 1,
+    domains: ['one.example.test'],
+    updatedAtUtc: '2025-01-01T00:00:00Z',
+    closeAfterUtc: '2025-01-01T00:10:00Z',
+  }
+  let posts = 0
+  await page.route('**/api/v1/websites/certificates/acme**', async (route) => {
+    const req = route.request()
+    if (req.method() === 'GET') return route.fulfill({ json: { items: [order], nextAfter: null } })
+    posts++
+    expect(new URL(req.url()).pathname).toBe(`/api/v1/websites/certificates/acme/${order.id}/close`)
+    expect(req.headers()['idempotency-key']).toBe(order.id)
+    expect(req.postDataJSON()).toEqual({
+      certificateId: order.certificateId,
+      expectedState: 'Submitting',
+      confirmed: true,
+    })
+    order.state = 'Closed'
+    return route.fulfill({ status: 503, json: { code: 'UPSTREAM_LOST' } })
+  })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看签发订单' }).click()
+  const section = page.getByRole('region', { name: 'ACME 签发订单' })
+  await expect(section.getByRole('button', { name: '核对原订单' })).toHaveCount(0)
+  const close = section.getByRole('button', { name: '关闭本地申请' })
+  await close.click()
+  await expect(section).toContainText('签发机构那边的订单不会被取消')
+  await section.getByRole('button', { name: '取消' }).click()
+  expect(posts).toBe(0)
+  await close.click()
+  await section.getByRole('button', { name: '确认关闭并删除私钥' }).click()
+  await expect(close).toBeDisabled()
+  await section.getByRole('button', { name: '刷新订单' }).click()
+  await expect(section).toContainText('本地已关闭')
+  await expect(close).toHaveCount(0)
+  expect(posts).toBe(1)
+})

@@ -142,9 +142,23 @@ public sealed partial class WebsiteHttpTests
         using var wrongVersion = await Post("submit", body with { publishedVersion = 2 }, HttpStatusCode.Conflict);
         using var wrongDomain = await Post("submit", body with { domains = ["not-published.whaledeck.test"] }, HttpStatusCode.Conflict);
         Assert.Equal(0, await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeOrderRecord>().CountAsync(token));
-        using var created = await Post("submit", body);
-        Assert.Equal("Ordered", (await created.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!.State);
+        using var incomplete = await Post("submit", body, HttpStatusCode.Conflict);
         using var replay = await Post("submit", body);
+        var receipt = (await replay.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!;
+        Assert.Equal("ReceiptPending", receipt.State);
+        Assert.NotNull(receipt.CloseAfterUtc);
+        Assert.DoesNotContain("localhost", await replay.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+        using var beforeReview = await Post("verify", confirmation, HttpStatusCode.Conflict);
+        using var invalidReview = await Post("review", new { confirmed = false }, HttpStatusCode.BadRequest);
+        using var invalidUrl = await Post("review", new { confirmed = true, url = "https://example.test/" }, HttpStatusCode.BadRequest);
+        var close = new { certificateId = cert, expectedState = "ReceiptPending", confirmed = true };
+        using var early = await Post("close", close, HttpStatusCode.Conflict);
+        using var refused = await Post("close", close with { confirmed = false }, HttpStatusCode.BadRequest);
+        using var reviewed = await Post("review", confirmation);
+        Assert.Equal("Ordered", (await reviewed.Content.ReadFromJsonAsync<WebsiteAcmeOrderView>(token))!.State);
+        using var replayReview = await Post("review", confirmation);
+        using var late = await Post("close", close, HttpStatusCode.Conflict);
+        Assert.Equal(0, opened);
         var otherId = Guid.NewGuid();
         using (var duplicate = Write(client, HttpMethod.Post, $"{path}/{otherId:D}/submit", csrf,
             JsonContent.Create(body with { certificateId = Guid.NewGuid() }), otherId))

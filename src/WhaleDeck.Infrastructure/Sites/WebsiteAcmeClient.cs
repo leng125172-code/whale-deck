@@ -49,7 +49,8 @@ public sealed partial class WebsiteAcmeClient
     public async Task<string?> TermsAsync(CancellationToken token) => Terms(await DirectoryAsync(token));
 
     public async Task<WebsiteAcmeOrder> OrderAsync(ECDsa account, IReadOnlyList<string> domains, string? acceptedTerms,
-        Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null)
+        Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null,
+        Func<WebsiteAcmeOrder, CancellationToken, Task>? onReceipt = null)
     {
         var names = WebsiteAcmeNames.Normalize(domains);
         _ = Jwk(account);
@@ -64,11 +65,31 @@ public sealed partial class WebsiteAcmeClient
         var endpoint = Endpoint(Text(doc, "newOrder"));
         if (beforeSubmit is not null) await beforeSubmit(token);
         var order = await session.PostAsync(endpoint, kid,
-            new { identifiers = names.Select(value => new { type = "dns", value }) }, token);
+            new { identifiers = names.Select(value => new { type = "dns", value }) }, token,
+            onReceipt is null ? null : (address, ct) => onReceipt(new(kid, address), ct));
         if (order.Status != HttpStatusCode.Created) throw Failure("ORDER_INVALID");
         var result = new WebsiteAcmeOrder(kid, Endpoint(order.Location));
         ValidateOrder(order.Json(), names);
         return result;
+    }
+
+    // Re-read only the exact Location received for this newOrder. Never match by domain alone.
+    public async Task CheckReceiptAsync(WebsiteAcmeOrder order, ECDsa account, IReadOnlyList<string> domains,
+        Func<CancellationToken, Task> authorize, CancellationToken token)
+    {
+        var names = WebsiteAcmeNames.Normalize(domains);
+        var kid = Endpoint(order.Account.OriginalString);
+        var url = Endpoint(order.Order.OriginalString);
+        await authorize(token);
+        var doc = await DirectoryAsync(token);
+        var session = new Session(this, account, Endpoint(Text(doc, "newNonce")), authorize);
+        var reply = await session.PostAsync(url, kid, null, token);
+        if (reply.Status != HttpStatusCode.OK || (reply.Location is not null && Endpoint(reply.Location) != url))
+            throw Failure("ORDER_INVALID");
+        var current = reply.Json();
+        ValidateOrder(current, names);
+        if (Text(current, "status") is not ("pending" or "ready")) throw Failure("ORDER_INVALID");
+        await authorize(token);
     }
 
     private static string Dns(JsonElement identifier) => Text(identifier, "type") == "dns"

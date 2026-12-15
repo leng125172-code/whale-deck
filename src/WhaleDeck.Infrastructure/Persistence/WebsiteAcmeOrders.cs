@@ -74,17 +74,25 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
             }, authorize, ct);
         }
 
-        var order = await client.OrderAsync(account, spec.Domains, spec.AcceptedTerms, authorize, token, Reserve);
-        return await Locked(owner, async ct =>
-        {
-            var row = await Current(owner, spec.Id, digest, ct);
-            if (row.State != "Submitting") throw Conflict();
-            row.ProtectedOrder = Scope(row).CreateProtector("order").Protect(JsonSerializer.SerializeToUtf8Bytes(order));
-            row.State = "Ordered";
-            row.UpdatedAtUtc = clock.GetUtcNow();
-            Audit(actor, spec.Id, "ordered");
-            return Status(row);
-        }, authorize, token);
+        // Capture the CA's address before buffering the response. Do not hold a transaction across HTTP.
+        Task SaveReceipt(WebsiteAcmeOrder receipt, CancellationToken ct) =>
+            Locked(owner, async locked =>
+            {
+                var row = await Current(owner, spec.Id, digest, locked);
+                if (row.State == "ReceiptPending" && ReadOrder(row) == receipt) return true;
+                if (row.State != "Submitting") throw Conflict();
+                row.ProtectedOrder = Scope(row).CreateProtector("order").Protect(JsonSerializer.SerializeToUtf8Bytes(receipt));
+                row.State = "ReceiptPending";
+                row.UpdatedAtUtc = clock.GetUtcNow();
+                Audit(actor, spec.Id, "receipt");
+                return true;
+            }, authorize, ct);
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        var order = await client.OrderAsync(account, spec.Domains, spec.AcceptedTerms, authorize, deadline.Token,
+            Reserve, SaveReceipt);
+        return await AcceptReceiptAsync(actor, spec, order, authorize, deadline.Token);
     }
 
     public async Task<WebsiteCertificateMaterial> CompleteAsync(TerminalActor actor, WebsiteAcmeRequest request,
@@ -130,7 +138,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
             else
             {
                 using var account = OpenKey(AccountProtector(owner), await Account(owner, token) ?? throw Invalid());
-                var order = JsonSerializer.Deserialize<WebsiteAcmeOrder>(Unseal(scope, "order", row.ProtectedOrder!)) ?? throw Invalid();
+                var order = ReadOrder(row);
                 async Task Recheck(CancellationToken ct)
                 {
                     await authorize(ct);
@@ -185,7 +193,7 @@ public sealed partial class WebsiteAcmeOrders(PlatformDbContext db, IDataProtect
         // A page reload can generate a new certificate ID after an unknown submit result.
         // Check the intended site and names while holding the same owner lock as reservation.
         var pending = db.Set<WebsiteAcmeOrderRecord>().AsNoTracking().Where(row => row.OwnerSubject == owner &&
-            row.Authority == Authority && row.State != "Issued" && row.State != "Stored")
+            row.Authority == Authority && row.State != "Issued" && row.State != "Stored" && row.State != "Closed")
             .Select(row => new { row.Id, row.CertificateId, row.RequestSha256, row.ProtectedRequest });
         await foreach (var row in pending.AsAsyncEnumerable().WithCancellation(token))
         {

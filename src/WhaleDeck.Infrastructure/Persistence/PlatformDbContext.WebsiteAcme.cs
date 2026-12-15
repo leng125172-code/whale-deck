@@ -35,9 +35,9 @@ public sealed partial class PlatformDbContext
                     AND (NOT verification_failed OR (state='Ordered' AND lease IS NULL))
                     """);
                 table.HasCheckConstraint("ck_acme_state", """
-                    (state='Stored' AND protected_key IS NULL AND protected_order IS NULL AND protected_chain IS NULL
+                    (state IN ('Stored','Closed') AND protected_key IS NULL AND protected_order IS NULL AND protected_chain IS NULL
                      OR protected_key IS NOT NULL AND ((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)
-                    OR (state='Ordered' AND protected_order IS NOT NULL AND protected_chain IS NULL)
+                    OR (state IN ('Ordered','ReceiptPending') AND protected_order IS NOT NULL AND protected_chain IS NULL)
                     OR (state='Issued' AND protected_order IS NOT NULL AND protected_chain IS NOT NULL)))
                     AND ((lease IS NULL AND lease_until_utc IS NULL) OR
                          (state='Ordered' AND lease IS NOT NULL AND lease_until_utc IS NOT NULL AND lease_until_utc > updated_at_utc))
@@ -51,7 +51,7 @@ public sealed partial class PlatformDbContext
             entity.HasOne<WebsiteAcmeAccountRecord>().WithMany().HasForeignKey(row => new { row.OwnerSubject, row.Authority })
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(row => new { row.UpdatedAtUtc, row.Id }).HasFilter("protected_verification IS NOT NULL");
-            entity.HasIndex(row => new { row.OwnerSubject, row.CertificateId }).IsUnique().HasFilter("state NOT IN ('Issued','Stored')");
+            entity.HasIndex(row => new { row.OwnerSubject, row.CertificateId }).IsUnique().HasFilter("state NOT IN ('Issued','Stored','Closed')");
         });
     }
 }

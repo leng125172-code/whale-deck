@@ -57,6 +57,29 @@ public sealed class WebsiteAcmeIssuance(WebsiteAuthorization authorization, IWeb
         return View(status);
     }
 
+    public async Task<WebsiteAcmeOrderView> ReviewAsync(TerminalActor actor, Guid id, bool confirmed, CancellationToken token)
+    {
+        if (!confirmed || id == Guid.Empty) throw new ArgumentException("WEBSITE_ACME_CONFIRMATION_REQUIRED");
+        var policy = await Policy(actor, token);
+        var status = await orders.ReadAsync(actor, id, ct => Authorize(actor, ct), token);
+        if (status.State == "Submitting") throw new InvalidOperationException("WEBSITE_ACME_SUBMISSION_UNKNOWN");
+        if (status.State != "ReceiptPending") return View(status);
+        var route = await orders.RouteAsync(actor, status.Request, policy, token);
+        return View(await orders.ReviewAsync(actor, status.Request, ct => Recheck(actor, route, policy, ct), token));
+    }
+
+    public async Task<WebsiteAcmeOrderView> CloseAsync(TerminalActor actor, Guid id, Guid certificateId, string expectedState,
+        bool confirmed, CancellationToken token)
+    {
+        if (!confirmed || id == Guid.Empty || certificateId == Guid.Empty ||
+            expectedState is not ("Submitting" or "ReceiptPending"))
+            throw new ArgumentException("WEBSITE_ACME_CONFIRMATION_REQUIRED");
+        await Authorize(actor, token);
+        if (!settings.Enabled) throw new InvalidOperationException("WEBSITE_CENTER_DISABLED");
+        // Closing is local. It must remain possible if the original publication no longer exists.
+        return View(await orders.CloseAsync(actor, id, certificateId, expectedState, ct => Authorize(actor, ct), token));
+    }
+
     public async Task<WebsiteAcmeOrderView> EnqueueAsync(TerminalActor actor, Guid id, bool confirmed, CancellationToken token)
     {
         if (!confirmed || id == Guid.Empty) throw new ArgumentException("WEBSITE_ACME_CONFIRMATION_REQUIRED");

@@ -21,6 +21,10 @@ public sealed record WebsiteAcmeSubmitBody([property: JsonRequired] Guid SiteId,
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteAcmeConfirmBody([property: JsonRequired] bool Confirmed);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteAcmeCloseBody([property: JsonRequired] Guid CertificateId,
+    [property: JsonRequired] string ExpectedState, [property: JsonRequired] bool Confirmed);
+
 [ApiController, Authorize(Policy = "Administrator"), Route("api/v1/websites/certificates/acme")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(8192)]
 [WebsiteRpcErrors, WebsiteJsonInput(LimitBytes = 8192)]
@@ -42,6 +46,23 @@ public sealed class WebsiteAcmeController(WebsiteAcmeManagement orders, Terminal
         var request = new WebsiteAcmeRequest(id, body.SiteId, body.PublishedVersion, body.CertificateId,
             body.ExpectedVersion, body.Domains, body.AcceptedTerms);
         return Ok(await issuance.SubmitAsync((await identity.ReadAsync(HttpContext)).Actor, request, body.Confirmed, token));
+    }
+
+    [HttpPost("{id:guid}/review"), Consumes("application/json")]
+    public async Task<ActionResult<WebsiteAcmeOrderView>> Review(Guid id, WebsiteAcmeConfirmBody body,
+        [FromServices] WebsiteAcmeIssuance issuance, CancellationToken token)
+    {
+        if (!Matches(id)) return BadRequest();
+        return Ok(await issuance.ReviewAsync((await identity.ReadAsync(HttpContext)).Actor, id, body.Confirmed, token));
+    }
+
+    [HttpPost("{id:guid}/close"), Consumes("application/json")]
+    public async Task<ActionResult<WebsiteAcmeOrderView>> Close(Guid id, WebsiteAcmeCloseBody body,
+        [FromServices] WebsiteAcmeIssuance issuance, CancellationToken token)
+    {
+        if (!Matches(id)) return BadRequest();
+        return Ok(await issuance.CloseAsync((await identity.ReadAsync(HttpContext)).Actor, id, body.CertificateId,
+            body.ExpectedState, body.Confirmed, token));
     }
 
     [HttpPost("{id:guid}/verify"), Consumes("application/json")]

@@ -62,7 +62,8 @@ public sealed partial class WebsiteAcmeClient : IWebsiteAcmeClient, IDisposable
         }
     }
 
-    private async Task<Reply> SendAsync(HttpMethod method, Uri uri, byte[]? body, CancellationToken token)
+    private async Task<Reply> SendAsync(HttpMethod method, Uri uri, byte[]? body, CancellationToken token,
+        Func<Uri, CancellationToken, Task>? onCreated = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
@@ -76,6 +77,12 @@ public sealed partial class WebsiteAcmeClient : IWebsiteAcmeClient, IDisposable
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (onCreated is not null && response.StatusCode == HttpStatusCode.Created)
+            {
+                if (!response.Headers.TryGetValues("Location", out var locations) || locations.Count() != 1)
+                    throw Failure("ENDPOINT_INVALID");
+                await onCreated(Endpoint(locations.Single()), timeout.Token);
+            }
             if (response.Content.Headers.ContentEncoding.Count != 0 ||
                 response.Content.Headers.ContentLength > WebsiteCertificateMaterial.MaximumChainPemCharacters)
                 throw Failure("RESPONSE_INVALID");
@@ -109,7 +116,8 @@ public sealed partial class WebsiteAcmeClient : IWebsiteAcmeClient, IDisposable
     private sealed class Session(WebsiteAcmeClient client, ECDsa key, Uri nonceUrl, Func<CancellationToken, Task> authorize)
     {
         private string? nextNonce;
-        public async Task<Reply> PostAsync(Uri url, Uri? account, object? value, CancellationToken token)
+        public async Task<Reply> PostAsync(Uri url, Uri? account, object? value, CancellationToken token,
+            Func<Uri, CancellationToken, Task>? onCreated = null)
         {
             var payload = value is null ? "" : Encode(JsonSerializer.SerializeToUtf8Bytes(value));
             for (var attempt = 0; attempt < 4; attempt++)
@@ -131,7 +139,7 @@ public sealed partial class WebsiteAcmeClient : IWebsiteAcmeClient, IDisposable
                     DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
                 var signed = JsonSerializer.SerializeToUtf8Bytes(new { @protected = encoded, payload, signature });
                 await authorize(token);
-                var reply = await client.SendAsync(HttpMethod.Post, url, signed, token);
+                var reply = await client.SendAsync(HttpMethod.Post, url, signed, token, onCreated);
                 nextNonce = reply.Nonce;
                 if (reply.Status is HttpStatusCode.OK or HttpStatusCode.Created) return reply;
                 if (reply.Status == HttpStatusCode.TooManyRequests) throw Failure("RATE_LIMITED");

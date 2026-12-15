@@ -22,7 +22,11 @@ public interface IWebsiteAcmeClient
 
     // Both keys are caller-owned. Save the returned order before starting domain validation.
     Task<WebsiteAcmeOrder> OrderAsync(ECDsa account, IReadOnlyList<string> domains, string? acceptedTerms,
-        Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null);
+        Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null,
+        Func<WebsiteAcmeOrder, CancellationToken, Task>? onReceipt = null);
+
+    Task CheckReceiptAsync(WebsiteAcmeOrder order, ECDsa account, IReadOnlyList<string> domains,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
 
     Task<WebsiteCertificateMaterial> CompleteAsync(WebsiteAcmeOrder order, ECDsa account, ECDsa certificate,
         IReadOnlyList<string> domains, IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize,

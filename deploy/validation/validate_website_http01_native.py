@@ -107,7 +107,7 @@ def main():
             assert inspect(nginx)['State']['Running']
     assert before == {str(p.relative_to(repo)): sha256(p.read_bytes()).hexdigest() for p in files}
     evidence = dict(passed=True, nginx=NGINX, pebble=PEBBLE, sdk=args.sdk_image, hostPorts=False, publicOrder=False, postgres=args.postgres_image, privateRpc=True, bff=True,
-                    backgroundVerification=True, sessionRevoked=True, exclusiveClaim=True)
+                    backgroundVerification=True, sessionRevoked=True, exclusiveClaim=True, receiptRecovered=True)
     (lab / 'result.json').write_text(json.dumps(evidence, indent=2))
     print(json.dumps(evidence))
 

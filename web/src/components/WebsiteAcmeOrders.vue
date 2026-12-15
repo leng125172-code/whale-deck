@@ -7,6 +7,8 @@ const props = defineProps<{ disabled: boolean; latestOrder?: string }>()
 const emit = defineEmits<{ saving: [value: boolean]; saved: []; denied: [error: ApiError] }>()
 const states = {
   Submitting: '提交结果待核实',
+  ReceiptPending: '已收到订单地址，待核对',
+  Closed: '本地已关闭',
   Ordered: '等待验证或签发',
   Queued: '等待后台验证',
   Verifying: '正在验证域名',
@@ -18,6 +20,7 @@ const visible = ref(false)
 const busy = ref(false)
 const items = ref<AcmeOrder[]>([])
 const after = ref<string | null>(null)
+const closing = ref<AcmeOrder | null>(null)
 const selected = ref<AcmeOrder | null>(null)
 const name = ref('')
 const status = ref('')
@@ -25,10 +28,12 @@ const unknown = ref(false)
 let request: AbortController | null = null
 
 function selectOrder(order: AcmeOrder) {
+  closing.value = null
   selected.value = order
   name.value = order.domains[0]?.slice(0, 96) ?? ''
 }
 function close() {
+  closing.value = null
   request?.abort()
   request = null
   visible.value = false
@@ -49,21 +54,38 @@ watch(
   },
 )
 
-async function complete(order: AcmeOrder) {
+function canClose(order: AcmeOrder) {
+  return !!order.closeAfterUtc && Date.parse(order.closeAfterUtc) <= Date.now()
+}
+async function act(order: AcmeOrder, action: 'verify' | 'review' | 'close') {
   if (
     props.disabled ||
     busy.value ||
     unknown.value ||
-    !['Ordered', 'VerificationFailed'].includes(order.state)
+    (action === 'verify' && !['Ordered', 'VerificationFailed'].includes(order.state)) ||
+    (action === 'review' && order.state !== 'ReceiptPending') ||
+    (action === 'close' &&
+      (closing.value !== order ||
+        !canClose(order) ||
+        !['Submitting', 'ReceiptPending'].includes(order.state)))
   )
     return
   const current = new AbortController()
   request = current
   busy.value = true
   emit('saving', true)
-  status.value = '正在提交验证请求…'
+  closing.value = null
+  status.value = {
+    verify: '正在提交验证请求…',
+    review: '正在核对原订单…',
+    close: '正在关闭本地申请…',
+  }[action]
   try {
-    const result = await websiteCertificates.verifyOrder(order.id, current.signal)
+    const result = await {
+      verify: () => websiteCertificates.verifyOrder(order.id, current.signal),
+      review: () => websiteCertificates.reviewOrder(order.id, current.signal),
+      close: () => websiteCertificates.closeOrder(order, current.signal),
+    }[action]()
     if (current.signal.aborted) return
     if (
       result.id !== order.id ||
@@ -73,7 +95,11 @@ async function complete(order: AcmeOrder) {
       result.expectedCertificateVersion !== order.expectedCertificateVersion ||
       result.domains?.length !== order.domains.length ||
       result.domains.some((name, index) => name !== order.domains[index]) ||
-      !['Queued', 'Verifying', 'Issued', 'Stored'].includes(result.state)
+      !{
+        verify: ['Queued', 'Verifying', 'Issued', 'Stored'],
+        review: ['Ordered', 'Queued', 'Verifying', 'Issued', 'Stored'],
+        close: ['Closed'],
+      }[action].includes(result.state)
     )
       throw new Error('ACME_ORDER_MISMATCH')
     Object.assign(order, result)
@@ -84,7 +110,11 @@ async function complete(order: AcmeOrder) {
       emit('denied', error)
       return
     }
-    status.value = '无法确认验证请求是否提交。请刷新订单。'
+    status.value = {
+      verify: '无法确认验证请求是否提交。请刷新订单。',
+      review: '暂时无法核对原订单。请刷新订单，稍后再试。',
+      close: '无法确认是否关闭。请刷新订单，检查当前状态和可关闭时间。',
+    }[action]
     unknown.value = true
   } finally {
     if (!current.signal.aborted) {
@@ -124,6 +154,7 @@ async function run(order?: AcmeOrder, more = false) {
       status.value = '证书已保存。要在网站上使用，请选择这个版本并重新发布。'
       emit('saved')
     } else {
+      closing.value = null
       selected.value = null
       name.value = ''
       if (!more) {
@@ -191,7 +222,33 @@ async function run(order?: AcmeOrder, more = false) {
         <p>网站 {{ order.siteId }}</p>
         <p>证书 {{ order.certificateId }}</p>
       </details>
-      <p v-if="order.state === 'Submitting'">尚未收到签发服务的确认，请勿重复申请。</p>
+      <template v-if="order.state === 'Submitting' || order.state === 'ReceiptPending'">
+        <p v-if="order.state === 'Submitting'">未收到订单地址。请先刷新订单，不要重复申请。</p>
+        <template v-else>
+          <p>用原账户向签发机构查询这张订单，不会重新下单。</p>
+          <el-button :disabled="disabled || busy || unknown" @click="act(order, 'review')"
+            >核对原订单</el-button
+          >
+        </template>
+        <p v-if="order.closeAfterUtc && !canClose(order)">
+          如需放弃，请在 {{ new Date(order.closeAfterUtc).toLocaleString() }} 后刷新订单。
+        </p>
+        <template v-else-if="canClose(order)">
+          <div v-if="closing === order">
+            <p>关闭后将删除这次申请的私钥，无法继续签发。签发机构那边的订单不会被取消。</p>
+            <el-button
+              type="danger"
+              :disabled="disabled || busy || unknown"
+              @click="act(order, 'close')"
+              >确认关闭并删除私钥</el-button
+            >
+            <el-button :disabled="busy" @click="closing = null">取消</el-button>
+          </div>
+          <el-button v-else :disabled="disabled || busy || unknown" @click="closing = order"
+            >关闭本地申请</el-button
+          >
+        </template>
+      </template>
       <p v-if="order.state === 'Queued' || order.state === 'Verifying'">
         可以关闭页面。点“刷新订单”查看结果。退出登录会中止验证。
       </p>
@@ -200,7 +257,7 @@ async function run(order?: AcmeOrder, more = false) {
           请检查登录状态、网站配置和域名解析，再用这份订单重试。
         </p>
         <p>签发机构将通过 HTTP 80 端口访问这些域名。</p>
-        <el-button :disabled="disabled || busy || unknown" @click="complete(order)"
+        <el-button :disabled="disabled || busy || unknown" @click="act(order, 'verify')"
           >验证域名并签发</el-button
         >
       </template>

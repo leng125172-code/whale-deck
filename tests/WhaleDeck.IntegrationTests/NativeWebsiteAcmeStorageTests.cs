@@ -76,6 +76,11 @@ public sealed class NativeWebsiteAcmeStorageTests
             var blocked = await Assert.ThrowsAsync<PostgresException>(() =>
                 db.GetService<IMigrator>().MigrateAsync("20261215101004_WebsiteAcmeCertificateStorage", ct));
             Assert.Equal("WEBSITE_ACME_VERIFICATION_PENDING", blocked.MessageText);
+            // EF commits each migration separately. Reapply the newer schema after exercising the older guard.
+            Assert.Contains("20261215110914_WebsiteAcmeVerification", await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Equal("Queued", (await store.ReadAsync(actor, Id, Allowed, ct)).State);
+            await db.Database.MigrateAsync(ct);
+            Assert.Equal("Queued", (await store.ReadAsync(actor, Id, Allowed, ct)).State);
             await File.WriteAllTextAsync("/tmp/submit.pid", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
             return;
         }
@@ -170,7 +175,7 @@ public sealed class NativeWebsiteAcmeStorageTests
         finally { CryptographicOperations.ZeroMemory(key); }
         var events = await db.AuditEvents.AsNoTracking().Where(a => a.TargetId == Id.ToString("D"))
             .Select(a => new { a.Action, a.Result }).ToArrayAsync(ct);
-        string[] expected = ["account", "submitting", "ordered", "queued", "verifying", "verifying",
+        string[] expected = ["account", "submitting", "receipt", "ordered", "queued", "verifying", "verifying",
             "verification_failed", "issued"];
         Assert.Equal(expected.Select(name => "websites.acme." + name).Order(StringComparer.Ordinal),
             events.Select(e => e.Action).Order(StringComparer.Ordinal));
@@ -243,6 +248,33 @@ public sealed class NativeWebsiteAcmeStorageTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => uncertain.CompleteAsync(actor, unknown, publisher, Allowed, ct));
         var downgrade = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(Previous, ct));
         Assert.Contains("website_acme_downgrade_requires_empty_history", downgrade.MessageText, StringComparison.Ordinal);
+        await db.Database.MigrateAsync(ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => uncertain.ReviewAsync(actor, unknown, Allowed, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            uncertain.CloseAsync(actor, unknown.Id, unknown.CertificateId, "Submitting", Allowed, ct));
+        var later = new WebsiteAcmeOrders(db, protection, new LostResult(), new AfterLease(), keys);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            later.CloseAsync(actor with { Subject = "other" }, unknown.Id, unknown.CertificateId, "Submitting", Allowed, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            later.CloseAsync(actor, unknown.Id, unknown.CertificateId, "ReceiptPending", Allowed, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            later.CloseAsync(actor, unknown.Id, Guid.NewGuid(), "Submitting", Allowed, ct));
+        var closeChecks = 0;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            later.CloseAsync(actor, unknown.Id, unknown.CertificateId, "Submitting",
+                _ => ++closeChecks == 2 ? throw new UnauthorizedAccessException() : Task.CompletedTask, ct));
+        Assert.Equal("Submitting", (await later.ReadAsync(actor, unknown.Id, Allowed, ct)).State);
+        for (var i = 0; i < 2; i++)
+            Assert.Equal("Closed", (await later.CloseAsync(actor, unknown.Id, unknown.CertificateId, "Submitting", Allowed, ct)).State);
+        var closed = await db.Set<WebsiteAcmeOrderRecord>().AsNoTracking().SingleAsync(r => r.Id == unknown.Id, ct);
+        Assert.Null(closed.ProtectedKey);
+        Assert.Null(closed.ProtectedOrder);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(a => a.Action == "websites.acme.closed", ct));
+        Assert.Equal("Closed", (await later.SubmitAsync(actor, unknown, Allowed, ct)).State);
+        await Assert.ThrowsAsync<IOException>(() => later.SubmitAsync(actor, unknown with { Id = Guid.NewGuid() }, Allowed, ct));
+        var refused = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.GetService<IMigrator>().MigrateAsync("20261215110914_WebsiteAcmeVerification", ct));
+        Assert.Equal("WEBSITE_ACME_RECEIPTS_REQUIRE_CURRENT_SCHEMA", refused.MessageText);
     }
 
     private static Task Allowed(CancellationToken token) { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }
@@ -257,11 +289,14 @@ public sealed class NativeWebsiteAcmeStorageTests
         public Uri DirectoryUrl => NativeWebsiteAcmeStorageTests.DirectoryUrl;
         public Task<string?> TermsAsync(CancellationToken token) => throw new NotSupportedException();
         public async Task<WebsiteAcmeOrder> OrderAsync(ECDsa account, IReadOnlyList<string> domains, string? acceptedTerms,
-            Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null)
+            Func<CancellationToken, Task> authorize, CancellationToken token, Func<CancellationToken, Task>? beforeSubmit = null,
+            Func<WebsiteAcmeOrder, CancellationToken, Task>? onReceipt = null)
         {
             await beforeSubmit!(token);
             throw new IOException();
         }
+        public Task CheckReceiptAsync(WebsiteAcmeOrder order, ECDsa account, IReadOnlyList<string> domains,
+            Func<CancellationToken, Task> authorize, CancellationToken token) => throw new NotSupportedException();
         public Task<WebsiteCertificateMaterial> CompleteAsync(WebsiteAcmeOrder order, ECDsa account, ECDsa certificate,
             IReadOnlyList<string> domains, IWebsiteAcmeChallenges challenges, Func<CancellationToken, Task> authorize,
             CancellationToken token) => throw new NotSupportedException();

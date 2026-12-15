@@ -21,6 +21,34 @@ public sealed class NativeWebsiteHttp01Tests
     private static readonly string[] Names = ["alpha.whaledeck.test", "beta.whaledeck.test"];
     private static readonly Guid Site = new("11111111-1111-4111-8111-111111111111");
 
+    // The CA accepts a real request. Only its response body is truncated after the 201 headers.
+    private sealed class TruncatedOrder() : DelegatingHandler(new SocketsHttpHandler
+    {
+        UseProxy = false, AllowAutoRedirect = false, UseCookies = false
+    })
+    {
+        public int Orders { get; private set; }
+        private Uri? newOrder;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var response = await base.SendAsync(request, token);
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/dir")
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+                newOrder = new Uri(doc.RootElement.GetProperty("newOrder").GetString()!);
+            }
+            if (response.StatusCode == HttpStatusCode.Created && request.RequestUri == newOrder)
+            {
+                Orders++;
+                Assert.NotNull(response.Headers.Location);
+                response.Content.Dispose();
+                response.Content = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+            }
+            return response;
+        }
+    }
+
     [Http01NginxFact]
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     public async Task RealNginxRoutesOnlyTheActiveChallengeAndPebbleIssues()
@@ -99,7 +127,10 @@ public sealed class NativeWebsiteHttp01Tests
         var order = await acme.OrderAsync(account, Names, await acme.TermsAsync(token), Authorize, token);
         using var issued = await acme.CompleteAsync(order, account, key, Names, publisher, Authorize, token);
         Assert.Equal(Names, issued.Information.DnsNames);
-        await Api.WebsiteHttpTests.VerifyHttp01Async(plan, Site, Names, acme, Authorize, token);
+        using var truncated = new TruncatedOrder();
+        using var interrupted = new WebsiteAcmeClient(acme.DirectoryUrl, truncated);
+        await Api.WebsiteHttpTests.VerifyHttp01Async(plan, Site, Names, interrupted, Authorize, token);
+        Assert.Equal(1, truncated.Orders);
         Assert.Equal(config, await File.ReadAllTextAsync(Root + "/nginx.conf", token));
         await Fetch("/", Names[0], HttpStatusCode.OK, "site-content");
         Assert.Equal("not-a-challenge", await File.ReadAllTextAsync(Path.Combine(shadow, challenge.Token), token));

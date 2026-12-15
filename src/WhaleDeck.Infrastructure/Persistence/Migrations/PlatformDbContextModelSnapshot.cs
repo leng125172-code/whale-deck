@@ -9101,7 +9101,7 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OwnerSubject", "CertificateId")
                         .IsUnique()
-                        .HasFilter("state NOT IN ('Issued','Stored')");
+                        .HasFilter("state NOT IN ('Issued','Stored','Closed')");
 
                     b.HasIndex("UpdatedAtUtc", "Id")
                         .HasFilter("protected_verification IS NOT NULL");
@@ -9110,7 +9110,7 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_acme_order", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND certificate_id <> '00000000-0000-0000-0000-000000000000'::uuid\nAND request_sha256 ~ '^[a-f0-9]{64}$' AND updated_at_utc >= created_at_utc\nAND octet_length(protected_request) BETWEEN 1 AND 16384\nAND (protected_key IS NULL OR octet_length(protected_key) BETWEEN 1 AND 4096)\nAND (protected_order IS NULL OR octet_length(protected_order) BETWEEN 1 AND 16384)\nAND (protected_chain IS NULL OR octet_length(protected_chain) BETWEEN 1 AND 1100000)");
 
-                            t.HasCheckConstraint("ck_acme_state", "(state='Stored' AND protected_key IS NULL AND protected_order IS NULL AND protected_chain IS NULL\n OR protected_key IS NOT NULL AND ((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)\nOR (state='Ordered' AND protected_order IS NOT NULL AND protected_chain IS NULL)\nOR (state='Issued' AND protected_order IS NOT NULL AND protected_chain IS NOT NULL)))\nAND ((lease IS NULL AND lease_until_utc IS NULL) OR\n     (state='Ordered' AND lease IS NOT NULL AND lease_until_utc IS NOT NULL AND lease_until_utc > updated_at_utc))");
+                            t.HasCheckConstraint("ck_acme_state", "(state IN ('Stored','Closed') AND protected_key IS NULL AND protected_order IS NULL AND protected_chain IS NULL\n OR protected_key IS NOT NULL AND ((state='Submitting' AND protected_order IS NULL AND protected_chain IS NULL)\nOR (state IN ('Ordered','ReceiptPending') AND protected_order IS NOT NULL AND protected_chain IS NULL)\nOR (state='Issued' AND protected_order IS NOT NULL AND protected_chain IS NOT NULL)))\nAND ((lease IS NULL AND lease_until_utc IS NULL) OR\n     (state='Ordered' AND lease IS NOT NULL AND lease_until_utc IS NOT NULL AND lease_until_utc > updated_at_utc))");
 
                             t.HasCheckConstraint("ck_acme_verification", "(protected_verification IS NULL OR\n (state='Ordered' AND NOT verification_failed AND octet_length(protected_verification) BETWEEN 1 AND 8192))\nAND (NOT verification_failed OR (state='Ordered' AND lease IS NULL))");
                         });

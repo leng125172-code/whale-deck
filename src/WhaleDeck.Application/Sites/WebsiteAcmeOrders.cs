@@ -31,6 +31,10 @@ public interface IWebsiteAcmeOrders
     Task<WebsiteAcmeRoute> RouteAsync(TerminalActor actor, WebsiteAcmeRequest request, WebsitePublicationPolicy policy, CancellationToken token);
     Task RequireRouteAsync(WebsiteAcmeRoute route, WebsitePublicationPolicy policy, CancellationToken token);
     Task<WebsiteAcmePage> ListAsync(string owner, Guid? after, CancellationToken token);
+    Task<WebsiteAcmeStatus> ReviewAsync(TerminalActor actor, WebsiteAcmeRequest request,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
+    Task<WebsiteAcmeStatus> CloseAsync(TerminalActor actor, Guid id, Guid certificateId, string expectedState,
+        Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<WebsiteAcmeStatus> SubmitAsync(TerminalActor actor, WebsiteAcmeRequest request,
         Func<CancellationToken, Task> authorize, CancellationToken token);
     Task<WebsiteAcmeStatus> ReadAsync(TerminalActor actor, Guid id,

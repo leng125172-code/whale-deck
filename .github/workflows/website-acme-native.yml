@@ -60,6 +60,7 @@ jobs:
                              'archiveRollbackAndKeyRemoval', 'separateProcesses', 'wrongContentRejected'))
               else:
                   assert report['privateRpc'] and report['postgres'] and report['bff']
+                  assert report['receiptRecovered']
                   assert report['backgroundVerification'] and report['sessionRevoked'] and report['exclusiveClaim']
                   assert not report['hostPorts'] and not report['publicOrder']
                   assert 'nginx@' + report['nginx'] == os.environ['NGINX']

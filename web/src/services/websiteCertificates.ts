@@ -120,8 +120,17 @@ export interface AcmeOrder {
   expectedCertificateVersion: number
   domains: string[]
   state:
-    'Submitting' | 'Ordered' | 'Queued' | 'Verifying' | 'VerificationFailed' | 'Issued' | 'Stored'
+    | 'Submitting'
+    | 'ReceiptPending'
+    | 'Closed'
+    | 'Ordered'
+    | 'Queued'
+    | 'Verifying'
+    | 'VerificationFailed'
+    | 'Issued'
+    | 'Stored'
   updatedAtUtc: string
+  closeAfterUtc?: string | null
 }
 export interface AcmeApplication {
   siteId: string
@@ -148,6 +157,25 @@ export const websiteCertificates = {
       timeoutMs: 180000,
       headers: { 'Idempotency-Key': id },
       body: JSON.stringify(body),
+    }),
+  reviewOrder: (id: string, signal: AbortSignal) =>
+    apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      signal,
+      timeoutMs: 65000,
+      headers: { 'Idempotency-Key': id },
+      body: JSON.stringify({ confirmed: true }),
+    }),
+  closeOrder: (order: AcmeOrder, signal: AbortSignal) =>
+    apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(order.id)}/close`, {
+      method: 'POST',
+      signal,
+      headers: { 'Idempotency-Key': order.id },
+      body: JSON.stringify({
+        certificateId: order.certificateId,
+        expectedState: order.state,
+        confirmed: true,
+      }),
     }),
   verifyOrder: (id: string, signal: AbortSignal) =>
     apiRequest<AcmeOrder>(`${base}/acme/${encodeURIComponent(id)}/verify`, {
