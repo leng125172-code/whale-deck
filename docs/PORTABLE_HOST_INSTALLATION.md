@@ -8,14 +8,22 @@ WhaleDeck 在每台受支持的主机上独立安装，并管理该主机的应�
 
 | 版本 | 安装 | 登录后的操作 |
 | --- | --- | --- |
-| `64bda06f` | [安装包校验通过](qa/WEBSITE_RUNTIME_REFRESH.md#包含保存回执的测试包)，正在安装 | 待测 |
-| `7fad42cc` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_HOMEPAGE.md#测试包) | [在线发布成功，查询访问统计返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#在线发布后访问统计返回-503)，离线测试进行中 |
+| `64bda06f` | [在线首装成功，重复安装的主机检查失败](#重复安装时主机检查失败)。离线安装测试中 | 待测 |
+| `7fad42cc` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_HOMEPAGE.md#测试包) | [在线发布后查访问统计、离线导入证书后查详情均返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#在线发布后访问统计返回-503) |
 | `d490708c` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_TRAFFIC.md#测试安装包) | [在线保存草稿返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#保存草稿时也可能收到-503)。[离线检查证书返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#离线检查证书时返回-503) |
 | `772ab79f` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试) | [在线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)。[离线系统打开网站页时两次返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#离线安装后连续两次返回-503)，未进入采购单测试 |
 | `7116a424` | [在线、无网卡离线均完成首次安装、重复安装和重启](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试) | [在线保存网站草稿后查询运行环境失败](qa/WEBSITE_RUNTIME_REFRESH.md)。[离线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果) |
 | `94971aec` | 两种方式都通过 | [网站、证书、采购单及重启后的数据检查均通过](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md) |
 
 上表的测试配置为无桌面 Ubuntu 26.04 amd64、8 vCPU、16 GiB 内存、160 GiB 普通系统盘。安装包自带采购单生成器。选用在线安装的测试使用本地 HTTPS 下载源。
+
+## 重复安装时主机检查失败
+
+`64bda06f` 配套数据库组件 `82139a4`。在线首装通过，运行中的 MongoDB 容器已使用 `exec mongosh` 做健康检查。重复安装时，主机检查报 `HOST_PREFLIGHT_UNAVAILABLE`，未进入在线重启测试。这个错误可能来自系统信息读取或 Docker 查询，旧版没有记录失败步骤。
+
+开发版在 Docker 查询超时时会重新检查一次本机连接和引擎配置。第一次每条命令限时 8 秒，第二次每条限时 20 秒。重查仍超时、连接不再指向本机或无法读取引擎信息时，安装停止。日志只写步骤和错误类型，不记录命令输出。兼容尚未安装 Docker 的新主机。
+
+复测故意让第一次引擎查询超时，第二次重新核对本机连接并读取真实 Docker 引擎信息，合计 8.254 秒。主机检查 26 项、安装器 44 项、资源配置 22 项测试通过。这个结果不能证明上一次失败就是 Docker 超时，仍需在新版虚拟机上复测。
 
 ## 如何分配网站端口
 

@@ -149,6 +149,52 @@ class HostPrerequisitesTests(unittest.TestCase):
         def run(args,**kwargs):return SimpleNamespace(returncode=0,stdout='unix:///run/docker.sock' if 'context' in args else '8 34359738368 linux x86_64\n')
         self.assertEqual({'logicalProcessors':8,'memoryTotalBytes':32*M.GIB},M.docker_facts(run=run,find=lambda _:True,environment={}))
 
+    def test_docker_timeout_restarts_read_only_checks_once_and_keeps_engine_limits(self):
+        for stage in ('context', 'info'):
+            with self.subTest(stage=stage):
+                calls = []
+                def run(args, **options):
+                    calls.append((args[1], options['timeout']))
+                    if args[1] == stage and options['timeout'] == 8:
+                        raise subprocess.TimeoutExpired(args, 8, output='private', stderr='sensitive')
+                    data = 'unix:///run/docker.sock' if args[1] == 'context' else '2 34359738368 linux x86_64'
+                    return SimpleNamespace(returncode=0, stdout=data)
+                with contextlib.redirect_stderr(io.StringIO()) as messages:
+                    engine = M.docker_facts(run=run, find=lambda _: True, environment={})
+                self.assertEqual('HOST_DOCKER_' + stage.upper() + '_TIMEOUT_RETRY', messages.getvalue().strip())
+                initial = [('context', 8)] + ([('info', 8)] if stage == 'info' else [])
+                self.assertEqual(initial + [('context', 20), ('info', 20)], calls)
+                with self.assertRaisesRegex(M.Rejected, 'HOST_CONTAINER_CPU_LIMIT_EXCEEDS_HOST'):
+                    M.check(facts(), defaults(), daemon=engine)
+
+    def test_second_timeout_or_changed_context_never_silently_drops_engine_checks(self):
+        for outcome, code in [('context', 'HOST_DOCKER_CONTEXT_TIMEOUT'), ('info', 'HOST_DOCKER_INFO_TIMEOUT'),
+                              ('changed', 'HOST_LOCAL_DOCKER_REQUIRED'), ('stopped', 'HOST_DOCKER_INFO_UNAVAILABLE')]:
+            with self.subTest(outcome=outcome):
+                calls = []
+                def run(args, **options):
+                    calls.append(args[1])
+                    if args[1] == 'context':
+                        if options['timeout'] == 20 and outcome == 'context':
+                            raise subprocess.TimeoutExpired(args, 20)
+                        changed = options['timeout'] == 20 and outcome == 'changed'
+                        return SimpleNamespace(returncode=0, stdout='foreign' if changed else 'unix:///run/docker.sock')
+                    if options['timeout'] == 8 or outcome == 'info':
+                        raise subprocess.TimeoutExpired(args, options['timeout'])
+                    return SimpleNamespace(returncode=1, stdout='')
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(M.Rejected, '^' + code + '$'):
+                    M.docker_facts(run=run, find=lambda _: True, environment={})
+                self.assertEqual(['context', 'info', 'context'] + (['info'] if outcome in ('info', 'stopped') else []), calls)
+
+    def test_docker_read_error_reports_only_the_failed_operation(self):
+        for stage in ('context', 'info'):
+            def run(args, **options):
+                if args[1] == stage:
+                    raise OSError('private diagnostic')
+                return SimpleNamespace(returncode=0, stdout='unix:///run/docker.sock')
+            with self.subTest(stage=stage), self.assertRaisesRegex(M.Rejected, '^HOST_DOCKER_' + stage.upper() + '_UNAVAILABLE$'):
+                M.docker_facts(run=run, find=lambda _: True, environment={})
+
     def test_architecture_or_cpu_refusal_precedes_even_the_docker_probe(self):
         for change in [{'architecture':'arm64'},{'cpuFlags':set()},{'logicalProcessors':2}]:
             with tempfile.TemporaryDirectory() as directory,patch.object(sys,'argv',['validate-host','--database-repository',str(Path(directory)/'future')]),patch.object(M,'observe',return_value=dict(facts(),**change)),patch.object(M,'docker_facts') as docker,self.assertRaises(M.Rejected):

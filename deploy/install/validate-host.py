@@ -175,12 +175,30 @@ def docker_facts(*, run=subprocess.run, find=shutil.which, environment=None):
     env = os.environ if environment is None else environment
     require(not env.get('DOCKER_HOST') or env['DOCKER_HOST'] in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
     if not find('docker'): return None
-    result = run(['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
-                 capture_output=True, text=True, timeout=8)
-    require(result.returncode == 0 and result.stdout.strip() in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
-    result = run(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}} {{.OSType}} {{.Architecture}}'],
-                 capture_output=True, text=True, timeout=8)
-    if result.returncode: return None  # Fresh/preparation state; never start Docker here.
+    # Repeat only read-only discovery. Recheck locality before asking for
+    # engine facts again, even when the context succeeded the first time.
+    for attempt, timeout in enumerate((8, 20)):
+        stage = 'HOST_DOCKER_CONTEXT'
+        try:
+            context = run(['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+                          capture_output=True, text=True, timeout=timeout)
+            require(context.returncode == 0 and context.stdout.strip() in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
+            stage = 'HOST_DOCKER_INFO'
+            result = run(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}} {{.OSType}} {{.Architecture}}'],
+                         capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if attempt:
+                raise Rejected(stage + '_TIMEOUT') from None
+            print(stage + '_TIMEOUT_RETRY', file=sys.stderr)
+            continue
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            raise Rejected(stage + '_UNAVAILABLE') from None
+        if result.returncode:
+            # An initial non-running daemon is allowed during preparation.
+            # After a timeout, never turn failure to read its limits into success.
+            require(attempt == 0, 'HOST_DOCKER_INFO_UNAVAILABLE')
+            return None
+        break
     require(len(result.stdout) <= 128, 'HOST_DOCKER_FACTS_INVALID')
     fields = result.stdout.split()
     require(len(fields) == 4 and fields[0].isdigit() and fields[1].isdigit() and

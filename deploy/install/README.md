@@ -29,6 +29,13 @@ incomplete private resource settings, unsafe file metadata and remote Docker
 contexts are refused with a public reason code. Public resource templates must
 also have safe ownership, one link and mode 0600 or 0644.
 
+`HOST_DOCKER_CONTEXT_TIMEOUT_RETRY` or `HOST_DOCKER_INFO_TIMEOUT_RETRY`
+means the first read took more than eight seconds. The installer checks
+the local context again and allows up to 20 seconds for each second read.
+If it still cannot read the context or engine limits, installation stops.
+Check `docker context inspect` and `docker info` on the host before retrying.
+This step never starts Docker or repeats an installation.
+
 The report lists physical memory and the sum of configured memory ceilings;
 ceilings are not reservations, and their sum is not a whole-host RAM minimum.
 This check does not establish performance or complete memory admission. A

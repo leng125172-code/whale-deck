@@ -2,7 +2,7 @@
 
 用 WhaleDeck 可以在一台 Linux 主机上部署应用、管理容器和文件，也可以管理数据库、备份、开发空间和网站。每台主机独立安装，无需连接开发机，也不限于 Precision 7920。安装包自带采购单生成器。
 
-测试包 `64bda06f` 可以[查询草稿保存结果](docs/WEBSITE_HOSTING.md)，也修复了 MongoDB 健康检查超时后残留进程的问题。正在[测试安装](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
+测试包 `64bda06f` 可以[查询草稿保存结果](docs/WEBSITE_HOSTING.md)，也修复了 MongoDB 健康检查超时后残留进程的问题。[在线首装通过，重复安装卡在主机检查](docs/PORTABLE_HOST_INSTALLATION.md#重复安装时主机检查失败)。
 
 ## 哪个版本装过？
 
