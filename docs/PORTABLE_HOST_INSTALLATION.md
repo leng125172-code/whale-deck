@@ -6,6 +6,31 @@ WhaleDeck 在每台受支持的主机上独立安装，并管理该主机的应�
 
 ## 当前测试结果
 
+| 版本 | 安装 | 登录后的操作 |
+| --- | --- | --- |
+| `772ab79f` | 安装器已核对 746 个文件，正在做首次在线安装 | 待测 |
+| `7116a424` | [在线、无网卡离线均完成首次安装、重复安装和重启](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试) | [在线保存网站草稿后查询运行环境失败](qa/WEBSITE_RUNTIME_REFRESH.md)。[离线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果) |
+| `94971aec` | 两种方式都通过 | [网站、证书、采购单及重启后的数据检查均通过](qa/WEBSITE_TLS_INSTALLED_BUSINESS.md) |
+
+以上三版的目标配置为无桌面 Ubuntu 26.04 amd64、8 vCPU、16 GiB 内存、160 GiB 普通系统盘。安装包自带采购单生成器。选用在线安装的测试使用本地 HTTPS 下载源。
+
+## 如何分配网站端口
+
+只管理容器或采购单时，可以直接用 [README 的安装命令](../README.md#安装)。如果还要在新主机上发布网站，安装时就要启用网站功能并分配监听地址。面板的 `--host` 参数不负责分配网站端口。
+
+以下示例使用测试环境的两个回环端口，只有本机能访问。先核对发布包的 SHA-256，再执行安装。把 `panel_host` 换成面板的主机名或 IP。在线安装时将 `--offline ./release.tar` 换成 `--online "$release_url"`，其余参数相同。
+
+```bash
+sudo env WHALEDECK_WEBSITES_ENABLED=true \
+  WHALEDECK_SITE_ALLOCATION_JSON='[{"address":"127.0.0.1","port":19087},{"address":"127.0.0.1","port":19088}]' \
+  bash whaledeck-install.sh --offline ./release.tar \
+  --release-sha256 "$release_checksum" --resource-profile compact --host "$panel_host"
+```
+
+发布时可选其中一个地址提供 HTTP，另一个配置 HTTPS。要通过公网 HTTP-01 申请证书，签发机构必须能访问授权域名的 HTTP 80 端口。上面的回环地址无法用于公网验证。详见[网站中心](WEBSITE_HOSTING.md)。
+
+## 其他配置的安装记录
+
 截至 2026-12-14，同一 `298836b0` 完整包在 Ubuntu 26.04 amd64 的两种配置中完成以下测试。均使用普通 160 GiB 系统盘和 compact 资源配置。
 
 | 配置 | 在线首次、重复、重启 | 无网卡离线首次、重复、重启 | 网站与采购单业务 |

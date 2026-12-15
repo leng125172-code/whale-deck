@@ -148,16 +148,22 @@ describe('website confirmation and identity lifecycle', () => {
     expect(center.runtimeError.value).toBe('')
   })
   it('keeps writes disabled after two failures and allows a manual refresh', async () => {
-    vi.mocked(websites.runtime).mockRejectedValue(new ApiError('offline', 503, {}))
+    vi.mocked(websites.runtime).mockRejectedValue(
+      new ApiError('offline', 503, { traceId: 'runtime:02' }),
+    )
     await start()
     await vi.advanceTimersByTimeAsync(5000)
     expect(websites.runtime).toHaveBeenCalledTimes(2)
     expect(center.canWrite.value).toBe(false)
     expect(center.runtimeError.value).toContain('刷新列表')
+    expect(center.runtimeTraceId.value).toBe('runtime:02')
+    await center.open(siteId)
+    expect(center.runtimeTraceId.value).toBe('runtime:02')
     expect(center.items.value).toHaveLength(1)
     vi.mocked(websites.runtime).mockResolvedValue({ enabled: true, allocation: [listener] })
     await center.load()
     expect(center.canWrite.value).toBe(true)
+    expect(center.runtimeTraceId.value).toBe('')
   })
   it.each([401, 403, 429, 500, 503])(
     'does not retry denied, unrelated, or deferred responses (%i)',

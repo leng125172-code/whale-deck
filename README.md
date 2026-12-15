@@ -4,6 +4,8 @@
 
 ## 哪个版本装过？
 
+`772ab79f` 已打包，包含自动续期和[网站运行环境读取修复](docs/qa/WEBSITE_RUNTIME_REFRESH.md)。安装器已核对包内 746 个文件。这个版本的实装结果见[主机安装记录](docs/PORTABLE_HOST_INSTALLATION.md#当前测试结果)。
+
 12 月 15 日，`7116a424` 通过了[在线和离线安装测试](docs/qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试)。两台无桌面 Ubuntu 26.04 amd64 虚拟机都完成了首次安装、重复安装和重启。配置为 8 vCPU、16 GiB 内存和 160 GiB 普通系统盘。离线那台没有网卡。
 
 上一版 `94971aec` 在同样的配置下还做了登录后的操作测试。两个版本用的数据库组件都是 `06041db0`。以下操作在上一版的在线和离线环境里都测过。
@@ -29,16 +31,27 @@
 
 ## 安装
 
-正式交付提供在线和离线两种入口，两者使用同一个发布包和 SHA-256。安装前应先核对发布包支持的系统、版本和架构，以及所需资源。其中一个数据库镜像要求 amd64 和 AVX。其他 Linux 版本及 ARM 主机尚未通过整套测试。
+在线和离线安装共用 `whaledeck-install.sh` 和同一个发布包。完整安装目前要求 Linux amd64 和 AVX。其他 Linux 版本及 ARM 主机尚未通过整套测试。
 
-下面是发布包的安装方式；地址、文件名、校验值和访问地址需要替换为该版本提供的值：
+在安装文件所在目录执行。把 `panel_host` 设为面板使用的主机名或 IP，`release_checksum` 填该版本发布时提供的 SHA-256。新主机可以用以下两种方式之一安装。示例采用已测试的 `compact` 配置。
+
+**离线安装**只需要本地文件。先校验包，成功后再安装。
+
+```bash
+bash whaledeck-install.sh --verify-release ./release.tar \
+  --release-sha256 "$release_checksum" &&
+sudo bash whaledeck-install.sh --offline ./release.tar \
+  --release-sha256 "$release_checksum" --resource-profile compact --host "$panel_host"
+```
+
+**在线安装**需要把 `release_url` 设为这个包的 HTTPS 地址。
 
 ```bash
 sudo bash whaledeck-install.sh --online "$release_url" \
-  --release-sha256 "$release_checksum" --host "$panel_host"
-sudo bash whaledeck-install.sh --offline /path/to/whaledeck-release.tar \
-  --release-sha256 "$release_checksum" --host "$panel_host"
+  --release-sha256 "$release_checksum" --resource-profile compact --host "$panel_host"
 ```
+
+需要在这台主机上发布网站时，安装前先看[如何分配网站端口](docs/PORTABLE_HOST_INSTALLATION.md#如何分配网站端口)。已有实例请按[升级与恢复说明](deploy/install/README.md)操作。
 
 安装器会检查主机、校验发布包、载入镜像、安装宿主服务并启动应用。访问地址和存储位置可以配置；已有实例保留登记的路径和私有配置，变更路径需要单独迁移。单盘安装可以保留历史版本，独立备份仍需另外的存储。
 

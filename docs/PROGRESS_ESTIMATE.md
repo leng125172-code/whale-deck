@@ -4,7 +4,7 @@
 
 ## 做到哪里了
 
-`7116a424` 已通过[在线安装和无网卡离线安装](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试)。两种方式都测了首装、重复安装和重启。包里包含采购单生成器和证书后台签发功能。登录在线安装的系统后，导入和替换证书成功。保存网站草稿后，[查询运行环境返回 503](qa/WEBSITE_RUNTIME_REFRESH.md)，没能继续创建目录。
+`7116a424` 已通过[在线安装和无网卡离线安装](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试)。两种方式都测了首装、重复安装和重启。包里包含采购单生成器和证书后台签发功能。[离线登录后的操作已通过](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果)。在线导入和替换证书成功。保存网站草稿后，[查询运行环境返回 503](qa/WEBSITE_RUNTIME_REFRESH.md)，没能继续创建目录。
 
 上一版 `94971aec` 已通过安装和登录后的业务测试。两个版本的数据库组件均为 `06041db0`。
 
@@ -21,13 +21,15 @@
 
 ## 开发版有什么变化
 
+网站列表能打开、运行环境却暂时不可用时，`772ab79f` 会等一秒再查一次。开发版还会在持续失败时显示[追踪号](qa/WEBSITE_RUNTIME_REFRESH.md#如何查-503-的原因)，方便在 API 日志里查找对应请求。
+
 现在可以在证书详情里[检查本机信任](qa/WEBSITE_CERTIFICATE_CHAIN_CHECK.md)，也可以手动[联网查询吊销列表](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md)。如果证书或签发链中的证书已被撤销，面板会记住网站证书的指纹。[同一账号重新导入这张证书也无法发布](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#已撤销证书的发布限制)。还在排队的发布会被取消。已经上线的网站会继续运行，需要换证后重新发布。
 
 [公网测试](qa/WEBSITE_CERTIFICATE_CRL_CHECK.md#公网测试)中，WhaleDeck 正确区分了 Let’s Encrypt 提供的有效证书和已撤销证书。安装包 `94971aec` 不含这些改动，还要用新版安装包验证页面操作。
 
 开发版已加上[证书到期提醒](qa/WEBSITE_CERTIFICATE_EXPIRY.md)。如果你换了证书却忘了重新发布，网站页会列出仍在使用旧版的网站。
 
-开发版可以从已发布的网站[手动申请证书](qa/WEBSITE_ACME.md#手动申请与域名验证)。如果下单时只收到了订单地址，可以[核对原订单](qa/WEBSITE_ACME.md#下单后没有收到完整回复)。提交[后台验证](qa/WEBSITE_ACME.md#关闭页面后如何查看结果)后可以关闭页面。隔离测试里，面板接口经 Agent 开通验证路径，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md#网站如何响应验证请求)并签发测试证书。开发版还通过了[自动续期测试](qa/WEBSITE_ACME.md#自动续期测试)。含续期功能的 `86e8aeb3` 已打包并校验，尚未实装。公网签发未测试。
+开发版可以从已发布的网站[手动申请证书](qa/WEBSITE_ACME.md#手动申请与域名验证)。如果下单时只收到了订单地址，可以[核对原订单](qa/WEBSITE_ACME.md#下单后没有收到完整回复)。提交[后台验证](qa/WEBSITE_ACME.md#关闭页面后如何查看结果)后可以关闭页面。隔离测试里，面板接口经 Agent 开通验证路径，[Pebble 通过 Nginx 验证了两个域名](qa/WEBSITE_ACME.md#网站如何响应验证请求)并签发测试证书。开发版还通过了[自动续期测试](qa/WEBSITE_ACME.md#自动续期测试)。含续期功能的 `772ab79f` 已打包并校验，实装测试正在进行。公网签发未测试。
 
 证书签发后，在订单中[确认保存](qa/WEBSITE_ACME.md#保存已签发证书)，再发布到网站。[ACME 客户端](qa/WEBSITE_ACME.md)会加密保存订单和密钥。[签发进程意外退出后](qa/WEBSITE_ACME.md#跨进程恢复测试)，新进程可以继续处理原订单。
 

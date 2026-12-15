@@ -19,6 +19,7 @@ export function createWebsiteCenter() {
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
   const runtime = ref<WebsiteRuntime | null>(null)
   const runtimeError = ref('')
+  const runtimeTraceId = ref('')
   const items = ref<WebsiteDraft[]>([])
   const nextAfter = ref<string | null>(null)
   const selected = ref<WebsiteStatus | null>(null)
@@ -112,6 +113,7 @@ export function createWebsiteCenter() {
     timer = undefined
     runtime.value = null
     runtimeError.value = ''
+    runtimeTraceId.value = ''
     items.value = []
     nextAfter.value = null
     selected.value = null
@@ -167,12 +169,18 @@ export function createWebsiteCenter() {
         if (!live(current)) return
         policy = retry
       }
+      runtimeTraceId.value = ''
       if (policy.status === 'fulfilled') {
         runtime.value = policy.value
         runtimeError.value = ''
       } else {
         runtime.value = null
         runtimeError.value = '网站运行环境暂不可用。仍可查询草稿和原任务。请稍后点“刷新列表”重试。'
+        if (policy.reason instanceof ApiError && policy.reason.status === 503) {
+          const id = policy.reason.problem.traceId
+          if (typeof id === 'string' && /^[a-zA-Z0-9:._-]{1,128}$/.test(id))
+            runtimeTraceId.value = id
+        }
         if (policy.reason instanceof ApiError && [401, 403].includes(policy.reason.status)) {
           failure(policy.reason)
           return
@@ -460,6 +468,7 @@ export function createWebsiteCenter() {
   return {
     runtime,
     runtimeError,
+    runtimeTraceId,
     items,
     nextAfter,
     selected,

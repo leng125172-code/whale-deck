@@ -724,3 +724,34 @@ test('one runtime 503 after saving a draft allows directory preview without repl
     'files/operations/plan',
   ])
 })
+
+test('a persistent runtime failure shows only the latest trace until refresh succeeds', async ({
+  page,
+}) => {
+  const submitted = await fixture(page)
+  let reads = 0
+  await page.route('**/api/v1/websites/runtime', async (route) => {
+    if (++reads > 2) return route.fallback()
+    return route.fulfill({
+      status: 503,
+      json: {
+        code: 'WEBSITE_RUNTIME_UNAVAILABLE',
+        traceId: 'request:' + reads,
+        detail: 'internal-error-text',
+      },
+    })
+  })
+  await page.goto('/websites')
+  await expect(page.getByText('追踪号：request:2')).toBeVisible()
+  await expect(page.getByText('追踪号：request:1')).toHaveCount(0)
+  await expect(page.getByText('internal-error-text')).toHaveCount(0)
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  await expect(page.getByRole('region', { name: '网站详情' })).toBeVisible()
+  await expect(page.getByText('追踪号：request:2')).toBeVisible()
+  await expect(page.getByRole('button', { name: '预览发布', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '刷新列表', exact: true }).click()
+  await expect(page.getByText('追踪号：request:2')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '预览发布', exact: true })).toBeEnabled()
+  expect(reads).toBe(3)
+  expect(submitted).toEqual([])
+})

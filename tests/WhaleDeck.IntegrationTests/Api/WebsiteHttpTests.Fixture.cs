@@ -27,10 +27,25 @@ namespace WhaleDeck.IntegrationTests.Api;
 
 public sealed partial class WebsiteHttpTests
 {
+    private sealed class RpcWarnings : ILoggerProvider, ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Entries { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (eventId.Id == 1843) Entries.Enqueue(formatter(state, exception) + exception);
+        }
+        public void Dispose() { }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private WebApplication _app = null!;
         private ServerSideTicketStore _store = null!;
+        public RpcWarnings Warnings { get; } = new();
         public Backend Backend { get; } = new();
         public Directory Directory { get; } = new();
         public CertificateBackend Certificates { get; } = new();
@@ -42,7 +57,7 @@ public sealed partial class WebsiteHttpTests
             var sessions = new MemoryBffSessionStorage(TimeProvider.System);
             fixture._store = new(sessions, protection, TimeProvider.System);
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
-            builder.Logging.ClearProviders(); builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+            builder.Logging.ClearProviders().AddProvider(fixture.Warnings); builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
             builder.Services.AddDataProtection();
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {

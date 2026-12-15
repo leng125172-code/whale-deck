@@ -24,6 +24,7 @@ const center = createWebsiteCenter()
 const {
   runtime,
   runtimeError,
+  runtimeTraceId,
   items,
   nextAfter,
   selected,
@@ -262,6 +263,7 @@ async function openContent() {
     <el-alert
       v-if="runtimeError"
       :title="runtimeError"
+      :description="runtimeTraceId ? '追踪号：' + runtimeTraceId : undefined"
       type="warning"
       show-icon
       :closable="false"

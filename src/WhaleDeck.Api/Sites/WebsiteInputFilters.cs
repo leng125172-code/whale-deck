@@ -62,13 +62,22 @@ public sealed class WebsiteJsonInputAttribute : Attribute, IAsyncResourceFilter
 
 /// <summary>The website transport exposes no Agent status details or internal paths.</summary>
 [AttributeUsage(AttributeTargets.Class)]
-public sealed class WebsiteRpcErrorsAttribute : ExceptionFilterAttribute
+public sealed partial class WebsiteRpcErrorsAttribute : ExceptionFilterAttribute
 {
+    [LoggerMessage(1843, LogLevel.Warning, "Website operation {Operation} failed with RPC status {StatusCode}. Trace {TraceId}")]
+    private static partial void Report(ILogger logger, string operation, string statusCode, string traceId);
+
     public override void OnException(ExceptionContext context)
     {
-        if (context.Exception is not RpcException || context.HttpContext.RequestAborted.IsCancellationRequested) return;
+        if (context.Exception is not RpcException failure || context.HttpContext.RequestAborted.IsCancellationRequested) return;
+        var trace = context.HttpContext.TraceIdentifier;
+        var action = context.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor descriptor
+            ? descriptor.ControllerName + "." + descriptor.ActionName : "Website";
+        // Never log the RPC exception, its metadata, or user-supplied route values.
+        Report(context.HttpContext.RequestServices.GetRequiredService<ILogger<WebsiteRpcErrorsAttribute>>(),
+            action, failure.StatusCode.ToString(), trace);
         context.Result = new ObjectResult(new ProblemDetails { Status = StatusCodes.Status503ServiceUnavailable,
-            Title = "The website runtime is unavailable.", Extensions = { ["code"] = "WEBSITE_RUNTIME_UNAVAILABLE" } })
+            Title = "The website runtime is unavailable.", Extensions = { ["code"] = "WEBSITE_RUNTIME_UNAVAILABLE", ["traceId"] = trace } })
             { StatusCode = StatusCodes.Status503ServiceUnavailable };
         context.ExceptionHandled = true;
     }

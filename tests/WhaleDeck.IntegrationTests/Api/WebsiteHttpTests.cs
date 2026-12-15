@@ -149,6 +149,19 @@ public sealed partial class WebsiteHttpTests
         using var response = await active.GetAsync("/api/v1/websites/runtime"); Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(); Assert.Contains("WEBSITE_RUNTIME_UNAVAILABLE", body, StringComparison.Ordinal);
         Assert.DoesNotContain("private-agent-detail", body, StringComparison.Ordinal);
+        using var problem = JsonDocument.Parse(body);
+        var trace = problem.RootElement.GetProperty("traceId").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(trace));
+        var log = Assert.Single(unavailable.Warnings.Entries);
+        Assert.Contains("Websites.Runtime", log, StringComparison.Ordinal);
+        Assert.Contains("Unavailable", log, StringComparison.Ordinal);
+        Assert.Contains(trace, log, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-agent-detail", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("StatusCode", body, StringComparison.Ordinal);
+        unavailable.Backend.Unavailable = false;
+        using var recovered = await active.GetAsync("/api/v1/websites/runtime");
+        Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+        Assert.Single(unavailable.Warnings.Entries);
     }
 
     [Theory]
