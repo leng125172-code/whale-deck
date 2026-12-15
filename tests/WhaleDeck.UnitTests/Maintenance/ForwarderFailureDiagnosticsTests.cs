@@ -58,6 +58,9 @@ public sealed class ForwarderFailureDiagnosticsTests
     }
 
     [Theory]
+    [InlineData(WebsiteApiProxyConfiguration.ClusterId, "Website", "/api/v1/websites/" + Secret + "/draft", "Websites")]
+    [InlineData(WebsiteApiProxyConfiguration.ClusterId, "Website", "/api/v1/websites/certificates/" + Secret + "/inspection", "WebsiteCertificates")]
+    [InlineData(WebsiteApiProxyConfiguration.AcmeLookup, "Website", "/api/v1/websites/certificates/acme/" + Secret + "/review", "WebsiteAcme")]
     [InlineData("gateway", "Gateway", "/api/v1/applications", "Applications")]
     [InlineData("authentik", "Identity", "/api/v3/flows/executor/private-id/", "IdentityFlow")]
     [InlineData("private-cluster-" + Secret, "Dedicated", "/private/" + Secret, "Other")]

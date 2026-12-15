@@ -33,11 +33,16 @@ public sealed class ForwarderFailureDiagnostics(RequestDelegate next, Serilog.IL
                     "authentik" => "Identity",
                     OidcCallbackProxyConfiguration.ClusterId or OidcPrepareProxyConfiguration.ClusterId
                         or OidcAuthorizationProxyConfiguration.ClusterId => "Oidc",
+                    WebsiteApiProxyConfiguration.ClusterId or WebsiteApiProxyConfiguration.AcmeLookup
+                        or WebsiteApiProxyConfiguration.AcmeOrder => "Website",
                     LivenessProxyConfiguration.ClusterId => "Liveness",
                     _ => "Dedicated"
                 };
                 var family = context.Request.Path.StartsWithSegments("/api/v1/jobs") ? "Jobs"
                     : context.Request.Path.StartsWithSegments("/api/v1/applications") ? "Applications"
+                    : context.Request.Path.StartsWithSegments("/api/v1/websites/certificates/acme") ? "WebsiteAcme"
+                    : context.Request.Path.StartsWithSegments("/api/v1/websites/certificates") ? "WebsiteCertificates"
+                    : context.Request.Path.StartsWithSegments("/api/v1/websites") ? "Websites"
                     : context.Request.Path.StartsWithSegments("/api/v3/flows") ? "IdentityFlow"
                     : "Other";
                 var method = context.Request.Method is "GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or "OPTIONS"

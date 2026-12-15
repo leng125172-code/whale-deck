@@ -9,7 +9,7 @@ WhaleDeck 在每台受支持的主机上独立安装，并管理该主机的应�
 | 版本 | 安装 | 登录后的操作 |
 | --- | --- | --- |
 | `64bda06f` | [安装包校验通过](qa/WEBSITE_RUNTIME_REFRESH.md#包含保存回执的测试包)，正在安装 | 待测 |
-| `7fad42cc` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_HOMEPAGE.md#测试包) | 正在验证证书、网站和采购单 |
+| `7fad42cc` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_HOMEPAGE.md#测试包) | [在线发布成功，查询访问统计返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#在线发布后访问统计返回-503)，离线测试进行中 |
 | `d490708c` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_TRAFFIC.md#测试安装包) | [在线保存草稿返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#保存草稿时也可能收到-503)。[离线检查证书返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#离线检查证书时返回-503) |
 | `772ab79f` | [在线和无网卡离线均通过首装、重复安装和重启](qa/WEBSITE_RUNTIME_REFRESH.md#修复后的安装测试) | [在线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#在线安装后重新发布网站)。[离线系统打开网站页时两次返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#离线安装后连续两次返回-503)，未进入采购单测试 |
 | `7116a424` | [在线、无网卡离线均完成首次安装、重复安装和重启](qa/AUTHENTIK_PRESENTATION_DIAGNOSTICS.md#修复后的安装测试) | [在线保存网站草稿后查询运行环境失败](qa/WEBSITE_RUNTIME_REFRESH.md)。[离线网站、证书和采购单操作通过](qa/WEBSITE_RUNTIME_REFRESH.md#离线系统的复测结果) |

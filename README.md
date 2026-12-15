@@ -6,7 +6,7 @@
 
 ## 哪个版本装过？
 
-`7fad42cc` 在两台无桌面虚拟机上通过了在线安装和无网卡离线安装，均可重复安装并重启。登录后还要核对[首页检查](docs/qa/WEBSITE_HOMEPAGE.md)和[访问统计](docs/qa/WEBSITE_TRAFFIC.md)。
+`7fad42cc` 在两台无桌面虚拟机上通过了在线安装和无网卡离线安装，均可重复安装并重启。在线系统登录后能发布网站，查询访问统计时[遇到了 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#在线发布后访问统计返回-503)。
 
 `d490708c` 通过了在线和无网卡离线安装测试。登录后，[在线保存网站草稿、离线检查证书都遇到了 503](docs/qa/WEBSITE_RUNTIME_REFRESH.md#保存草稿时也可能收到-503)。
 

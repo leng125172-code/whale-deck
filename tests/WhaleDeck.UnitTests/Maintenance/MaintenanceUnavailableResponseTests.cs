@@ -27,6 +27,9 @@ public sealed class MaintenanceUnavailableResponseTests
     }
 
     [Theory]
+    [InlineData(WebsiteApiProxyConfiguration.ClusterId, 504, "GET")]
+    [InlineData(WebsiteApiProxyConfiguration.AcmeLookup, 502, "POST")]
+    [InlineData(WebsiteApiProxyConfiguration.AcmeOrder, 504, "POST")]
     [InlineData("gateway", 502, "GET")]
     [InlineData("gateway", 504, "GET")]
     [InlineData("authentik", 502, "GET")]
@@ -55,6 +58,7 @@ public sealed class MaintenanceUnavailableResponseTests
     }
 
     [Theory]
+    [InlineData(WebsiteApiProxyConfiguration.ClusterId, 503, "application/problem+json")]
     [InlineData("gateway", 503, "application/problem+json")]
     [InlineData("gateway", 502, "application/problem+json")]
     [InlineData("gateway", 401, "text/html")]

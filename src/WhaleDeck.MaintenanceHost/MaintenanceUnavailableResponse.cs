@@ -12,6 +12,7 @@ public static class MaintenanceUnavailableResponse
     {
         if (context.Route.ClusterId is not ("gateway" or "authentik" or LivenessProxyConfiguration.ClusterId
             or TavernApiProxyConfiguration.ClusterId or TavernApiProxyConfiguration.ArchiveClusterId
+            or WebsiteApiProxyConfiguration.ClusterId or WebsiteApiProxyConfiguration.AcmeLookup or WebsiteApiProxyConfiguration.AcmeOrder
             or OidcCallbackProxyConfiguration.ClusterId or OidcPrepareProxyConfiguration.ClusterId
             or OidcAuthorizationProxyConfiguration.ClusterId)) return;
         var statusPath = configuration["Maintenance:StatusPath"] ?? "/run/whaledeck/maintenance/status.json";

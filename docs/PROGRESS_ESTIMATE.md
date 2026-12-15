@@ -4,9 +4,11 @@
 
 ## 做到哪里了
 
+网站接口超过 5 秒没返回数据时，旧版维护入口会提前返回 503。开发版[调整了网站请求的等待时间](qa/WEBSITE_RUNTIME_REFRESH.md#维护入口提前结束了请求)。隔离测试里 10 个延迟响应的接口都能正常返回，尚待安装后验证。
+
 测试包 [`64bda06f`](qa/WEBSITE_RUNTIME_REFRESH.md#包含保存回执的测试包) 可以核对草稿保存结果。数据库组件更新到 `82139a4`，修复了 MongoDB 健康检查超时后残留进程的问题。正在测试安装。
 
-`7fad42cc` 已通过[在线和无网卡离线安装](qa/WEBSITE_HOMEPAGE.md#测试包)，包括重复安装和重启。正在验证登录后的操作。
+`7fad42cc` 已通过[在线和无网卡离线安装](qa/WEBSITE_HOMEPAGE.md#测试包)，包括重复安装和重启。在线系统登录后可以发布网站，但[查询访问统计返回 503](qa/WEBSITE_RUNTIME_REFRESH.md#在线发布后访问统计返回-503)。
 
 `d490708c` 的[在线和无网卡离线安装](qa/WEBSITE_TRAFFIC.md#测试安装包)都通过了。登录后，[在线保存草稿](qa/WEBSITE_RUNTIME_REFRESH.md#保存草稿时也可能收到-503)和[离线检查证书](qa/WEBSITE_RUNTIME_REFRESH.md#离线检查证书时返回-503)都返回了 503。两次测试都没走到访问统计和采购单。
 
