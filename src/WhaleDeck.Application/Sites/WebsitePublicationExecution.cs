@@ -27,6 +27,7 @@ public sealed class WebsitePublicationDispatch
     public StaticSiteRuntimePlan Plan { get; }
     public DateTimeOffset StartedAtUtc { get; }
     public bool RequiresTls { get; }
+    public bool RequiresHttpsRedirect { get; }
     public bool RequiresTransferLimits { get; }
     public bool RequiresCertificateStage { get; }
 
@@ -43,6 +44,7 @@ public sealed class WebsitePublicationDispatch
         var target = WebsitePublicationData.Read(row.TargetJson, row.TargetSha256);
         var sites = WebsitePublicationData.Read(row.BeforeJson, row.BeforeSha256).Concat(target).ToArray();
         RequiresTls = sites.Any(site => site.Draft.Tls is not null);
+        RequiresHttpsRedirect = sites.Any(site => site.Draft.Routing.HttpsRedirect is not null);
         RequiresTransferLimits = sites.Any(site => site.Draft.Routing.TransferLimits is not null);
         RequiresCertificateStage = row.Action == "Publish" && target
             .Single(site => site.Draft.SiteId == row.SiteId).Draft.Tls is not null;

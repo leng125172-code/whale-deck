@@ -108,7 +108,8 @@ public sealed class AgentGrpcService(DockerEngine docker, IWebsitePublicationHos
         ]);
         if (OperatingSystem.IsLinux() && sites?.CurrentHost is { } host && await host.IsReadyAsync(context.CancellationToken))
         {
-            response.ProtocolMinor = WebsitePublicationBinding.TransferLimitsProtocolMinor;
+            response.ProtocolMinor = WebsitePublicationBinding.HttpsRedirectProtocolMinor;
+            response.Capabilities.Add(WebsitePublicationBinding.HttpsRedirectCapability);
             response.Capabilities.Add(WebsitePublicationBinding.TransferLimitsCapability);
             response.Capabilities.Add(WebsiteHomepageBinding.Capability);
             response.Capabilities.Add(WebsiteTrafficBinding.Capability);

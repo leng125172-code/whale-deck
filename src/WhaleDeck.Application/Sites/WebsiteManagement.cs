@@ -2,9 +2,9 @@ using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Sites;
 
-public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation, bool SupportsTls = false, bool SupportsTraffic = false, bool SupportsHomepageCheck = false, bool SupportsTransferLimits = false);
+public sealed record WebsiteRuntimeView(bool Enabled, IReadOnlyList<SiteListener> Allocation, bool SupportsTls = false, bool SupportsTraffic = false, bool SupportsHomepageCheck = false, bool SupportsTransferLimits = false, bool SupportsHttpsRedirect = false);
 public sealed record WebsiteDraftChange(string DisplayName, IReadOnlyList<SiteListener> Listeners,
-    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null, bool AllowHttp01 = false, WebsiteTransferLimits? TransferLimits = null);
+    IReadOnlyList<string> Hostnames, bool IsDefault, long ExpectedVersion, WebsiteDraftTlsChange? Tls = null, bool AllowHttp01 = false, WebsiteTransferLimits? TransferLimits = null, WebsiteHttpsRedirect? HttpsRedirect = null);
 public sealed record WebsitePublicationStatus(WebsiteDraftSnapshot Draft, long PublishedVersion, long HostVersion,
     WebsiteDraftSnapshot? PublishedDraft, bool HostBusy, WebsitePublicationView? ActivePublication, WebsitePublicationView? LatestPublication);
 public sealed record WebsiteDraftPage(IReadOnlyList<WebsiteDraftSnapshot> Items, Guid? NextAfter);
@@ -27,7 +27,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         await authorization.RequireAdministratorAsync(actor, token);
         if (!settings.Enabled) return new(false, []);
         var policy = await Policy(actor, token);
-        return new(true, policy.Runtime.Allocation, policy.SupportsTls, policy.SupportsTraffic, policy.SupportsHomepageCheck, policy.SupportsTransferLimits);
+        return new(true, policy.Runtime.Allocation, policy.SupportsTls, policy.SupportsTraffic, policy.SupportsHomepageCheck, policy.SupportsTransferLimits, policy.SupportsHttpsRedirect);
     }
 
     public async Task<WebsiteDraftPage> ListAsync(TerminalActor actor, Guid? after, int take, CancellationToken token)
@@ -56,7 +56,7 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         var current = await drafts.FindOwnedAsync(actor.Subject, siteId, token) ?? throw new KeyNotFoundException("WEBSITE_NOT_FOUND");
         await Require(actor, token);
         return await WriteAsync(actor, key, siteId, "DeleteDraft", new(current.DisplayName, current.Routing.Listeners,
-            current.Routing.Hostnames, current.Routing.IsDefault, version, WebsiteDraftTls.Change(current.Tls), current.Routing.AllowHttp01, current.Routing.TransferLimits), token);
+            current.Routing.Hostnames, current.Routing.IsDefault, version, WebsiteDraftTls.Change(current.Tls), current.Routing.AllowHttp01, current.Routing.TransferLimits, current.Routing.HttpsRedirect), token);
     }
 
     public async Task<WebsitePublicationStatus> GetAsync(TerminalActor actor, Guid siteId, CancellationToken token)
@@ -85,12 +85,15 @@ public sealed class WebsiteManagement(WebsitePublicationWorkerPolicy settings, W
         var policy = await Policy(actor, token);
         if ((change.Tls is not null || change.AllowHttp01) && action != "DeleteDraft" && !policy.SupportsTls)
             throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
+        if (change.HttpsRedirect is not null && action != "DeleteDraft" && !policy.SupportsHttpsRedirect)
+            throw new InvalidOperationException("WEBSITE_HTTPS_REDIRECT_UNAVAILABLE");
         if (change.TransferLimits is not null && action != "DeleteDraft" && !policy.SupportsTransferLimits)
             throw new InvalidOperationException("WEBSITE_TRANSFER_LIMITS_UNAVAILABLE");
         var routing = new StaticSiteDefinition(siteId, change.Listeners, change.Hostnames, change.IsDefault)
         {
             AllowHttp01 = change.AllowHttp01,
-            TransferLimits = change.TransferLimits
+            TransferLimits = change.TransferLimits,
+            HttpsRedirect = change.HttpsRedirect
         };
         var command = WebsiteDraftWrite.Create(actor, key, action, change.ExpectedVersion, change.DisplayName,
             policy.Runtime.ContentRootId, routing, change.Tls);

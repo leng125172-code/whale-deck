@@ -54,6 +54,10 @@ jobs:
           assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
           assert traffic['after404']==traffic['Requests']+1 and traffic['filtered']==traffic['exact404']==1
           assert traffic['BodyBytes']>0
+          redirect=result['httpsRedirect']
+          assert redirect['forwarded']==redirect['missing']==2
+          assert redirect['encrypted']==200 and redirect['status']==308
+          assert all(redirect[k] for k in ['preservedQuery','fixedPort','previousClientRefused','unsupportedAgentRefused','cleared'])
           limits=result['transfer']
           assert limits['bodyBytes']==262144 and limits['MaxConcurrentRequests']==1 and limits['DownloadKiBPerSecond']==64
           assert limits['transferMs']>=2500 and limits['concurrentStatus']==429 and limits['restoredStatus']==200

@@ -3,6 +3,7 @@ import { ApiError, createIdempotencyKey } from './apiClient'
 import { authSession } from './authSession'
 import {
   websites,
+  sameRedirect,
   sameTransferLimits,
   websitePublicationTerminal,
   websiteListenerLabel,
@@ -80,6 +81,13 @@ export function createWebsiteCenter() {
       !Number.isFinite(Date.parse(approval.value.expiresAtUtc)) ||
       Date.parse(approval.value.expiresAtUtc) <= now.value,
   )
+  const approvalRedirectMatches = computed(() => {
+    const expected = approvalDraft.value?.routing.httpsRedirect
+    return (
+      (!expected || runtime.value?.supportsHttpsRedirect === true) &&
+      sameRedirect(expected, approval.value?.httpsRedirect)
+    )
+  })
   const approvalLimitsMatch = computed(() => {
     const expected = approvalDraft.value?.routing.transferLimits
     return (
@@ -109,6 +117,7 @@ export function createWebsiteCenter() {
       registration.value === 'Preview' &&
       checked.value &&
       approvalTlsMatches.value &&
+      approvalRedirectMatches.value &&
       approvalLimitsMatch.value &&
       !expired.value &&
       !busy.value,
@@ -249,6 +258,10 @@ export function createWebsiteCenter() {
   }
 
   async function submitSave(request: SaveRequest) {
+    if (request.change.httpsRedirect && runtime.value?.supportsHttpsRedirect !== true) {
+      error.value = '当前 Agent 不支持 HTTPS 跳转，请先升级。'
+      return false
+    }
     if (request.change.transferLimits && runtime.value?.supportsTransferLimits !== true) {
       error.value = '当前 Agent 不支持网站限速，请先升级。'
       return false
@@ -267,6 +280,7 @@ export function createWebsiteCenter() {
       if (!live(current)) return false
       if (
         result.draft.siteId !== request.siteId ||
+        !sameRedirect(request.change.httpsRedirect, result.draft.routing.httpsRedirect) ||
         !sameTransferLimits(request.change.transferLimits, result.draft.routing.transferLimits) ||
         result.draft.version !== request.change.expectedVersion + 1
       )
@@ -341,6 +355,13 @@ export function createWebsiteCenter() {
     )
       return
     const value = selected.value
+    if (
+      (value.draft.routing.httpsRedirect || value.publishedDraft?.routing.httpsRedirect) &&
+      runtime.value?.supportsHttpsRedirect !== true
+    ) {
+      error.value = '当前 Agent 不支持 HTTPS 跳转，请先升级。'
+      return
+    }
     if (
       (value.draft.routing.transferLimits || value.publishedDraft?.routing.transferLimits) &&
       runtime.value?.supportsTransferLimits !== true
@@ -574,6 +595,7 @@ export function createWebsiteCenter() {
     expired,
     canConfirm,
     approvalTlsMatches,
+    approvalRedirectMatches,
     approvalLimitsMatch,
     previewUncertain,
     load,

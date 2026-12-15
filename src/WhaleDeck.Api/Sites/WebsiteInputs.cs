@@ -14,9 +14,13 @@ public sealed record WebsiteTransferLimitsBody([property: JsonRequired] int MaxC
     [property: JsonRequired] int DownloadKiBPerSecond);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WebsiteHttpsRedirectBody([property: JsonRequired] string Hostname, [property: JsonRequired] int Port,
+    [property: JsonRequired] int StatusCode);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteDraftBody([property: JsonRequired] string DisplayName, [property: JsonRequired] WebsiteListenerBody[] Listeners,
     [property: JsonRequired] string[] Hostnames, [property: JsonRequired] bool IsDefault, [property: JsonRequired] long ExpectedVersion,
-    WebsiteTlsBody? Tls = null, bool AllowHttp01 = false, WebsiteTransferLimitsBody? TransferLimits = null);
+    WebsiteTlsBody? Tls = null, bool AllowHttp01 = false, WebsiteTransferLimitsBody? TransferLimits = null, WebsiteHttpsRedirectBody? HttpsRedirect = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebsiteHomepageBody([property: JsonRequired] long PublishedVersion,

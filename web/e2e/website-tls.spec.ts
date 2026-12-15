@@ -31,13 +31,21 @@ async function fixture(
     existingTls?: boolean
     unsupported?: boolean
     mismatch?: boolean
+    redirect?: boolean
+    redirectUnsupported?: boolean
+    redirectMismatch?: boolean
     certificateDelay?: Promise<void>
   } = {},
 ) {
   const errors: string[] = []
   errorsByPage.set(page, errors)
   page.on('pageerror', (error) => errors.push(error.message))
-  let current = { ...initial, tls: options.existingTls ? selection : null }
+  const redirect = { hostname: 'site.example', port: 8443, statusCode: 308 }
+  let current = {
+    ...initial,
+    routing: { ...initial.routing, httpsRedirect: options.redirect ? redirect : undefined },
+    tls: options.existingTls ? selection : null,
+  }
   let plan: Record<string, unknown> | null = null
   const mutations: { path: string; body: Record<string, unknown> }[] = []
   await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
@@ -46,7 +54,12 @@ async function fixture(
     const path = new URL(request.url()).pathname.replace('/api/v1/', '')
     if (path === 'websites/runtime')
       return route.fulfill({
-        json: { enabled: true, allocation: [http, https], supportsTls: !options.unsupported },
+        json: {
+          enabled: true,
+          allocation: [http, https],
+          supportsTls: !options.unsupported,
+          supportsHttpsRedirect: !options.unsupported && !options.redirectUnsupported,
+        },
       })
     if (path === 'websites/certificates') {
       if (options.certificateDelay) await options.certificateDelay
@@ -142,6 +155,7 @@ async function fixture(
           id: siteId,
           listeners: body.listeners,
           hostnames: body.hostnames,
+          httpsRedirect: body.httpsRedirect,
           isDefault: body.isDefault,
         },
         tls: body.tls ? { ...body.tls, publicSha256: 'd'.repeat(64) } : null,
@@ -159,6 +173,9 @@ async function fixture(
         expiresAtUtc: new Date(Date.now() + 60000).toISOString(),
         confirmation: 'synthetic-memory-only-approval',
         notice: '发布后替换本站配置。',
+        httpsRedirect: options.redirectMismatch
+          ? { ...redirect, port: 9443 }
+          : current.routing.httpsRedirect,
         ...(current.tls
           ? {
               tls: {
@@ -304,4 +321,79 @@ test('certificate loading keeps selection disabled until the list is ready', asy
   } finally {
     release()
   }
+})
+
+for (const width of [320, 1440]) {
+  test(`HTTPS redirect: edit and verify public destination at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 950 })
+    if (width === 320)
+      await page.addInitScript(() => localStorage.setItem('whaledeck-theme', 'dark'))
+    const mutations = await fixture(page, { existingTls: true })
+    await page.getByRole('button', { name: '编辑草稿', exact: true }).click()
+    await chooseCurrent(page)
+    await page.getByText('将 HTTP 请求跳转到 HTTPS', { exact: true }).click()
+    const panel = page.getByRole('group', { name: 'HTTP 跳转', exact: true })
+    await expect(panel.getByRole('radio', { name: '临时跳转（307）' })).toBeChecked()
+    await panel.getByText('永久跳转（308）', { exact: true }).click()
+    const tls = page.getByRole('region', { name: 'HTTPS 设置' })
+    await tls.getByText('127.0.0.1:8088', { exact: true }).click()
+    await expect(panel.getByRole('alert')).toContainText('请保留一个 HTTP 地址')
+    const save = page.getByRole('button', { name: '保存草稿', exact: true })
+    await expect(save).toBeDisabled()
+    await tls.getByText('127.0.0.1:8088', { exact: true }).click()
+    await expect(save).toBeEnabled()
+    await panel.screenshot({ path: info.outputPath('redirect.png'), animations: 'disabled' })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    )
+    await save.click()
+    await expect(page.getByRole('region', { name: '网站详情' })).toContainText(
+      'HTTP 永久跳转到 https://site.example:8443（308）',
+    )
+    expect(mutations[0]!.body.httpsRedirect).toEqual({
+      hostname: 'site.example',
+      port: 8443,
+      statusCode: 308,
+    })
+    await page.getByRole('button', { name: '预览发布', exact: true }).click()
+    const approval = page.getByRole('region', { name: '发布确认' })
+    await expect(approval).toContainText('发布后，HTTP 永久跳转到 https://site.example:8443（308）')
+    await approval.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
+    await expect(page.getByRole('button', { name: '确认执行', exact: true })).toBeEnabled()
+  })
+}
+
+test('HTTPS redirect: clearing the rule is explicit even if TLS is removed', async ({ page }) => {
+  const mutations = await fixture(page, { existingTls: true, redirect: true })
+  await page.getByRole('button', { name: '编辑草稿', exact: true }).click()
+  await page.getByText('启用 HTTPS', { exact: true }).click()
+  const save = page.getByRole('button', { name: '保存草稿', exact: true })
+  await expect(save).toBeDisabled()
+  await page.getByText('将 HTTP 请求跳转到 HTTPS', { exact: true }).click()
+  await save.click()
+  await expect.poll(() => mutations.length).toBe(1)
+  expect(mutations[0]!.body.httpsRedirect).toEqual({ hostname: '', port: 0, statusCode: 0 })
+})
+
+test('HTTPS redirect: old Agent cannot silently discard the redirect', async ({ page }) => {
+  const mutations = await fixture(page, {
+    existingTls: true,
+    redirect: true,
+    redirectUnsupported: true,
+  })
+  await expect(page.getByText('当前 Agent 不支持 HTTPS 跳转，请先升级。')).toBeVisible()
+  for (const name of ['编辑草稿', '预览发布', '预览停用'])
+    await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+  expect(mutations).toEqual([])
+})
+
+test('HTTPS redirect: changed destination blocks confirmation', async ({ page }) => {
+  await fixture(page, { existingTls: true, redirect: true, redirectMismatch: true })
+  await page.getByRole('button', { name: '预览发布', exact: true }).click()
+  const approval = page.getByRole('region', { name: '发布确认' })
+  await expect(approval).toContainText('跳转设置与预览不符')
+  await approval.getByText('我已核对以上配置，确认在本机执行', { exact: true }).click()
+  await expect(page.getByRole('button', { name: '确认执行', exact: true })).toBeDisabled()
 })

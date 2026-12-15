@@ -22,6 +22,8 @@ public sealed record StaticSiteDefinition(Guid Id, IReadOnlyList<SiteListener> L
     public bool AllowHttp01 { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public WebsiteTransferLimits? TransferLimits { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WebsiteHttpsRedirect? HttpsRedirect { get; init; }
 }
 
 /// <summary>
@@ -50,8 +52,11 @@ public sealed class StaticSiteConfiguration
                 site.Hostnames is null || site.Listeners.Count is < 1 or > 16 || site.Hostnames.Count > 32 ||
                 (!site.IsDefault && site.Hostnames.Count == 0)) throw Invalid();
             site.TransferLimits?.Validate();
+            site.HttpsRedirect?.Validate();
             var listeners = site.Listeners.Select(NormalizeListener).ToArray();
             var names = site.Hostnames.Select(NormalizeHostname).Order(StringComparer.Ordinal).ToArray();
+            if (site.HttpsRedirect is { StatusCode: not 0 } target && !names.Contains(target.Hostname, StringComparer.Ordinal))
+                throw new ArgumentException("WEBSITE_HTTPS_REDIRECT_INVALID");
             // ASCII names and generated paths make this a conservative bound for the include.
             maximumRenderedCharacters += listeners.Length * (1024L + names.Sum(name => name.Length + 1));
             if (maximumRenderedCharacters > 4 * 1024 * 1024) throw Invalid();
@@ -87,7 +92,7 @@ public sealed class StaticSiteConfiguration
         return new(address.ToString(), value.Port);
     }
 
-    private static string NormalizeHostname(string value)
+    internal static string NormalizeHostname(string value)
     {
         if (string.IsNullOrEmpty(value) || value.Length > 254 || value != value.Trim() ||
             value.Any(char.IsControl) || value.Contains('%', StringComparison.Ordinal)) throw Invalid();

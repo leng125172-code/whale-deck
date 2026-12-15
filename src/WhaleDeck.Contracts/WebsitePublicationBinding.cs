@@ -9,6 +9,11 @@ public static class WebsitePublicationBinding
 {
     public const uint ProtocolMinor = 102;
     public const string Capability = "websites.confirmed-publication";
+    public const uint HttpsRedirectProtocolMinor = 109;
+    public const string HttpsRedirectCapability = "websites.https-redirect";
+    public static bool SupportsHttpsRedirect(CapabilitiesResponse caps) =>
+        WebsiteTlsPublicationBinding.IsSupported(caps) && caps.ProtocolMinor >= HttpsRedirectProtocolMinor &&
+        caps.Capabilities.Contains(HttpsRedirectCapability);
     public const uint TransferLimitsProtocolMinor = 108;
     public const string TransferLimitsCapability = "websites.transfer-limits";
     public static bool SupportsTransferLimits(CapabilitiesResponse caps) =>

@@ -175,7 +175,10 @@ internal static class ProvisionProbe
         }
         if (mode == "worker")
         {
-            var workerManager = Manager("worker"); var workerAllocation = Plan(port, "worker-allocation.example");
+            var workerManager = Manager("worker");
+            var initial = Plan(port, "worker-allocation.example");
+            var workerAllocation = StaticSiteRuntimePlan.CreateAllocated(initial.HostConfiguration,
+                [.. initial.Bindings.Select(b => b.Host), new SiteListener("127.0.0.2", port + 1)]);
             var workerReceipt = await workerManager.CreateAsync(operation, workerAllocation, [], Allow, default);
             Require(workerReceipt.Outcome == "Ready", "actual Worker runtime created");
             File.WriteAllText(Path.Combine(lab, "worker-runtime-receipt.json"), JsonSerializer.Serialize(workerReceipt, JsonOptions));

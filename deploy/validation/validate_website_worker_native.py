@@ -65,6 +65,11 @@ def ports():
                 if ':' in address:
                     item.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
                 item.bind((address, port))
+            if port >= 65535:
+                continue
+            plain = socket.socket()
+            owned.append(plain)
+            plain.bind(('127.0.0.2', port + 1))
             return port
         except OSError:
             pass
@@ -196,8 +201,12 @@ def main():
         evidence['siteTraffic'] = traffic
         assert tls_http['expiryTracksPublishedVersionAndOwnerInbox']
         assert tls_http['queuedRevocationCancelledBeforeStageAndReplacementPublished']
-        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 4
-        assert tls_http['physicalApplyCalls'] == 2 and tls_http['physicalStageCalls'] == 1
+        assert tls_http['publicRevisionOnlyInHttp'] and tls_http['actualTls12AndTls13'] == 5
+        assert tls_http['physicalApplyCalls'] == 4 and tls_http['physicalStageCalls'] == 2
+        redirect = tls_http['httpsRedirect']
+        assert redirect['forwarded'] == redirect['missing'] == 2 and redirect['encrypted'] == 200 and redirect['status'] == 308
+        assert all(redirect[k] for k in ('preservedQuery', 'fixedPort', 'unsupportedAgentRefused', 'previousClientRefused', 'cleared'))
+        evidence['httpsRedirect'] = redirect
         assert tls_http['originalConfirmReplayNoWork'] and tls_http['currentAdministratorRefusedBeforeRoot']
         assert tls_http['anonymousCsrfPrivateKeyAndLogoutRefused']
         certificate_stage = json.loads((lab / 'certificate-stage-scenarios.json').read_text())
@@ -241,7 +250,7 @@ def main():
         assert evidence['sourceUnchanged'], 'Frozen Worker sources changed during native execution.'
     assert evidence.get('status') == 'passed'
     print(json.dumps({'lab': str(lab), 'status': 'passed', 'actualSqlWorkerUdsRootSql': True,
-        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2, 'publicHttpTlsApplyCalls': 2, 'publicHttpTlsRequests': 2}), flush=True)
+        'httpRequests': 3, 'httpApplyCalls': 2, 'tlsRequests': 4, 'tlsApplyCalls': 3, 'tlsStageCalls': 2, 'publicHttpTlsApplyCalls': 4, 'publicHttpTlsRequests': 5, 'redirectRequests': 4}), flush=True)
 
 
 if __name__ == '__main__':

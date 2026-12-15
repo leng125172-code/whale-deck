@@ -34,6 +34,7 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
     internal int CapabilityCalls => Volatile.Read(ref _faults.CapabilityCalls);
     internal int BindingCalls => Volatile.Read(ref _faults.BindingCalls);
     internal void DelayNextCapabilities() => Interlocked.Exchange(ref _faults.DelayCapabilities, 1);
+    internal void OmitNextRedirect() => Interlocked.Exchange(ref _faults.OmitRedirect, 1);
     internal void OmitNextTransferLimits() => Interlocked.Exchange(ref _faults.OmitTransferLimits, 1);
     internal void OmitNextTlsCapability() => Interlocked.Exchange(ref _faults.OmitTls, 1);
     internal int ApplyCalls => Volatile.Read(ref _faults.ApplyCalls);
@@ -181,6 +182,7 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
         internal int BindingCalls;
         internal int DelayCapabilities;
         internal int OmitTls;
+        internal int OmitRedirect;
         internal int OmitTransferLimits;
         internal int AbortNextApply;
         internal int ApplyCalls;
@@ -201,6 +203,8 @@ internal sealed class RegisteredWebsiteRpcProbe : IAsyncDisposable
                 Interlocked.Increment(ref faults.CapabilityCalls);
                 if (Interlocked.Exchange(ref faults.DelayCapabilities, 0) == 1)
                     await Task.Delay(5200, context.CancellationToken);
+                if (Interlocked.Exchange(ref faults.OmitRedirect, 0) == 1)
+                    capabilities.Capabilities.Remove(WebsitePublicationBinding.HttpsRedirectCapability);
                 if (Interlocked.Exchange(ref faults.OmitTransferLimits, 0) == 1)
                     capabilities.Capabilities.Remove(WebsitePublicationBinding.TransferLimitsCapability);
                 if (Interlocked.Exchange(ref faults.OmitTls, 0) == 1)

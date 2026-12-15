@@ -1315,6 +1315,87 @@ for (const width of [320, 1440]) {
   })
 }
 
+test('HTTPS redirect defaults to checking the published destination instead of HTTP', async ({
+  page,
+}) => {
+  await fixture(page)
+  const secure = { address: '127.0.0.1', port: 8443 }
+  const publishedDraft = {
+    ...draft,
+    routing: {
+      ...draft.routing,
+      hostnames: ['alias.example', 'www.example'],
+      listeners: [listener, secure],
+      httpsRedirect: { hostname: 'www.example', port: 8443, statusCode: 307 },
+    },
+    tls: {
+      certificateId: planId,
+      certificateVersion: 1,
+      listeners: [secure],
+      publicSha256: 'a'.repeat(64),
+    },
+  }
+  await page.route('**/api/v1/websites/runtime', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        allocation: [listener, secure],
+        supportsHomepageCheck: true,
+        supportsTls: true,
+        supportsHttpsRedirect: true,
+      },
+    }),
+  )
+  await page.route(`**/api/v1/websites/${siteId}`, (route) =>
+    route.fulfill({
+      json: {
+        draft,
+        publishedDraft,
+        publishedVersion: 4,
+        hostVersion: 6,
+        hostBusy: false,
+        activePublication: null,
+        latestPublication: null,
+      },
+    }),
+  )
+  const requests: unknown[] = []
+  await page.route(`**/api/v1/websites/${siteId}/homepage-checks`, (route) => {
+    const input = route.request().postDataJSON()
+    requests.push(input)
+    return route.fulfill({
+      json: {
+        siteId,
+        ...input,
+        checkedAtUtc: '2026-12-15T14:10:00Z',
+        observation: {
+          tls: input.listenerIndex === 1,
+          result: 'Response',
+          status: input.listenerIndex === 1 ? 200 : 307,
+          elapsedMs: 17,
+        },
+      },
+    })
+  })
+  await page.goto('/websites?siteId=' + siteId)
+  const panel = page.getByRole('region', { name: '首页检查', exact: true })
+  await panel.getByRole('button', { name: '检查首页' }).click()
+  await expect(panel).toContainText('首页正常')
+  expect(requests).toEqual([{ publishedVersion: 4, listenerIndex: 1, hostnameIndex: 1 }])
+  await panel
+    .locator('.el-select')
+    .filter({ has: page.getByRole('combobox', { name: '首页监听地址' }) })
+    .click()
+  await page
+    .getByRole('option', { name: listener.address + ':' + listener.port, exact: true })
+    .click()
+  await expect(panel).toContainText('自动检查不会跟随跳转')
+  await panel.getByRole('button', { name: '检查首页' }).click()
+  await expect(panel).toContainText('收到跳转响应，未访问目标页')
+  await expect(panel).toContainText('HTTP 307')
+  expect(requests).toHaveLength(2)
+})
+
 test('website availability after reboot requires a new automatic sample', async ({
   page,
 }, info) => {

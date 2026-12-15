@@ -687,31 +687,4 @@ onUnmounted(clear)
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
-
-.site-editor {
-  gap: 10px;
-}
-.site-editor h3 {
-  margin: 6px 0 0;
-}
-.site-fields {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 12px;
-}
-.site-editor :deep(.el-form-item) {
-  margin-bottom: 10px;
-  min-width: 0;
-}
-.site-editor :deep(.el-form-item__content) {
-  gap: 4px;
-}
-.site-editor :deep(.el-input-number) {
-  min-width: 0;
-}
-.site-editor :deep(.el-input-number .el-input__wrapper) {
-  padding-left: 6px;
-}
-.site-editor :deep(.el-form-item__label) {
-  margin-bottom: 4px;
-}
 </style>

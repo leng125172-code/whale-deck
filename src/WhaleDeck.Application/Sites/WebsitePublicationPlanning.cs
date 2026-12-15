@@ -10,7 +10,8 @@ public sealed record WebsitePublicationPlanClaims(Guid Id, string ActorSubject, 
 public sealed record WebsitePublicationPlanView(Guid Id, Guid SiteId, string Action, long DraftVersion,
     long PublishedVersion, long HostVersion, string State, DateTimeOffset ExpiresAtUtc, string Confirmation, string Notice,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteDraftTlsSnapshot? Tls = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteTransferLimits? TransferLimits = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteTransferLimits? TransferLimits = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteHttpsRedirect? HttpsRedirect = null);
 public sealed record WebsitePublicationRegistrationView(string State, WebsitePublicationView? Publication);
 
 public interface IWebsitePublicationPlanProtector
@@ -31,10 +32,11 @@ public interface IWebsitePublicationPlanningRepository
 }
 
 /// <summary>Installed server configuration, never populated from an HTTP request.</summary>
-public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false, bool supportsTraffic = false, bool supportsHomepageCheck = false, bool supportsTransferLimits = false)
+public sealed class WebsitePublicationPolicy(WebsiteRuntimeBinding runtime, IReadOnlyList<SiteListener> protectedListeners, bool supportsTls = false, bool supportsTraffic = false, bool supportsHomepageCheck = false, bool supportsTransferLimits = false, bool supportsHttpsRedirect = false)
 {
     public bool SupportsTls { get; } = supportsTls;
     public bool SupportsHomepageCheck { get; } = supportsHomepageCheck;
+    public bool SupportsHttpsRedirect { get; } = supportsHttpsRedirect && supportsTls;
     public bool SupportsTransferLimits { get; } = supportsTransferLimits;
     public bool SupportsTraffic { get; } = supportsTraffic;
     public WebsiteRuntimeBinding Runtime { get; } = runtime ?? throw new ArgumentNullException(nameof(runtime));
@@ -60,12 +62,14 @@ public sealed class WebsitePublicationPlanning(WebsiteAuthorization authorizatio
         var command = WebsitePublicationCommand.Create(actor, key, siteId, draftVersion, publishedVersion, hostVersion, action, policy.Runtime);
         var row = await repository.PrepareAsync(command, policy.ProtectedListeners, ct => authorization.RequireAdministratorAsync(actor, ct), token);
         var approval = WebsitePublicationApproval.Read(row);
+        if (approval.HttpsRedirect is not null && !policy.SupportsHttpsRedirect)
+            throw new InvalidOperationException("WEBSITE_HTTPS_REDIRECT_UNAVAILABLE");
         if (approval.TransferLimits is not null && !policy.SupportsTransferLimits)
             throw new InvalidOperationException("WEBSITE_TRANSFER_LIMITS_UNAVAILABLE");
         var signature = protector.Sign(new(row.Id, row.ActorSubject, row.LoginBinding, row.PlanSha256, row.ExpiresAtUtc));
         return new(row.Id, row.SiteId, action, draftVersion, publishedVersion, hostVersion, row.State, row.ExpiresAtUtc, signature,
             action == "Publish" ? "将批准的草稿发布到本机监听地址，替换当前网站配置；其他已发布站点保留。结果未知时保持发布锁，不会自动重做。" :
-                "将本站从本机监听配置中停用；草稿、内容和历史保留，其他已发布站点保留。结果未知时保持发布锁，不会自动重做。", approval.Tls, approval.TransferLimits);
+                "将本站从本机监听配置中停用；草稿、内容和历史保留，其他已发布站点保留。结果未知时保持发布锁，不会自动重做。", approval.Tls, approval.TransferLimits, approval.HttpsRedirect);
     }
 
     public async Task<WebsitePublicationView> ConfirmAsync(TerminalActor actor, string confirmation, bool confirmed, CancellationToken token)
@@ -100,7 +104,8 @@ public sealed record WebsitePublicationApproval(Guid Id, Guid SiteId, Guid Key, 
     string InstanceId, string TopologySha256, IReadOnlyList<SiteListener> Allocation, Guid RevisionId,
     string PreviousGeneration, string TargetGeneration, string BeforeSha256, string TargetSha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteDraftTlsSnapshot? Tls = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteTransferLimits? TransferLimits = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteTransferLimits? TransferLimits = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsiteHttpsRedirect? HttpsRedirect = null)
 {
     public static WebsitePublicationApproval From(WebsitePublicationCommand command, WebsitePublicationIntent intent)
     {
@@ -110,7 +115,7 @@ public sealed record WebsitePublicationApproval(Guid Id, Guid SiteId, Guid Key, 
         return new(command.Id, command.SiteId, command.IdempotencyKey, command.ActorSubject, command.LoginBinding, command.DraftVersion,
             command.ExpectedPublishedVersion, command.ExpectedHostVersion, command.Action, command.Runtime.HostResourceId,
             command.Runtime.ContentRootId, command.Runtime.InstanceId, command.Runtime.TopologySha256, command.Runtime.Allocation,
-            intent.DraftRevisionId, intent.PreviousGeneration, intent.TargetGeneration, intent.BeforeSha256, intent.TargetSha256, selected.Draft.Tls, selected.Draft.Routing.TransferLimits);
+            intent.DraftRevisionId, intent.PreviousGeneration, intent.TargetGeneration, intent.BeforeSha256, intent.TargetSha256, selected.Draft.Tls, selected.Draft.Routing.TransferLimits, selected.Draft.Routing.HttpsRedirect);
     }
     public string Serialize() => JsonSerializer.Serialize(this, WebsitePublicationData.Json);
     public static WebsitePublicationApproval Read(WebsitePublicationPlan row)
@@ -124,6 +129,7 @@ public sealed record WebsitePublicationApproval(Guid Id, Guid SiteId, Guid Key, 
                 !WebsitePublicationData.Hex(result.PreviousGeneration) || !WebsitePublicationData.Hex(result.TargetGeneration) ||
                 !WebsitePublicationData.Hex(result.BeforeSha256) || !WebsitePublicationData.Hex(result.TargetSha256)) throw WebsitePublicationData.Invalid();
             result.TransferLimits?.Validate();
+            result.HttpsRedirect?.Validate();
             var command = result.Command(new(row.ActorSubject, null, [], row.LoginBinding, "plan-validation", null));
             if (command.Id != row.Id || command.RequestSha256 != row.RequestSha256) throw WebsitePublicationData.Invalid();
             if (result.Tls is { } tls)

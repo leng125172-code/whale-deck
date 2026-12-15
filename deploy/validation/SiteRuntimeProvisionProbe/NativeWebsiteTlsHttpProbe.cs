@@ -112,7 +112,7 @@ internal static class NativeWebsiteTlsHttpProbe
         elapsed.Stop();
         Require(elapsed.ElapsedMilliseconds >= 5200 && rpc.CapabilityCalls == capabilityCount + 1 &&
             rpc.BindingCalls == bindingCount + 1, "one capability read and one binding after a slow reply");
-        Require(runtime.SupportsTransferLimits && runtime.SupportsHomepageCheck && runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
+        Require(runtime.SupportsHttpsRedirect && runtime.SupportsTransferLimits && runtime.SupportsHomepageCheck && runtime.SupportsTraffic && runtime.SupportsTls && runtime.Allocation.SequenceEqual(policy.Runtime.Allocation), "actual installed TLS capability reached HTTP");
         var certificateId = Guid.NewGuid();
         var certificate = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "HTTP TLS 测试", expectedVersion = 0, names = Names, algorithm = "EcdsaP256", days = 1 }, HttpStatusCode.OK);
@@ -146,7 +146,7 @@ internal static class NativeWebsiteTlsHttpProbe
         {
             using var request = Request(HttpMethod.Put, draftPath, Guid.NewGuid(), body);
             using var reply = await client.SendAsync(request);
-            Require(reply.StatusCode == expected, "invalid transfer settings rejected");
+            Require(reply.StatusCode == expected, "invalid routing settings rejected");
         }
         rpc.OmitNextTransferLimits();
         await RejectDraft(change, HttpStatusCode.Conflict);
@@ -467,7 +467,7 @@ internal static class NativeWebsiteTlsHttpProbe
             Require(due.IsCurrent && due.Version == 1 && due.Stage == "Day" && due.PublishedSites.Single().SiteId == siteId &&
                 due.NotAfterUtc == certificate.Certificate.Information.NotAfterUtc, "one combined current and published alert");
         }
-        _ = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
+        var renewed = await Call<WebsiteCertificateResult>(HttpMethod.Put, $"/api/v1/websites/certificates/{certificateId:D}/self-signed", Guid.NewGuid(),
             new { displayName = "长期新证书", expectedVersion = 1, names = Names, algorithm = "EcdsaP256", days = 90 }, HttpStatusCode.OK);
         var older = (await Read<WebsiteExpiryReport>(expiryPath)).Items.Single(row => row.CertificateId == certificateId);
         Require(!older.IsCurrent && older.Version == 1 && older.PublishedSites.Single().SiteId == siteId, "old published version still expires");
@@ -506,15 +506,68 @@ internal static class NativeWebsiteTlsHttpProbe
             Require(stopped.StatusCode == HttpStatusCode.NotFound, "stopped site traffic no longer exposed");
         var stoppedDraft = (await Status()).Draft;
         Require(stoppedDraft.Routing.TransferLimits == limits && stop.TransferLimits == limits, "stop preserves draft limits");
+        var destination = listeners.Single(x => x.Address == "127.0.0.1");
+        var plain = runtime.Allocation.Single(x => x.Address == "127.0.0.2" && x.Port != destination.Port);
+        var redirect = new WebsiteHttpsRedirect(Names[0], destination.Port, 308);
+        var redirectChange = new
+        {
+            change.displayName, expectedVersion = stoppedDraft.Version, listeners = new[] { plain, destination },
+            change.hostnames, change.isDefault, transferLimits = limits, httpsRedirect = redirect,
+            tls = new { certificateId, certificateVersion = renewed.Certificate.Version, listeners = new[] { destination } }
+        };
+        rpc.OmitNextRedirect();
+        await RejectDraft(redirectChange, HttpStatusCode.Conflict);
+        await RejectDraft(redirectChange with { httpsRedirect = redirect with { Hostname = "other.example" } }, HttpStatusCode.BadRequest);
+        await RejectDraft(redirectChange with { httpsRedirect = redirect with { Port = plain.Port } }, HttpStatusCode.BadRequest);
+        await RejectDraft(redirectChange with { httpsRedirect = redirect with { StatusCode = 200 } }, HttpStatusCode.BadRequest);
+        var savedRedirect = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, draftPath, Guid.NewGuid(), redirectChange, HttpStatusCode.OK);
+        Require(savedRedirect.Draft.Routing.HttpsRedirect == redirect, "redirect persisted");
+        await RejectDraft(new { change.displayName, expectedVersion = savedRedirect.Draft.Version, redirectChange.listeners,
+            change.hostnames, change.isDefault, transferLimits = limits, redirectChange.tls }, HttpStatusCode.Conflict);
+        var redirectPlan = await Plan("Publish");
+        Require(redirectPlan.HttpsRedirect == redirect, "approved redirect matches draft");
+        _ = await Confirm(redirectPlan);
+        await RunWorker(redirectPlan.Id);
+        Require((await Status()).PublishedDraft?.Routing.HttpsRedirect == redirect, "redirect published");
+        using (var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+            { Timeout = TimeSpan.FromSeconds(10) })
+        {
+            async Task VerifyHttp(string host, string path, HttpStatusCode status)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{plain.Address}:{plain.Port}{path}");
+                request.Headers.Host = host;
+                using var reply = await http.SendAsync(request);
+                Require(reply.StatusCode == status, "HTTP status at redirect listener");
+                var expected = status == HttpStatusCode.PermanentRedirect ? $"https://{Names[0]}:{destination.Port}{path}" : null;
+                Require(reply.Headers.Location?.OriginalString == expected, "fixed public authority, path and query");
+            }
+            await VerifyHttp(Names[0], "/", HttpStatusCode.PermanentRedirect);
+            await VerifyHttp(Names[0] + ":1234", "/docs/a%20b?x=1&y=2", HttpStatusCode.PermanentRedirect);
+            await VerifyHttp("other.example", "/", HttpStatusCode.NotFound);
+            await VerifyHttp(Names[0], "/.hidden", HttpStatusCode.NotFound);
+        }
+        certificate = renewed;
+        using (var secure = CreateTlsClient(SslProtocols.Tls13))
+        using (var page = await secure.GetAsync($"https://{Names[0]}:{destination.Port}/"))
+            Require(page.StatusCode == HttpStatusCode.OK && page.Headers.Location is null, "TLS endpoint serves content without redirect loop");
+        var stopRedirect = await Plan("Unpublish");
+        Require(stopRedirect.HttpsRedirect == redirect, "stop identifies the active redirect");
+        _ = await Confirm(stopRedirect);
+        await RunWorker(stopRedirect.Id);
+        Require((await Status()).PublishedDraft is null && rpc.ApplyCalls == applies + 4 && rpc.StageCalls == stages + 2,
+            "redirect unpublish released listeners");
         var cleared = await Call<WebsiteDraftWriteResult>(HttpMethod.Put, draftPath, Guid.NewGuid(),
-            new { change.displayName, expectedVersion = stoppedDraft.Version, change.listeners, change.hostnames,
-                change.isDefault, transferLimits = new WebsiteTransferLimits(0, 0) }, HttpStatusCode.OK);
+            new { change.displayName, expectedVersion = savedRedirect.Draft.Version, change.listeners, change.hostnames,
+                change.isDefault, transferLimits = new WebsiteTransferLimits(0, 0), httpsRedirect = new WebsiteHttpsRedirect("", 0, 0) }, HttpStatusCode.OK);
+        Require((await Status()).Draft.Routing.HttpsRedirect == new WebsiteHttpsRedirect("", 0, 0), "explicit redirect removal persists");
         Require(cleared.Draft.Routing.TransferLimits == new WebsiteTransferLimits(0, 0) &&
             (await Status()).Draft.Routing.TransferLimits == cleared.Draft.Routing.TransferLimits, "explicit limit removal persists");
         await store.RemoveAsync(login);
         using (var loggedOut = await client.GetAsync($"/api/v1/websites/{siteId:D}")) Require(loggedOut.StatusCode == HttpStatusCode.Unauthorized, "actual opaque session removed");
         await app.StopAsync();
         File.WriteAllText(Path.Combine(lab, "tls-http-scenarios.json"), JsonSerializer.Serialize(new {
+            httpsRedirect = new { forwarded = 2, missing = 2, encrypted = 200, status = 308,
+                preservedQuery = true, fixedPort = true, unsupportedAgentRefused = true, previousClientRefused = true, cleared = true },
             transfer = new { transferMs, bodyBytes = 262144, concurrentStatus = 429, restoredStatus = 200,
                 limits.MaxConcurrentRequests, limits.DownloadKiBPerSecond, oldClientRefused = true, unauthorizedRefused = true, cleared = true, crossListener = true, unsupportedAgentRefused = true },
             passed = true, expiryTracksPublishedVersionAndOwnerInbox = true, queuedRevocationCancelledBeforeStageAndReplacementPublished = true, actualHttpCookieCsrfSqlWorkerPrivateRpcNginxSql = true, apiPrivateProtectorAbsentFromWorker = true,
@@ -526,7 +579,7 @@ internal static class NativeWebsiteTlsHttpProbe
             siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
                 redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true,
                 search = new { miss.BodyBytes, filtered.P95Ms, invalid = invalidQueries.Length, large.Requests, excluded = noHits.Requests } },
-            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 4, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
+            publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 5, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
             originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
             controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));
 

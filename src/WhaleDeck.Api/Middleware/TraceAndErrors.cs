@@ -228,6 +228,12 @@ public static class TraceAndErrors
                 (StatusCodes.Status503ServiceUnavailable, "WEBSITE_CERTIFICATE_KEY_UNAVAILABLE", "证书密钥暂不可用，请检查服务端密钥存储。"),
             InvalidOperationException { Message: "WEBSITE_PUBLICATION_CHANGED" } =>
                 (StatusCodes.Status409Conflict, "WEBSITE_PUBLICATION_CHANGED", "网站已变更，请刷新详情后重试。"),
+            ArgumentException { Message: "WEBSITE_HTTPS_REDIRECT_INVALID" } =>
+                (StatusCodes.Status400BadRequest, "WEBSITE_HTTPS_REDIRECT_INVALID", "请保留 HTTP 地址，并选择本站域名和已绑定证书的 HTTPS 端口。"),
+            InvalidOperationException { Message: "WEBSITE_HTTPS_REDIRECT_REQUIRED" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_HTTPS_REDIRECT_REQUIRED", "本站已开启 HTTPS 跳转。请重新打开草稿，确认是否保留跳转。"),
+            InvalidOperationException { Message: "WEBSITE_HTTPS_REDIRECT_UNAVAILABLE" } =>
+                (StatusCodes.Status409Conflict, "WEBSITE_HTTPS_REDIRECT_UNAVAILABLE", "当前 Agent 不支持 HTTPS 跳转，请先升级。"),
             ArgumentException { Message: "WEBSITE_TRANSFER_LIMITS_INVALID" } =>
                 (StatusCodes.Status400BadRequest, "WEBSITE_TRANSFER_LIMITS_INVALID", "请检查并发请求数和下载速度。"),
             InvalidOperationException { Message: "WEBSITE_TRANSFER_LIMITS_REQUIRED" } =>

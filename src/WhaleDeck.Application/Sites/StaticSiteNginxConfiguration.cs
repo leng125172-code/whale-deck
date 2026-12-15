@@ -31,6 +31,16 @@ public static class StaticSiteNginxConfiguration
         ArgumentNullException.ThrowIfNull(configuration);
         if (generation is not null && (generation.Length != 64 || generation.Any(c => !char.IsAsciiHexDigitLower(c))))
             throw new ArgumentException("The site generation is invalid.", nameof(generation));
+        if (hasTls && runtime is not null)
+        {
+            foreach (var host in runtime.HostConfiguration.Sites.Where(site => site.HttpsRedirect is { StatusCode: not 0 }))
+            {
+                var tls = runtime.Bindings.Where(binding => host.Listeners.Contains(binding.Host) &&
+                    certificateDirectory!(host.Id, new SiteListener("0.0.0.0", binding.ContainerPort)) is not null)
+                    .Select(binding => binding.Host).ToArray();
+                WebsiteHttpsRedirect.RequireSelection(host, tls);
+            }
+        }
         var text = new StringBuilder("""
               map "" $site_id { default unmatched; }
               log_format site_json escape=json '{"site":"$site_id","status":$status,"bytes":$body_bytes_sent,"seconds":$request_time}';
@@ -95,7 +105,18 @@ public static class StaticSiteNginxConfiguration
                     runtime.Bindings.Any(binding => binding.ContainerPort == socket.Port && StaticSiteConfiguration.SupportsHttp01(binding.Host)))
                     AppendHttp01(text, generation);
                 text.AppendLine("    location ~ (^|/)\\. { return 404; }");
-                if (site.TransferLimits is { MaxConcurrentRequests: > 0 } or { DownloadKiBPerSecond: > 0 })
+                if (!encrypted && site.HttpsRedirect is { StatusCode: not 0 } redirect)
+                {
+                    // A preliminary plan without certificates must never serve the site's HTTP files.
+                    if (!hasTls) text.AppendLine("    location / { return 404; }");
+                    else
+                    {
+                        var port = redirect.Port == 443 ? "" : ":" + redirect.Port.ToString(CultureInfo.InvariantCulture);
+                        text.Append("    location / { return ").Append(redirect.StatusCode.ToString(CultureInfo.InvariantCulture))
+                            .Append(" https://").Append(redirect.Hostname).Append(port).AppendLine("$request_uri; }");
+                    }
+                }
+                else if (site.TransferLimits is { MaxConcurrentRequests: > 0 } or { DownloadKiBPerSecond: > 0 })
                 {
                     var limits = site.TransferLimits;
                     text.AppendLine("    location / {");

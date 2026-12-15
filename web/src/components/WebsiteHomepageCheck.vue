@@ -11,8 +11,21 @@ import {
 
 const props = defineProps<{ site: WebsiteDraft; publishedVersion: number }>()
 const emit = defineEmits<{ denied: [reason: ApiError] }>()
-const listenerIndex = ref(0)
-const hostnameIndex = ref(0)
+// The parent recreates this panel for each published revision. Avoid monitoring the redirect itself.
+const target = props.site.routing.httpsRedirect
+const preferred = target?.statusCode
+  ? props.site.routing.listeners.findIndex(
+      (item) =>
+        item.port === target.port &&
+        props.site.tls?.listeners.some(
+          (tls) => tls.port === item.port && tls.address === item.address,
+        ),
+    )
+  : 0
+const listenerIndex = ref(Math.max(0, preferred))
+const hostnameIndex = ref(
+  target?.statusCode ? Math.max(0, props.site.routing.hostnames.indexOf(target.hostname)) : 0,
+)
 const busy = ref(false)
 const report = ref<WebsiteHomepageReport | null>(null)
 const error = ref('')
@@ -33,6 +46,15 @@ const tls = computed(
 const ok = computed(() => {
   const status = report.value?.observation.status
   return !!status && status >= 200 && status < 300
+})
+
+const reportLabel = computed(() => {
+  const observation = report.value?.observation
+  if (observation?.result !== 'Response') return '检查未通过'
+  if (ok.value) return '首页正常'
+  if (observation.status && [301, 302, 303, 307, 308].includes(observation.status))
+    return '收到跳转响应，未访问目标页'
+  return '首页响应异常'
 })
 
 function reset() {
@@ -123,19 +145,16 @@ async function check() {
         />
       </el-select>
       <el-button :loading="busy" :disabled="!listener" @click="check">检查首页</el-button>
-      <span>从本机访问已发布的 {{ tls ? 'HTTPS' : 'HTTP' }} 首页，不跟随跳转。</span>
+      <span v-if="!tls && site.routing.httpsRedirect?.statusCode"
+        >此地址会跳转。自动检查不会跟随跳转，建议选择 HTTPS 地址。</span
+      >
+      <span v-else>从本机访问已发布的 {{ tls ? 'HTTPS' : 'HTTP' }} 首页，不跟随跳转。</span>
     </div>
     <div aria-live="polite">
       <el-alert v-if="error" :title="error" type="warning" :closable="false" />
       <div v-else-if="report" class="result">
         <el-tag :type="ok ? 'success' : 'warning'">
-          {{
-            ok
-              ? '首页正常'
-              : report.observation.result === 'Response'
-                ? '首页响应异常'
-                : '检查未通过'
-          }}
+          {{ reportLabel }}
         </el-tag>
         <span v-if="report.observation.result === 'Response'"
           >HTTP {{ report.observation.status }}</span

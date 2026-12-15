@@ -67,6 +67,9 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
             var active = await db.WebsiteDrafts.AsNoTracking().Where(row => row.State == "Draft")
                 .OrderBy(row => row.Id).Take(513).ToArrayAsync(cancellationToken);
             var snapshots = await Snapshots(active, cancellationToken);
+            if (command.Action == "Replace" && command.Routing.HttpsRedirect is null &&
+                snapshots.Single(row => row.SiteId == command.Routing.Id).Routing.HttpsRedirect is { StatusCode: not 0 })
+                throw new InvalidOperationException("WEBSITE_HTTPS_REDIRECT_REQUIRED");
             // Older clients omit the field. Removing active limits requires an explicit pair of zeroes.
             if (command.Action == "Replace" && command.Routing.TransferLimits is null &&
                 snapshots.Single(row => row.SiteId == command.Routing.Id).Routing.TransferLimits is
@@ -79,6 +82,7 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
             {
                 var previous = snapshots.Single(row => row.SiteId == command.Routing.Id);
                 if (previous.DisplayName != command.DisplayName || previous.Routing.AllowHttp01 != command.Routing.AllowHttp01 ||
+                    previous.Routing.HttpsRedirect != command.Routing.HttpsRedirect ||
                     previous.Routing.TransferLimits != command.Routing.TransferLimits ||
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([previous.Routing], [])) !=
                     StaticSiteNginxConfiguration.Render(StaticSiteConfiguration.Create([command.Routing], [])) ||
@@ -235,7 +239,8 @@ public sealed partial class WebsiteDraftRepository(PlatformDbContext db, TimePro
                 names.Where(item => item.SiteId == row.Id).Select(item => item.Name).Order(StringComparer.Ordinal).ToArray(), row.IsDefault)
             {
                 AllowHttp01 = saved.AllowHttp01,
-                TransferLimits = saved.TransferLimits
+                TransferLimits = saved.TransferLimits,
+                HttpsRedirect = saved.HttpsRedirect
             };
             routing = StaticSiteConfiguration.Create([routing], []).Sites[0];
             var snapshot = new WebsiteDraftSnapshot(row.Id, row.DisplayName, row.ContentRootId, routing, row.Version,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElCheckboxGroup } from 'element-plus'
+import { ElCheckboxGroup, ElRadio } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
@@ -16,7 +16,9 @@ import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
 import { createWebsiteCenter } from '@/services/websiteCenter'
 import {
+  redirectSummary,
   transferSummary,
+  type WebsiteHttpsRedirect,
   websiteListenerLabel,
   websitePublicationLabel,
   type WebsiteDraft,
@@ -47,6 +49,7 @@ const {
   expired,
   canConfirm,
   approvalTlsMatches,
+  approvalRedirectMatches,
   approvalLimitsMatch,
   previewUncertain,
 } = center
@@ -64,10 +67,19 @@ const editor = reactive({
   maxRequests: '0',
   downloadRate: '0',
   hadLimits: false,
+  hadRedirect: false,
+  redirect: { hostname: '', port: 0, statusCode: 0 } as WebsiteHttpsRedirect,
   listeners: [] as string[],
   tls: null as WebsiteTlsChange | null,
 })
 const editorTlsValid = ref(false)
+const redirectSupported = computed(() => runtime.value?.supportsHttpsRedirect === true)
+const redirectReady = computed(
+  () =>
+    redirectSupported.value ||
+    (!selected.value?.draft.routing.httpsRedirect &&
+      !selected.value?.publishedDraft?.routing.httpsRedirect),
+)
 const limitsSupported = computed(() => runtime.value?.supportsTransferLimits === true)
 const limitsReady = computed(
   () =>
@@ -98,6 +110,58 @@ const editorListeners = computed(() =>
   allocated.value.filter((listener) => editor.listeners.includes(websiteListenerLabel(listener))),
 )
 const editorDomains = computed(() => editor.hostnames.split(/\s+/).filter(Boolean))
+const redirectNames = computed(() =>
+  Array.from(
+    new Set(
+      editorDomains.value
+        .map((name) => {
+          try {
+            if (/[/\\?#@%]/.test(name)) return ''
+            const host = name.includes(':') && !name.startsWith('[') ? '[' + name + ']' : name
+            return new URL('https://' + host).hostname.replace(/\.$/, '')
+          } catch {
+            return ''
+          }
+        })
+        .filter(Boolean),
+    ),
+  ),
+)
+const plainListeners = computed(() =>
+  editorListeners.value.filter(
+    (listener) =>
+      !editor.tls?.listeners.some(
+        (tls) => websiteListenerLabel(tls) === websiteListenerLabel(listener),
+      ),
+  ),
+)
+const redirectPorts = computed(() =>
+  Array.from(
+    new Set(
+      (editor.tls?.listeners ?? [])
+        .map((listener) => listener.port)
+        .filter((port) => !plainListeners.value.some((listener) => listener.port === port)),
+    ),
+  ),
+)
+const redirectValid = computed(
+  () =>
+    !editor.redirect.statusCode ||
+    (redirectSupported.value &&
+      plainListeners.value.length > 0 &&
+      redirectPorts.value.includes(editor.redirect.port) &&
+      redirectNames.value.includes(editor.redirect.hostname)),
+)
+function changeRedirect(enabled: boolean | string | number) {
+  editor.redirect =
+    enabled === true
+      ? {
+          hostname: redirectNames.value[0] ?? '',
+          port: redirectPorts.value[0] ?? 0,
+          statusCode: 307,
+        }
+      : { hostname: '', port: 0, statusCode: 0 }
+}
 const canEnableHttp01 = computed(
   () =>
     tlsSupported.value &&
@@ -121,6 +185,7 @@ const editorValid = computed(
   () =>
     requestsValid.value &&
     rateValid.value &&
+    redirectValid.value &&
     editor.displayName.trim().length > 0 &&
     editor.displayName.length <= 96 &&
     editor.listeners.length > 0 &&
@@ -147,6 +212,8 @@ watch(
     editing.value = false
     editor.siteId = ''
     editor.allowHttp01 = false
+    editor.hadRedirect = false
+    changeRedirect(false)
     editor.hadLimits = false
     editor.maxRequests = '0'
     editor.downloadRate = '0'
@@ -191,6 +258,7 @@ function edit(draft?: WebsiteDraft) {
   if (
     !canWrite.value ||
     (draft?.tls && !tlsSupported.value) ||
+    (draft?.routing.httpsRedirect && !redirectSupported.value) ||
     (draft?.routing.transferLimits && !limitsSupported.value)
   )
     return
@@ -207,6 +275,10 @@ function edit(draft?: WebsiteDraft) {
   editor.expectedVersion = draft?.version ?? 0
   editor.hostnames = draft?.routing.hostnames.join('\n') ?? ''
   editor.allowHttp01 = draft?.routing.allowHttp01 ?? false
+  editor.hadRedirect = !!draft?.routing.httpsRedirect
+  editor.redirect = draft?.routing.httpsRedirect
+    ? { ...draft.routing.httpsRedirect }
+    : { hostname: '', port: 0, statusCode: 0 }
   const limits = draft?.routing.transferLimits
   editor.hadLimits = !!limits
   editor.maxRequests = String(limits?.maxConcurrentRequests ?? 0)
@@ -223,6 +295,9 @@ async function save() {
   const maxConcurrentRequests = Number(editor.maxRequests)
   const downloadKiBPerSecond = Number(editor.downloadRate)
   const success = await center.save(id, {
+    ...(editor.hadRedirect || editor.redirect.statusCode
+      ? { httpsRedirect: { ...editor.redirect } }
+      : {}),
     ...(editor.hadLimits || maxConcurrentRequests || downloadKiBPerSecond
       ? { transferLimits: { maxConcurrentRequests, downloadKiBPerSecond } }
       : {}),
@@ -450,6 +525,62 @@ async function openContent() {
           @valid="editorTlsValid = $event"
           @failure="center.reportFailure($event)"
         />
+        <fieldset
+          v-if="redirectSupported && (editor.tls || editor.redirect.statusCode)"
+          class="site-transfer"
+        >
+          <legend>HTTP 跳转</legend>
+          <el-checkbox
+            :model-value="!!editor.redirect.statusCode"
+            :disabled="busy || saveNeedsQuery"
+            @change="changeRedirect"
+            >将 HTTP 请求跳转到 HTTPS</el-checkbox
+          >
+          <template v-if="editor.redirect.statusCode">
+            <div class="limit-fields">
+              <el-form-item label="目标域名">
+                <el-select
+                  v-model="editor.redirect.hostname"
+                  :disabled="busy || saveNeedsQuery"
+                  aria-label="目标域名"
+                >
+                  <el-option
+                    v-for="name in redirectNames"
+                    :key="name"
+                    :label="name"
+                    :value="name"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="HTTPS 端口">
+                <el-select
+                  v-model="editor.redirect.port"
+                  :disabled="busy || saveNeedsQuery"
+                  aria-label="HTTPS 端口"
+                >
+                  <el-option
+                    v-for="port in redirectPorts"
+                    :key="port"
+                    :label="String(port)"
+                    :value="port"
+                  />
+                </el-select>
+              </el-form-item>
+            </div>
+            <el-radio-group
+              v-model="editor.redirect.statusCode"
+              :disabled="busy || saveNeedsQuery"
+              aria-label="跳转类型"
+            >
+              <el-radio :value="307">临时跳转（307）</el-radio>
+              <el-radio :value="308">永久跳转（308）</el-radio>
+            </el-radio-group>
+            <p v-if="!redirectValid" role="alert">
+              请保留一个 HTTP 地址，选择本站域名和单独的 HTTPS 端口。
+            </p>
+            <p v-else>保留原路径和查询参数。浏览器可能缓存永久跳转，建议先试临时跳转。</p>
+          </template>
+        </fieldset>
         <div v-if="canEnableHttp01 || editor.allowHttp01">
           <el-checkbox v-model="editor.allowHttp01" :disabled="busy || saveNeedsQuery"
             >允许通过 HTTP 验证域名（HTTP-01）</el-checkbox
@@ -495,6 +626,9 @@ async function openContent() {
           <p>{{ selected.draft.routing.hostnames.join('、') || '默认站点' }}</p>
           <p>{{ selected.draft.routing.listeners.map(websiteListenerLabel).join('、') }}</p>
           <p>{{ selected.draft.routing.isDefault ? '默认站点' : '按域名匹配' }}</p>
+          <p v-if="selected.draft.routing.httpsRedirect?.statusCode">
+            {{ redirectSummary(selected.draft.routing.httpsRedirect) }}
+          </p>
           <p v-if="selected.draft.routing.transferLimits">
             {{ transferSummary(selected.draft.routing.transferLimits) }}
           </p>
@@ -512,6 +646,9 @@ async function openContent() {
             <p>{{ selected.publishedDraft.routing.hostnames.join('、') || '默认站点' }}</p>
             <p>
               {{ selected.publishedDraft.routing.listeners.map(websiteListenerLabel).join('、') }}
+            </p>
+            <p v-if="selected.publishedDraft.routing.httpsRedirect?.statusCode">
+              {{ redirectSummary(selected.publishedDraft.routing.httpsRedirect) }}。
             </p>
             <p v-if="selected.publishedDraft.routing.transferLimits">
               {{ transferSummary(selected.publishedDraft.routing.transferLimits) }}
@@ -565,6 +702,7 @@ async function openContent() {
         @failure="center.reportFailure($event)"
         @ordered="latestOrder = $event"
       />
+      <p v-if="!redirectReady" role="status">当前 Agent 不支持 HTTPS 跳转，请先升级。</p>
       <p v-if="!limitsReady" role="status">当前 Agent 不支持网站限速，请先升级。</p>
       <p v-if="!tlsReady" role="status">当前运行环境不支持 HTTPS 发布，请更新宿主组件后刷新。</p>
       <div class="website-actions">
@@ -572,6 +710,7 @@ async function openContent() {
           :disabled="
             !canWrite ||
             (!!selected.draft.tls && !tlsSupported) ||
+            (!!selected.draft.routing.httpsRedirect && !redirectSupported) ||
             (!!selected.draft.routing.transferLimits && !limitsSupported)
           "
           @click="edit(selected.draft)"
@@ -582,6 +721,7 @@ async function openContent() {
           :disabled="
             !canWrite ||
             !tlsReady ||
+            !redirectReady ||
             !limitsReady ||
             selected.hostBusy ||
             selected.draft.state !== 'Draft'
@@ -591,7 +731,12 @@ async function openContent() {
         >
         <el-button
           :disabled="
-            !canWrite || !tlsReady || !limitsReady || selected.hostBusy || !selected.publishedDraft
+            !canWrite ||
+            !tlsReady ||
+            !redirectReady ||
+            !limitsReady ||
+            selected.hostBusy ||
+            !selected.publishedDraft
           "
           @click="center.prepare('Unpublish')"
           >预览停用</el-button
@@ -660,6 +805,15 @@ async function openContent() {
       </p>
       <p v-else-if="approval.action === 'Publish' && selected?.publishedDraft?.routing.allowHttp01">
         发布后将关闭 HTTP-01 域名验证。
+      </p>
+      <p v-if="!approvalRedirectMatches" role="alert">跳转设置与预览不符，请关闭后重新预览。</p>
+      <p
+        v-else-if="
+          approval.action === 'Publish' &&
+          (approval.httpsRedirect || selected?.publishedDraft?.routing.httpsRedirect)
+        "
+      >
+        发布后，{{ redirectSummary(approval.httpsRedirect) }}。
       </p>
       <p v-if="!approvalLimitsMatch" role="alert">计划中的访问限制与网站设置不符，请重新预览。</p>
       <p

@@ -4,7 +4,7 @@
 
 ## 做到哪里了
 
-[`50de0304`](PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在线和无网卡离线安装都通过了首装、重复安装和重启。登录后的操作还在复测。随包的三个示例都通过了本机 Agent 预检、安装、配置变更和重装。
+[`50de0304`](PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在线和无网卡离线安装都通过了首装、重复安装和重启。在线版登录后能发布网站、更换 HTTPS 证书，采购单生成器在系统重启后仍能导出 Excel。三个示例都能从在线版的应用目录安装。无网卡虚拟机正在测试登录后的操作。
 
 [`08ae407a`](PORTABLE_HOST_INSTALLATION.md#08ae407a-安装记录) 在线和无网卡离线安装均通过了首装、重复安装和重启。在线版通过了网站发布、HTTPS 换证和采购单重启后导出。接着[安装 .NET 示例时返回 400](qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版重启后[首页自动检查暂停](qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)，未测到采购单导出。
 
@@ -27,7 +27,9 @@
 
 [热门目录](qa/APPLICATION_CATALOG.md)可以按来源、分类和版本筛选。首页只显示榜单前 6 项。安装时可以选[本机或 Docker Hub 的标签](qa/APPLICATION_CATALOG.md#怎么安装指定版本)。从本机选择 Nginx Alpine 安装后，默认首页可以打开。这些改动和下面的参数页更新都在 `08ae407a` 打包之后。
 
-[.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。开发版参数页会分别显示运行中的端口和资源上限，以及上次保存的配置。安装包还要在虚拟机上从面板操作一遍。
+[.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。开发版参数页会分别显示运行中的端口和资源上限，以及上次保存的配置。虚拟机上还要验证改完参数后重新部署的效果。
+
+开发版支持把 HTTP 请求[跳转到本站的 HTTPS 地址](qa/WEBSITE_HTTPS_REDIRECT.md)，可以选临时跳转或永久跳转。
 
 静态网站可以[限制并发请求数和下载速度](qa/WEBSITE_TRANSFER_LIMITS.md)。下载速度按单个请求计算，同一网站的不同域名和端口共用并发上限。已随 `08ae407a` 打包，安装后的设置保留情况还要复测。
 

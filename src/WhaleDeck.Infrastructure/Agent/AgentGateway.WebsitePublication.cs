@@ -43,7 +43,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
                 new SiteListener(listener.Address, listener.Port)).ToArray(), reply.SupportsTlsPublication,
                 reply.SupportsTraffic && WebsiteTrafficBinding.IsSupported(caps),
                 reply.SupportsHomepageCheck && WebsiteHomepageBinding.IsSupported(caps),
-                WebsitePublicationBinding.SupportsTransferLimits(caps));
+                WebsitePublicationBinding.SupportsTransferLimits(caps), WebsitePublicationBinding.SupportsHttpsRedirect(caps));
         }
         catch (RpcException failure)
         {
@@ -61,7 +61,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
     public async Task<WebsitePublicationReceipt> ApplyAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
     {
         var request = WebsitePublicationWire.Request(dispatch);
-        var client = await WebsitePublicationClient(token, dispatch.RequiresTls, dispatch.RequiresTransferLimits);
+        var client = await WebsitePublicationClient(token, dispatch.RequiresTls, dispatch.RequiresTransferLimits, dispatch.RequiresHttpsRedirect);
         var reply = await client.ApplyAsync(request, WebsitePublicationHeaders(WebsitePublicationBinding.Apply, request),
             deadline: DateTime.UtcNow.AddSeconds(50), cancellationToken: token);
         if (reply.RequestBodySha256 != WebsitePublicationBinding.Hash(request) || reply.Receipt is null ||
@@ -73,7 +73,7 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
     public async Task<WebsitePublicationRootObservation> InspectAsync(WebsitePublicationDispatch dispatch, CancellationToken token)
     {
         var request = WebsitePublicationWire.Request(dispatch);
-        var client = await WebsitePublicationClient(token, dispatch.RequiresTls, dispatch.RequiresTransferLimits);
+        var client = await WebsitePublicationClient(token, dispatch.RequiresTls, dispatch.RequiresTransferLimits, dispatch.RequiresHttpsRedirect);
         var reply = await client.InspectAsync(request, WebsitePublicationHeaders(WebsitePublicationBinding.Inspect, request),
             deadline: DateTime.UtcNow.AddSeconds(30), cancellationToken: token);
         if (reply.RequestBodySha256 != WebsitePublicationBinding.Hash(request) ||
@@ -92,11 +92,12 @@ public sealed partial class AgentGateway : IWebsitePublicationGateway, IWebsiteP
         return new(reply.State, reply.HasUnresolvedIntent, reply.RuntimeMatch, receipt);
     }
 
-    private async Task<Rpc.WebsitePublicationService.WebsitePublicationServiceClient> WebsitePublicationClient(CancellationToken token, bool requireTls = false, bool requireLimits = false)
+    private async Task<Rpc.WebsitePublicationService.WebsitePublicationServiceClient> WebsitePublicationClient(CancellationToken token, bool requireTls = false, bool requireLimits = false, bool requireRedirect = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(5));
         var caps = await _agent.GetCapabilitiesAsync(new Empty(), cancellationToken: timeout.Token);
         if (!WebsitePublicationBinding.IsSupported(caps) || requireTls && !WebsiteTlsPublicationBinding.IsSupported(caps) ||
+            requireRedirect && !WebsitePublicationBinding.SupportsHttpsRedirect(caps) ||
             requireLimits && !WebsitePublicationBinding.SupportsTransferLimits(caps)) throw new RpcException(new(StatusCode.Unimplemented, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
         if (_capabilityKey is not { Length: >= 32 }) throw new RpcException(new(StatusCode.PermissionDenied, "WEBSITE_PUBLICATION_CAPABILITY_UNAVAILABLE"));
         return new(_channel);

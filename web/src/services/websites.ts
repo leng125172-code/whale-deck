@@ -4,6 +4,34 @@ export interface WebsiteListener {
   address: string
   port: number
 }
+export interface WebsiteHttpsRedirect {
+  hostname: string
+  port: number
+  statusCode: 0 | 307 | 308
+}
+
+export function sameRedirect(a?: WebsiteHttpsRedirect, b?: WebsiteHttpsRedirect) {
+  if (a == null || b == null) return a == null && b == null
+  return (
+    a.hostname === b.hostname &&
+    a.port === b.port &&
+    a.statusCode === b.statusCode &&
+    (a.statusCode === 0
+      ? a.port === 0 && a.hostname === ''
+      : (a.statusCode === 307 || a.statusCode === 308) &&
+        Number.isInteger(a.port) &&
+        a.port > 0 &&
+        a.port <= 65535 &&
+        !!a.hostname)
+  )
+}
+
+export function redirectSummary(target?: WebsiteHttpsRedirect) {
+  if (!target?.statusCode) return '不跳转到 HTTPS'
+  const authority = target.hostname + (target.port === 443 ? '' : ':' + target.port)
+  return `HTTP ${target.statusCode === 307 ? '临时' : '永久'}跳转到 https://${authority}（${target.statusCode}）`
+}
+
 export interface WebsiteTransferLimits {
   maxConcurrentRequests: number
   downloadKiBPerSecond: number
@@ -40,6 +68,7 @@ export interface WebsiteRouting {
   hostnames: string[]
   isDefault: boolean
   allowHttp01?: boolean
+  httpsRedirect?: WebsiteHttpsRedirect
   transferLimits?: WebsiteTransferLimits
 }
 export interface WebsiteTlsChange {
@@ -87,6 +116,7 @@ export interface WebsiteRuntime {
   supportsTls?: boolean
   supportsTraffic?: boolean
   supportsHomepageCheck?: boolean
+  supportsHttpsRedirect?: boolean
   supportsTransferLimits?: boolean
   allocation: WebsiteListener[]
 }
@@ -101,6 +131,7 @@ export interface WebsiteChange {
   hostnames: string[]
   isDefault: boolean
   allowHttp01?: boolean
+  httpsRedirect?: WebsiteHttpsRedirect
   transferLimits?: WebsiteTransferLimits
   expectedVersion: number
 }
@@ -111,6 +142,7 @@ export interface WebsitePlanCommand {
   action: 'Publish' | 'Unpublish'
 }
 export interface WebsitePlan extends WebsitePlanCommand {
+  httpsRedirect?: WebsiteHttpsRedirect
   transferLimits?: WebsiteTransferLimits
   id: string
   siteId: string

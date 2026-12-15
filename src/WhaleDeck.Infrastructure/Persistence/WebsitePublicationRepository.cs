@@ -89,19 +89,23 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
         return (host, intent);
     }
 
-    private static void RequireTransferSupport(WebsitePublicationIntent intent, WebsitePublicationPolicy? policy)
+    private static void RequireRoutingSupport(WebsitePublicationIntent intent, WebsitePublicationPolicy? policy)
     {
-        if (policy?.SupportsTransferLimits == true) return;
+        if (policy is { SupportsTransferLimits: true, SupportsHttpsRedirect: true }) return;
         // Even a removal must be able to restore the previous configuration on failure.
-        if (WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256)
-            .Concat(WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256))
-            .Any(site => site.Draft.Routing.TransferLimits is not null))
-            throw new InvalidOperationException("WEBSITE_TRANSFER_LIMITS_UNAVAILABLE");
+        foreach (var site in WebsitePublicationData.Read(intent.BeforeJson, intent.BeforeSha256)
+            .Concat(WebsitePublicationData.Read(intent.TargetJson, intent.TargetSha256)))
+        {
+            if (site.Draft.Routing.TransferLimits is not null && policy?.SupportsTransferLimits != true)
+                throw new InvalidOperationException("WEBSITE_TRANSFER_LIMITS_UNAVAILABLE");
+            if (site.Draft.Routing.HttpsRedirect is not null && policy?.SupportsHttpsRedirect != true)
+                throw new InvalidOperationException("WEBSITE_HTTPS_REDIRECT_UNAVAILABLE");
+        }
     }
 
     private WebsitePublicationView Queue(WebsitePublicationCommand command, WebsitePublicationHost host, WebsitePublicationIntent intent, WebsitePublicationPolicy? policy = null)
     {
-        RequireTransferSupport(intent, policy);
+        RequireRoutingSupport(intent, policy);
         if (policy?.SupportsTls != true && RequiresTls(intent))
             throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");
         var runtime = command.Runtime; var key = command.IdempotencyKey.ToString("D"); var now = intent.CreatedAtUtc;
@@ -153,7 +157,7 @@ public sealed partial class WebsitePublicationRepository(PlatformDbContext db, T
             var approval = confirmed ? await RequireRegistered(intent, token) : null;
             var job = await db.OperationJobs.SingleAsync(row => row.Id == id, token);
             if (intent.State != "Queued" || intent.Version != version || job.State != "Queued" || job.CancelRequestedAtUtc is not null) throw Unavailable();
-            RequireTransferSupport(intent, policy);
+            RequireRoutingSupport(intent, policy);
             if (RequiresTls(intent))
             {
                 if (!confirmed || policy?.SupportsTls != true) throw new InvalidOperationException("WEBSITE_HTTPS_PUBLICATION_UNAVAILABLE");

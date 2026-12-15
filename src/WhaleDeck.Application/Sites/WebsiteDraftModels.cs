@@ -60,6 +60,7 @@ public sealed class WebsiteDraftWrite
             .OrderBy(listener => listener.Address, StringComparer.Ordinal).ThenBy(listener => listener.Port).ToArray()) };
         var selected = tls is null ? null : WebsiteDraftTls.Normalize(tls, normalized);
         WebsiteHttp01.RequireSelection(normalized, selected?.Listeners);
+        WebsiteHttpsRedirect.RequireSelection(normalized, selected?.Listeners);
         return new(actor, idempotencyKey, action, expectedVersion, displayName, contentRootId, normalized, selected);
     }
 
@@ -78,6 +79,7 @@ public sealed class WebsiteDraftWrite
         var routing = StaticSiteConfiguration.Create([snapshot.Routing], []).Sites[0];
         var selected = snapshot.Tls is null ? null : WebsiteDraftTls.Normalize(snapshot.Tls, routing);
         WebsiteHttp01.RequireSelection(routing, selected?.Listeners);
+        WebsiteHttpsRedirect.RequireSelection(routing, selected?.Listeners);
         return snapshot with { Routing = routing, Tls = selected };
     }
 
