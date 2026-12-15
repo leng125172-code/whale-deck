@@ -366,7 +366,26 @@ public sealed partial class WebsiteHttpTests
         var downgrade = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
             db.GetService<IMigrator>().MigrateAsync("20261215112741_WebsiteAcmeReceipts", token));
         Assert.Equal("Cannot remove existing website ACME renewal preferences", downgrade.MessageText);
+        // EF may already have removed newer empty tables before the renewal guard stops the downgrade.
+        async Task CheckRenewalAsync()
+        {
+            var retained = await db.Set<WhaleDeck.Domain.Entities.WebsiteAcmeRenewalRecord>()
+                .AsNoTracking().SingleAsync(token);
+            Assert.Equal(current.CertificateId, retained.CertificateId);
+            Assert.Equal(current.SourceOrderId, retained.SourceOrderId);
+            Assert.Equal(current.CertificateVersion, retained.CertificateVersion);
+            Assert.Equal(current.Revision, retained.Revision);
+            Assert.Equal(current.State, retained.State);
+            Assert.Equal(current.DueAtUtc, retained.DueAtUtc);
+            Assert.NotNull(current.ProtectedGrant);
+            Assert.NotNull(retained.ProtectedGrant);
+            Assert.True(current.ProtectedGrant.AsSpan().SequenceEqual(retained.ProtectedGrant));
+        }
+        await CheckRenewalAsync();
+        await db.Database.MigrateAsync(token);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(token));
+        Assert.False(await db.Set<WhaleDeck.Domain.Entities.WebsiteAvailabilityMonitor>().AnyAsync(token));
+        await CheckRenewalAsync();
         var replacePath = $"/api/v1/websites/certificates/{cert:D}/self-signed";
         using var replace = Write(client, HttpMethod.Put, replacePath, csrf, JsonContent.Create(new
         {
