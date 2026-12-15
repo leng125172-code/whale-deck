@@ -232,6 +232,28 @@ internal static class NativeWebsiteTlsHttpProbe
             "exact 404 filter");
         using (var ambiguous = await client.GetAsync(traffic + "?status=404&statusClass=4"))
             Require(ambiguous.StatusCode == HttpStatusCode.BadRequest, "ambiguous filter rejected");
+        var miss = exact.Recent.Single();
+        var search = FormattableString.Invariant($"?status=404&minBodyBytes={miss.BodyBytes}&minDurationMs={miss.DurationMs}&order=slowest");
+        var filtered = await Read<WebsiteTrafficReport>(traffic + search);
+        Require(filtered.Recent.Single() == miss && filtered.Requests == 1 && filtered.P95Ms == miss.DurationMs &&
+            filtered.MinBodyBytes == miss.BodyBytes && filtered.MinDurationMs == miss.DurationMs && filtered.Order == "slowest",
+            "inclusive transfer and duration thresholds on actual 404");
+        var noHits = await Read<WebsiteTrafficReport>(traffic + FormattableString.Invariant($"?status=404&minDurationMs={miss.DurationMs + 1}"));
+        Require(noHits.Requests == 0 && noHits.P95Ms is null && noHits.Recent.Count == 0, "excluded faster request");
+        var large = await Read<WebsiteTrafficReport>(traffic + "?minBodyBytes=1&order=largest");
+        Require(large.Requests == after.Recent.Count(v => v.BodyBytes >= 1) && large.Order == "largest" &&
+            large.Recent.SequenceEqual(after.Recent.Where(v => v.BodyBytes >= 1).OrderByDescending(v => v.BodyBytes)) &&
+            large.Recent.Count == large.Requests && large.P95Ms.HasValue &&
+            large.Recent.Count(v => v.DurationMs <= large.P95Ms) >= Math.Ceiling(0.95m * large.Requests) &&
+            large.Recent.Count(v => v.DurationMs < large.P95Ms) < Math.Ceiling(0.95m * large.Requests), "response size ordering and percentile");
+        var invalidQueries = new[] { "minDurationMs=-1", "minDurationMs=2147483648", "minBodyBytes=-1",
+            "minBodyBytes=35184372088832", "order=count", "order=recent&order=largest", "minBodyBytes=0&minBodyBytes=1",
+            "minDurationMs=", "url=example" };
+        foreach (var query in invalidQueries)
+        {
+            using var invalidSearch = await client.GetAsync(traffic + "?" + query);
+            Require(invalidSearch.StatusCode == HttpStatusCode.BadRequest, "invalid search rejected " + query);
+        }
         var wire = await client.GetStringAsync(traffic);
         Require(!wire.Contains("traffic-marker", StringComparison.Ordinal) && !wire.Contains("http-tls.example", StringComparison.Ordinal)
             && !wire.Contains("127.0.0.1", StringComparison.Ordinal), "traffic report omitted URI, host and visitor address");
@@ -324,7 +346,8 @@ internal static class NativeWebsiteTlsHttpProbe
             runtimeRead = new { capabilityReads = 1, bindingReads = 1, slowReplyMs = elapsed.ElapsedMilliseconds, missingTlsRefused = true },
             homepage = new { healthy = 200, missingStatus, restored = 200, tls = true, stoppedRefused = true },
             siteTraffic = new { baseline.Requests, baseline.BodyBytes, after404 = after.Requests, filtered = onlyErrors.Requests, exact404 = exact.Requests,
-                redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true },
+                redacted = true, stoppedRefused = true, actualSqlRpcDockerLogs = true,
+                search = new { miss.BodyBytes, filtered.P95Ms, invalid = invalidQueries.Length, large.Requests, excluded = noHits.Requests } },
             publicRevisionOnlyInHttp = true, actualTls12AndTls13 = 4, physicalApplyCalls = rpc.ApplyCalls - applies, physicalStageCalls = rpc.StageCalls - stages,
             originalConfirmReplayNoWork = true, currentAdministratorRefusedBeforeRoot = true, anonymousCsrfPrivateKeyAndLogoutRefused = true,
             controlledCookieAndIdentityNotAuthentikLogin = true, noBrowserOrInstalledReleaseAccepted = true }));

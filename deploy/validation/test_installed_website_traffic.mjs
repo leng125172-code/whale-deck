@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { verifyHomepageReport, verifyTrafficDelta } from './installed_website_business.mjs'
+import { verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -17,7 +17,8 @@ function sample() {
   const before = {
     siteId, publishedVersion: 3, hours: 24, checkedAtUtc, containerLineLimit: 256, status: 404,
     statusClass: null, requests: 1, bodyBytes: 142, recent: [{ ...row, bodyBytes: 142 }],
-    clientErrors: 1, serverErrors: 0, averageMs: 2,
+    clientErrors: 1, serverErrors: 0, averageMs: 2, p95Ms: 2,
+    minDurationMs: 0, minBodyBytes: 0, order: 'recent',
   }
   const filtered = { ...before, recent: [{ ...row }, ...before.recent], requests: 2, clientErrors: 2, bodyBytes: 294 }
   const all = { ...filtered, status: null, requests: 3, bodyBytes: 294 + home.length,
@@ -34,6 +35,10 @@ test('checks the new response independently of an earlier 404', () => {
 })
 
 for (const [reason, alter] of Object.entries({
+  'incorrect percentile': x => { x.all.p95Ms = 0 },
+  'unrequested sorting': x => { x.filtered.order = 'largest' },
+  'unrequested byte threshold': x => { x.filtered.minBodyBytes = 1024 },
+  'unrequested duration threshold': x => { x.before.minDurationMs = 50 },
   'wrong website': x => { x.filtered.siteId = '22222222-2222-4222-8222-222222222222' },
   'old publication': x => { x.before.publishedVersion-- },
   'inactive site': x => { x.native.publication.active = false },
@@ -65,4 +70,19 @@ test('compares the panel check with the published HTTP homepage and the guest re
   ]) assert.throws(() => verifyHomepageReport({ ...report, ...invalid }, native), assert.AssertionError)
   native.nativeHttp.status = 403
   assert.throws(() => verifyHomepageReport(report, native), assert.AssertionError)
+})
+
+test('slowest ordering keeps the same sample and a size filter can eliminate all rows', () => {
+  const { filtered } = sample()
+  filtered.recent[1].durationMs = 30
+  filtered.averageMs = 16
+  filtered.p95Ms = 30
+  const sorted = { ...filtered, order: 'slowest', recent: [...filtered.recent].reverse() }
+  const empty = { ...filtered, minBodyBytes: 1024, requests: 0, clientErrors: 0,
+    bodyBytes: 0, averageMs: null, p95Ms: null, recent: [] }
+  verifyTrafficSearch(filtered, sorted, empty)
+  for (const invalid of [filtered, { ...sorted, recent: filtered.recent }, { ...sorted, url: 'unsupported' }])
+    assert.throws(() => verifyTrafficSearch(filtered, invalid, empty), assert.AssertionError)
+  for (const invalid of [{ ...empty, p95Ms: 0 }, { ...empty, minBodyBytes: 0 }, { ...empty, serverErrors: 1 }])
+    assert.throws(() => verifyTrafficSearch(filtered, sorted, invalid), assert.AssertionError)
 })

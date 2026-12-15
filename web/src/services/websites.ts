@@ -99,7 +99,13 @@ function write<T>(url: string, key: string, body: unknown, method = 'POST') {
     body: JSON.stringify(body),
   })
 }
-export interface WebsiteTraffic {
+export interface WebsiteTrafficSearch {
+  minDurationMs: number
+  minBodyBytes: number
+  order: 'recent' | 'slowest' | 'largest'
+}
+export interface WebsiteTraffic extends WebsiteTrafficSearch {
+  p95Ms: number | null
   siteId: string
   publishedVersion: number
   checkedAtUtc: string
@@ -143,8 +149,17 @@ export const websites = {
       timeoutMs: 25000,
       signal,
     }),
-  traffic: (id: string, hours: number, statusClass: number, signal: AbortSignal) => {
+  traffic: (
+    id: string,
+    hours: number,
+    statusClass: number,
+    search: WebsiteTrafficSearch,
+    signal: AbortSignal,
+  ) => {
     const query = new URLSearchParams({ hours: String(hours) })
+    if (search.minDurationMs) query.set('minDurationMs', String(search.minDurationMs))
+    if (search.minBodyBytes) query.set('minBodyBytes', String(search.minBodyBytes))
+    if (search.order !== 'recent') query.set('order', search.order)
     if (statusClass) query.set(statusClass >= 100 ? 'status' : 'statusClass', String(statusClass))
     return apiRequest<WebsiteTraffic>(`${path(id)}/traffic?${query}`, { signal })
   },

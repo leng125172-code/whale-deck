@@ -790,6 +790,7 @@ for (const width of [320, 1440])
     let queries = 0
     let error = 0
     let stale = false
+    let invalid: 'percentile' | 'order' | 'threshold' | null = null
     await page.route(`**/api/v1/websites/${siteId}/traffic?*`, (route) => {
       const request = route.request()
       expect(request.method()).toBe('GET')
@@ -800,12 +801,18 @@ for (const width of [320, 1440])
       const group = Number(params.get('statusClass')) || null
       const exact = Number(params.get('status')) || null
       const visit = { status: 404, bodyBytes: 182, atUtc: '2026-12-15T10:00:00Z', durationMs: 12 }
-      const recent =
-        group === 5
-          ? []
-          : group === 4 || exact === 404
-            ? [visit]
-            : [visit, { ...visit, status: 200, bodyBytes: 1024, durationMs: 6 }]
+      const order = params.get('order') || 'recent'
+      const minDurationMs = Number(params.get('minDurationMs'))
+      const minBodyBytes = Number(params.get('minBodyBytes'))
+      const recent = [visit, { ...visit, status: 200, bodyBytes: 1024, durationMs: 6 }].filter(
+        (row) =>
+          (!group || Math.floor(row.status / 100) === group) &&
+          (!exact || row.status === exact) &&
+          row.durationMs >= minDurationMs &&
+          row.bodyBytes >= minBodyBytes,
+      )
+      if (order === 'largest' && invalid !== 'order') recent.reverse()
+      const durations = recent.map((row) => row.durationMs)
       return route.fulfill({
         json: {
           siteId: stale ? planId : siteId,
@@ -817,9 +824,15 @@ for (const width of [320, 1440])
           containerLineLimit: 256,
           requests: recent.length,
           bodyBytes: recent.reduce((n, v) => n + v.bodyBytes, 0),
-          clientErrors: recent.length ? 1 : 0,
+          order,
+          minDurationMs,
+          minBodyBytes: invalid === 'threshold' ? 1 : minBodyBytes,
+          clientErrors: recent.filter((row) => row.status === 404).length,
           serverErrors: 0,
-          averageMs: group === 5 ? null : group === 4 || exact === 404 ? 12 : 9,
+          averageMs: durations.length
+            ? durations.reduce((a, b) => a + b, 0) / durations.length
+            : null,
+          p95Ms: invalid === 'percentile' ? 9 : durations.length ? Math.max(...durations) : null,
           recent,
         },
       })
@@ -863,6 +876,41 @@ for (const width of [320, 1440])
     await expect(panel).toContainText('查看最近 1 条记录')
     await select('响应状态', '全部状态')
     await expect(panel).toContainText('9 ms')
+    await expect(panel).toContainText('耗时 P95')
+    await select('记录排序', '最慢优先')
+    await panel.getByText('查看最慢的 2 条记录').click()
+    await expect(panel.locator('tbody tr').first()).toContainText('404')
+    await select('记录排序', '响应体最大')
+    await panel.getByText('查看响应体最大的 2 条记录').click()
+    await expect(panel.locator('tbody tr').first()).toContainText('200')
+    await select('最短耗时', '≥ 10 ms')
+    await expect(panel).toContainText('查看响应体最大的 1 条记录')
+    await expect(panel).toContainText('12 ms')
+    await select('最小响应体', '≥ 1.0 KiB')
+    await expect(panel).toContainText('没有符合条件')
+    await select('最短耗时', '不限耗时')
+    await expect(panel).toContainText('6 ms')
+    await expect(panel).not.toContainText('12 ms')
+    await panel.screenshot({ path: info.outputPath('traffic-search.png') })
+    await select('最小响应体', '不限大小')
+    await expect(panel).toContainText('9 ms')
+    for (const issue of ['order', 'percentile', 'threshold'] as const) {
+      invalid = issue
+      await panel.getByRole('button', { name: '刷新统计' }).click()
+      await expect(panel).toContainText('暂时无法读取')
+      await expect(panel).not.toContainText('9 ms')
+      invalid = null
+      await panel.getByRole('button', { name: '刷新统计' }).click()
+      await expect(panel).toContainText('9 ms')
+    }
+    const reset = panel.getByRole('button', { name: '重置筛选' })
+    const beforeReset = queries
+    await reset.click()
+    await expect(reset).toBeDisabled()
+    await expect(panel).toContainText('查看最近 2 条记录')
+    expect(queries).toBe(beforeReset + 1)
+    await select('最小响应体', '≥ 1.0 KiB')
+    await expect(panel).toContainText('6 ms')
     const beforeSwitch = queries
     await details.nth(1).click()
     await expect(page.getByText('本站发布版本 7', { exact: false })).toBeVisible()

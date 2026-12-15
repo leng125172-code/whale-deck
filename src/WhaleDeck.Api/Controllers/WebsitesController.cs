@@ -23,11 +23,14 @@ public sealed class WebsitesController(WebsiteManagement websites, TerminalCooki
     [HttpGet("{id:guid}/traffic")]
     public async Task<ActionResult<WebsiteTrafficReport>> Traffic(Guid id, [FromServices] WebsiteTraffic traffic,
         [FromQuery] int hours = 24, [FromQuery] int? statusClass = null, [FromQuery] int? status = null,
+        [FromQuery] int minDurationMs = 0, [FromQuery] long minBodyBytes = 0, [FromQuery] string order = "recent",
         CancellationToken token = default)
     {
-        if (Request.Query.Any(pair => pair.Key is not ("hours" or "statusClass" or "status") || pair.Value.Count != 1 ||
+        if (Request.Query.Any(pair => pair.Key is not ("hours" or "statusClass" or "status" or "minDurationMs" or
+            "minBodyBytes" or "order") || pair.Value.Count != 1 ||
             string.IsNullOrWhiteSpace(pair.Value[0]))) return BadRequest();
-        return Ok(await traffic.ReadAsync((await identity.ReadAsync(HttpContext)).Actor, id, hours, statusClass, status, token));
+        return Ok(await traffic.ReadAsync((await identity.ReadAsync(HttpContext)).Actor, id,
+            new(hours, statusClass, status, minDurationMs, minBodyBytes, order), token));
     }
 
     [HttpGet("runtime")]

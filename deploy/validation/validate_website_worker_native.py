@@ -175,6 +175,9 @@ def main():
         assert traffic['actualSqlRpcDockerLogs'] and traffic['redacted'] and traffic['stoppedRefused']
         assert traffic['Requests'] >= 2 and traffic['after404'] == traffic['Requests'] + 1
         assert traffic['BodyBytes'] > 0 and traffic['filtered'] == traffic['exact404'] > 0
+        search = traffic['search']
+        assert search['BodyBytes'] > 0 and search['P95Ms'] >= 0 and search['invalid'] == 9
+        assert search['Requests'] >= 3 and search['excluded'] == 0
         evidence['siteTraffic'] = traffic
         assert tls_http['expiryTracksPublishedVersionAndOwnerInbox']
         assert tls_http['queuedRevocationCancelledBeforeStageAndReplacementPublished']

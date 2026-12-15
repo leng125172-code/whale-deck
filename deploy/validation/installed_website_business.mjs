@@ -17,13 +17,17 @@ function assertTraffic(report, siteId, version, status) {
   assert.equal(report.publishedVersion, version)
   assert.equal(report.containerLineLimit, 256)
   assert.equal(report.hours, 24)
+  assert.equal(report.order, 'recent')
+  assert.equal(report.minDurationMs, 0)
+  assert.equal(report.minBodyBytes, 0)
   assert.equal(report.status ?? null, status)
   assert.equal(report.statusClass ?? null, null)
   assert.ok(Number.isSafeInteger(requests) && requests >= 0 && requests <= 256)
   assert.ok(Number.isSafeInteger(bodyBytes) && bodyBytes >= 0)
   assert.equal(recent.length, Math.min(50, requests))
   const allowed = new Set(['siteId', 'publishedVersion', 'checkedAtUtc', 'hours', 'statusClass', 'status',
-    'containerLineLimit', 'requests', 'bodyBytes', 'clientErrors', 'serverErrors', 'averageMs', 'recent'])
+    'containerLineLimit', 'requests', 'bodyBytes', 'clientErrors', 'serverErrors', 'averageMs', 'recent',
+    'order', 'minBodyBytes', 'minDurationMs', 'p95Ms'])
   assert.ok(Object.keys(report).every(k => allowed.has(k)), 'Unexpected fields in site statistics')
   assert.ok(Number.isFinite(Date.parse(report.checkedAtUtc)))
   for (const row of recent) {
@@ -33,6 +37,14 @@ function assertTraffic(report, siteId, version, status) {
     assert.ok(Number.isSafeInteger(row.bodyBytes) && row.bodyBytes >= 0)
     assert.ok(Number.isSafeInteger(row.status) && row.status >= 100 && row.status <= 599)
     if (status !== null) assert.equal(row.status, status)
+  }
+  if (requests === 0) assert.equal(report.p95Ms, null)
+  else {
+    assert.ok(Number.isSafeInteger(report.p95Ms) && report.p95Ms >= 0)
+    if (requests === recent.length) {
+      const durations = recent.map(row => row.durationMs).sort((a, b) => a - b)
+      assert.equal(report.p95Ms, durations[Math.ceil(requests * 0.95) - 1])
+    }
   }
   if (status === 404) {
     assert.equal(clientErrors, requests)
@@ -64,6 +76,18 @@ export function verifyTrafficDelta(before, all, filtered, native) {
   return { publishedVersion: version, requests: all.requests, before404: before.requests,
     after404: filtered.requests, beforeBytes: before.bodyBytes, afterBytes: filtered.bodyBytes,
     missingBytes: missingRequest.bodyBytes }
+}
+
+export function verifyTrafficSearch(filtered, sorted, empty) {
+  const descending = [...filtered.recent].sort((a, b) => b.durationMs - a.durationMs)
+  assert.ok(descending.length > 0)
+  const expected = { ...filtered, order: 'slowest', recent: descending }
+  for (const value of [sorted, empty]) assert.ok(Number.isFinite(Date.parse(value.checkedAtUtc)))
+  assert.deepEqual(sorted, { ...expected, checkedAtUtc: sorted.checkedAtUtc })
+  assert.deepEqual(empty, {
+    ...filtered, checkedAtUtc: empty.checkedAtUtc, minBodyBytes: 1024,
+    requests: 0, clientErrors: 0, bodyBytes: 0, averageMs: null, p95Ms: null, recent: [],
+  })
 }
 
 export function verifyHomepageReport(value, native) {
@@ -102,12 +126,21 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   }
   const all = await query(null, () => page.getByRole('button', { name: '查看访问统计', exact: true }).click())
   await expect(panel).toContainText('平均耗时')
+  await expect(panel).toContainText('耗时 P95')
   await panel.locator('.el-select').filter({ has: page.getByRole('combobox', { name: '响应状态' }) }).click()
   const filtered = await query('404', () => page.getByRole('option', { name: '404', exact: true }).click())
   const evidence = verifyTrafficDelta(before.data, all, filtered, native)
   await panel.getByText('查看最近 ' + filtered.requests + ' 条记录', { exact: true }).click()
   await expect(panel.getByRole('cell', { name: '404', exact: true })).toHaveCount(filtered.requests)
   await panel.screenshot({ path: lab + '/' + verb + '-traffic.png', animations: 'disabled' })
+  const sort = panel.locator('.el-select').filter({ has: page.getByRole('combobox', { name: '记录排序' }) })
+  await sort.click()
+  const sorted = await query('404', () => page.getByRole('option', { name: '最慢优先', exact: true }).click())
+  await expect(panel).toContainText('查看最慢的 ' + filtered.requests + ' 条记录')
+  assert.ok(filtered.recent.every(row => row.bodyBytes < 1024))
+  const empty = await read(page, path + '?status=404&minBodyBytes=1024')
+  assert.equal(empty.status, 200)
+  verifyTrafficSearch(filtered, sorted, empty.data)
   await panel.getByRole('button', { name: '收起统计' }).click()
   await expect(panel).toHaveCount(0)
   const homepage = page.getByRole('region', { name: '首页检查' })

@@ -2,13 +2,17 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/services/apiClient'
 import { formatBytes } from '@/services/displayUnits'
-import { websites, type WebsiteTraffic } from '@/services/websites'
+import { websites, type WebsiteTraffic, type WebsiteTrafficSearch } from '@/services/websites'
 
 const props = defineProps<{ siteId: string; publishedVersion: number }>()
 const emit = defineEmits<{ denied: [error: ApiError] }>()
 const open = ref(false)
 const hours = ref(24)
 const group = ref(0)
+const minDurationMs = ref(0)
+const minBodyBytes = ref(0)
+const order = ref<WebsiteTrafficSearch['order']>('recent')
+const labels = { recent: '最近', slowest: '最慢的', largest: '响应体最大的' }
 const codes = [200, 204, 206, 301, 302, 304, 400, 401, 403, 404, 405, 413, 429, 500, 502, 503, 504]
 const report = ref<WebsiteTraffic | null>(null)
 const loading = ref(false)
@@ -26,17 +30,52 @@ function collapse() {
   clear()
   open.value = false
 }
+function resetFilters() {
+  hours.value = 24
+  group.value = 0
+  minDurationMs.value = 0
+  minBodyBytes.value = 0
+  order.value = 'recent'
+}
 onBeforeUnmount(clear)
 watch(
   () => [props.siteId, props.publishedVersion],
   () => {
     clear()
     open.value = false
+    resetFilters()
   },
 )
-watch([hours, group], () => {
+watch([hours, group, minDurationMs, minBodyBytes, order], () => {
   if (open.value) void refresh()
 })
+
+function consistentSample(value: WebsiteTraffic) {
+  if (value.requests === 0) return value.p95Ms === null && value.bodyBytes === 0
+  if (
+    value.p95Ms === null ||
+    !Number.isSafeInteger(value.p95Ms) ||
+    value.p95Ms < value.minDurationMs
+  )
+    return false
+  if (value.requests === value.recent.length) {
+    const durations = value.recent.map((row) => row.durationMs).sort((a, b) => a - b)
+    if (
+      durations[Math.ceil(value.requests * 0.95) - 1] !== value.p95Ms ||
+      value.recent.reduce((total, row) => total + row.bodyBytes, 0) !== value.bodyBytes
+    )
+      return false
+  }
+  return value.recent.every((row, i, rows) => {
+    const previous = rows[i - 1]
+    if (!previous) return true
+    if (value.order === 'slowest' && previous.durationMs !== row.durationMs)
+      return previous.durationMs > row.durationMs
+    if (value.order === 'largest' && previous.bodyBytes !== row.bodyBytes)
+      return previous.bodyBytes > row.bodyBytes
+    return Date.parse(previous.atUtc) >= Date.parse(row.atUtc)
+  })
+}
 
 async function refresh() {
   clear()
@@ -45,12 +84,25 @@ async function refresh() {
   active = controller
   loading.value = true
   try {
-    const value = await websites.traffic(props.siteId, hours.value, group.value, controller.signal)
+    const value = await websites.traffic(
+      props.siteId,
+      hours.value,
+      group.value,
+      {
+        minDurationMs: minDurationMs.value,
+        minBodyBytes: minBodyBytes.value,
+        order: order.value,
+      },
+      controller.signal,
+    )
     if (controller.signal.aborted) return
     if (
       value.siteId !== props.siteId ||
       value.publishedVersion !== props.publishedVersion ||
       value.hours !== hours.value ||
+      value.minDurationMs !== minDurationMs.value ||
+      value.minBodyBytes !== minBodyBytes.value ||
+      value.order !== order.value ||
       (value.statusClass ?? null) !== (group.value < 100 ? group.value || null : null) ||
       (value.status ?? null) !== (group.value >= 100 ? group.value : null) ||
       value.containerLineLimit !== 256 ||
@@ -64,7 +116,7 @@ async function refresh() {
         ? value.averageMs !== null
         : typeof value.averageMs !== 'number' ||
           !Number.isFinite(value.averageMs) ||
-          value.averageMs < 0) ||
+          value.averageMs < minDurationMs.value) ||
       !Array.isArray(value.recent) ||
       value.recent.length !== Math.min(value.requests, 50) ||
       value.recent.some(
@@ -76,10 +128,11 @@ async function refresh() {
           (group.value &&
             (group.value >= 100 ? row.status : Math.trunc(row.status / 100)) !== group.value) ||
           !Number.isSafeInteger(row.bodyBytes) ||
-          row.bodyBytes < 0 ||
+          row.bodyBytes < minBodyBytes.value ||
           !Number.isSafeInteger(row.durationMs) ||
-          row.durationMs < 0,
-      )
+          row.durationMs < minDurationMs.value,
+      ) ||
+      !consistentSample(value)
     )
       throw new Error('WEBSITE_TRAFFIC_INVALID')
     report.value = value
@@ -112,13 +165,38 @@ async function refresh() {
         <el-option v-for="n in [1, 2, 3, 4, 5]" :key="n" :label="n + 'xx'" :value="n" />
         <el-option v-for="code in codes" :key="code" :label="String(code)" :value="code" />
       </el-select>
+      <el-select v-model="minDurationMs" aria-label="最短耗时">
+        <el-option label="不限耗时" :value="0" />
+        <el-option
+          v-for="ms in [10, 100, 500, 1000, 3000]"
+          :key="ms"
+          :label="'≥ ' + ms + ' ms'"
+          :value="ms"
+        />
+      </el-select>
+      <el-select v-model="minBodyBytes" aria-label="最小响应体">
+        <el-option label="不限大小" :value="0" />
+        <el-option
+          v-for="bytes in [1024, 102400, 1048576, 10485760]"
+          :key="bytes"
+          :label="'≥ ' + formatBytes(bytes)"
+          :value="bytes"
+        />
+      </el-select>
+      <el-select v-model="order" aria-label="记录排序">
+        <el-option label="最新优先" value="recent" />
+        <el-option label="最慢优先" value="slowest" />
+        <el-option label="响应体最大" value="largest" />
+      </el-select>
       <el-button :loading="loading" @click="refresh">刷新统计</el-button>
+      <el-button
+        :disabled="hours === 24 && !group && !minDurationMs && !minBodyBytes && order === 'recent'"
+        @click="resetFilters"
+        >重置筛选</el-button
+      >
       <el-button @click="collapse">收起统计</el-button>
     </div>
-    <p>
-      从网站容器最近 256
-      行日志中筛选本站请求，包含站点检查和历史发布版本。较早的请求可能已超出范围。
-    </p>
+    <p>只查容器最近 256 行日志。本站的首页检查和旧版本请求也计入统计。</p>
     <el-alert v-if="error" type="warning" :closable="false" :title="error" />
     <template v-else-if="report">
       <p>截至 {{ new Date(report.checkedAtUtc).toLocaleString('zh-CN', { hour12: false }) }}</p>
@@ -138,12 +216,21 @@ async function refresh() {
             <dd>{{ report.averageMs }} ms</dd>
           </div>
           <div>
-            <dt>4xx / 5xx</dt>
-            <dd>{{ report.clientErrors }} / {{ report.serverErrors }}</dd>
+            <dt>耗时 P95</dt>
+            <dd>{{ report.p95Ms }} ms</dd>
+          </div>
+          <div>
+            <dt>4xx 请求</dt>
+            <dd>{{ report.clientErrors }}</dd>
+          </div>
+          <div>
+            <dt>5xx 请求</dt>
+            <dd>{{ report.serverErrors }}</dd>
           </div>
         </dl>
+        <p v-if="report.requests >= 20">至少 95% 的请求在 {{ report.p95Ms }} ms 内完成。</p>
         <details>
-          <summary>查看最近 {{ report.recent.length }} 条记录</summary>
+          <summary>查看{{ labels[report.order] }} {{ report.recent.length }} 条记录</summary>
           <div class="rows" tabindex="0" aria-label="访问记录">
             <table>
               <thead>
@@ -197,7 +284,7 @@ async function refresh() {
 }
 dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 dl div {
@@ -212,6 +299,7 @@ p {
 }
 dd {
   margin: 4px 0 0;
+  overflow-wrap: anywhere;
   font-size: 16px;
   font-weight: 600;
 }
@@ -234,6 +322,11 @@ th,
 td {
   padding: 8px;
   border-bottom: 1px solid var(--el-border-color-lighter);
+}
+@container (min-width: 860px) {
+  dl {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 @container (max-width: 480px) {
   .filters {
