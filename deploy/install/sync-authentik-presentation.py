@@ -31,7 +31,8 @@ ORIGIN = (
 class SyncProgress:
     """Keep bounded operation names and timings, never request or exception text."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, retry_install_read: bool = False) -> None:
+        self.read_retry_available = retry_install_read
         self.stage = "configuration"
         self.elapsed_ms = 0
         self.status = None
@@ -41,7 +42,17 @@ class SyncProgress:
         self.status = None
         started = time.monotonic()
         try:
-            response = session.request(method, url, **kwargs)
+            try:
+                response = session.request(method, url, **kwargs)
+            except requests.Timeout:
+                # One extra read for the entire installation. Never repeat a write or a completed HTTP response.
+                if not self.read_retry_available or method != "GET":
+                    raise
+                self.read_retry_available = False
+                elapsed = round((time.monotonic() - started) * 1000)
+                print(f"Authentik read timed out (stage={stage}, elapsedMs={elapsed}). Retrying once.", flush=True)
+                time.sleep(2)
+                response = session.request(method, url, **kwargs)
             self.status = response.status_code
             response.raise_for_status()
             return response
@@ -184,7 +195,7 @@ def main(progress: SyncProgress) -> None:
 
 
 if __name__ == "__main__":
-    progress = SyncProgress()
+    progress = SyncProgress(retry_install_read=os.environ.get("WHALEDECK_AUTHENTIK_INSTALL_GATEWAY") == "1")
     try:
         main(progress)
     except Exception as error:

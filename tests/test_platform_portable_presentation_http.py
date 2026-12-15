@@ -20,7 +20,8 @@ TOKEN = "SYNTHETIC_LOOPBACK_PRESENTATION_TOKEN"
 
 
 class PresentationWireTests(unittest.TestCase):
-    def exercise(self, invalid=False):
+    def exercise(self, invalid=False, delay_first_application=False):
+        retry_seen = threading.Event()
         calls, images, updates = [], {}, []
         origins = {1: "http://10.32.4.7:8080", 2: "https://panel.example.test:9443"}
 
@@ -40,6 +41,12 @@ class PresentationWireTests(unittest.TestCase):
                     value = {"results": [{"slug": "default-invalidation-flow", "pk": "flow-id"}]}
                 elif self.path.startswith("/api/v3/core/applications/"):
                     if self.command == "GET":
+                        if delay_first_application and self.path.endswith("internal/"):
+                            if len(calls) == 2:
+                                # Let the real 20-second read timeout elapse without sending a response.
+                                retry_seen.wait(30)
+                                return
+                            retry_seen.set()
                         value = {"provider": 1 if self.path.endswith("internal/") else 2}
                     else:
                         value = json.loads(body)
@@ -84,16 +91,22 @@ class PresentationWireTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as temporary:
                 fragment = Path(temporary) / "private.env"
                 fragment.write_text("WHALEDECK_AUTHENTIK_API_TOKEN=" + TOKEN + "\n")
-                progress = SYNC["SyncProgress"]()
+                progress = SYNC["SyncProgress"](retry_install_read=delay_first_application)
                 with patch.object(sys, "argv", ["sync", "--env-file", str(fragment)]), \
                         patch.dict(SYNC["main"].__globals__, {"ORIGIN": f"http://127.0.0.1:{server.server_port}"}), \
-                        contextlib.redirect_stdout(io.StringIO()):
+                        contextlib.redirect_stdout(io.StringIO()) as output:
                     if invalid:
                         with self.assertRaises(ValueError):
                             SYNC["main"](progress)
                     else:
                         SYNC["main"](progress)
+                    if delay_first_application:
+                        self.assertTrue(retry_seen.is_set())
+                        self.assertEqual(output.getvalue().count("Retrying once"), 1)
+                        self.assertIn("stage=internal-application-read", output.getvalue())
+                        self.assertNotIn(TOKEN, output.getvalue())
         finally:
+            retry_seen.set()
             server.shutdown()
             server.server_close()
             worker.join(2)
@@ -110,6 +123,16 @@ class PresentationWireTests(unittest.TestCase):
             self.assertEqual(authorization, None if path.startswith("/media/") else "Bearer " + TOKEN)
             if path.startswith("/media/"):
                 self.assertEqual(method, "GET")
+
+    def test_real_http_recovers_when_the_first_application_read_exceeds_twenty_seconds(self):
+        calls, updates, images, _ = self.exercise(delay_first_application=True)
+        self.assertEqual(len(calls), 16)
+        self.assertEqual(calls[1], calls[2])
+        self.assertEqual(calls[1][:2], ("GET", "/api/v3/core/applications/whaledeck-internal/"))
+        self.assertEqual(sum(method == "POST" for method, _, _ in calls), 2)
+        self.assertEqual(sum(method == "PATCH" for method, _, _ in calls), 4)
+        self.assertEqual(len(updates), 2)
+        self.assertEqual(len(images), 2)
 
     def test_real_http_missing_explicit_callback_stops_before_writes(self):
         calls, updates, images, _ = self.exercise(invalid=True)

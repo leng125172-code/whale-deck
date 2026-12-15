@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -122,6 +123,42 @@ class PresentationDiagnosticsTests(unittest.TestCase):
                 self.assertNotIn("HTTP=", message)
                 self.assertEqual(len(server.calls), index)
 
+    def test_installer_retries_only_the_timed_out_get_once(self):
+        for index, stage in enumerate(STAGES, 1):
+            with self.subTest(stage=stage), patch("time.sleep") as sleep:
+                server = Server(index, requests.ReadTimeout(PRIVATE))
+                progress = SYNC["SyncProgress"](retry_install_read=True)
+                if stage.endswith(("update", "upload")):
+                    with self.assertRaises(requests.ReadTimeout):
+                        self.run_sync(server, progress)
+                    self.assertEqual(len(server.calls), index)
+                    sleep.assert_not_called()
+                else:
+                    self.run_sync(server, progress)
+                    self.assertEqual(len(server.calls), len(STAGES) + 1)
+                    self.assertEqual(server.calls[index - 1], server.calls[index])
+                    self.assertEqual(server.calls[index][0], "GET")
+                    sleep.assert_called_once_with(2)
+
+    def test_installation_has_one_retry_total_and_never_retries_http_errors(self):
+        for code in [403, 429, 500, 503]:
+            server = Server(2, code)
+            with self.assertRaises(requests.HTTPError):
+                self.run_sync(server, SYNC["SyncProgress"](retry_install_read=True))
+            self.assertEqual(len(server.calls), 2)
+        progress = SYNC["SyncProgress"](retry_install_read=True)
+        session = Server().session()
+        with patch.object(session, "request", side_effect=requests.ReadTimeout(PRIVATE)) as call, \
+                patch("time.sleep") as sleep, contextlib.redirect_stdout(io.StringIO()) as output:
+            for count, stage in [(2, "internal-application-read"), (3, "external-application-read")]:
+                with self.assertRaises(requests.ReadTimeout) as error:
+                    progress.request(stage, session, "GET", PRIVATE, timeout=20)
+                self.assertEqual(call.call_count, count)
+                self.assertNotIn(PRIVATE, progress.failure(error.exception))
+        self.assertNotIn(PRIVATE, output.getvalue())
+        self.assertEqual(output.getvalue().count("Retrying once"), 1)
+        sleep.assert_called_once_with(2)
+
     def test_each_http_failure_identifies_status_without_response_or_url(self):
         for index, stage in enumerate(STAGES, 1):
             with self.subTest(stage=stage):
@@ -143,6 +180,22 @@ class PresentationDiagnosticsTests(unittest.TestCase):
             message = progress.failure(error)
             self.assertIn("stage=configuration, kind=" + kind, message)
             self.assertNotIn(PRIVATE, message)
+
+    def test_installer_cli_retries_the_same_local_read(self):
+        server = Server(2, requests.ReadTimeout(PRIVATE))
+        with tempfile.TemporaryDirectory() as temporary:
+            fragment = Path(temporary) / "private.env"
+            fragment.write_text("WHALEDECK_AUTHENTIK_API_TOKEN=" + PRIVATE + "\n")
+            with patch.object(sys, "argv", ["sync", "--env-file", str(fragment)]), \
+                    patch.dict(os.environ, {"WHALEDECK_AUTHENTIK_INSTALL_GATEWAY": "1"}), \
+                    patch.object(requests, "Session", server.session), patch("time.sleep") as sleep, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                runpy.run_path(str(ROOT / "deploy/install/sync-authentik-presentation.py"), run_name="__main__")
+        sleep.assert_called_once_with(2)
+        self.assertNotIn(PRIVATE, output.getvalue())
+        self.assertEqual(server.calls[1], server.calls[2])
+        self.assertEqual(server.calls[1][:2], ("GET", "http://127.0.0.1:18081/api/v3/core/applications/whaledeck-internal/"))
+        self.assertEqual(len(server.calls), len(STAGES) + 1)
 
     def test_cli_failure_reports_only_the_safe_stage(self):
         server = Server(3, requests.ReadTimeout(PRIVATE))

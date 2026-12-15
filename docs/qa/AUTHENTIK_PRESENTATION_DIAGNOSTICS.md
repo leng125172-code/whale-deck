@@ -1,4 +1,22 @@
-# Authentik界面同步的受限错误诊断
+# 安装时同步 Authentik 应用
+
+## 2026-12-15 在线安装超时
+
+候选包 `e6dd5464` 在干净的 Ubuntu 26.04 amd64 虚拟机上首次在线安装失败。API、网关和 Worker 都已通过健康检查，随后安装器读取 Authentik 内网应用配置超时，停在 `install.sh` 第 697 行。没有执行在线重复安装和重启。
+
+```text
+stage=internal-application-read, kind=timeout, elapsedMs=20023
+```
+
+这是对内网应用的 GET 请求。现有日志不能确定服务器为什么没有及时回复。更早的数据库报错来自查询迁移历史表，已通过安装的 `94971aec` 首装日志也有同一条查询。
+
+[同步程序](../../deploy/install/sync-authentik-presentation.py)在安装器使用本机网关时，遇到 GET 超时会等 2 秒再读一次。一次同步只有一次重试机会。再次超时会停止安装。HTTP 拒绝、图标上传和配置写入都不会触发重试。手动运行时默认不重试。
+
+[回环 HTTP 测试](../../tests/test_platform_portable_presentation_http.py)让第一次读取内网应用超过原定的 20 秒。随后相同的 GET 成功，整个流程共 16 个请求，上传 2 次、修改配置 4 次，与正常流程的写入次数一致。另有[逐步故障测试](../../tests/test_platform_authentik_presentation.py)，覆盖安装器和手动入口、长时间无响应、HTTP 错误、写入超时及日志内容。平台测试 314 项通过，安装器命令行检查通过。回环测试只验证重试逻辑，仍需用新包在干净的虚拟机上复测。
+
+原包 SHA-256 为 `8bf067b7f6c9fa70b18dc516a70f295ed266a4b8ae99f4867085a8ac281841b9`。在线失败记录保存在 `full-acme-receipts-8x16.lvsn45hu/full-online-first.log`，SHA-256 为 `dc3b9dba7b64d84d3ac2507e88f7e6dde30e8d2a8911d65f9ba7c126ace49cf4`。
+
+## 2026-12-10 离线安装记录
 
 2026-12-10，30a1fe2a干净无NIC离线首次安装在`sync-authentik-presentation.py`失败；核心容器健康并不能证明全部安装操作成功。原错误没有具体请求阶段，约20秒耗时不足以判断是哪个GET或PATCH失败。在线首次、重复及独立重启通过，整个干净矩阵仍退出1，离线重复/重启未执行。原始终态和日志摘要见[选择宏验收](TAVERN_CHOICE_MACROS.md#30a1fe2a业务通过与干净矩阵失败)。
 
