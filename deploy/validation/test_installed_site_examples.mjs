@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { verifyPackingCalculations } from './installed_bundled_application.mjs'
+import { limitSnapshot, verifyPackingCalculations } from './installed_bundled_application.mjs'
 
 const source = 'c'.repeat(40)
 const bootId = '12345678-0000-4000-8000-abcdef123456'
@@ -26,5 +26,27 @@ test('reject stale, incomplete, duplicate, incorrect or unsolicited fields', () 
       .map(rows => ({ ...valid, calculations: rows }))]) {
     assert.throws(() => verifyPackingCalculations(wrong, receipt),
       error => error.message === 'Installed site example results differ from the selected settings')
+  }
+})
+
+test('saved limits remain pending until redeploy and keep the original port', () => {
+  const item = { id: 'packing-node', image: 'sha256:' + 'a'.repeat(64), port: 18772, version: '24.15.0' }
+  const service = { name: 'app', image: item.image, cpus: 0.5, memoryMb: 192 }
+  const running = { hostPort: item.port, cpus: 0.5, memoryMb: 192, matchesSaved: true }
+  const data = { resourceId: 'application:' + item.id, services: [service],
+    siteExample: { hostPort: item.port, version: item.version, state: 'Healthy', running } }
+  assert.deepEqual(limitSnapshot(data, item, 'initial').live, [0.5, 192])
+  Object.assign(service, { cpus: 0.75, memoryMb: 256 })
+  assert.throws(() => limitSnapshot(data, item, 'saved'))
+  running.matchesSaved = false
+  assert.deepEqual(limitSnapshot(data, item, 'saved').live, [0.5, 192])
+  assert.throws(() => limitSnapshot(data, item, 'applied'))
+  Object.assign(running, { cpus: 0.75, memoryMb: 256, matchesSaved: true })
+  assert.throws(() => limitSnapshot(data, item, 'saved'))
+  assert.deepEqual(limitSnapshot(data, item, 'applied').live, [0.75, 256])
+  for (const patch of [{ hostPort: 18771 }, { cpus: 1 }, { memoryMb: 192 }, { matchesSaved: false }]) {
+    const changed = structuredClone(data)
+    Object.assign(changed.siteExample.running, patch)
+    assert.throws(() => limitSnapshot(changed, item, 'applied'))
   }
 })

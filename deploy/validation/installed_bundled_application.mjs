@@ -185,7 +185,14 @@ export async function verifyInstalledSiteExamples({ page, read, expect, guest, l
     await writeFile(lab + '/site-examples-installed.json', JSON.stringify(installed, null, 2) + '\n', { mode: 0o600 })
   }
   const postboot = JSON.parse(await readFile(lab + '/website-ui-postboot-receipt.json', 'utf8'))
+  const settings = []
+  const jobs = new Set(installed.map(item => item.jobId))
+  for (const item of installed)
+    settings.push(await checkSavedLimits({ page, read, expect, jobs }, item))
   const proof = verifyPackingCalculations(JSON.parse(guest('website-examples')), postboot)
+  await writeFile(lab + '/site-example-settings.json',
+    JSON.stringify({ source: proof.source, bootId: proof.bootId, settings }, null, 2) + '\n',
+    { mode: 0o600, flag: 'wx' })
   await writeFile(lab + '/site-example-calculations.json', JSON.stringify(proof, null, 2) + '\n',
     { mode: 0o600, flag: 'wx' })
 }
@@ -209,4 +216,79 @@ export function verifyPackingCalculations(value, postboot) {
   // Keep unvalidated payloads out of browser logs.
   if (!isDeepStrictEqual(value, expected)) throw new Error('Installed site example results differ from the selected settings')
   return expected
+}
+
+// Keep the installed ports and capacity so the final guest HTTP checks also test preservation.
+export function limitSnapshot(data, item, stage) {
+  const saved = stage === 'initial' ? [0.5, 192] : [0.75, 256]
+  const live = stage === 'applied' ? saved : [0.5, 192]
+  const site = data?.siteExample
+  const service = data?.services?.[0]
+  if (!['initial', 'saved', 'applied'].includes(stage) ||
+      data?.resourceId !== 'application:' + item.id || data.services?.length !== 1 ||
+      service?.name !== 'app' || service.image !== item.image || service.memoryLimitUnresolved ||
+      site?.hostPort !== item.port || site.version !== item.version || site.state !== 'Healthy' ||
+      service.cpus !== saved[0] || service.memoryMb !== saved[1] ||
+      site.running?.hostPort !== item.port || site.running.cpus !== live[0] ||
+      site.running.memoryMb !== live[1] || site.running.matchesSaved !== (stage !== 'saved'))
+    throw new Error('Unexpected saved or running site example settings at ' + stage)
+  return { stage, port: item.port, saved, live, matchesSaved: site.running.matchesSaved }
+}
+
+async function checkSavedLimits({ page, read, expect, jobs }, item) {
+  const resource = 'application:' + item.id
+  const query = encodeURIComponent(resource)
+  const snapshots = []
+  const jobIds = []
+  async function observe(stage) {
+    const result = await read(page, '/api/v1/applications/configuration?resourceId=' + query)
+    assert.equal(result.status, 200)
+    snapshots.push(limitSnapshot(result.data, item, stage))
+  }
+  await observe('initial')
+  for (const apply of [false, true]) {
+    await page.goto(new URL('/applications?configure=' + query, page.url()).href)
+    const editor = page.getByRole('dialog', { name: '应用参数', exact: true })
+    const field = name => editor.getByRole('spinbutton', { name, exact: true })
+    const live = editor.getByRole('region', { name: '示例运行情况' })
+    await expect(live).toContainText('0.5 核')
+    await expect(live).toContainText('192 MiB')
+    await expect(field('本机端口')).toHaveValue(String(item.port))
+    await expect(field('每箱件数')).toHaveValue('')
+    if (apply) {
+      await expect(live).toContainText('与已保存的配置不同')
+      await editor.getByText('保存并重部署', { exact: true }).click()
+    } else {
+      for (const [name, value] of [['CPU 上限', '0.75'], ['内存上限', '256']]) {
+        await field(name).fill(value)
+        await field(name).blur()
+      }
+    }
+    await expect(field('CPU 上限')).toHaveValue('0.75')
+    await expect(field('内存上限')).toHaveValue('256')
+    await editor.getByRole('button', { name: '预检并提交', exact: true }).click()
+    const confirm = page.getByRole('dialog', { name: apply ? '保存配置并重部署' : '仅保存配置', exact: true })
+    await expect(confirm).toContainText(apply ? '使用已保存的配置' : 'CPU 上限从 0.5 核改为 0.75 核')
+    await expect(confirm).toContainText('256 MiB')
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'POST' &&
+        new URL(r.url()).pathname === '/api/v1/applications/configure'),
+      confirm.getByRole('button', { name: '确认提交', exact: true }).click(),
+    ])
+    assert.equal(response.status(), 202)
+    const { id } = await response.json()
+    assert.match(id, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/)
+    assert.ok(!jobs.has(id))
+    jobs.add(id)
+    jobIds.push(id)
+    await expect.poll(async () => {
+      const result = await read(page, '/api/v1/jobs/' + id)
+      assert.equal(result.status, 200)
+      return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(result.data.state)
+        ? result.data.state : 'waiting'
+    }, { timeout: 150000, intervals: [1500] }).not.toBe('waiting')
+    assert.equal((await read(page, '/api/v1/jobs/' + id)).data.state, 'Succeeded')
+    await observe(apply ? 'applied' : 'saved')
+  }
+  return { id: item.id, jobIds, snapshots }
 }
