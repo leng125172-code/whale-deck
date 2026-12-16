@@ -30,6 +30,8 @@
 
 在安装文件所在目录执行。把 `panel_host` 设为面板使用的主机名或 IP，`release_checksum` 填该版本发布时提供的 SHA-256。新主机可以用以下两种方式之一安装。示例采用已测试的 `compact` 配置。
 
+如果脚本的 `--help` 中列出了 `--release-sha256-file`，可把下面命令中的 `--release-sha256 "$release_checksum"` 换成 `--release-sha256-file ./release.sha256`。两种写法选一种。先从可信的发布记录核对校验值。旧版脚本（包括 `ac648665` 随包脚本）仍用下面的写法。
+
 **离线安装**只需要本地文件。先校验包，成功后再安装。
 
 ```bash

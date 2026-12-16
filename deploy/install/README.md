@@ -84,6 +84,12 @@ The installer can verify a release archive before any host changes. Use the comp
 bash install.sh --verify-release /path/to/whaledeck-release.tar --release-sha256 "$release_checksum"
 ```
 
+For `--verify-release`, `--online` and `--offline`, you can pass `--release-sha256-file ./release.sha256` instead of typing the digest. Choose one checksum option. The file must be a regular local file containing exactly 64 lowercase hexadecimal characters, optionally followed by LF or CRLF. Use a trusted checksum from the release publisher. The installer never downloads or selects a checksum file automatically.
+
+```bash
+bash install.sh --verify-release ./release.tar --release-sha256-file ./release.sha256
+```
+
 The verifier checks the target platform metadata, the pinned `master` and `main` Git bundle references, declared members, and every file checksum. Packaging and private extraction share that verifier. The archive format uses an uncompressed tar file with `release.json` as its first member.
 
 For a complete release, both modes use the same archive and checksum. The release can include a standalone installer generated from its committed installer files.

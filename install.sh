@@ -20,6 +20,7 @@ verify_release=""
 online_release=""
 offline_release=""
 release_sha256=""
+release_sha256_file=""
 upgrade_release=false
 recover_release=false
 install_owner="${SUDO_USER:-root}"
@@ -48,6 +49,7 @@ Usage: sudo ./install.sh [options]
   --online URL            Download the prebuilt release over HTTPS and install it.
   --offline FILE          Install a local prebuilt release without downloading.
   --release-sha256 SHA256  Expected complete archive checksum in release modes.
+  --release-sha256-file FILE  Read that checksum from a trusted local file instead.
   --upgrade               Fast-forward an installed system from a prebuilt release.
   --recover-previous      Redeploy the recorded previous version from its prebuilt release.
   --install-root PATH      Repository parent (registered instance, else /data/GitRepos).
@@ -76,7 +78,17 @@ while (($#)); do
     --verify-release) verify_release=${2:?missing value}; shift ;;
     --online) online_release=${2:?missing value}; shift ;;
     --offline) offline_release=${2:?missing value}; shift ;;
-    --release-sha256) release_sha256=${2:?missing value}; shift ;;
+    --release-sha256|--release-sha256-file)
+      if [[ -n $release_sha256 || -n $release_sha256_file ]]; then
+        echo 'Specify the release checksum only once.' >&2
+        exit 2
+      fi
+      if [[ $1 == --release-sha256 ]]; then
+        release_sha256=${2:?missing value}
+      else
+        release_sha256_file=${2:?missing value}
+      fi
+      shift ;;
     --upgrade) upgrade_release=true ;;
     --recover-previous) recover_release=true ;;
     --install-root) install_root=${2:?missing value}; install_root_explicit=true; shift ;;
@@ -118,6 +130,28 @@ done
 if (( release_modes > 1 )); then
   echo 'Choose exactly one of --online, --offline and --verify-release.' >&2
   exit 2
+fi
+if [[ -n $release_sha256_file ]]; then
+  (( release_modes == 1 )) || { echo '--release-sha256-file requires a release mode.' >&2; exit 2; }
+  if ! release_sha256=$(python3 -I - "$release_sha256_file" <<'CHECKSUM'
+import os, re, stat, sys
+
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        sys.exit(2)
+    with os.fdopen(fd, 'rb') as stream:
+        data = stream.read(67)
+except OSError:
+    sys.exit(2)
+if not re.fullmatch(rb'[a-f0-9]{64}(?:\r?\n)?', data):
+    sys.exit(2)
+print(data[:64].decode('ascii'))
+CHECKSUM
+  ); then
+    echo 'Use a readable regular checksum file containing one lowercase SHA-256 digest.' >&2
+    exit 2
+  fi
 fi
 if (( release_modes == 1 )) && [[ ! $release_sha256 =~ ^[a-f0-9]{64}$ ]]; then
   echo 'Release modes require --release-sha256 with 64 lowercase hexadecimal characters.' >&2

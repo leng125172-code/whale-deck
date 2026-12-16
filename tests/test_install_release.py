@@ -95,6 +95,52 @@ class ReleaseVerification(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(len(FILES), json.loads(result.stdout)['verifiedFiles'])
 
+    def test_checksum_file_for_each_release_mode(self):
+        digest = self.write_archive()
+        path = self.archive.parent / 'release checksum.sha256'
+        for ending in ('', '\n', '\r\n'):
+            path.write_bytes((digest + ending).encode())
+            for args in (['--verify-release', str(self.archive)],
+                         ['--dry-run', '--online', 'https://example.test/release.tar'],
+                         ['--dry-run', '--offline', str(self.archive)]):
+                with self.subTest(ending=ending, mode=args):
+                    result = subprocess.run(['bash', str(ROOT / 'install.sh'), *args,
+                                             '--release-sha256-file', path.name],
+                                            cwd=path.parent, capture_output=True, timeout=10)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    if args[0] == '--verify-release':
+                        self.assertEqual(len(FILES), json.loads(result.stdout)['verifiedFiles'])
+
+    def test_checksum_file_refuses_bad_input_and_ambiguous_options(self):
+        digest = self.write_archive()
+        path = self.archive.parent / 'release.sha256'
+        file_args = ['--release-sha256-file', str(path)]
+        release = ['--verify-release', str(self.archive)]
+
+        def refuse(args):
+            outcome = subprocess.run(['bash', str(ROOT / 'install.sh'), *args],
+                                     capture_output=True, timeout=10)
+            self.assertEqual(2, outcome.returncode)
+            self.assertNotIn(digest.encode(), outcome.stderr)
+
+        refuse(release + file_args)
+        for value in ['', digest.upper(), digest[:-1], digest + '0', digest + '\0',
+                      digest + '\n\n', digest + '  release.tar', digest + '\n' + digest, '0' * 64]:
+            with self.subTest(length=len(value)):
+                path.write_bytes(value.encode())
+                refuse(release + file_args)
+        path.write_text(digest)
+        direct = ['--release-sha256', digest]
+        for options in (direct + file_args, file_args + direct, file_args * 2, direct * 2):
+            refuse(release + options)
+        refuse(['--dry-run', *file_args])
+        link = path.with_suffix('.link')
+        link.symlink_to(path)
+        fifo = path.with_suffix('.fifo')
+        os.mkfifo(fifo)
+        for invalid in (path.parent, link, fifo):
+            refuse(release + ['--release-sha256-file', str(invalid)])
+
     def test_portable_installer_with_three_capabilities_leaves_no_bytecode_or_temporary_tree(self):
         payload = dict(FILES); metadata = manifest()
         values = {'capabilities/managed-layout.json': {'schemaVersion': 1, 'managedDataLayoutVersions': [1],
