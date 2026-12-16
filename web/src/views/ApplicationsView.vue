@@ -178,21 +178,28 @@ function invalidateMetadata() {
   importedEnvironment = ''
 }
 watch(() => form.image, invalidateMetadata, { flush: 'sync' })
+let installGeneration = 0
+function resetInstall() {
+  installGeneration++
+  submitting.value = false
+  invalidateMetadata()
+  form.environment = ''
+}
 watch(
   installVisible,
   (visible) => {
-    if (!visible) invalidateMetadata()
+    if (!visible) resetInstall()
   },
   { flush: 'sync' },
 )
-onUnmounted(invalidateMetadata)
+onUnmounted(resetInstall)
 
 function openInstall(item?: CatalogApplication) {
   if (item?.available === false) {
     ElMessage.error(item.unavailableReason || '此应用当前不可安装。')
     return
   }
-  invalidateMetadata()
+  resetInstall()
   selectedCatalog.value = item ?? null
   if (siteExample.value) {
     Object.assign(example.value, {
@@ -250,7 +257,16 @@ async function inspectImage() {
 }
 
 async function install() {
-  if (invalidExample.value) return
+  if (!installVisible.value || submitting.value || invalidExample.value || inspectingImage.value)
+    return
+  const generation = installGeneration
+  const subject = authSession.user.value?.subject
+  const active = () =>
+    generation === installGeneration &&
+    installVisible.value &&
+    subject === authSession.user.value?.subject &&
+    authSession.user.value?.isAdministrator
+  if (!active()) return
   submitting.value = true
   try {
     const parameters: Record<string, string> = { slug: form.slug.trim(), image: form.image.trim() }
@@ -273,15 +289,18 @@ async function install() {
       : form.environment
     if (environment.trim()) {
       const ticket = await stageSecret(environment, 'environment')
+      if (!active()) return
       parameters.inputTicket = ticket.token
       parameters.inputKind = 'environment'
     }
     const plan = await planOperation('applications', 'install', '', parameters)
+    if (!active()) return
     await ElMessageBox.confirm(
       [...plan.changes, ...plan.warnings].join('\n') || '将生成受控 Compose 配置并启动应用。',
       '安装确认',
       { type: 'warning', confirmButtonText: '安装' },
     )
+    if (!active()) return
     const job = await enqueueOperation(
       'applications',
       'install',
@@ -290,11 +309,15 @@ async function install() {
       true,
       plan.planHash,
     )
+    if (!active()) return
     installVisible.value = false
     selectedCatalog.value = null
     ElMessage.success(`安装任务已提交：${job.id}`)
+  } catch (reason) {
+    if (!active() || reason === 'cancel' || reason === 'close') return
+    ElMessage.error(reason instanceof ApiError ? reason.message : '安装请求失败，请查看任务记录。')
   } finally {
-    submitting.value = false
+    if (generation === installGeneration) submitting.value = false
   }
 }
 
@@ -611,7 +634,7 @@ watch(
           selectedCatalog?.persistentDataTarget
         }}。默认仅本机访问，可通过网站反向代理发布；修改或卸载应用时保留数据卷，除非明确选择删除。
       </el-alert>
-      <el-form label-position="top"
+      <el-form label-position="top" :disabled="submitting"
         ><el-form-item label="应用标识"
           ><el-input v-model="form.slug" placeholder="my-app" /></el-form-item
         ><el-form-item label="显示名称"

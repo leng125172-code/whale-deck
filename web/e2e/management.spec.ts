@@ -499,3 +499,58 @@ for (const width of [1440, 390]) {
     expect(JSON.stringify(writes.slice(1))).not.toContain('BOX_CAPACITY')
   })
 }
+
+test('closing an install discards its late preview without disturbing the next form', async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const installs: string[] = []
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.split('/api/v1/')[1]!
+    if (path === 'applications/install/plan') {
+      const slug = request.postDataJSON().parameters.slug
+      if (slug === 'first') await gate
+      return route.fulfill({ json: { planHash: slug, changes: [slug], warnings: [] } })
+    }
+    if (path === 'applications/install') {
+      installs.push(request.postDataJSON().parameters.slug)
+      return route.fulfill({ status: 202, json: { id: 'new-install' } })
+    }
+    return route.fulfill({
+      json:
+        platformSessionResponse(request.url()) ??
+        (path === 'applications/popular' ? { applications: [], isStale: false } : []),
+    })
+  })
+  await page.goto('/applications')
+  const dialog = page.getByRole('dialog', { name: '安装应用' })
+  const open = async (slug: string) => {
+    await page.getByRole('button', { name: '自定义安装' }).click()
+    await dialog.getByPlaceholder('my-app', { exact: true }).fill(slug)
+    await dialog.getByLabel('OCI 镜像').fill('nginx:alpine')
+  }
+  const submit = dialog.getByRole('button', { name: '预检并安装' })
+  await open('first')
+  const pending = page.waitForRequest('**/applications/install/plan')
+  await submit.click()
+  await pending
+  await expect(dialog.getByPlaceholder('my-app', { exact: true })).toBeDisabled()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).not.toBeVisible()
+  await open('second')
+  await expect(submit).toBeEnabled()
+  const done = page.waitForResponse('**/applications/install/plan')
+  release()
+  await done
+  await submit.click()
+  const confirm = page.locator('.el-message-box')
+  await expect(confirm).toContainText('second')
+  await confirm.getByRole('button', { name: '安装', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(installs).toEqual(['second'])
+})
