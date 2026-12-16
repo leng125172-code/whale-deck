@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import Editor from '@/components/applications/ApplicationConfigurationEditor.vue'
 
-const enqueue = vi.hoisted(() => vi.fn())
+const enqueue = vi.hoisted(() => vi.fn<() => Promise<{ id: string }>>())
 vi.mock('@/services/authSession', () => ({
   authSession: { user: { value: { subject: 'owner', isAdministrator: true } } },
 }))
