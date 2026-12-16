@@ -1689,3 +1689,21 @@ for (const width of [320, 1440])
       })
     })
   }
+
+test('a refreshed workspace version invalidates the checked stop plan', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  await page.goto(`${workspacePath}/${id}/environment`)
+  const card = page.locator('.workspace-lifecycle')
+  const prepare = card.getByRole('button', { name: '核对停用计划' })
+  const submit = card.getByRole('button', { name: '确认停用空间' })
+  await prepare.click()
+  await card.locator('label.el-checkbox').click()
+  await expect(submit).toBeEnabled()
+  state.lifecycleVersion += 2
+  await card.getByRole('button', { name: '刷新启停状态' }).click()
+  await expect(submit).toHaveCount(0)
+  await prepare.click()
+  await expect(submit).toBeDisabled()
+  expect(state.lifecycleKeys).toHaveLength(0)
+})

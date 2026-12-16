@@ -53,6 +53,7 @@ watch(
   (_, previous, cleanup) => {
     const controller = new AbortController()
     lifetime = controller
+    busy.value = false
     if (previous) {
       plan.value = null
       operation.value = null
@@ -70,6 +71,26 @@ watch(
     if (waiting.value) void observe()
   },
   { immediate: true },
+)
+
+function planIsCurrent(selected: LifecyclePlan) {
+  return (
+    selected.workspaceId === props.workspace.id &&
+    selected.expectedVersion === (props.workspace.lifecycleVersion ?? 1) &&
+    !waiting.value &&
+    (selected.action === 'stop'
+      ? state.value === 'Active'
+      : state.value === 'Stopped' && !props.archivePending && !props.retirementPending)
+  )
+}
+
+watch(
+  () => plan.value && !planIsCurrent(plan.value),
+  (expired) => {
+    if (!expired) return
+    closePlan()
+    error.value = '空间状态已更新，请重新核对启停计划。'
+  },
 )
 
 async function perform(action: (signal: AbortSignal) => Promise<void>) {
@@ -100,9 +121,8 @@ function loadPlan(action: 'stop' | 'resume') {
     const result = await api.lifecyclePlan(props.workspace.id, action, signal)
     if (signal.aborted) return
     if (
-      result.workspaceId !== props.workspace.id ||
       result.action !== action ||
-      result.expectedVersion !== (props.workspace.lifecycleVersion ?? 1) ||
+      !planIsCurrent(result) ||
       !result.retainsData ||
       !result.reservesBudget ||
       !result.requiresIdle
@@ -115,7 +135,7 @@ function loadPlan(action: 'stop' | 'resume') {
 }
 function apply() {
   const selected = plan.value
-  if (!selected || !confirmed.value) return
+  if (!selected || !confirmed.value || !planIsCurrent(selected)) return
   void perform(async (signal) => {
     key ??= createIdempotencyKey()
     const result = await api.lifecycleApply(props.workspace.id, selected, key, signal)
