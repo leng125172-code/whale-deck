@@ -98,6 +98,7 @@ function close() {
 }
 async function load() {
   const current = ++generation
+  submitting.value = false
   loading.value = true
   error.value = ''
   snapshot.value = null
@@ -274,6 +275,8 @@ async function save() {
       true,
       plan.planHash,
     )
+    if (current !== generation || !props.modelValue || subject !== authSession.user.value?.subject)
+      return
     emit('submitted', job.id)
     emit('update:modelValue', false)
     ElMessage.success('配置任务已提交，可在任务中心查看结果。')
@@ -285,7 +288,7 @@ async function save() {
       emit('update:modelValue', false)
     }
   } finally {
-    submitting.value = false
+    if (current === generation) submitting.value = false
   }
 }
 watch(
