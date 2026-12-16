@@ -3,7 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { ElCard, ElCheckbox } from 'element-plus'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import { workspaceError, type Workspace } from '@/services/developmentWorkspaces'
-import { workspaceArchives as api, type WorkspaceArchive } from '@/services/workspaceArchives'
+import WorkspaceArchiveHistory from './WorkspaceArchiveHistory.vue'
+import {
+  verifiedReceipt,
+  workspaceArchives as api,
+  type WorkspaceArchive,
+} from '@/services/workspaceArchives'
 
 const props = defineProps<{ workspace: Workspace; retirementPending?: boolean }>()
 const emit = defineEmits<{ pending: [value: boolean] }>()
@@ -47,32 +52,6 @@ const plan = computed(() => {
     return null
   }
 })
-function verifiedReceipt(value: WorkspaceArchive | null) {
-  if (value?.state !== 'Succeeded' || !value.captureJson || !value.verifyJson) return null
-  try {
-    const capture = JSON.parse(value.captureJson) as Record<string, unknown>
-    const verify = JSON.parse(value.verifyJson) as Record<string, unknown>
-    return ['receiptSha256', 'archiveSha256', 'archiveIndexSha256'].every(
-      (name) =>
-        typeof capture[name] === 'string' &&
-        /^[a-f0-9]{64}$/.test(capture[name]) &&
-        capture[name] === verify[name],
-    ) &&
-      capture.operationId === value.archiveId &&
-      verify.operationId === value.archiveId &&
-      Number.isSafeInteger(capture.archiveBytes) &&
-      (capture.archiveBytes as number) > 0 &&
-      capture.archiveBytes === verify.archiveBytes
-      ? {
-          receiptSha256: String(verify.receiptSha256),
-          archiveSha256: String(verify.archiveSha256),
-          archiveBytes: Number(verify.archiveBytes),
-        }
-      : null
-  } catch {
-    return null
-  }
-}
 const receipt = computed(() => verifiedReceipt(operation.value))
 const canConfirm = computed(() => {
   const current = operation.value
@@ -291,6 +270,7 @@ function change(action: 'cancel' | 'authorize') {
         >
       </div>
     </template>
+    <WorkspaceArchiveHistory v-if="!denied" :key="workspace.id" :workspace-id="workspace.id" />
   </el-card>
 </template>
 

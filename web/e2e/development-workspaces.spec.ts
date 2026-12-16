@@ -1740,3 +1740,57 @@ test('HDD confirmation follows the exact plan and expires across reauthorization
   await expect(confirm).toBeDisabled()
   expect(state.archiveConfirmations).toHaveLength(0)
 })
+
+test('archive history separates receipts from cancellations and clears denied pages', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.lifecycleState = 'Stopped'
+  state.lifecycleVersion = 2
+  const archived = {
+    ...archiveView(),
+    state: 'Succeeded',
+    phase: 'Archived',
+    awaitingConfirmation: false,
+    completedAtUtc: '2026-11-10T16:00:00Z',
+    captureJson: archiveReceipt(),
+    verifyJson: archiveReceipt(),
+  }
+  const canceled = {
+    ...archived,
+    archiveId: runId,
+    state: 'Canceled',
+    phase: 'Canceled',
+    captureJson: null,
+    verifyJson: null,
+  }
+  let denied = false
+  await page.route('**/archives/history*', async (route) => {
+    if (denied) return route.fulfill({ status: 403, json: { code: 'AUTH_FORBIDDEN' } })
+    const cursor = new URL(route.request().url()).searchParams.get('before')
+    if (cursor) {
+      expect(cursor).toBe(runId)
+      return route.fulfill({ json: { items: [archived], nextBefore: null } })
+    }
+    return route.fulfill({
+      json: { items: [{ ...archived, archiveId: id }, canceled], nextBefore: runId },
+    })
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto(`${workspacePath}/${id}/environment`)
+  const panel = page.getByRole('region', { name: '归档历史' })
+  await panel.getByText('查看归档历史').click()
+  await expect(panel.getByText('已取消')).toBeVisible()
+  await expect(panel.getByText('回执不一致或缺失')).toBeVisible()
+  await panel.getByText('下一页').click()
+  await expect(panel.getByText('归档时已校验，128 字节')).toBeVisible()
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  await panel.getByText('上一页').click()
+  await expect(panel.getByText('已取消')).toBeVisible()
+  denied = true
+  await panel.getByText('刷新历史').click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(panel.locator('code')).toHaveCount(0)
+  expect(state.archiveConfirmations).toHaveLength(0)
+})

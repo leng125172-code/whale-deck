@@ -12,6 +12,11 @@ public sealed class WorkspaceArchivesController(WorkspaceArchives archives, Term
     [HttpGet]
     public async Task<WorkspaceArchiveView?> Current(Guid id, CancellationToken token) =>
         await archives.CurrentAsync((await identity.ReadAsync(HttpContext)).Actor, id, token);
+    [HttpGet("history")]
+    public async Task<WorkspaceArchivePage> History(Guid id, CancellationToken token,
+        [FromQuery] Guid? before = null, [FromQuery] int limit = 10) =>
+        await archives.HistoryAsync((await identity.ReadAsync(HttpContext)).Actor, id, before, limit, token);
+
     [HttpGet("{archiveId:guid}")]
     public async Task<WorkspaceArchiveView> Get(Guid id, Guid archiveId, CancellationToken token) =>
         await archives.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, archiveId, token);

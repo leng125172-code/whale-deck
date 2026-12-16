@@ -24,6 +24,11 @@ const post = (signal: AbortSignal, body?: object, key?: string): RequestInit => 
   headers: key ? { 'Idempotency-Key': key } : undefined,
 })
 export const workspaceArchives = {
+  history: (id: string, before: string | null, signal: AbortSignal) =>
+    apiRequest<{ items: WorkspaceArchive[]; nextBefore: string | null }>(
+      scope(id) + '/history' + (before ? '?before=' + encodeURIComponent(before) : ''),
+      { signal },
+    ),
   current: (id: string, signal: AbortSignal) =>
     apiRequest<WorkspaceArchive | null>(scope(id), { signal }),
   get: (id: string, archiveId: string, signal: AbortSignal) =>
@@ -45,4 +50,31 @@ export const workspaceArchives = {
       scope(id) + '/' + encodeURIComponent(archiveId) + '/authorize',
       post(signal),
     ),
+}
+
+export function verifiedReceipt(value: WorkspaceArchive | null) {
+  if (value?.state !== 'Succeeded' || !value.captureJson || !value.verifyJson) return null
+  try {
+    const capture = JSON.parse(value.captureJson) as Record<string, unknown>
+    const verify = JSON.parse(value.verifyJson) as Record<string, unknown>
+    return ['receiptSha256', 'archiveSha256', 'archiveIndexSha256'].every(
+      (name) =>
+        typeof capture[name] === 'string' &&
+        /^[a-f0-9]{64}$/.test(capture[name]) &&
+        capture[name] === verify[name],
+    ) &&
+      capture.operationId === value.archiveId &&
+      verify.operationId === value.archiveId &&
+      Number.isSafeInteger(capture.archiveBytes) &&
+      (capture.archiveBytes as number) > 0 &&
+      capture.archiveBytes === verify.archiveBytes
+      ? {
+          receiptSha256: String(verify.receiptSha256),
+          archiveSha256: String(verify.archiveSha256),
+          archiveBytes: Number(verify.archiveBytes),
+        }
+      : null
+  } catch {
+    return null
+  }
 }

@@ -45,6 +45,28 @@ public sealed class WorkspaceArchiveRepository(PlatformDbContext db, TimeProvide
             return View(intent, job);
         }, token);
 
+    public async Task<WorkspaceArchivePage> HistoryAsync(Guid workspaceId, Guid? before, int limit,
+        CancellationToken token)
+    {
+        var rows = db.WorkspaceArchiveIntents.AsNoTracking()
+            .Where(row => row.WorkspaceId == workspaceId && row.FinishedAtUtc != null);
+        if (before is Guid cursor)
+        {
+            var time = await rows.Where(row => row.Id == cursor).Select(row => row.FinishedAtUtc)
+                .SingleOrDefaultAsync(token) ?? throw new KeyNotFoundException("WORKSPACE_ARCHIVE_NOT_FOUND");
+            rows = rows.Where(row => row.FinishedAtUtc < time ||
+                (row.FinishedAtUtc == time && row.Id.CompareTo(cursor) < 0));
+        }
+        var page = await (from row in rows
+                          join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
+                          orderby row.FinishedAtUtc descending, row.Id descending
+                          select new WorkspaceArchiveView(row.Id, row.WorkspaceId, job.State, job.Phase,
+                              job.ErrorCode, row.AwaitingConfirmation, row.AuthorizationRequired, row.CancelRequested,
+                              row.PlanJson, row.CaptureJson, row.VerifyJson, row.FinishedAtUtc))
+            .Take(limit + 1).ToListAsync(token);
+        return new(page.Take(limit).ToArray(), page.Count > limit ? page[limit - 1].ArchiveId : null);
+    }
+
     public async Task<WorkspaceArchiveView?> CurrentAsync(Guid workspaceId, CancellationToken token)
     {
         var pair = await (from row in db.WorkspaceArchiveIntents.AsNoTracking()

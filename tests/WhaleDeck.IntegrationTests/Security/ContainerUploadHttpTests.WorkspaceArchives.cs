@@ -56,6 +56,10 @@ public sealed partial class ContainerUploadHttpTests
         using var outsider = await server.Client("outsider", false, TimeSpan.FromHours(1));
         var ownerCsrf = await Csrf(owner); var adminCsrf = await Csrf(admin); var recoveryCsrf = await Csrf(recovery);
         var path = $"/api/v1/development/workspaces/{id:D}"; var archivePath = path + "/archives";
+        var history = archivePath + "/history";
+        using (var denied = await outsider.GetAsync(history)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Empty((await owner.GetFromJsonAsync<WorkspaceArchivePage>(history))!.Items);
+        using (var invalid = await owner.GetAsync(history + "?limit=21")) Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using (var denied = await outsider.GetAsync(archivePath)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         using (var csrf = await Send(owner, archivePath, null, new WorkspaceArchiveBegin(2), Guid.NewGuid())) Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
         var key = Guid.NewGuid(); var queued = await Begin(owner, ownerCsrf, key, 2);
@@ -82,6 +86,8 @@ public sealed partial class ContainerUploadHttpTests
 
         // Lost Start reply: only original task Observe can produce the plan.
         var active = await Begin(owner, ownerCsrf, Guid.NewGuid(), 2);
+        using (var unfinished = await owner.GetAsync(history + $"?before={active.ArchiveId:D}"))
+            Assert.Equal(HttpStatusCode.NotFound, unfinished.StatusCode);
         host.FailNextPreflight = true; clock.Advance(4); await Tick();
         Assert.Equal(0, host.Starts);
         var preflight = await inspection.WorkspaceArchiveSteps.AsNoTracking().SingleAsync(step => step.ArchiveId == active.ArchiveId);
@@ -111,6 +117,17 @@ public sealed partial class ContainerUploadHttpTests
         clock.Advance(4); await Tick(); var archived = await Get(admin, active.ArchiveId);
         Assert.Equal("Succeeded", archived.State); Assert.Equal("Archived", archived.Phase); Assert.Equal(3, host.Starts);
         Assert.Equal(ReadDigest(archived.CaptureJson!, "receiptSha256"), ReadDigest(archived.VerifyJson!, "receiptSha256"));
+        using (var firstPage = await owner.GetAsync(history + "?limit=1"))
+        {
+            firstPage.EnsureSuccessStatusCode();
+            Assert.True(firstPage.Headers.CacheControl?.NoStore);
+            var page = (await firstPage.Content.ReadFromJsonAsync<WorkspaceArchivePage>())!;
+            Assert.Equal(archived, Assert.Single(page.Items));
+            Assert.Equal(archived.ArchiveId, page.NextBefore);
+            var older = (await admin.GetFromJsonAsync<WorkspaceArchivePage>(history + $"?limit=1&before={page.NextBefore:D}"))!;
+            Assert.Equal(queued.ArchiveId, Assert.Single(older.Items).ArchiveId);
+            Assert.Null(older.NextBefore);
+        }
         Assert.True(archived.RetainsSource && archived.ReservesBudget);
         await inspection.Database.ExecuteSqlInterpolatedAsync($"UPDATE development_workspaces SET lifecycle_state='Active', lifecycle_version=3 WHERE id={id}");
         await inspection.Database.ExecuteSqlInterpolatedAsync($"UPDATE development_workspaces SET lifecycle_state='Stopped', lifecycle_version=4 WHERE id={id}");

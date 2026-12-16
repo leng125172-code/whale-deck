@@ -14,11 +14,13 @@ public sealed record WorkspaceArchiveView(Guid ArchiveId, Guid WorkspaceId, stri
     public bool RetainsSource { get; } = true;
     public bool ReservesBudget { get; } = true;
 }
+public sealed record WorkspaceArchivePage(IReadOnlyList<WorkspaceArchiveView> Items, Guid? NextBefore);
 public sealed record WorkspaceArchiveClaim(WorkspaceArchiveView View, WorkspaceDefinition Workspace,
     WorkspaceArchiveTask Task, TerminalActor Actor, Guid Lease);
 public interface IWorkspaceArchiveStore
 {
     Task<WorkspaceArchiveView> BeginAsync(TerminalActor actor, WorkspaceDefinition workspace, Guid key, long epoch, CancellationToken token);
+    Task<WorkspaceArchivePage> HistoryAsync(Guid workspaceId, Guid? before, int limit, CancellationToken token);
     Task<WorkspaceArchiveView?> CurrentAsync(Guid workspaceId, CancellationToken token);
     Task<WorkspaceArchiveView?> GetAsync(Guid workspaceId, Guid archiveId, CancellationToken token);
     Task<WorkspaceArchiveView> ConfirmAsync(TerminalActor actor, Guid workspaceId, Guid archiveId, string planSha256, CancellationToken token);
@@ -44,6 +46,15 @@ public sealed class WorkspaceArchives(WorkspaceReportAuthorization authorization
         RequireRoot(workspace);
         return await store.BeginAsync(actor, workspace, key, input.ExpectedEpoch, token);
     }
+    public async Task<WorkspaceArchivePage> HistoryAsync(TerminalActor actor, Guid id, Guid? before, int limit,
+        CancellationToken token)
+    {
+        _ = await RequireAsync(actor, id, token);
+        if (limit is < 1 or > 20 || before == Guid.Empty)
+            throw new ArgumentException("WORKSPACE_ARCHIVE_PAGE_INVALID");
+        return await store.HistoryAsync(id, before, limit, token);
+    }
+
     public async Task<WorkspaceArchiveView?> CurrentAsync(TerminalActor actor, Guid id, CancellationToken token)
     {
         _ = await RequireAsync(actor, id, token);
