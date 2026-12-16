@@ -6,7 +6,7 @@
 
 ## 哪个版本装过？
 
-[`50de0304`](docs/PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上都通过了首装、重复安装和重启。一台联网，另一台没有虚拟网卡。
+[`455c9594`](docs/PORTABLE_HOST_INSTALLATION.md#455c9594-安装记录) 在两台无桌面 Ubuntu 26.04 amd64 虚拟机上都通过了首装、重复安装和重启。一台联网，另一台没有虚拟网卡。
 
 两台机器都能发布网站、更换 HTTPS 证书，并从面板安装[三个网站示例](docs/qa/SITE_RUNTIME_EXAMPLES.md)。采购单生成器更新、重装和系统重启后，原清单仍能导出 Excel。
 
