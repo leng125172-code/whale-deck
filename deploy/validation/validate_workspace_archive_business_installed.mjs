@@ -147,9 +147,21 @@ try {
       await card.getByRole('button', { name: '刷新归档状态' }).click()
       await expect(card.getByText('HDD 副本已独立校验；原源码与资源预算继续保留。')).toBeVisible()
       await expect(card.getByText(verify.receiptSha256, { exact: true })).toBeVisible()
+      phase = 'archive-history'
+      const history = page.getByRole('region', { name: '归档历史', exact: true })
+      await history.getByRole('button', { name: '查看归档历史' }).click()
+      const canceledRow = history.getByRole('listitem').filter({ hasText: first.archiveId })
+      await expect(canceledRow.getByText('已取消', { exact: true })).toBeVisible()
+      await expect(canceledRow.locator('details')).toHaveCount(0)
+      const savedRow = history.getByRole('listitem').filter({ hasText: second.archiveId })
+      await savedRow.getByText('查看归档校验值', { exact: true }).click()
+      await expect(savedRow.locator('dd code')).toHaveText([
+        verify.archiveSha256, verify.archiveIndexSha256, verify.receiptSha256,
+      ])
       for (const [width, colorScheme] of [[320, 'dark'], [1440, 'light']]) {
         await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme })
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+        assert.ok(await history.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
         await page.screenshot({ path: join(evidence, `archive-${width}-${colorScheme}.png`), fullPage: true })
       }
       if (input.retirementPlanProbe) {

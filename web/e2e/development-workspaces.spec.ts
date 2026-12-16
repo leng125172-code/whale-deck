@@ -1786,7 +1786,17 @@ test('archive history separates receipts from cancellations and clears denied pa
   await expect(panel.locator('details')).toHaveCount(0)
   await panel.getByText('下一页').click()
   await expect(panel.getByText('归档时已校验，128 字节')).toBeVisible()
-  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  const savedRow = panel.getByRole('listitem').filter({ hasText: archived.archiveId })
+  await savedRow.getByText('查看归档校验值', { exact: true }).click()
+  await expect(savedRow.locator('dd code')).toHaveText([
+    'd'.repeat(64),
+    'e'.repeat(64),
+    'c'.repeat(64),
+  ])
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  }
   await panel.getByText('上一页').click()
   await expect(panel.getByText('已取消')).toBeVisible()
   denied = true
