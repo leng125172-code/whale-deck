@@ -1707,3 +1707,36 @@ test('a refreshed workspace version invalidates the checked stop plan', async ({
   await expect(submit).toBeDisabled()
   expect(state.lifecycleKeys).toHaveLength(0)
 })
+
+test('HDD confirmation follows the exact plan and expires across reauthorization', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.lifecycleState = 'Stopped'
+  state.lifecycleVersion = 2
+  state.archive = archiveView()
+  await page.goto(`${workspacePath}/${id}/environment`)
+  const card = page.getByRole('region', { name: '开发空间 HDD 归档' })
+  const refresh = card.getByRole('button', { name: '刷新归档状态' })
+  const confirm = card.getByRole('button', { name: '确认 HDD 归档' })
+  const check = card.locator('label.el-checkbox')
+  await check.click()
+  await expect(confirm).toBeEnabled()
+  state.archive.planJson = JSON.stringify({
+    planSha256: 'e'.repeat(64),
+    entryCount: 3,
+    totalBytes: 22,
+  })
+  await refresh.click()
+  await expect(card.getByText('e'.repeat(64), { exact: true })).toBeVisible()
+  await expect(confirm).toBeDisabled()
+  await check.click()
+  state.archive.authorizationRequired = true
+  state.archive.code = 'WORKSPACE_ARCHIVE_AUTHORIZATION_REQUIRED'
+  await refresh.click()
+  await expect(confirm).toHaveCount(0)
+  await card.getByRole('button', { name: '重新授权归档' }).click()
+  await expect(confirm).toBeDisabled()
+  expect(state.archiveConfirmations).toHaveLength(0)
+})

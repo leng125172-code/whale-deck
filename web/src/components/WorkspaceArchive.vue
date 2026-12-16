@@ -74,6 +74,34 @@ function verifiedReceipt(value: WorkspaceArchive | null) {
   }
 }
 const receipt = computed(() => verifiedReceipt(operation.value))
+const canConfirm = computed(() => {
+  const current = operation.value
+  return (
+    !!current?.awaitingConfirmation &&
+    !current.completedAtUtc &&
+    !current.cancelRequested &&
+    !current.authorizationRequired &&
+    !props.retirementPending &&
+    !uncertain.value &&
+    !denied.value &&
+    !!plan.value
+  )
+})
+
+// Preserve consent across identical polls only.
+watch(
+  [
+    canConfirm,
+    () => operation.value?.archiveId,
+    () => operation.value?.planJson,
+    () => props.workspace.lifecycleVersion,
+  ],
+  () => {
+    confirmed.value = false
+  },
+  { flush: 'sync' },
+)
+
 function accept(value: WorkspaceArchive | null) {
   if (
     value &&
@@ -83,8 +111,6 @@ function accept(value: WorkspaceArchive | null) {
       (value.state === 'Succeeded' && (!value.completedAtUtc || !verifiedReceipt(value))))
   )
     throw new Error('WORKSPACE_ARCHIVE_BINDING_INVALID')
-  if (value?.archiveId !== operation.value?.archiveId || value?.completedAtUtc)
-    confirmed.value = false
   operation.value = value
   uncertain.value = false
   emit('pending', !!value && !value.completedAtUtc)
@@ -170,7 +196,7 @@ function begin() {
 function confirm() {
   const value = operation.value,
     selected = plan.value
-  if (!value?.awaitingConfirmation || !selected || !confirmed.value) return
+  if (!value || !canConfirm.value || !selected || !confirmed.value) return
   void perform(async (signal) => {
     const result = await api.confirm(
       props.workspace.id,
@@ -211,7 +237,7 @@ function change(action: 'cancel' | 'authorize') {
         归档 <code>{{ operation.archiveId }}</code>
       </p>
       <p v-if="plan">{{ plan.entryCount }} 项，{{ plan.totalBytes }} 字节源码。</p>
-      <template v-if="operation.awaitingConfirmation && !operation.cancelRequested && plan">
+      <template v-if="canConfirm && plan">
         <p>
           <code>{{ plan.planSha256 }}</code>
         </p>
