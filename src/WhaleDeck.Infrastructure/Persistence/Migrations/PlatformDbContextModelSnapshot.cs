@@ -10285,6 +10285,10 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                     b.HasIndex("AvailableAtUtc", "Id")
                         .HasFilter("finished_at_utc IS NULL");
 
+                    b.HasIndex("WorkspaceId", "FinishedAtUtc", "Id")
+                        .HasDatabaseName("ix_workspace_archive_history")
+                        .HasFilter("finished_at_utc IS NOT NULL");
+
                     b.ToTable("development_workspace_archives", null, t =>
                         {
                             t.HasCheckConstraint("ck_workspace_archive_confirmation", "NOT awaiting_confirmation OR (phase = 'plan' AND plan_json IS NOT NULL AND finished_at_utc IS NULL)");

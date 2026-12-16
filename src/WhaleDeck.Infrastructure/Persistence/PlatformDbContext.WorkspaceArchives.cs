@@ -30,6 +30,9 @@ public sealed partial class PlatformDbContext
             entity.HasOne<DevelopmentWorkspaceRecord>().WithMany().HasForeignKey(row => row.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<OperationJob>().WithOne().HasForeignKey<WorkspaceArchiveIntent>(row => row.Id).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(row => row.WorkspaceId).IsUnique().HasFilter("finished_at_utc IS NULL");
+            entity.HasIndex(row => new { row.WorkspaceId, row.FinishedAtUtc, row.Id })
+                .HasDatabaseName("ix_workspace_archive_history")
+                .HasFilter("finished_at_utc IS NOT NULL");
             entity.HasIndex(row => new { row.AvailableAtUtc, row.Id }).HasFilter("finished_at_utc IS NULL");
         });
         builder.Entity<WorkspaceArchiveStep>(entity =>

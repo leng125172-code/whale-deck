@@ -54,8 +54,9 @@ public sealed class WorkspaceArchiveRepository(PlatformDbContext db, TimeProvide
         {
             var time = await rows.Where(row => row.Id == cursor).Select(row => row.FinishedAtUtc)
                 .SingleOrDefaultAsync(token) ?? throw new KeyNotFoundException("WORKSPACE_ARCHIVE_NOT_FOUND");
-            rows = rows.Where(row => row.FinishedAtUtc < time ||
-                (row.FinishedAtUtc == time && row.Id.CompareTo(cursor) < 0));
+            // Seek in the same composite index even when many archives share a timestamp.
+            rows = rows.Where(row => EF.Functions.LessThan(
+                ValueTuple.Create(row.FinishedAtUtc!.Value, row.Id), ValueTuple.Create(time, cursor)));
         }
         var page = await (from row in rows
                           join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id

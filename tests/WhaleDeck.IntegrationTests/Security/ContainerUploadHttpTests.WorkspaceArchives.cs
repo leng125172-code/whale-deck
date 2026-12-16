@@ -129,6 +129,24 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Null(older.NextBefore);
         }
         Assert.True(archived.RetainsSource && archived.ReservesBudget);
+        // Exercise an exact timestamp tie in a private transaction, without changing later fixtures.
+        await using (var scope = server.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var repository = scope.ServiceProvider.GetRequiredService<IWorkspaceArchiveStore>();
+            await using var tie = await context.Database.BeginTransactionAsync();
+            Assert.Equal(2, await context.WorkspaceArchiveIntents
+                .Where(row => row.WorkspaceId == id && row.FinishedAtUtc != null)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.FinishedAtUtc, archived.CompletedAtUtc)));
+            var first = await repository.HistoryAsync(id, null, 1, default);
+            var second = await repository.HistoryAsync(id, first.NextBefore, 1, default);
+            var ordered = new[] { queued.ArchiveId, archived.ArchiveId }.OrderDescending().ToArray();
+            Assert.Equal(ordered[0], Assert.Single(first.Items).ArchiveId);
+            Assert.Equal(ordered[0], first.NextBefore);
+            Assert.Equal(ordered[1], Assert.Single(second.Items).ArchiveId);
+            Assert.Null(second.NextBefore);
+            await tie.RollbackAsync();
+        }
         await inspection.Database.ExecuteSqlInterpolatedAsync($"UPDATE development_workspaces SET lifecycle_state='Active', lifecycle_version=3 WHERE id={id}");
         await inspection.Database.ExecuteSqlInterpolatedAsync($"UPDATE development_workspaces SET lifecycle_state='Stopped', lifecycle_version=4 WHERE id={id}");
 
