@@ -11,7 +11,7 @@ public sealed class OperationCoordinator(OperationStore store, ILogger<Operation
 
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new(StringComparer.Ordinal);
 
-    public void Start(
+    public OperationHandle Start(
         OperationHandle operation,
         string errorCode,
         Func<CancellationToken, Task<string?>> action,
@@ -27,6 +27,8 @@ public sealed class OperationCoordinator(OperationStore store, ILogger<Operation
         operation.ProgressPercent = 0;
         store.Save(operation, maintenanceMessage);
 
+        // gRPC measures the message before writing it. The executor must not change that reply.
+        var acknowledgement = operation.Clone();
         _ = Task.Run(async () =>
         {
             try
@@ -77,6 +79,7 @@ public sealed class OperationCoordinator(OperationStore store, ILogger<Operation
                 if (_running.TryRemove(operation.OperationId, out var source)) source.Dispose();
             }
         });
+        return acknowledgement;
     }
 
     public bool RequestCancellation(string operationId)

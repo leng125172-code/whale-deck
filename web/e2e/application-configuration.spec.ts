@@ -209,6 +209,14 @@ for (const width of [1440, 390, 320]) {
     ).toBeTruthy()
     await page.screenshot({ path: test.info().outputPath('settings.png'), scale: 'css' })
     const submit = dialog.getByRole('button', { name: '预检并提交' })
+    await expect(submit).toBeDisabled()
+    await expect(dialog).toContainText('要启用上次保存的配置')
+    await number('每箱件数').fill('20')
+    await number('每箱件数').blur()
+    await expect(submit).toBeEnabled()
+    await number('每箱件数').fill('')
+    await number('每箱件数').blur()
+    await expect(submit).toBeDisabled()
     await number('本机端口').fill('18080')
     await number('本机端口').blur()
     await expect(submit).toBeDisabled()
@@ -291,4 +299,52 @@ test('stopped site example does not show saved limits as live settings', async (
   await expect(status).toContainText('已停止')
   await expect(status).not.toContainText('18773')
   await expect(page.getByRole('spinbutton', { name: '本机端口' })).toHaveValue('18773')
+})
+
+test('redeploys saved example settings without restaging unchanged values', async ({ page }) => {
+  const staged: unknown[] = []
+  await page.route('**/api/v1/applications/configuration?*', (route) =>
+    route.fulfill({
+      json: {
+        ...configurationSnapshot,
+        services: [{ ...configurationSnapshot.services[0], name: 'app', cpus: 0.5, memoryMb: 192 }],
+        siteExample: {
+          name: '装箱计算器 · Python',
+          version: '3.12.16',
+          hostPort: 18773,
+          state: 'Healthy',
+          running: { hostPort: 29773, cpus: 0.75, memoryMb: 256, matchesSaved: false },
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/secrets/stage', (route) => {
+    staged.push(JSON.parse(route.request().postDataJSON().value))
+    return route.fulfill({ json: configurationResponse(route.request().url()) })
+  })
+  const target = '使用已保存的配置。本机端口 18773，CPU 上限 0.5 核，内存上限 192 MiB。'
+  await page.route('**/api/v1/applications/configuration/plan', (route) =>
+    route.fulfill({
+      json: {
+        ...configurationResponse(route.request().url()),
+        changes: [target, '保存配置并重部署服务'],
+      },
+    }),
+  )
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/applications?configure=application%3Ademo')
+  const editor = page.getByRole('dialog', { name: '应用参数' })
+  const submit = editor.getByRole('button', { name: '预检并提交' })
+  await expect(editor).toContainText('要启用上次保存的配置')
+  await expect(submit).toBeDisabled()
+  await editor.getByText('保存并重部署', { exact: true }).click()
+  await expect(submit).toBeEnabled()
+  await submit.click()
+  const confirm = page.getByRole('dialog', { name: '保存配置并重部署' })
+  await expect(confirm).toContainText(target)
+  await expect(confirm).not.toContainText('29773')
+  expect(staged).toEqual([{ services: {}, apply: true }])
+  await confirm.getByRole('button', { name: '取消' }).click()
+  await editor.getByText('仅保存', { exact: true }).click()
+  await expect(submit).toBeDisabled()
 })

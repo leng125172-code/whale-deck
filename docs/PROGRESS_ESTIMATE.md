@@ -4,6 +4,10 @@
 
 ## 做到哪里了
 
+[`577206f0`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 的 13 项 GitHub 检查和安装包校验都通过了。之后在本机安装示例时发现[任务回执有时读不完整](qa/SITE_RUNTIME_EXAMPLES.md#为什么容器已经启动面板却没收到任务编号)。修复已在本机验证，这个安装包还不含修复。
+
+[`455c9594`](PORTABLE_HOST_INSTALLATION.md#455c9594-安装记录) 的在线和无网卡离线安装都通过了首装、重复安装和重启。登录后的操作还在测试。
+
 [`50de0304`](PORTABLE_HOST_INSTALLATION.md#50de0304-安装记录) 在线和无网卡离线都通过了首装、重复安装和重启。两台机器都能发布网站、更换 HTTPS 证书、安装三个示例，重启后还能导出原采购单。
 
 [`08ae407a`](PORTABLE_HOST_INSTALLATION.md#08ae407a-安装记录) 在线和无网卡离线安装均通过了首装、重复安装和重启。在线版通过了网站发布、HTTPS 换证和采购单重启后导出。接着[安装 .NET 示例时返回 400](qa/SITE_RUNTIME_EXAMPLES.md#为什么点了预检却没出现确认框)。无网卡版重启后[首页自动检查暂停](qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)，未测到采购单导出。
@@ -27,13 +31,13 @@
 
 [热门目录](qa/APPLICATION_CATALOG.md)可以按来源、分类和版本筛选。首页只显示榜单前 6 项。安装时可以选[本机或 Docker Hub 的标签](qa/APPLICATION_CATALOG.md#怎么安装指定版本)。从本机选择 Nginx Alpine 安装后，默认首页可以打开。这些改动和下面的参数页更新都在 `08ae407a` 打包之后。
 
-[.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。开发版参数页会分别显示运行中的端口和资源上限，以及上次保存的配置。虚拟机上还要验证改完参数后重新部署的效果。
+[.NET、Node/Vue 和 Python 三个示例](qa/SITE_RUNTIME_EXAMPLES.md)已接入应用目录。Agent 在本机逐个完成了安装、修改配置和重装。提交前能核对端口、CPU 和内存上限的改动。选择“仅保存”后，参数页会分别显示运行值和保存值。虚拟机上还要验证改完参数后重新部署的效果。
 
 开发版支持把 HTTP 请求[跳转到本站的 HTTPS 地址](qa/WEBSITE_HTTPS_REDIRECT.md)，可以选临时跳转或永久跳转。
 
 静态网站可以[限制并发请求数和下载速度](qa/WEBSITE_TRANSFER_LIMITS.md)。下载速度按单个请求计算，同一网站的不同域名和端口共用并发上限。在 `50de0304` 的两台虚拟机上，重启后这两项设置都保留了。
 
-网站详情现在会显示[首页自动检查暂停的原因和时间](qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。身份服务短暂中断时，后台会等到下次检查再确认权限。[安装包 `455c9594`](PORTABLE_HOST_INSTALLATION.md#新版安装包) 已包含这两处改动。在线首装、重复安装和重启已通过，无网卡离线安装正在测试。
+网站详情现在会显示[首页自动检查暂停的原因和时间](qa/WEBSITE_AVAILABILITY.md#重启后为什么显示已暂停)。身份服务短暂中断时，后台会等到下次检查再确认权限。这两处改动已随 `455c9594` 打包。
 
 保存草稿时没收到结果，可以[查询这次保存](qa/WEBSITE_RUNTIME_REFRESH.md#如何确认草稿是否保存成功)。即使网站已经有旧草稿，页面也会保留输入，直到查到本次记录或手动关闭编辑。
 

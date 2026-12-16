@@ -26,6 +26,7 @@ public static class ApplicationConfigurationPatch
         var services = model["services"]?.AsObject() ?? throw Invalid();
         var patches = input["services"] as JsonObject ?? new JsonObject();
         if (input.ContainsKey("services") && input["services"] is not JsonObject || patches.Count > 64) throw Invalid();
+        var apply = input["apply"]?.GetValue<bool>() ?? false;
         var changes = new List<string>();
         foreach (var (name, node) in patches)
         {
@@ -155,11 +156,19 @@ public static class ApplicationConfigurationPatch
             nextManifest["image"] = services["app"]?["image"]?.DeepClone();
         if (BundledApplicationInstall.InstalledDefinition(JsonSerializer.SerializeToElement(nextManifest), slug) is { } bundled)
         {
-            if (bundled.SiteExample is not null) SiteExampleInstall.ValidateEnvironment(nextEnvironment);
-            BundledApplicationInstall.ValidateInstalledModel(model, slug, bundled);
+            if (bundled.SiteExample is not null)
+            {
+                SiteExampleInstall.ValidateEnvironment(nextEnvironment);
+                var target = SiteExampleInstall.ValidateModel(model, slug, bundled);
+                if (SiteExampleInstall.IsSettingsEdit(input))
+                {
+                    var saved = SiteExampleInstall.ValidateModel(source, slug, bundled);
+                    changes = [.. target.Preview(saved, envPatch is not null, apply)];
+                }
+            }
+            else BundledApplicationInstall.ValidateInstalledModel(model, slug, bundled);
         }
         ComposeProjectManager.ValidateProjectIdentity(model.ToJsonString(), "whaledeck-app-" + slug, registry);
-        var apply = input["apply"]?.GetValue<bool>() ?? false;
         if (model.ToJsonString().Length > 65_536 || nextManifest.ToJsonString().Length > 65_536) throw Invalid();
         return new(model, nextEnvironment, nextManifest, apply, changes);
     }

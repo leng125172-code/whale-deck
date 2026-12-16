@@ -100,7 +100,30 @@ public sealed class OperationStore
     public OperationHandle? GetByIdempotencyKey(string idempotencyKey) =>
         string.IsNullOrWhiteSpace(idempotencyKey) ? null : ReadIdempotentOperation(GetIdempotencyPath(idempotencyKey));
 
-    public OperationHandle? Get(string id) => _operations.GetValueOrDefault(id);
+    // The dictionary owns each published snapshot. Never share it with a writer or an RPC reader.
+    public OperationHandle? Get(string id) => _operations.GetValueOrDefault(id)?.Clone();
+
+    internal OperationHandle RecordCancellation(string id, bool accepted)
+    {
+        lock (_writeLock)
+        {
+            // Cancellation can synchronously finish an operation. Re-read after requesting it.
+            var current = Get(id) ?? throw new InvalidOperationException("Operation not found.");
+            if (current.State is OperationState.Succeeded or OperationState.Failed or OperationState.RolledBack or OperationState.Canceled)
+                return current;
+            if (!accepted)
+            {
+                current.State = OperationState.Failed;
+                current.Phase = "ExecutorUnavailable";
+                current.ErrorCode = "AGENT_OPERATION_INTERRUPTED";
+            }
+            else if (current.State is OperationState.Queued or OperationState.Running or OperationState.WaitingForHealth or OperationState.RollingBack)
+                current.Phase = "CancellationRequested";
+            else return current;
+            Save(current);
+            return current;
+        }
+    }
 
     public OperationHandle GetMaintenance()
     {
@@ -141,8 +164,9 @@ public sealed class OperationStore
     {
         lock (_writeLock)
         {
-            _operations[operation.OperationId] = operation;
-            AtomicWrite(Path.Combine(_directory, $"{operation.OperationId}.json"), JsonSerializer.Serialize(operation));
+            var snapshot = operation.Clone();
+            AtomicWrite(Path.Combine(_directory, $"{snapshot.OperationId}.json"), JsonSerializer.Serialize(snapshot));
+            _operations[snapshot.OperationId] = snapshot;
             if (maintenanceMessage is not null)
             {
                 AtomicWrite(_maintenancePath, JsonSerializer.Serialize(new
@@ -195,6 +219,6 @@ public sealed class OperationStore
     {
         if (!File.Exists(indexPath)) return null;
         var operationId = ReadSnapshot(indexPath).Trim();
-        return _operations.GetValueOrDefault(operationId);
+        return Get(operationId);
     }
 }

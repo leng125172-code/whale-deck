@@ -65,7 +65,7 @@ public sealed class ManagedResourceGrpcService(
             configurationPlan.Changes.Clear();
             configurationPlan.Changes.AddRange(candidate.Candidate.Changes);
             configurationPlan.Changes.Add(candidate.Candidate.ApplyImmediately ? "保存配置并重部署服务" : "仅保存配置，运行中的服务保持不变");
-            configurationPlan.Warnings.Add("已有凭据不予显示，数据保持。修改失败后请重新确认配置并修复，不会自动回滚。");
+            configurationPlan.Warnings.Add("保留应用数据，不显示凭据。操作失败后不会自动回滚，请检查配置后重试。");
             return configurationPlan;
         }
         if (request.Resource.ResourceType == "applications" && request.Action != "install")
@@ -270,9 +270,8 @@ public sealed class ManagedResourceGrpcService(
             {
                 var backupPreview = await applicationBackups.PreviewAsync(request, context.CancellationToken);
                 plans.VerifyAndConsume(request.PlanHash, request.Resource.ResourceId, request.Action, request.Parameters, backupPreview.Fingerprint);
-                coordinator.Start(backupOperation, "APPLICATION_BACKUP_FAILED", token => applicationBackups.ExecuteAsync(request, backupPreview, backupOperation, token),
+                return coordinator.Start(backupOperation, "APPLICATION_BACKUP_FAILED", token => applicationBackups.ExecuteAsync(request, backupPreview, backupOperation, token),
                     completionWinsCancellation: true);
-                return backupOperation;
             }
             catch
             {
@@ -293,9 +292,8 @@ public sealed class ManagedResourceGrpcService(
                 var candidate = await applicationConfiguration.PreviewAsync(request, context.CancellationToken);
                 plans.VerifyAndConsume(request.PlanHash, request.Resource.ResourceId, request.Action,
                     ManagedResourcePlanner.SanitizeParameters(request.Parameters), candidate.Fingerprint);
-                coordinator.Start(configurationOperation, "APPLICATION_CONFIGURATION_FAILED",
+                return coordinator.Start(configurationOperation, "APPLICATION_CONFIGURATION_FAILED",
                     token => applicationConfiguration.ExecuteAsync(request, candidate, token));
-                return configurationOperation;
             }
             catch
             {
@@ -316,13 +314,12 @@ public sealed class ManagedResourceGrpcService(
                 var lifecyclePreview = await PreviewApplicationLifecycleAsync(request, context.CancellationToken);
                 if (ManagedResourcePlanner.RequiresPlan(request.Action)) plans.VerifyAndConsume(request.PlanHash,
                     request.Resource.ResourceId, request.Action, ManagedResourcePlanner.SanitizeParameters(request.Parameters), lifecyclePreview.Fingerprint);
-                coordinator.Start(lifecycleOperation, "APPLICATION_LIFECYCLE_FAILED", async token =>
+                return coordinator.Start(lifecycleOperation, "APPLICATION_LIFECYCLE_FAILED", async token =>
                 {
                     if ((await PreviewApplicationLifecycleAsync(request, token)).Fingerprint != lifecyclePreview.Fingerprint)
                         throw new InvalidOperationException("Application changed after lifecycle confirmation.");
                     return await executor.ExecuteAsync("Compose", registry.Require("whaledeck.apps", request.Action), request.Action, request.Parameters, token);
                 });
-                return lifecycleOperation;
             }
             catch
             {
@@ -341,9 +338,8 @@ public sealed class ManagedResourceGrpcService(
         {
             var preview = await composeProjects.PreviewAsync(request, context.CancellationToken);
             plans.VerifyAndConsume(request.PlanHash, request.Resource.ResourceId, request.Action, request.Parameters, preview.Fingerprint);
-            coordinator.Start(operation, "AGENT_COMPOSE_PROJECT_FAILED",
+            return coordinator.Start(operation, "AGENT_COMPOSE_PROJECT_FAILED",
                 cancellationToken => composeProjects.ExecuteAsync(request, preview, cancellationToken));
-            return operation;
         }
         catch
         {
@@ -429,14 +425,13 @@ public sealed class ManagedResourceGrpcService(
                 plans.VerifyAndConsume(request.PlanHash, request.Resource.ResourceId, request.Action,
                     ManagedResourcePlanner.SanitizeParameters(request.Parameters));
             }
-            coordinator.Start(
+            return coordinator.Start(
                 operation,
                 category == "Database" && request.Action is "run" or "verify"
                     ? "AGENT_BACKUP_FAILED"
                     : $"AGENT_{category.ToUpperInvariant()}_FAILED",
                 cancellationToken => executor.ExecuteAsync(category, resource, request.Action, request.Parameters, cancellationToken),
                 maintenance ? "Whale Deck 正在执行平台维护。" : null);
-            return operation;
         }
         catch
         {

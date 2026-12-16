@@ -14,7 +14,7 @@ namespace WhaleDeck.Agent.Services;
 public sealed record ApplicationConfigurationPreview(string Directory, string Project, string SourceFingerprint,
     string Fingerprint, ApplicationConfigurationCandidate Candidate);
 
-/// <summary>Approved structured edits only; source and candidate values never leave the host in plans or snapshots.</summary>
+/// <summary>Approved structured edits only; plans and snapshots omit private environment and command values.</summary>
 public sealed class ApplicationConfigurationManager(ResourceRegistry registry, DockerEngine docker,
     BoundedProcessRunner processes, IConfiguration configuration)
 {

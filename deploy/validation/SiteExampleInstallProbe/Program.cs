@@ -90,16 +90,7 @@ try
         input["inputTicket"] = next.Token;
         input["environment"] = environment;
         owned.Push(slug);
-        var job = Guid.NewGuid();
-        var operation = await gateway.ExecuteAsync("applications", "install", "", input, plan.PlanHash, job,
-            job.ToString("N"), ct);
-        while (operation.State is "Pending" or "Queued" or "Running" or "Accepted")
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
-            operation = await gateway.GetOperationAsync(operation.OperationId, ct);
-        }
-        if (operation.State != "Succeeded" || operation.ResultJson?.Contains(assignment, StringComparison.Ordinal) == true)
-            throw new InvalidOperationException($"Installation state {operation.State} ({operation.ErrorCode}).");
+        await ExecuteAndReplayAsync(gateway, "install", "", input, plan.PlanHash, ct);
         Console.WriteLine($"{example.Id} environment ticket, private RPC preview and execution PASS");
         await CheckAsync(port, 25);
         Console.WriteLine($"{example.Id} occupied port refusal, install and HTTP PASS");
@@ -125,8 +116,14 @@ try
                 { "environment", JsonSerializer.Serialize(patch) }
             }
         };
-        var approved = await manager.PreviewAsync(request, ct);
-        await manager.ExecuteAsync(request, approved, ct);
+        var preview = await gateway.PlanAsync("applications", "configure", id, request.Parameters, ct);
+        string[] expectedChanges = [
+            $"本机端口从 {port} 改为 {updatedPort}。", "CPU 上限从 0.75 核改为 0.5 核。",
+            "内存上限从 256 MiB 改为 192 MiB。", "更新每箱件数，具体数值已隐藏。", "仅保存配置，运行中的服务保持不变"
+        ];
+        if (!preview.Changes.SequenceEqual(expectedChanges) || JsonSerializer.Serialize(preview).Contains("BOX_CAPACITY", StringComparison.Ordinal))
+            throw new InvalidOperationException("Unexpected site settings preview.");
+        await ExecuteAndReplayAsync(gateway, "configure", id, request.Parameters, preview.PlanHash, ct);
         await CheckAsync(port, 25);
         var pending = await manager.ReadAsync(id, ct);
         await ConfigurationRpc.VerifyAsync(gateway, pending, ct);
@@ -136,8 +133,13 @@ try
 
         request.Parameters["expectedFingerprint"] = pending.Fingerprint;
         request.Parameters["environment"] = """{"services":{},"apply":true}""";
-        var apply = await manager.PreviewAsync(request, ct);
-        await manager.ExecuteAsync(request, apply, ct);
+        var redeploy = await gateway.PlanAsync("applications", "configure", id, request.Parameters, ct);
+        if (!redeploy.Changes.SequenceEqual([
+            $"使用已保存的配置。本机端口 {updatedPort}，CPU 上限 0.5 核，内存上限 192 MiB。", "保存配置并重部署服务"
+        ])) throw new InvalidOperationException("Unexpected site redeployment preview.");
+        Console.WriteLine($"{example.Id} save and redeploy previews over RPC PASS");
+        await ExecuteAndReplayAsync(gateway, "configure", id, request.Parameters, redeploy.PlanHash, ct);
+        Console.WriteLine($"{example.Id} install, save and redeploy acknowledgements and replays PASS");
         await CheckAsync(updatedPort, 20);
         CheckSettings(await manager.ReadAsync(id, ct), updatedPort, 0.5, 192, updatedPort, 0.5, 192, true);
         await executor.ExecuteAsync("Compose", resource, "reinstall", new Dictionary<string, string> { ["slug"] = slug }, ct);
@@ -186,4 +188,25 @@ static void CheckSettings(ApplicationConfigurationResponse snapshot, int storedP
         example.HostPort != storedPort || running.HostPort != livePort || running.Cpus != liveCpus ||
         running.MemoryMb != liveMemory || running.MatchesSaved != matches)
         throw new InvalidOperationException($"Incorrect site settings. State {example?.State}, settings present {example?.Running is not null}.");
+}
+
+static async Task ExecuteAndReplayAsync(AgentGateway gateway, string action, string resourceId,
+    IReadOnlyDictionary<string, string> input, string planHash, CancellationToken token)
+{
+    var job = Guid.NewGuid();
+    var key = job.ToString("N");
+    var accepted = await gateway.ExecuteAsync("applications", action, resourceId, input, planHash, job, key, token);
+    var operation = accepted;
+    while (operation.State is "Pending" or "Queued" or "Running" or "Accepted")
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+        operation = await gateway.GetOperationAsync(operation.OperationId, token);
+    }
+    if (accepted is not { State: "Queued", Phase: "Queued", ProgressPercent: 0, ResultJson: null, ErrorCode: null })
+        throw new InvalidOperationException("The initial reply must be the queued snapshot.");
+    if (operation.State != "Succeeded" || operation.ResultJson?.Contains("BOX_CAPACITY", StringComparison.Ordinal) == true)
+        throw new InvalidOperationException($"{action} state {operation.State} ({operation.ErrorCode}).");
+    var replay = await gateway.ExecuteAsync("applications", action, resourceId, input, planHash, job, key, token);
+    if (replay != operation || replay.OperationId != accepted.OperationId)
+        throw new InvalidOperationException("Replaying the job did not return its original terminal result.");
 }

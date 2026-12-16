@@ -51,6 +51,19 @@ const versionPolicy = ref('*')
 const maintenanceWindow = ref('Sun@20:00-23:59')
 const dependencies = ref('')
 const apply = ref(false)
+const unchangedExample = computed(() => {
+  const source = snapshot.value
+  if (!source?.siteExample || !example.value || invalidSettings.value) return false
+  const patch = examplePatch(source, example.value, false)
+  return !patch.environment && !Object.keys(patch.services).length
+})
+const submitDisabled = computed(
+  () =>
+    !snapshot.value ||
+    loading.value ||
+    invalidSettings.value ||
+    (unchangedExample.value && !apply.value),
+)
 const environment = ref<{ name: string; value: string }[]>([])
 const removeEnvironment = ref<string[]>([])
 let generation = 0
@@ -211,7 +224,7 @@ function candidate() {
   return result
 }
 async function save() {
-  if (!snapshot.value || submitting.value) return
+  if (!snapshot.value || submitting.value || submitDisabled.value) return
   const current = generation
   const subject = authSession.user.value?.subject
   submitting.value = true
@@ -561,7 +574,16 @@ onUnmounted(clear)
             ><el-radio-group v-model="apply" aria-label="配置提交方式"
               ><el-radio-button :value="false">仅保存</el-radio-button
               ><el-radio-button :value="true">保存并重部署</el-radio-button></el-radio-group
-            ><small>{{
+            ><small
+              v-if="
+                unchangedExample && !apply && snapshot.siteExample?.running?.matchesSaved === false
+              "
+            >
+              要启用上次保存的配置，请选“保存并重部署”。
+            </small>
+            <small v-else-if="unchangedExample && !apply">修改参数后即可保存。</small>
+            <small v-else-if="unchangedExample">按已保存的配置重部署，等待健康检查完成。</small>
+            <small v-else>{{
               apply ? '替换容器并等待健康检查完成。' : '只保存配置，当前容器继续使用原设置。'
             }}</small></el-form-item
           >
@@ -570,11 +592,7 @@ onUnmounted(clear)
     </div>
     <template #footer
       ><el-button :disabled="submitting" @click="close">取消</el-button
-      ><el-button
-        type="primary"
-        :loading="submitting"
-        :disabled="!snapshot || loading || invalidSettings"
-        @click="save"
+      ><el-button type="primary" :loading="submitting" :disabled="submitDisabled" @click="save"
         >预检并提交</el-button
       ></template
     >

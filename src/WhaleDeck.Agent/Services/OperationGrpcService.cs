@@ -21,21 +21,8 @@ public sealed class OperationGrpcService(OperationStore store, OperationCoordina
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Completed operations cannot be canceled."));
         }
-        if (!coordinator.RequestCancellation(operation.OperationId))
-        {
-            if (operation.State is OperationState.Succeeded or OperationState.Failed or OperationState.RolledBack or OperationState.Canceled)
-                return Task.FromResult(operation);
-            operation.State = OperationState.Failed;
-            operation.Phase = "ExecutorUnavailable";
-            operation.ErrorCode = "AGENT_OPERATION_INTERRUPTED";
-            store.Save(operation);
-        }
-        else if (operation.State is OperationState.Queued or OperationState.Running or OperationState.WaitingForHealth or OperationState.RollingBack)
-        {
-            operation.Phase = "CancellationRequested";
-            store.Save(operation);
-        }
-        return Task.FromResult(operation);
+        var accepted = coordinator.RequestCancellation(operation.OperationId);
+        return Task.FromResult(store.RecordCancellation(operation.OperationId, accepted));
     }
 
     public override async Task WatchOperation(OperationRequest request, IServerStreamWriter<OperationHandle> responseStream, ServerCallContext context)
