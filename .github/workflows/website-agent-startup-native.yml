@@ -68,7 +68,7 @@ jobs:
           assert result['socketRootRemoved'] and not Path(result['socketRoot']).exists()
           print('PRODUCTION_AGENT_ENTRYPOINT4_SEPARATE_CLIENTS_HTTP3_ACTUAL_SIGKILL_VALID_RPC6_REFUSALS_READONLY_REPLAY_VERIFIED')
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: website-agent-startup-native-failure

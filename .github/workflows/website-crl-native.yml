@@ -27,7 +27,7 @@ jobs:
         run: |
           install -d -m 0700 "$RUNNER_TEMP/whaledeck-crl-qa"
           python3 deploy/validation/validate_certificate_crl_native.py --publish-dir "$RUNNER_TEMP/whaledeck-crl-probe" --output-parent "$RUNNER_TEMP/whaledeck-crl-qa"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: website-crl-native-results
