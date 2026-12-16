@@ -266,7 +266,12 @@ async function checkSavedLimits({ page, read, expect, jobs }, item) {
     }
     await expect(field('CPU 上限')).toHaveValue('0.75')
     await expect(field('内存上限')).toHaveValue('256')
-    await editor.getByRole('button', { name: '预检并提交', exact: true }).click()
+    const [preview] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'POST' &&
+        new URL(r.url()).pathname === '/api/v1/applications/configuration/plan'),
+      editor.getByRole('button', { name: '预检并提交', exact: true }).click(),
+    ])
+    assert.equal(preview.status(), 200)
     const confirm = page.getByRole('dialog', { name: apply ? '保存配置并重部署' : '仅保存配置', exact: true })
     await expect(confirm).toContainText(apply ? '使用已保存的配置' : 'CPU 上限从 0.5 核改为 0.75 核')
     await expect(confirm).toContainText('256 MiB')
@@ -276,6 +281,8 @@ async function checkSavedLimits({ page, read, expect, jobs }, item) {
       confirm.getByRole('button', { name: '确认提交', exact: true }).click(),
     ])
     assert.equal(response.status(), 202)
+    verifySettingsSubmission(item.id, preview.request().postDataJSON(), await preview.json(),
+      response.request().postDataJSON())
     const { id } = await response.json()
     assert.match(id, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/)
     assert.ok(!jobs.has(id))
@@ -284,11 +291,32 @@ async function checkSavedLimits({ page, read, expect, jobs }, item) {
     await expect.poll(async () => {
       const result = await read(page, '/api/v1/jobs/' + id)
       assert.equal(result.status, 200)
-      return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(result.data.state)
-        ? result.data.state : 'waiting'
+      return settingsJobState(id, result.data)
     }, { timeout: 150000, intervals: [1500] }).not.toBe('waiting')
-    assert.equal((await read(page, '/api/v1/jobs/' + id)).data.state, 'Succeeded')
+    const terminal = await read(page, '/api/v1/jobs/' + id)
+    assert.equal(terminal.status, 200)
+    assert.equal(settingsJobState(id, terminal.data), 'Succeeded')
     await observe(apply ? 'applied' : 'saved')
   }
   return { id: item.id, jobIds, snapshots }
+}
+
+
+// Compare in memory. Do not include input tickets or request bodies in failure output.
+export function verifySettingsSubmission(slug, preview, plan, request) {
+  const resource = 'application:' + slug
+  const parameters = request?.parameters
+  const present = value => typeof value === 'string' && value.trim().length > 0
+  if (preview?.resourceId !== resource || request?.resourceId !== resource ||
+      parameters?.slug !== slug || request.confirmed !== true ||
+      !present(plan?.planHash) || request.planHash !== plan.planHash ||
+      !present(preview.expectedFingerprint) || parameters.expectedFingerprint !== preview.expectedFingerprint ||
+      !present(preview.inputTicket) || parameters.inputTicket !== preview.inputTicket ||
+      parameters.inputKind !== 'environment' || Object.keys(parameters).length !== 4)
+    throw new Error('Configuration submission differs from the approved preview')
+}
+
+export function settingsJobState(id, job) {
+  if (job?.id !== id) throw new Error('Unexpected configuration job')
+  return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(job.state) ? job.state : 'waiting'
 }

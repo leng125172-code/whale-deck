@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { limitSnapshot, verifyPackingCalculations } from './installed_bundled_application.mjs'
+import { limitSnapshot, settingsJobState, verifyPackingCalculations, verifySettingsSubmission } from './installed_bundled_application.mjs'
 
 const source = 'c'.repeat(40)
 const bootId = '12345678-0000-4000-8000-abcdef123456'
@@ -49,4 +49,27 @@ test('saved limits remain pending until redeploy and keep the original port', ()
     Object.assign(changed.siteExample.running, patch)
     assert.throws(() => limitSnapshot(changed, item, 'applied'))
   }
+})
+
+test('bind the configuration request to its preview without logging private values', () => {
+  const slug = 'packing-python'
+  const resourceId = 'application:' + slug
+  const preview = { resourceId, expectedFingerprint: 'before', inputTicket: 'private-test' }
+  const plan = { planHash: 'approved' }
+  const parameters = { slug, inputTicket: preview.inputTicket, inputKind: 'environment', expectedFingerprint: 'before' }
+  const request = { resourceId, parameters, planHash: plan.planHash, confirmed: true }
+  verifySettingsSubmission(slug, preview, plan, request)
+  for (const patch of [{ confirmed: false }, { resourceId: 'application:packing-node' }, { planHash: 'other' },
+    ...[{ slug: 'packing-node' }, { environment: 'private-test' }, { expectedFingerprint: 'after' },
+      { inputKind: 'other' }, { inputTicket: 'other' }].map(change => ({ parameters: { ...parameters, ...change } }))])
+    assert.throws(() => verifySettingsSubmission(slug, preview, plan, { ...request, ...patch }),
+      error => error.message === 'Configuration submission differs from the approved preview')
+  assert.throws(() => verifySettingsSubmission(slug, preview, {}, { ...request, planHash: undefined }))
+})
+
+test('a different successful job cannot satisfy the configuration check', () => {
+  assert.throws(() => settingsJobState('a', { id: 'b', state: 'Succeeded' }))
+  for (const state of ['Succeeded', 'Failed', 'Canceled', 'RolledBack'])
+    assert.equal(settingsJobState('a', { id: 'a', state }), state)
+  assert.equal(settingsJobState('a', { id: 'a', state: 'Running' }), 'waiting')
 })
