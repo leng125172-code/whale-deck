@@ -71,6 +71,7 @@ export function verifiedReceipt(value: WorkspaceArchive | null) {
       ? {
           receiptSha256: String(verify.receiptSha256),
           archiveSha256: String(verify.archiveSha256),
+          archiveIndexSha256: String(verify.archiveIndexSha256),
           archiveBytes: Number(verify.archiveBytes),
         }
       : null

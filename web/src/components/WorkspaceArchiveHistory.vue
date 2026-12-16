@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import {
   verifiedReceipt,
   workspaceArchives,
@@ -62,14 +62,15 @@ async function load(path: (string | null)[]) {
     if (!request.signal.aborted) busy.value = false
   }
 }
-function summary(row: WorkspaceArchive) {
-  if (row.state === 'Canceled') return '已取消'
-  if (row.state !== 'Succeeded') return '未完成归档'
-  const proof = verifiedReceipt(row)
-  return proof
-    ? '归档时已校验，' + proof.archiveBytes.toLocaleString() + ' 字节'
-    : '回执不一致或缺失'
-}
+const records = computed(() =>
+  rows.value.map((row) => ({
+    id: row.archiveId,
+    finished: row.completedAtUtc!,
+    canceled: row.state === 'Canceled',
+    succeeded: row.state === 'Succeeded',
+    proof: verifiedReceipt(row),
+  })),
+)
 </script>
 
 <template>
@@ -83,12 +84,32 @@ function summary(row: WorkspaceArchive) {
       <p v-else-if="!rows.length">还没有已结束的归档任务。</p>
       <template v-else>
         <ol>
-          <li v-for="row in rows" :key="row.archiveId">
-            <strong>{{ summary(row) }}</strong>
-            <time :datetime="row.completedAtUtc!">{{
-              new Date(row.completedAtUtc!).toLocaleString()
-            }}</time>
-            <code>{{ row.archiveId }}</code>
+          <li v-for="row in records" :key="row.id">
+            <strong v-if="row.proof"
+              >归档时已校验，{{ row.proof.archiveBytes.toLocaleString() }} 字节</strong
+            >
+            <strong v-else-if="row.succeeded">回执不一致或缺失</strong>
+            <strong v-else>{{ row.canceled ? '已取消' : '未完成归档' }}</strong>
+            <time :datetime="row.finished">{{ new Date(row.finished).toLocaleString() }}</time>
+            <code>{{ row.id }}</code>
+            <details v-if="row.proof">
+              <summary>查看归档校验值</summary>
+              <p>以下 SHA-256 记录于归档时，未重新读取磁盘。</p>
+              <dl>
+                <dt>归档文件</dt>
+                <dd>
+                  <code>{{ row.proof.archiveSha256 }}</code>
+                </dd>
+                <dt>文件索引</dt>
+                <dd>
+                  <code>{{ row.proof.archiveIndexSha256 }}</code>
+                </dd>
+                <dt>校验回执</dt>
+                <dd>
+                  <code>{{ row.proof.receiptSha256 }}</code>
+                </dd>
+              </dl>
+            </details>
           </li>
         </ol>
         <el-button v-if="pages.length > 1" @click="load(pages.slice(0, -1))">上一页</el-button>
@@ -111,6 +132,16 @@ li {
   padding: 10px 0;
   border-bottom: 1px solid var(--el-border-color-lighter);
   overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
+}
+dd {
+  margin: 0 0 8px;
+}
+code {
+  user-select: all;
 }
 time,
 code {

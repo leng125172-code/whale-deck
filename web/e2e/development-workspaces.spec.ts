@@ -1783,6 +1783,7 @@ test('archive history separates receipts from cancellations and clears denied pa
   await panel.getByText('查看归档历史').click()
   await expect(panel.getByText('已取消')).toBeVisible()
   await expect(panel.getByText('回执不一致或缺失')).toBeVisible()
+  await expect(panel.locator('details')).toHaveCount(0)
   await panel.getByText('下一页').click()
   await expect(panel.getByText('归档时已校验，128 字节')).toBeVisible()
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
@@ -1794,3 +1795,49 @@ test('archive history separates receipts from cancellations and clears denied pa
   await expect(panel.locator('code')).toHaveCount(0)
   expect(state.archiveConfirmations).toHaveLength(0)
 })
+
+for (const phase of ['Active', 'Retired']) {
+  test(`read-only archive receipts remain available when workspace is ${phase}`, async ({
+    page,
+  }) => {
+    const state = await fixture(page)
+    state.registered = state.allocated = true
+    state.lifecycleState = phase
+    let reads = 0
+    await page.route('**/archives/history*', async (route) => {
+      reads++
+      expect(route.request().method()).toBe('GET')
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              ...archiveView(),
+              state: 'Succeeded',
+              phase: 'Archived',
+              awaitingConfirmation: false,
+              completedAtUtc: '2026-11-10T16:00:00Z',
+              captureJson: archiveReceipt(),
+              verifyJson: archiveReceipt(),
+            },
+          ],
+          nextBefore: null,
+        },
+      })
+    })
+    await page.setViewportSize({ width: 320, height: 820 })
+    await page.goto(`${workspacePath}/${id}/environment`)
+    const panel = page.getByRole('region', { name: '归档历史' })
+    await expect(page.locator('.workspace-lifecycle')).toBeVisible()
+    expect(reads).toBe(0)
+    await panel.getByText('查看归档历史').click()
+    await panel.getByText('查看归档校验值').click()
+    for (const letter of ['c', 'd', 'e'])
+      await expect(panel.getByText(letter.repeat(64), { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '核对 HDD 归档计划' })).toHaveCount(0)
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+    await panel.getByText('收起归档历史').click()
+    await expect(panel.locator('code')).toHaveCount(0)
+    expect(reads).toBe(1)
+    expect(state.archiveKeys).toHaveLength(0)
+  })
+}

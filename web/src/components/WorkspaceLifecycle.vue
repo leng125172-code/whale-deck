@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import WorkspaceArchiveHistory from '@/components/WorkspaceArchiveHistory.vue'
 import { ElCard, ElCheckbox } from 'element-plus'
 import { createIdempotencyKey } from '@/services/apiClient'
 import {
@@ -231,6 +232,11 @@ function closePlan() {
         >重新授权继续</el-button
       >
     </template>
+    <WorkspaceArchiveHistory
+      v-if="state === 'Active' || state === 'Retired'"
+      :key="workspace.id + state"
+      :workspace-id="workspace.id"
+    />
   </el-card>
 </template>
 
