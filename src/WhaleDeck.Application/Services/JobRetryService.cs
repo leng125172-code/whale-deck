@@ -83,6 +83,10 @@ public sealed class JobRetryService(IJobRepository jobs, IAgentGateway agent, Op
         var parameters = request.RootElement.TryGetProperty("parameters", out var values) && values.ValueKind == JsonValueKind.Object
             ? values.EnumerateObject().ToDictionary(item => item.Name, item => item.Value.GetString() ?? string.Empty, StringComparer.Ordinal)
             : new Dictionary<string, string>();
+        if (source.JobType.Equals(ApplicationRestoreTrial.JobType, StringComparison.OrdinalIgnoreCase) &&
+            (source.JobType != ApplicationRestoreTrial.JobType ||
+             !await operations.CanRehearseAsync(resourceId, parameters, cancellationToken)))
+            throw new InvalidOperationException("RESTORE_TRIAL_SOURCE_UNAVAILABLE");
         var requiresInput = parameters.Remove("inputTicket");
         var inputKind = requiresInput ? parameters.GetValueOrDefault("inputKind", "password") : null;
         return (new JobRetryContextDto(id, source.JobType, resourceId, requiresInput, inputKind), kind[0], kind[1], parameters, source.IdempotencyKey);

@@ -6,12 +6,15 @@ import { authSession } from '@/services/authSession'
 import { enqueueOperation, planOperation } from '@/services/operations'
 import type { BackupRecord, Job } from '@/services/contracts'
 import { formatBytes as size } from '@/services/displayUnits'
+import { trialType, trialReport } from '@/services/applicationRestoreTrial'
 import { restoreInstructions } from './restoreInstructions'
 
 const props = defineProps<{ modelValue: boolean; resourceId: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const records = ref<BackupRecord[]>([])
 const job = ref<Job | null>(null)
+const trialRecordId = ref('')
+const validJobId = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const consistency = ref<'quiesced' | 'live'>('quiesced')
 const retentionDays = ref(14)
 const retentionCount = ref(14)
@@ -81,6 +84,7 @@ function reset() {
   stop()
   records.value = []
   job.value = null
+  trialRecordId.value = ''
   loading.value = false
   busy.value = false
   error.value = ''
@@ -123,9 +127,27 @@ async function load() {
     if (!Array.isArray(result)) throw new Error('备份历史响应格式无效。')
     records.value = result
     const running = result.find((item) => ['Running', 'Queued'].includes(item.status))
-    if (running && !pending.value) {
+    const activeTrial = result.find(
+      (item) =>
+        item.instanceResourceId === props.resourceId &&
+        item.latestTrial?.jobType === trialType &&
+        validJobId.test(item.latestTrial.id) &&
+        ['Queued', 'Running', 'CancelRequested'].includes(item.latestTrial.state),
+    )
+    if (activeTrial?.latestTrial && !pending.value) {
+      trialRecordId.value = activeTrial.id
+      job.value = activeTrial.latestTrial
+    } else if (running && !pending.value) {
       const active = await apiRequest<Job>(`jobs/${running.jobId}`)
-      if (current === loadGeneration && props.modelValue) job.value = active
+      if (
+        current === loadGeneration &&
+        props.modelValue &&
+        !pending.value &&
+        active.id === running.jobId
+      ) {
+        trialRecordId.value = ''
+        job.value = active
+      }
     }
     schedule()
   } catch (reason) {
@@ -143,15 +165,18 @@ async function poll() {
   if (!job.value || !props.modelValue || !authorized()) return
   const current = epoch
   const id = job.value.id
+  const previous = job.value
   try {
     const result = await apiRequest<Job>(`jobs/${id}`)
-    if (current !== epoch || job.value?.id !== id) return
+    if (current !== epoch || job.value !== previous) return
+    if (result.id !== id || (previous.jobType === trialType && result.jobType !== trialType))
+      throw new Error('任务信息不匹配，请刷新后重试。')
     job.value = result
     error.value = ''
     if (terminal.has(result.state)) await load()
     else schedule()
   } catch (reason) {
-    if (current !== epoch) return
+    if (current !== epoch || job.value !== previous) return
     fail(reason)
     if (!(reason instanceof ApiError && [401, 403].includes(reason.status))) schedule()
   }
@@ -224,6 +249,7 @@ async function submit(
       plan.planHash,
     )
     if (current !== epoch) return
+    trialRecordId.value = trial && record ? record.id : ''
     job.value = result
     ElMessage.success('任务已提交，关闭窗口不会中止任务。')
     await load()
@@ -251,28 +277,14 @@ function canRehearse(record: BackupRecord, now = Date.now()) {
     !!restoreInstructions(record, props.resourceId, now)
   )
 }
-const trialSummary = computed(() => {
-  const value = job.value
-  if (value?.jobType !== 'applications.rehearse-restore' || value.state !== 'Succeeded') return ''
-  try {
-    const data = JSON.parse(value.resultJson ?? 'null')
-    if (
-      data?.temporaryFilesRemoved === true &&
-      data.applicationStarted === false &&
-      data.liveDataReplaced === false &&
-      Number.isSafeInteger(data.files) &&
-      data.files >= 3 &&
-      Number.isSafeInteger(data.bytes) &&
-      data.bytes > 0 &&
-      Number.isSafeInteger(data.namedVolumes) &&
-      data.namedVolumes >= 0
-    )
-      return `试恢复完成，共 ${data.files} 个文件，${size(data.bytes)}，含 ${data.namedVolumes} 个数据卷。临时文件已删除。`
-  } catch {
-    /* Older agents may omit the report. */
-  }
-  return '缺少试恢复结果，请查看任务记录。'
-})
+const trialSummary = computed(() =>
+  job.value
+    ? trialReport(job.value, {
+        resourceId: props.resourceId,
+        record: records.value.find((item) => item.id === trialRecordId.value),
+      })
+    : '',
+)
 
 function downloadable(record: BackupRecord) {
   return (
@@ -325,12 +337,18 @@ async function cancel() {
   const current = epoch
   const id = job.value!.id
   try {
-    await ElMessageBox.confirm('请求取消后，需要等待宿主服务完成收尾与容器恢复。', '确认取消任务', {
-      type: 'warning',
-      confirmButtonText: '请求取消',
-      cancelButtonText: '继续执行',
-    })
-    if (current !== epoch || !authorized()) return
+    await ElMessageBox.confirm(
+      job.value?.jobType === trialType
+        ? '取消后，主机会删除试恢复的临时文件。'
+        : '取消后，请等待主机清理临时文件并恢复容器。',
+      '确认取消任务',
+      {
+        type: 'warning',
+        confirmButtonText: '请求取消',
+        cancelButtonText: '继续执行',
+      },
+    )
+    if (current !== epoch || !authorized() || !pending.value || job.value?.id !== id) return
     busy.value = true
     await apiRequest(`jobs/${id}/cancel`, { method: 'POST', body: '{}' })
     if (current === epoch) {
@@ -454,6 +472,11 @@ onUnmounted(() => {
           >
           <small v-if="record.checksum" class="archive-checksum"
             >SHA256：{{ record.checksum }}</small
+          >
+          <small
+            v-if="record.latestTrial?.jobType === trialType && record.latestTrial.id !== job?.id"
+            >{{ trialReport(record.latestTrial, { resourceId, record }) }} ·
+            {{ date(record.latestTrial.completedAtUtc ?? record.latestTrial.createdAtUtc) }}</small
           >
           <small v-if="record.errorCode">{{ record.errorCode }}</small>
           <div>

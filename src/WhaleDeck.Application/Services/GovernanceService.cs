@@ -60,15 +60,40 @@ public sealed class GovernanceService(IGovernanceRepository repository)
     public async Task<IReadOnlyCollection<BackupRecordDto>> ListBackupRecordsAsync(
         string? instanceResourceId,
         int take,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? subject = null)
     {
         var records = await repository.ListBackupRecordsAsync(instanceResourceId, Math.Clamp(take, 1, 200), cancellationToken);
+        var trials = new Dictionary<Guid, JobDto>();
+        if (records.Count > 0 && !string.IsNullOrWhiteSpace(subject) &&
+            instanceResourceId?.StartsWith("application:", StringComparison.Ordinal) == true)
+        {
+            var byId = records.ToDictionary(item => item.Id);
+            var ids = byId.Keys.Select(id => id.ToString("D")).ToArray();
+            foreach (var job in await repository.ListApplicationTrialsAsync(subject, instanceResourceId, ids, cancellationToken))
+            {
+                using var request = JsonDocument.Parse(job.RequestJson);
+                var parameters = request.RootElement.GetProperty("parameters").Deserialize<Dictionary<string, string>>();
+                if (parameters is null || ApplicationRestoreTrial.Parse(parameters) is not { } trial ||
+                    !byId.TryGetValue(trial.RecordId, out var record) || record.JobId != trial.BackupId ||
+                    record.SizeBytes != trial.ArchiveBytes || record.Checksum != trial.Checksum) continue;
+                var receipt = job.State == "Succeeded" ? trial.ReadStoredReceipt(job.ResultJson) : null;
+                trials[record.Id] = new(job.Id, job.JobType, job.State, job.Phase, job.ProgressPercent,
+                    job.ErrorCode, job.CreatedAtUtc, job.CompletedAtUtc, receipt);
+            }
+        }
         var result = new List<BackupRecordDto>(records.Count);
+        var resources = new Dictionary<Guid, string>();
         foreach (var item in records)
         {
+            if (!resources.TryGetValue(item.InstanceResourceId, out var resource))
+            {
+                resource = await repository.ResolveResourceExternalIdAsync(item.InstanceResourceId, cancellationToken);
+                resources.Add(item.InstanceResourceId, resource);
+            }
             result.Add(new BackupRecordDto(
                 item.Id,
-                await repository.ResolveResourceExternalIdAsync(item.InstanceResourceId, cancellationToken),
+                resource,
                 item.PolicyId,
                 item.JobId,
                 item.Status,
@@ -80,7 +105,7 @@ public sealed class GovernanceService(IGovernanceRepository repository)
                 item.CompletedAtUtc,
                 item.VerifiedAtUtc,
                 item.ExpiresAtUtc,
-                item.ErrorCode));
+                item.ErrorCode, resource == instanceResourceId ? trials.GetValueOrDefault(item.Id) : null));
         }
         return result;
     }

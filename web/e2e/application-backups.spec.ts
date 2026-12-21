@@ -410,6 +410,10 @@ for (const scenario of ['confirm', 'cancel', 'expired'] as const)
           jobType: 'applications.rehearse-restore',
           state: 'Succeeded',
           resultJson: JSON.stringify({
+            recordId: records[0]!.id,
+            backupId: id.replaceAll('-', ''),
+            checksum: records[0]!.checksum,
+            archiveBytes: records[0]!.sizeBytes,
             files: 4,
             bytes: 4096,
             namedVolumes: 1,
@@ -450,4 +454,111 @@ for (const scenario of ['confirm', 'cancel', 'expired'] as const)
         await expect(dialog.getByText(/备份记录已变更或过期/)).toBeVisible()
       expect(requests).toHaveLength(0)
     }
+  })
+
+test('reopening backups resumes a trial and keeps the result on its original row', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const trialId = 'af2105f1-346f-4e16-a888-c761f8264ac9'
+  const source = records[0]!
+  const trial = {
+    id: trialId,
+    jobType: 'applications.rehearse-restore',
+    state: 'Running',
+    phase: 'Running',
+    progressPercent: 20,
+    createdAtUtc: '2026-10-13T02:00:00Z',
+  }
+  const receipt = {
+    recordId: source.id,
+    backupId: id.replaceAll('-', ''),
+    archiveBytes: source.sizeBytes,
+    checksum: source.checksum,
+    files: 4,
+    bytes: 4000,
+    namedVolumes: 1,
+    temporaryFilesRemoved: true,
+    applicationStarted: false,
+    liveDataReplaced: false,
+  }
+  let done = false
+  let swapped = false
+  const status = () =>
+    done
+      ? {
+          ...trial,
+          state: 'Succeeded',
+          progressPercent: 100,
+          resultJson: JSON.stringify({
+            ...receipt,
+            checksum: swapped ? 'b'.repeat(64) : receipt.checksum,
+          }),
+        }
+      : trial
+  await page.route('**/api/v1/backups/records**', (route) =>
+    route.fulfill({ json: [{ ...source, latestTrial: status() }, records[1]] }),
+  )
+  await page.route('**/api/v1/jobs/' + trialId, (route) => {
+    done = true
+    return route.fulfill({ json: status() })
+  })
+  const dialog = await open(page)
+  await expect(dialog.locator('.backup-job')).toContainText('试恢复执行中')
+  await expect(dialog.getByRole('button', { name: '立即备份' })).toBeDisabled()
+  await page.clock.fastForward(6500)
+  await expect(dialog.locator('.backup-job')).toContainText('试恢复完成，共 4 个文件')
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await page
+    .locator('.installed-row')
+    .first()
+    .getByRole('button', { name: '备份', exact: true })
+    .click()
+  const rows = dialog.locator('.archive-row')
+  await expect(rows.first()).toContainText('试恢复完成，共 4 个文件')
+  await expect(rows.last()).not.toContainText('试恢复完成')
+  swapped = true
+  await dialog.getByRole('button', { name: '刷新历史' }).click()
+  await expect(rows.first()).toContainText('无法核对试恢复结果')
+  await expect(dialog.getByText(/试恢复完成/)).toHaveCount(0)
+})
+
+for (const valid of [true, false])
+  test(`job details render a checked trial receipt only: ${valid}`, async ({ page }) => {
+    const job = {
+      id: 'af2105f1-346f-4e16-a888-c761f8264ac9',
+      jobType: 'applications.rehearse-restore',
+      state: 'Succeeded',
+      phase: 'Completed',
+      progressPercent: 100,
+      errorCode: null,
+      createdAtUtc: '2026-10-13T01:59:00Z',
+      completedAtUtc: '2026-10-13T02:00:00Z',
+      resultJson: JSON.stringify({
+        recordId: records[0]!.id,
+        backupId: id.replaceAll('-', ''),
+        checksum: 'a'.repeat(64),
+        archiveBytes: 1048576,
+        files: 4,
+        bytes: 4000,
+        namedVolumes: 1,
+        temporaryFilesRemoved: true,
+        applicationStarted: false,
+        liveDataReplaced: false,
+        ...(!valid ? { unexpected: 'untrusted-test-value' } : {}),
+      }),
+    }
+    await page.route('**/api/v1/jobs**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/events'))
+        return route.fulfill({ contentType: 'text/event-stream', body: ': history\n\n' })
+      return route.fulfill({ json: path.endsWith('/jobs') ? [job] : job })
+    })
+    await page.goto('/jobs')
+    await page.getByText('应用备份试恢复', { exact: true }).first().click()
+    const panel = page.getByRole('dialog', { name: '任务详情' })
+    await expect(panel).toContainText(valid ? '试恢复完成，共 4 个文件' : '无法核对试恢复结果')
+    await expect(panel).not.toContainText('untrusted-test-value')
+    await expect(panel).not.toContainText('temporaryFilesRemoved')
   })

@@ -47,7 +47,9 @@ public sealed record BackupRecordDto(
     DateTimeOffset? CompletedAtUtc,
     DateTimeOffset? VerifiedAtUtc,
     DateTimeOffset? ExpiresAtUtc,
-    string? ErrorCode);
+    string? ErrorCode,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    JobDto? LatestTrial = null);
 
 public sealed record AlertRuleDto(Guid Id, string RuleType, string ResourceSelectorJson, string ThresholdJson,
     int EvaluationWindowSeconds, string Severity, bool IsEnabled, long Version);

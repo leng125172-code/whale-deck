@@ -16,6 +16,7 @@ import ContainerRecursiveAclRestoreJobResult from '@/components/containers/Conta
 import { readAclJobResult } from '@/services/containerAclJobResults'
 import { readRecyclePurgeJobResult } from '@/services/containerRecyclePurgeJobResults'
 import { readRecycleArchiveJobResult } from '@/services/containerRecycleArchiveJobResults'
+import { trialReport, trialType } from '@/services/applicationRestoreTrial'
 import type { Job, JobEvent } from '@/services/contracts'
 
 const route = inject(routeLocationKey, null)
@@ -393,13 +394,17 @@ onBeforeUnmount(() => {
       <div>
         <span class="panel__eyebrow">OPERATIONS</span>
         <h1>任务中心</h1>
-        <p>查看任务进度与结果，取消进行中的任务，或重新预检并重试失败任务。</p>
+        <p>点开任务查看进度和结果。失败后可以重新检查再试。</p>
       </div>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </header>
     <section class="panel" v-loading="loading">
       <el-table :data="jobs" row-key="id" empty-text="暂无任务" @row-click="openJob">
-        <el-table-column prop="jobType" label="任务" min-width="210" />
+        <el-table-column prop="jobType" label="任务" min-width="210"
+          ><template #default="scope">{{
+            scope.row.jobType === trialType ? '应用备份试恢复' : scope.row.jobType
+          }}</template></el-table-column
+        >
         <el-table-column label="状态" width="130"
           ><template #default="scope"
             ><el-tag :type="stateType(scope.row.state)" effect="light">{{
@@ -465,6 +470,7 @@ onBeforeUnmount(() => {
               :href="apiUrl(`security/release-audits/${releaseScanReport}/download`)"
               >下载扫描报告</el-link
             >
+            <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
             <ContainerAclJobResult
               v-else-if="aclTask"
               :job-type="selected.jobType"

@@ -57,7 +57,7 @@ public sealed class GovernanceController(GovernanceService governance, WhaleDeck
         [FromQuery] string? instanceResourceId,
         [FromQuery] int take = 100,
         CancellationToken cancellationToken = default) =>
-        Ok(await governance.ListBackupRecordsAsync(instanceResourceId, take, cancellationToken));
+        Ok(await governance.ListBackupRecordsAsync(instanceResourceId, take, cancellationToken, User.RequireSubject()));
 
     [HttpGet("alerts/rules")]
     public async Task<IActionResult> AlertRules(CancellationToken cancellationToken) => Ok(await governance.ListAlertRulesAsync(cancellationToken));

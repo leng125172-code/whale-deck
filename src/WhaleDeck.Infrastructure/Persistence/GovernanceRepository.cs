@@ -100,6 +100,18 @@ public sealed class GovernanceRepository(PlatformDbContext db) : IGovernanceRepo
     public async Task<IReadOnlyCollection<BackupPolicy>> ListBackupPoliciesAsync(CancellationToken cancellationToken) =>
         await db.BackupPolicies.AsNoTracking().OrderBy(item => item.InstanceResourceId).ToArrayAsync(cancellationToken);
 
+    public async Task<IReadOnlyCollection<OperationJob>> ListApplicationTrialsAsync(string subject, string resource,
+        string[] recordIds, CancellationToken cancellationToken) =>
+        await db.OperationJobs.FromSql($"""
+            SELECT DISTINCT ON (request_json -> 'parameters' ->> 'recordId') *
+            FROM operation_jobs
+            WHERE actor_subject = {subject} AND job_type = {ApplicationRestoreTrial.JobType}
+              AND request_json ->> 'resourceId' = {resource}
+              AND request_json -> 'parameters' ->> 'recordId' = ANY ({recordIds})
+            ORDER BY request_json -> 'parameters' ->> 'recordId',
+                (state IN ('Queued', 'Running', 'CancelRequested')) DESC, created_at_utc DESC, id DESC
+            """).AsNoTracking().ToArrayAsync(cancellationToken);
+
     public async Task<IReadOnlyCollection<BackupRecord>> ListBackupRecordsAsync(
         string? instanceResourceId,
         int take,

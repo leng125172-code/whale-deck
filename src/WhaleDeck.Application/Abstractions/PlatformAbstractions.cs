@@ -160,6 +160,8 @@ public interface IGovernanceRepository
     Task DeleteScheduleAsync(Guid id, long expectedVersion, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<ScheduledTaskRun>> ListScheduleRunsAsync(Guid? scheduleId, int take, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<BackupPolicy>> ListBackupPoliciesAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyCollection<OperationJob>> ListApplicationTrialsAsync(string subject, string resource,
+        string[] recordIds, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<BackupRecord>> ListBackupRecordsAsync(string? instanceResourceId, int take, CancellationToken cancellationToken);
     Task<string> ResolveResourceExternalIdAsync(Guid id, CancellationToken cancellationToken);
     Task<BackupPolicy> SaveBackupPolicyAsync(SaveBackupPolicyCommand command, CancellationToken cancellationToken);

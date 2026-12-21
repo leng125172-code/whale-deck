@@ -44,17 +44,22 @@ public sealed record ApplicationRestoreTrial(Guid RecordId, Guid BackupId, strin
             applicationStarted = false, liveDataReplaced = false });
     }
 
-    public bool Matches(string? json)
+    public bool Matches(string? json) => json is not null && json == ReadStoredReceipt(json);
+
+    // PostgreSQL jsonb changes key order and whitespace. Only expose fields rebuilt from a matching receipt.
+    internal string? ReadStoredReceipt(string? json)
     {
-        if (json is not { Length: > 0 and < 1024 }) return false;
+        if (json is not { Length: > 0 and < 1024 }) return null;
         try
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            return json == Receipt(root.GetProperty("files").GetInt32(), root.GetProperty("bytes").GetInt64(),
+            var receipt = Receipt(root.GetProperty("files").GetInt32(), root.GetProperty("bytes").GetInt64(),
                 root.GetProperty("namedVolumes").GetInt32());
+            using var expected = JsonDocument.Parse(receipt);
+            return JsonElement.DeepEquals(root, expected.RootElement) ? receipt : null;
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException
-            or FormatException or InvalidDataException) { return false; }
+            or FormatException or InvalidDataException) { return null; }
     }
 }

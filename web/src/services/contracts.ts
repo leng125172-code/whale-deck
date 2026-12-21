@@ -465,6 +465,7 @@ export interface BackupPolicy {
 }
 
 export interface BackupRecord {
+  latestTrial?: Job
   id: string
   instanceResourceId: string
   policyId: string | null

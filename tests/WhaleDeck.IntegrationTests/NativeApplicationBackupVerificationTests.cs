@@ -109,6 +109,10 @@ public sealed class NativeApplicationBackupVerificationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command with { PlanHash = new string('a', 64) }));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command, "system:backup-policy"));
         Assert.False(await db.OperationJobs.AnyAsync(row => row.JobType == ApplicationRestoreTrial.JobType));
+        var history = new GovernanceService(new GovernanceRepository(db));
+        async Task<JobDto?> Latest(string subject = "fixture") =>
+            (await history.ListBackupRecordsAsync(app.ExternalId, 100, default, subject)).Single().LatestTrial;
+        Assert.Null(await Latest());
         var valid = trial.Receipt(4, 1024, 1);
         foreach (var scenario in new[] { "wrong-id", "wrong-backup", "canceled", "success" })
         {
@@ -117,6 +121,8 @@ public sealed class NativeApplicationBackupVerificationTests
             Assert.Equal(queued.Id, (await Submit(request)).Id);
             Assert.Equal("Queued", queued.State);
             Assert.Null(queued.ResultJson);
+            Assert.Equal(queued.Id, (await Latest())?.Id);
+            Assert.Null(await Latest("other-admin"));
             db.ChangeTracker.Clear();
             var job = await db.OperationJobs.SingleAsync(item => item.Id == queued.Id);
             Assert.False(await db.BackupRecords.AnyAsync(item => item.JobId == job.Id));
@@ -148,6 +154,25 @@ public sealed class NativeApplicationBackupVerificationTests
             Assert.Equal(saved.ResultJson, visible.ResultJson);
             Assert.Equal(scenario switch { "success" => "Succeeded", "canceled" => "Canceled", _ => "Failed" }, saved.State);
             Assert.Equal(saved.State, evt.State);
+            var latest = await Latest();
+            Assert.NotNull(latest);
+            Assert.Equal(saved.Id, latest.Id);
+            Assert.Equal(saved.State, latest.State);
+            Assert.Equal(scenario == "success" ? valid : null, latest.ResultJson);
+            if (scenario == "canceled")
+            {
+                var retries = new JobRetryService(new JobRepository(db), null!, service);
+                Assert.Equal(job.Id, (await retries.GetContextAsync(job.Id, default)).JobId);
+                var backup = await db.BackupRecords.SingleAsync(item => item.Id == record.Id);
+                backup.ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1);
+                await db.SaveChangesAsync();
+                await Assert.ThrowsAsync<InvalidOperationException>(() => retries.GetContextAsync(job.Id, default));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => retries.PlanAsync(job.Id, null, default));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => retries.RetryAsync(job.Id, "fixture",
+                    "retry", Guid.NewGuid().ToString("N"), planHash, null, true, default));
+                backup.ExpiresAtUtc = null;
+                await db.SaveChangesAsync();
+            }
             if (scenario == "success")
             {
                 using var doc = JsonDocument.Parse(saved.ResultJson!);
