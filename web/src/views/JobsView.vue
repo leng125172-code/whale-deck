@@ -73,6 +73,7 @@ const canCancel = computed(
     !['development.workspace.run', 'development.workspace.lifecycle'].includes(
       selected.value.jobType,
     ) &&
+    selected.value.state !== 'CancelRequested' &&
     !terminalStates.has(selected.value.state) &&
     !(
       recursiveAclTask.value &&
@@ -242,6 +243,7 @@ async function openJobById(id: string) {
         events.value = events.value.slice(-500)
       }
       if (selected.value) {
+        if (selected.value.state === 'CancelRequested' && !terminalStates.has(event.state)) return
         selected.value.state = event.state
         selected.value.phase = event.phase
         selected.value.progressPercent = event.progressPercent
@@ -268,13 +270,20 @@ watch(drawerVisible, (visible) => {
 })
 
 async function cancelJob() {
-  if (!selected.value) return
-  await ElMessageBox.confirm(
-    `请求取消任务 ${selected.value.id}？正在执行的安全阶段可能需要等待。`,
-    '取消任务',
-    { type: 'warning' },
+  if (!selected.value || !canCancel.value) return
+  const id = selected.value.id
+  const version = openVersion
+  await ElMessageBox.confirm(`取消任务 ${id}？主机可能需要一些时间清理临时文件。`, '取消任务', {
+    type: 'warning',
+  })
+  if (
+    version !== openVersion ||
+    !drawerVisible.value ||
+    selected.value?.id !== id ||
+    !canCancel.value
   )
-  await apiRequest<void>(`jobs/${selected.value.id}/cancel`, { method: 'POST' })
+    return
+  await apiRequest<void>(`jobs/${id}/cancel`, { method: 'POST' })
   ElMessage.success('已提交取消请求')
   await load()
 }
@@ -408,7 +417,7 @@ onBeforeUnmount(() => {
         <el-table-column label="状态" width="130"
           ><template #default="scope"
             ><el-tag :type="stateType(scope.row.state)" effect="light">{{
-              scope.row.state
+              scope.row.state === 'CancelRequested' ? '正在取消' : scope.row.state
             }}</el-tag></template
           ></el-table-column
         >
@@ -456,7 +465,7 @@ onBeforeUnmount(() => {
           <el-descriptions-item label="类型">{{ selected.jobType }}</el-descriptions-item>
           <el-descriptions-item label="状态"
             ><el-tag :type="stateType(selected.state)">{{
-              selected.state
+              selected.state === 'CancelRequested' ? '正在取消' : selected.state
             }}</el-tag></el-descriptions-item
           >
           <el-descriptions-item label="阶段">{{ selected.phase }}</el-descriptions-item>

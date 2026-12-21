@@ -138,7 +138,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         "network-create" or "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
 
-    private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, job.State, job.Phase, job.ProgressPercent, job.ErrorCode,
+    private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, ApplicationRestoreTrial.VisibleState(job), job.Phase, job.ProgressPercent, job.ErrorCode,
         job.CreatedAtUtc, job.CompletedAtUtc, ContainerRecycleArchiveRetirementJobResults.IsRetirement(job.JobType)
             ? ContainerRecycleArchiveRetirementJobResults.ForJob(job) : job.JobType is "containers.files.acl" or "containers.files.acl-plan"
             ? ContainerAclJobResults.ForJob(job) : job.JobType is "containers.files.recursive-acl-restore" or "containers.files.recursive-acl-restore-plan"

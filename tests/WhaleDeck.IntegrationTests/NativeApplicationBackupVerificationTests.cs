@@ -131,6 +131,17 @@ public sealed class NativeApplicationBackupVerificationTests
             job.State = "Running";
             job.Version++;
             await db.SaveChangesAsync();
+            if (scenario == "canceled")
+            {
+                var before = await db.OutboxMessages.CountAsync(row => row.MessageType == "OperationCancellationRequested");
+                await service.CancelAsync(job.Id, "fixture", default);
+                await service.CancelAsync(job.Id, "fixture", default);
+                Assert.Equal(before + 1, await db.OutboxMessages.CountAsync(row => row.MessageType == "OperationCancellationRequested"));
+                Assert.Equal("Running", (await db.OperationJobs.AsNoTracking().SingleAsync(row => row.Id == job.Id)).State);
+                Assert.Equal("CancelRequested", (await Latest())?.State);
+                Assert.Equal("CancelRequested", (await service.FindAsync(job.Id, default))?.State);
+                Assert.Equal("CancelRequested", (await service.ListAsync(100, default)).Single(row => row.Id == job.Id).State);
+            }
             var operation = new AgentOperationDto(job.Id.ToString(), "Succeeded", "Completed", 100, null, valid);
             var first = scenario switch
             {

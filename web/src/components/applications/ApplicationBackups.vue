@@ -105,6 +105,7 @@ function label(state: string) {
         Queued: '排队中',
         Succeeded: '已完成',
         Failed: '失败',
+        CancelRequested: '正在取消',
         Canceled: '已取消',
         Expired: '已清理',
       } as Record<string, string>
@@ -149,20 +150,26 @@ async function load() {
         job.value = active
       }
     }
-    schedule()
   } catch (reason) {
     if (current === loadGeneration) fail(reason)
   } finally {
-    if (current === loadGeneration) loading.value = false
+    if (current === loadGeneration) {
+      loading.value = false
+      // A history request can fail after the server has already accepted the job.
+      if (timer === undefined) schedule()
+    }
   }
 }
 function schedule() {
   stop()
   if (!props.modelValue || !pending.value || !authorized() || document.hidden) return
-  timer = setTimeout(() => void poll(), 6000)
+  timer = setTimeout(() => {
+    timer = undefined
+    void poll()
+  }, 6000)
 }
 async function poll() {
-  if (!job.value || !props.modelValue || !authorized()) return
+  if (!job.value || !pending.value || !props.modelValue || !authorized()) return
   const current = epoch
   const id = job.value.id
   const previous = job.value
@@ -332,8 +339,9 @@ async function download(record: BackupRecord) {
   }
 }
 
+const canCancel = computed(() => pending.value && job.value?.state !== 'CancelRequested')
 async function cancel() {
-  if (!pending.value || busy.value || !authorized()) return
+  if (!canCancel.value || busy.value || !authorized()) return
   const current = epoch
   const id = job.value!.id
   try {
@@ -348,7 +356,7 @@ async function cancel() {
         cancelButtonText: '继续执行',
       },
     )
-    if (current !== epoch || !authorized() || !pending.value || job.value?.id !== id) return
+    if (current !== epoch || !authorized() || !canCancel.value || job.value?.id !== id) return
     busy.value = true
     await apiRequest(`jobs/${id}/cancel`, { method: 'POST', body: '{}' })
     if (current === epoch) {
@@ -430,7 +438,7 @@ onUnmounted(() => {
         ><span v-else>{{ job.phase }}</span
         ><small v-if="job.errorCode">{{ job.errorCode }}</small>
         <el-progress v-if="job.progressPercent !== null" :percentage="job.progressPercent" />
-        <el-button v-if="pending" link type="danger" :disabled="busy" @click="cancel"
+        <el-button v-if="canCancel" link type="danger" :disabled="busy" @click="cancel"
           >请求取消</el-button
         >
       </section>
