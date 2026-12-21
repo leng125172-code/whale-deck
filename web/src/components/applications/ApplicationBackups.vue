@@ -6,6 +6,7 @@ import { authSession } from '@/services/authSession'
 import { enqueueOperation, planOperation } from '@/services/operations'
 import type { BackupRecord, Job } from '@/services/contracts'
 import { formatBytes as size } from '@/services/displayUnits'
+import { restoreInstructions } from './restoreInstructions'
 
 const props = defineProps<{ modelValue: boolean; resourceId: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
@@ -26,11 +27,31 @@ let loadGeneration = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 const authorized = () => authSession.user.value?.isAdministrator === true && !denied.value
 const canManage = computed(authorized)
+const selected = ref<BackupRecord | null>(null)
+const instructions = computed(() =>
+  selected.value &&
+  canManage.value &&
+  !busy.value &&
+  !pending.value &&
+  !loading.value &&
+  !error.value
+    ? restoreInstructions(selected.value, props.resourceId, Date.now())
+    : null,
+)
+const vRevealRestore = {
+  mounted(element: HTMLElement) {
+    element.scrollIntoView({ block: 'nearest' })
+  },
+}
+function showRestore(record: BackupRecord) {
+  selected.value = selected.value === record ? null : record
+}
 const stop = () => {
   clearTimeout(timer)
   timer = undefined
 }
 function reset() {
+  selected.value = null
   epoch++
   loadGeneration++
   stop()
@@ -66,6 +87,7 @@ const date = (value: string | null) =>
   value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
 async function load() {
   if (!props.modelValue || !authorized()) return
+  selected.value = null
   const current = ++loadGeneration
   loading.value = true
   error.value = ''
@@ -222,12 +244,12 @@ onUnmounted(() => {
       <p v-if="canManage" class="backup-resource">{{ slug }}</p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <el-alert
-        title="范围：配置、应用 data 目录、独占本地卷。排除可写层、tmpfs 和外部服务；不提供恢复或下载。"
+        title="备份包含配置、应用 data 目录和独占本地卷。容器可写层、tmpfs 和外部服务的数据不在备份内。"
         type="info"
         :closable="false"
       />
       <p class="backup-notice">
-        暂停归档会临时暂停应用，完成或取消后恢复。它不保证数据库事务一致性；数据库请使用原生备份。
+        选择暂停归档后，应用会暂时停止响应，完成或取消后恢复。数据库请使用原生备份，暂停应用不能保证事务一致。
       </p>
       <div class="backup-toolbar">
         <el-select
@@ -298,13 +320,46 @@ onUnmounted(() => {
             >SHA256：{{ record.checksum }}</small
           >
           <small v-if="record.errorCode">{{ record.errorCode }}</small>
-          <el-button
-            link
-            type="primary"
-            :disabled="record.status !== 'Succeeded' || busy || pending"
-            @click="submit('verify-backup', record)"
-            >校验此备份</el-button
+          <div>
+            <el-button
+              link
+              type="primary"
+              :disabled="record.status !== 'Succeeded' || busy || pending"
+              @click="submit('verify-backup', record)"
+              >校验此备份</el-button
+            >
+            <el-button
+              v-if="canManage && restoreInstructions(record, resourceId, Date.now())"
+              link
+              type="primary"
+              :disabled="busy || pending || loading || !!error"
+              :aria-expanded="selected === record && !!instructions"
+              @click="showRestore(record)"
+              >隔离恢复说明</el-button
+            >
+          </div>
+          <section
+            v-if="selected === record && instructions"
+            v-reveal-restore
+            class="restore-guide"
+            aria-label="隔离恢复说明"
           >
+            <p>
+              请将这两个文件的授权副本放进权限为 0700 的空目录，文件权限设为
+              0600。面板暂不提供下载。
+            </p>
+            <code>{{ instructions.archive }}</code>
+            <code>{{ instructions.metadata }}</code>
+            <p>
+              用普通账号进入含恢复工具的 Whale Deck 源码目录。将变量 folder
+              设为副本目录的绝对路径，再运行下面的命令。
+            </p>
+            <code>{{ instructions.command }}</code>
+            <p>
+              检查新目录中的 verified.json。恢复不会启动应用或覆盖现有数据。副本包含
+              .env，请妥善保管。
+            </p>
+          </section>
         </article>
       </div>
     </div>
@@ -379,8 +434,22 @@ onUnmounted(() => {
 .archive-checksum {
   word-break: break-all;
 }
-.archive-row > .el-button {
-  justify-self: start;
+.restore-guide {
+  min-width: 0;
+  padding: 10px;
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.restore-guide p {
+  margin: 4px 0;
+}
+.restore-guide code {
+  display: block;
+  user-select: all;
+  color: var(--el-text-color-primary);
 }
 .application-backups h3 {
   margin: 4px 0 0;

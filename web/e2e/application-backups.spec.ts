@@ -12,7 +12,10 @@ const records = [
     startedAtUtc: '2026-10-13T01:20:00Z',
     verifiedAtUtc: '2026-10-13T01:21:00Z',
     sizeBytes: 1024 * 1024,
+    checksumAlgorithm: 'SHA256',
     checksum: 'a'.repeat(64),
+    relativePath: 'demo/' + id.replace(/-/g, '') + '.tar.gz',
+    expiresAtUtc: null,
     errorCode: null,
   },
   {
@@ -68,6 +71,19 @@ for (const width of [320, 390, 1045, 1440, 1920])
       await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeInViewport()
       await expect(dialog.locator('.archive-row')).toHaveCount(2)
       await expect(dialog.locator('.archive-row').last().getByRole('button')).toBeDisabled()
+      const guide = dialog.getByRole('button', { name: '隔离恢复说明' })
+      await expect(guide).toHaveCount(1)
+      await guide.click()
+      const details = dialog.getByRole('region', { name: '隔离恢复说明' })
+      await expect(details).toContainText(id.replace(/-/g, '') + '.json')
+      await expect(details).toContainText(id.replace(/-/g, '') + '.tar.gz')
+      await expect(details.locator('code').last()).toHaveText(
+        'python3 -IB deploy/applications/restore_isolated.py "${folder:?请先指定备份副本目录}" demo ' +
+          id.replace(/-/g, '') +
+          ' ' +
+          'a'.repeat(64),
+      )
+      await expect(details.locator('code').last()).toBeInViewport({ ratio: 0.95 })
       const bounds = await dialog.evaluate((element) => ({
         left: element.getBoundingClientRect().left,
         right: element.getBoundingClientRect().right,
@@ -226,4 +242,49 @@ test('application policy form enforces gzip, verification and explicit enabling 
     consistency: 'quiesced',
     confirmed: true,
   })
+})
+
+test('restore instructions disappear on history failure or access loss', async ({ page }) => {
+  const dialog = await open(page)
+  const guide = dialog.getByRole('button', { name: '隔离恢复说明' })
+  await guide.click()
+  const details = dialog.getByRole('region', { name: '隔离恢复说明' })
+  await expect(details).toBeVisible()
+  for (const status of [503, 403]) {
+    await page.route('**/api/v1/backups/records**', (route) =>
+      route.fulfill({ status, json: { title: '无法读取备份' } }),
+    )
+    await dialog.getByRole('button', { name: '刷新历史' }).click()
+    await expect(details).toHaveCount(0)
+    if (status === 503) await expect(guide).toBeDisabled()
+    else await expect(guide).toHaveCount(0)
+  }
+})
+
+test('restore refuses unrelated, unverified, expired or inconsistent records', async ({ page }) => {
+  const changes = [
+    { instanceResourceId: 'application:other' },
+    { verifiedAtUtc: null },
+    { expiresAtUtc: '2020-01-01T00:00:00Z' },
+    { expiresAtUtc: 'invalid' },
+    { status: 'Expired' },
+    { relativePath: 'other/archive.tar.gz' },
+    { checksumAlgorithm: 'MD5' },
+    { checksum: 'a'.repeat(64) + ' extra' },
+    { jobId: 'not-a-job' },
+  ]
+  await page.route('**/api/v1/backups/records**', (route) =>
+    route.fulfill({
+      json: changes.map((fields, index) => ({ ...records[0], ...fields, id: 'other-' + index })),
+    }),
+  )
+  await page.goto('/applications')
+  await page
+    .locator('.installed-row')
+    .first()
+    .getByRole('button', { name: '备份', exact: true })
+    .click()
+  const dialog = page.getByRole('dialog', { name: '应用备份', exact: true })
+  await expect(dialog.locator('.archive-row')).toHaveCount(changes.length)
+  await expect(dialog.getByRole('button', { name: '隔离恢复说明' })).toHaveCount(0)
 })
