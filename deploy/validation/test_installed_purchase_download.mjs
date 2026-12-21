@@ -43,7 +43,7 @@ test('trial belongs to the selected archive and reports cleanup without starting
     { ...task, ...changes, resultJson: JSON.stringify({ ...result, ...patch }) })
   assert.equal(check({}).trialId, id)
   for (const patch of [{ recordId: id }, { backupId: id }, { checksum: '2'.repeat(64) }, { archiveBytes: 1 },
-    { files: 3 }, { bytes: 0 }, { namedVolumes: 0 }, { temporaryFilesRemoved: false },
+    { unexpected: true }, { files: 3 }, { bytes: 0 }, { namedVolumes: 0 }, { temporaryFilesRemoved: false },
     { liveDataReplaced: true }, { applicationStarted: true }]) assert.throws(() => check(patch))
   for (const changes of [{ id: jobId }, { state: 'Canceled' }, { jobType: 'applications.verify-backup' }])
     assert.throws(() => check({}, changes))

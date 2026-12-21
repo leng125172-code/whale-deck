@@ -1,4 +1,5 @@
 """Test identity failure logging with a local nginx upstream and no external network."""
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -19,6 +20,9 @@ def main():
                  if line.startswith('NGINX_IMAGE='))
     assert re.fullmatch('nginx:[a-z0-9.-]+@sha256:[a-f0-9]{64}', image)
     config = (root/'deploy/gateway/nginx.conf').read_text()
+    spec = importlib.util.spec_from_file_location('identity_logs', Path(__file__).with_name('installed_identity_failures.py'))
+    collector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(collector)
     name = 'wd-identity-log-' + uuid.uuid4().hex
     setup = 'touch /tmp/whaledeck-https-map.conf /tmp/whaledeck-ide-server.conf /tmp/whaledeck-panel-https.conf; '
     args = ['run', '--pull=never', '--network=none', '--user=101:101', '--read-only', '--cap-drop=ALL',
@@ -86,6 +90,10 @@ def main():
                 assert 0 <= time.time() - row['timestamp'] < 60
                 assert row['upstreamStatus'] == str(row['status'])
             assert float(rows[0]['headerSeconds']) >= 0 and rows[-1]['headerSeconds'] == '-'
+            summary = collector.summarize(logs.stdout, int(time.time()) - 60, int(time.time()))
+            assert summary['count'] == 3 and summary['flowPosts'] == 1
+            assert summary['recent'][0]['headerMs'] is not None and summary['recent'][2]['headerMs'] is None
+            assert 'private-marker' not in json.dumps(summary)
             print('nginx: 200/204/401 silent, 500/502/503 classified, no marker in either stream')
         finally:
             run('stop', '--time=5', name)

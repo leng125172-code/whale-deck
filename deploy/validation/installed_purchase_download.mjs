@@ -31,11 +31,13 @@ export function purchaseBackup(records, jobId) {
 export function checkTrialReceipt(record, trialId, task) {
   assert.match(trialId, uuid)
   assert.notEqual(trialId, record.jobId)
+  assert.notEqual(trialId, record.id)
   assert.equal(task.id, trialId)
   assert.equal(task.jobType, 'applications.rehearse-restore')
   assert.equal(task.state, 'Succeeded')
   assert.equal(task.errorCode, null)
   const result = JSON.parse(task.resultJson)
+  assert.equal(Object.keys(result).length, 10)
   assert.equal(result.recordId, record.id)
   assert.equal(result.backupId, record.jobId.replaceAll('-', ''))
   assert.equal(result.checksum, record.checksum)
@@ -122,6 +124,17 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
   const entry = dialog.locator('.archive-row').filter({ hasText: record.checksum })
   await expect(entry).toHaveCount(1, { timeout: 30000 })
   const trial = await verifyPanelTrial({ page, read, expect, dialog, entry, record })
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await row.getByRole('button', { name: '备份', exact: true }).click()
+  await expect(entry).toContainText('试恢复完成，共 ' + trial.files + ' 个文件', { timeout: 30000 })
+  const reopened = await read(page, '/api/v1/backups/records?take=100&instanceResourceId=' + encodeURIComponent(resource))
+  assert.equal(reopened.status, 200)
+  const saved = purchaseBackup(reopened.data, id)
+  assert.equal(saved.id, record.id)
+  assert.equal(saved.checksum, record.checksum)
+  assert.equal(saved.sizeBytes, record.sizeBytes)
+  assert.deepEqual(checkTrialReceipt(saved, trial.trialId, saved.latestTrial), trial)
   await entry.getByRole('button', { name: '下载备份', exact: true }).click()
   const work = await mkdtemp(join(lab, 'purchase-download-'))
   let download
@@ -143,12 +156,13 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
     const result = await run('python3', ['-IB', script, bundle, job, record.checksum,
       String(before.listId), before.listPayloadSha256], { timeout: 360000, maxBuffer: 4096 })
     const restored = JSON.parse(result.stdout)
+    assert.equal(trial.files, restored.files)
     assert.ok(restored.directBundle && restored.orderMatched && restored.sqliteIntegrity && restored.workbookMatched)
     const after = JSON.parse(guest('purchase-business'))
     assert.equal(after.containerId, before.containerId)
     assert.equal(after.listPayloadSha256, before.listPayloadSha256)
     assert.equal(after.xlsxContainsSavedTitle, true)
-    receipt = { jobId: id, recordId: record.id, panelDownload: true, trial, sourceOrderUnchanged: true, ...restored }
+    receipt = { jobId: id, recordId: record.id, panelDownload: true, trialHistoryReopened: true, trial, sourceOrderUnchanged: true, ...restored }
   } finally {
     try { await download?.delete() } finally { await rm(work, { recursive: true, force: true }) }
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
