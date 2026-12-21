@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from types import SimpleNamespace
 import tarfile
 import unittest
 from unittest.mock import patch
@@ -42,11 +43,43 @@ class IsolatedRestoreTests(unittest.TestCase):
             shutil.copyfile(self.fixture.target / 'demo' / target.name, target)
             target.chmod(0o600)
 
-    def run_cli(self):
-        result = subprocess.run([sys.executable, '-IB', str(SCRIPT), str(self.folder), 'demo', self.job, self.digest],
+    def run_cli(self, *flags):
+        result = subprocess.run([sys.executable, '-IB', str(SCRIPT), *flags, str(self.folder), 'demo', self.job, self.digest],
                                 capture_output=True, text=True, timeout=15)
         self.assertNotIn(self.fixture.marker, result.stdout + result.stderr)
         return result
+
+    def test_plan_reads_whole_archive_without_writes_then_restore_rechecks(self):
+        self.make_backup()
+        before = [(path.name, path.stat().st_mtime_ns) for path in self.folder.iterdir()]
+        plan = self.run_cli('--plan')
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        report = json.loads(plan.stdout)
+        self.assertTrue(report['planOnly'] and report['spaceAvailable'] and report['entriesAvailable'])
+        self.assertEqual(report['files'], 5)
+        self.assertEqual(report['namedVolumes'], 1)
+        self.assertGreaterEqual(report['estimatedDiskBytes'], report['bytes'])
+        self.assertNotIn('directory', report)
+        self.assertNotIn('probe.txt', plan.stdout)
+        self.assertEqual(before, [(path.name, path.stat().st_mtime_ns) for path in self.folder.iterdir()])
+        self.archive.write_bytes(bytes(self.archive.stat().st_size))
+        for flags in [('--plan',), ()]:
+            self.assertIn('RESTORE_CHECKSUM_MISMATCH', self.run_cli(*flags).stderr)
+        self.assertFalse(list(self.folder.glob('isolated-*')))
+
+    def test_shortage_is_reported_before_a_directory_is_created(self):
+        self.make_backup()
+        for blocks, entries, message in [(1, 100, 'RESTORE_SPACE_LOW'), (2**24, 2, 'RESTORE_INODES_LOW')]:
+            capacity = SimpleNamespace(f_frsize=4096, f_files=10000, f_favail=entries, f_bavail=blocks)
+            args = self.folder, 'demo', self.job, self.digest
+            with patch.object(restore.os, 'statvfs', return_value=capacity), \
+                    patch.object(restore.tempfile, 'mkdtemp', side_effect=AssertionError):
+                report = restore.restore(*args, plan_only=True)
+                self.assertEqual(report['spaceAvailable'], blocks > 1)
+                self.assertEqual(report['entriesAvailable'], entries > 2)
+                with self.assertRaisesRegex(restore.Refused, message):
+                    restore.restore(*args)
+        self.assertFalse(list(self.folder.glob('isolated-*')))
 
     def test_quiesced_archive_restores_sqlite_and_volume_without_touching_live_files(self):
         source = self.fixture.config / 'data/purchase.sqlite3'

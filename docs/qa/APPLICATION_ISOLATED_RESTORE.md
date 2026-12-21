@@ -15,6 +15,18 @@
 
 备份编号是 32 位小写十六进制字符串。另从可信的原备份记录取得 64 位 SHA-256，不要只凭副本附带的 JSON 判断来源。确认有足够的解压空间，恢复期间至少保留 1 GiB 空间。
 
+## 先检查解压空间
+
+在命令后加上 `--plan`，工具会核对校验值、检查归档结构和应用标识，不生成恢复目录。
+
+```bash
+python3 -IB deploy/applications/restore_isolated.py "$folder" "$slug" "$backup_id" "$checksum" --plan
+```
+
+`bytes` 是文件内容的总字节数。`estimatedDiskBytes` 按所在文件系统的分配单元估算文件、目录和回执占用，实际用量还受文件系统元数据等因素影响。`reserveBytes` 包含 1 GiB 保留空间和 16 MiB 写入余量。
+
+如果 `spaceAvailable` 或 `entriesAvailable` 为假，命令返回 1。前者表示空间不足，后者表示剩余文件节点不够。`availableEntries` 为 null 时文件系统未报告节点上限。正式执行时会重新检查，不依赖上一次预检结果。
+
 ## 执行和检查
 
 如果从面板复制命令，先在当前终端设置 `folder`，例如 `folder="$HOME/private/order-backup"`。命令含有校验值，不含应用的环境变量或备份内容。面板只显示操作说明，不会在服务器上执行这条命令。

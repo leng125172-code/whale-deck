@@ -65,7 +65,7 @@ def write_member(archive, member, path):
                 'RESTORE_READBACK_MISMATCH')
 
 
-def unpack(stream, directory, metadata):
+def inspect_or_unpack(stream, directory, metadata, block_size):
     volumes = metadata['namedVolumes']
     slug = metadata['slug']
     require(isinstance(volumes, list) and len(volumes) <= 1024 and len(set(volumes)) == len(volumes))
@@ -76,10 +76,15 @@ def unpack(stream, directory, metadata):
     if metadata['dataIncluded']:
         roots.add('data')
     config = {'configuration/' + name for name in CONFIG}
-    (directory / 'configuration').mkdir(mode=0o700)
-    if volumes:
-        (directory / 'volumes').mkdir(mode=0o700)
-    seen = set()
+    if directory is not None:
+        (directory / 'configuration').mkdir(mode=0o700)
+        if volumes:
+            (directory / 'volumes').mkdir(mode=0o700)
+    # Account for the private output directory, configuration, receipt and optional volume parent.
+    base_entries = 3 + int(bool(volumes))
+    allocated = base_entries * block_size
+    seen = {}
+    manifest = None
     size = name_bytes = count = 0
     with gzip.GzipFile(fileobj=stream, mode='rb') as decoded, tarfile.open(fileobj=decoded, mode='r|') as archive:
         for member in archive:
@@ -96,28 +101,37 @@ def unpack(stream, directory, metadata):
                 require(member.isfile() and member.size <= 65536)
             else:
                 root = '/'.join(parts[:2]) if parts[0] == 'volumes' else parts[0]
-                require(root in roots and (member.isdir() if name == root else name.rpartition('/')[0] in seen))
-            seen.add(name)
+                require(root in roots and (member.isdir() if name == root else seen.get(name.rpartition('/')[0])))
+            seen[name] = member.isdir()
+            require(not member.isdir() or member.size == 0)
+            allocated += max(1, (member.size + block_size - 1) // block_size) * block_size
+            if member.isfile():
+                count += 1
+            if directory is None:
+                if name == 'configuration/manifest.json':
+                    with archive.extractfile(member) as data:
+                        manifest = json.load(data, object_pairs_hook=unique)
+                continue
             if len(seen) % 128 == 1:
                 require(shutil.disk_usage(directory).free >= RESERVE + 16 * 1024**2, 'RESTORE_SPACE_LOW')
             path = directory / name
             if member.isdir():
-                require(member.size == 0)
                 path.mkdir(mode=0o700)
             else:
                 write_member(archive, member, path)
-                count += 1
         # tarfile stops at the first zero block. Drain its own buffer, including
         # the second block and any record padding, to check the gzip trailer.
         tail = archive.fileobj.read(tarfile.RECORDSIZE + 1)
         require(512 <= len(tail) <= tarfile.RECORDSIZE and len(tail) % 512 == 0 and not tail.strip(b'\0'))
-    require(config | roots <= seen)
-    manifest = json.loads((directory / 'configuration/manifest.json').read_bytes(), object_pairs_hook=unique)
+    require(config | roots <= seen.keys())
+    if directory is not None:
+        manifest = json.loads((directory / 'configuration/manifest.json').read_bytes(), object_pairs_hook=unique)
     require(isinstance(manifest, dict) and manifest.get('slug') == slug, 'RESTORE_WRONG_APPLICATION')
-    return dict(files=count, bytes=size, namedVolumes=len(volumes), dataIncluded=metadata['dataIncluded'])
+    return dict(files=count, bytes=size, namedVolumes=len(volumes), dataIncluded=metadata['dataIncluded'],
+                estimatedDiskBytes=allocated, requiredEntries=len(seen) + base_entries)
 
 
-def restore(folder, slug, backup_id, checksum):
+def restore(folder, slug, backup_id, checksum, *, plan_only=False):
     require(os.geteuid() != 0, 'RESTORE_USE_UNPRIVILEGED_ACCOUNT')
     require(re.fullmatch('[a-z0-9][a-z0-9-]{0,62}', slug) and re.fullmatch('[a-f0-9]{32}', backup_id)
             and re.fullmatch('[a-f0-9]{64}', checksum), 'RESTORE_INVALID_IDENTITY')
@@ -140,12 +154,32 @@ def restore(folder, slug, backup_id, checksum):
         before = os.fstat(archive.fileno())
         require(before.st_size == metadata['sizeBytes'] and hashlib.file_digest(archive, 'sha256').hexdigest() == checksum,
                 'RESTORE_CHECKSUM_MISMATCH')
+        def unchanged():
+            after = os.fstat(archive.fileno())
+            require((before.st_size, before.st_ctime_ns) == (after.st_size, after.st_ctime_ns), 'RESTORE_INPUT_CHANGED')
+
+        archive.seek(0)
+        block_size = os.statvfs(folder).f_frsize
+        require(block_size > 0, 'RESTORE_STORAGE_UNKNOWN')
+        inventory = inspect_or_unpack(archive, None, metadata, block_size)
+        unchanged()
+        capacity = os.statvfs(folder)
+        free = capacity.f_bavail * capacity.f_frsize
+        reserve = RESERVE + 16 * 1024**2
+        fits = free >= reserve + inventory['estimatedDiskBytes']
+        inodes_fit = not capacity.f_files or capacity.f_favail >= inventory['requiredEntries']
+        if plan_only:
+            return dict(**inventory, backupId=backup_id, checksum=checksum, sourceConsistency=metadata['consistency'],
+                        freeBytes=free, reserveBytes=reserve, availableEntries=capacity.f_favail if capacity.f_files else None,
+                        spaceAvailable=fits, entriesAvailable=inodes_fit, planOnly=True)
+        require(fits, 'RESTORE_SPACE_LOW')
+        require(inodes_fit, 'RESTORE_INODES_LOW')
         archive.seek(0)
         directory = Path(tempfile.mkdtemp(prefix='isolated-', dir=folder))
         try:
-            result = unpack(archive, directory, metadata)
-            after = os.fstat(archive.fileno())
-            require((before.st_size, before.st_ctime_ns) == (after.st_size, after.st_ctime_ns), 'RESTORE_INPUT_CHANGED')
+            result = inspect_or_unpack(archive, directory, metadata, block_size)
+            unchanged()
+            require(inventory == result, 'RESTORE_INPUT_CHANGED')
             result.update(directory=directory.name, backupId=backup_id, checksum=checksum,
                           sourceConsistency=metadata['consistency'], applicationStarted=False, liveDataReplaced=False)
             pending = directory / '.pending'
@@ -167,6 +201,7 @@ def cancel(*_):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--plan', action='store_true', help='Verify the archive and estimate space without writing files')
     parser.add_argument('folder', type=Path)
     parser.add_argument('slug')
     parser.add_argument('backup_id')
@@ -179,7 +214,10 @@ if __name__ == '__main__':
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
         limit = 768 * 1024**2
         resource.setrlimit(resource.RLIMIT_AS, (min(soft, limit) if soft != resource.RLIM_INFINITY else limit, hard))
-        print(json.dumps(restore(args.folder, args.slug, args.backup_id, args.checksum)))
+        report = restore(args.folder, args.slug, args.backup_id, args.checksum, plan_only=args.plan)
+        print(json.dumps(report))
+        if args.plan and not (report['spaceAvailable'] and report['entriesAvailable']):
+            sys.exit(1)
     except Refused as error:
         sys.exit(str(error))
     except (OSError, ValueError, KeyError, TypeError, EOFError, MemoryError, RecursionError, OverflowError, zlib.error, tarfile.TarError):

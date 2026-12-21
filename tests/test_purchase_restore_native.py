@@ -87,9 +87,15 @@ class NativePurchaseRestore(unittest.TestCase):
                 target = folder / (job + suffix)
                 shutil.copyfile(fixture.target / 'demo' / target.name, target)
                 target.chmod(0o600)
-            raw = subprocess.check_output([sys.executable, '-IB', str(ROOT/'deploy/applications/restore_isolated.py'),
-                                           work, 'demo', job, result['checksum']], timeout=30)
-            candidate = folder / json.loads(raw)['directory'] / 'volumes' / fixture.volume_name
+            args = [sys.executable, '-IB', str(ROOT/'deploy/applications/restore_isolated.py'),
+                    work, 'demo', job, result['checksum']]
+            plan = json.loads(subprocess.check_output([*args, '--plan'], timeout=30))
+            self.assertTrue(plan['planOnly'] and plan['spaceAvailable'] and plan['entriesAvailable'])
+            self.assertFalse(list(folder.glob('isolated-*')))
+            receipt = json.loads(subprocess.check_output(args, timeout=30))
+            for field in ('checksum', 'files', 'bytes', 'namedVolumes', 'estimatedDiskBytes', 'requiredEntries'):
+                self.assertEqual(receipt[field], plan[field])
+            candidate = folder / receipt['directory'] / 'volumes' / fixture.volume_name
             path = fixture.volume_path / 'purchase.sqlite3'
             before = hashlib.sha256(path.read_bytes()).digest()
             self.assertEqual(purchase(candidate, 'read', original['identity']), original)
