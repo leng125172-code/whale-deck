@@ -175,7 +175,6 @@ test('migration manifest binds completed packing to unchanged draft', async ({ p
   })
   expect(text).not.toContain(siteId)
   expect(text).not.toContain(rootId)
-  if (websiteArchive) control.files.intent.rootId = rootId
   await page.route('**/api/v1/websites/' + siteId, (route) =>
     route.fulfill({ json: { draft: { ...draft, version: 8 } } }),
   )
@@ -342,4 +341,58 @@ with tarfile.open(fileobj=sys.stdout.buffer,mode='w|gz') as out:
   } finally {
     await destination.close()
   }
+})
+
+test('a reopened public restore can check a local manifest without importing routes', async ({
+  page,
+}) => {
+  const control = await setup(page, [archive])
+  await page.getByRole('button', { name: '恢复到 public' }).click()
+  const dialog = page.getByRole('dialog', { name: '解压归档至新目录' })
+  await dialog.getByRole('button', { name: '生成计划' }).click()
+  const confirm = dialog.getByRole('button', { name: '确认解压' })
+  const digest = dialog.getByRole('textbox', { name: '源站压缩包的 SHA-256' })
+  const input = dialog.getByLabel('选择迁移清单')
+  const select = (buffer: Buffer) =>
+    input.setInputFiles({ name: 'migration.json', mimeType: 'application/json', buffer })
+  const manifest = (bytes: number) =>
+    Buffer.from(
+      JSON.stringify(
+        {
+          format: 'whaledeck.static-migration.v1',
+          routing: {
+            format: 'whaledeck.static-routing.v1',
+            displayName: draft.displayName,
+            hostnames: draft.routing.hostnames,
+            isDefault: false,
+            allowHttp01: false,
+            listeners: [{ address: '127.0.0.1', port: 8088, tls: false }],
+            httpsRedirect: null,
+            transferLimits: null,
+          },
+          archive: { bytes, sha256: control.digest, draftVersion: 7 },
+        },
+        null,
+        2,
+      ),
+    )
+  await digest.fill(control.digest)
+  await expect(confirm).toBeEnabled()
+  await select(Buffer.alloc(65537))
+  await expect(dialog.getByText('清单不能超过 64 KiB。')).toBeVisible()
+  await expect(digest).toHaveValue('')
+  await select(Buffer.from('{}'))
+  await expect(dialog.getByText('读不到迁移清单', { exact: false })).toBeVisible()
+  await digest.fill(control.digest)
+  await expect(confirm).toBeDisabled()
+  await select(manifest(control.payload.length + 1))
+  await expect(dialog.getByText('清单中的大小', { exact: false })).toBeVisible()
+  await digest.fill(control.digest)
+  await expect(confirm).toBeDisabled()
+  await select(manifest(control.payload.length))
+  await expect(dialog.getByText('与所选清单一致', { exact: false })).toBeVisible()
+  await expect(confirm).toBeDisabled()
+  await digest.fill(control.digest)
+  await expect(confirm).toBeEnabled()
+  expect(control.state.writes).toHaveLength(1)
 })

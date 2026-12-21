@@ -4,7 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
-import { expectedSiteArchive } from '@/services/websiteMigration'
+import { routingCopyLimit } from '@/services/websiteRoutingCopy'
+import {
+  expectedSiteArchive,
+  readMigration,
+  type WebsiteArchive,
+} from '@/services/websiteMigration'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
 import { filePath } from '@/services/fileManagement'
@@ -53,6 +58,9 @@ const restoresPublic = computed(() => {
   const target = intent.value?.command.target
   return target?.rootId === 'whaledeck.files.sites' && /^[a-f0-9]{32}\/public$/.test(target.path)
 })
+const selectedArchive = ref<WebsiteArchive | null>(null)
+const checkingManifest = ref(false)
+const manifestError = ref('')
 const manifestStatus = computed(() => {
   const row = intent.value
   if (!row || !restoresPublic.value || row.state !== 'Ready') return ''
@@ -61,7 +69,13 @@ const manifestStatus = computed(() => {
       authSession.user.value?.subject || '',
       row.command.target.path,
     )
-    if (!archive) return ''
+    if (!archive) {
+      const selected = selectedArchive.value
+      if (!selected) return ''
+      return selected.sha256 === row.archiveSha256 && selected.bytes === row.archiveBytes
+        ? 'selected-match'
+        : 'selected-mismatch'
+    }
     return archive.sha256 === row.archiveSha256 && archive.bytes === row.archiveBytes
       ? 'match'
       : 'mismatch'
@@ -69,6 +83,45 @@ const manifestStatus = computed(() => {
     return 'unavailable'
   }
 })
+async function selectManifest(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const row = intent.value
+  if (
+    !file ||
+    !row ||
+    row.state !== 'Ready' ||
+    !restoresPublic.value ||
+    busy.value ||
+    checkingManifest.value ||
+    !authorized.value ||
+    (manifestStatus.value && !manifestStatus.value.startsWith('selected-'))
+  )
+    return
+  const token = generation
+  const current = () =>
+    owned(token) && intent.value?.id === row.id && intent.value.state === 'Ready'
+  expectedArchive.value = ''
+  selectedArchive.value = null
+  checkingManifest.value = true
+  manifestError.value = ''
+  try {
+    if (file.size > routingCopyLimit) {
+      manifestError.value = '清单不能超过 64 KiB。'
+      return
+    }
+    const bytes = await file.arrayBuffer()
+    if (!current()) return
+    const { archive } = readMigration(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    if (archive) selectedArchive.value = archive
+    else manifestError.value = '这份文件只有路由配置，请选择打包时下载的迁移清单。'
+  } catch {
+    if (current()) manifestError.value = '读不到迁移清单，请重新选择源站下载的 JSON 文件。'
+  } finally {
+    if (current()) checkingManifest.value = false
+  }
+}
 const matchesArchive = computed(() => {
   const digest = expectedArchive.value.trim()
   return /^[a-fA-F0-9]{64}$/.test(digest) && digest.toUpperCase() === intent.value?.archiveSha256
@@ -77,11 +130,17 @@ watch(
   () => intent.value?.id,
   () => {
     expectedArchive.value = ''
+    selectedArchive.value = null
+    checkingManifest.value = false
+    manifestError.value = ''
   },
   { flush: 'sync' },
 )
 const canConfirm = computed(
   () =>
+    !checkingManifest.value &&
+    !manifestError.value &&
+    manifestStatus.value !== 'selected-mismatch' &&
     manifestStatus.value !== 'mismatch' &&
     manifestStatus.value !== 'unavailable' &&
     (!restoresPublic.value || matchesArchive.value) &&
@@ -518,14 +577,34 @@ defineExpose({ open })
           无法读取迁移清单，请检查浏览器存储设置。
         </p>
         <p v-else-if="manifestStatus === 'match'">压缩包与导入的清单一致。</p>
-        <p v-else>当前标签页没有配套清单，请单独核对源站记录。</p>
+        <template v-else>
+          <label
+            >选择迁移清单
+            <input
+              type="file"
+              accept=".json,application/json"
+              aria-label="选择迁移清单"
+              :disabled="busy || checkingManifest"
+              @change="selectManifest"
+            />
+          </label>
+          <p v-if="manifestError" role="alert">{{ manifestError }}</p>
+          <p v-else-if="checkingManifest">正在核对清单…</p>
+          <p v-else-if="manifestStatus === 'selected-mismatch'" role="alert">
+            清单中的大小或 SHA-256 与压缩包不符，请核对文件。
+          </p>
+          <p v-else-if="manifestStatus === 'selected-match'">
+            压缩包大小和 SHA-256 与所选清单一致。这里只核对文件，不导入路由。
+          </p>
+          <p v-else>如果没有清单，请直接核对源站记录的 SHA-256。</p>
+        </template>
         <label
           >源站压缩包的 SHA-256
           <el-input
             v-model="expectedArchive"
             aria-label="源站压缩包的 SHA-256"
             autocomplete="off"
-            :disabled="busy"
+            :disabled="busy || checkingManifest"
           />
         </label>
         <p v-if="expectedArchive && !matchesArchive" role="alert">
@@ -543,16 +622,16 @@ defineExpose({ open })
         "
         role="alert"
       >
-        计划已过期，请查询原任务并关闭引用后重新生成；不会自动执行。
+        计划已过期，不会自动执行。请查询原任务，点“关闭引用”后重新生成计划。
       </p>
       <p v-if="confirmationUncertain" role="alert">
-        确认响应尚未核实，请查询原任务；不会重新发送确认或创建另一个执行任务。
+        还没收到确认结果，请查询原任务。面板不会重复确认或新建任务。
       </p>
       <p v-if="intent.state === 'Succeeded'">
-        这是原任务的完整新目录发布回执，不保证目标在之后未被其他程序修改；原输入归档保留，未覆盖已有目录。
+        文件已解压到新目录，原压缩包和已有目录都保留了。其他程序之后可能改动文件，请以当前目录为准。
       </p>
       <p v-if="intent.partialRetained || intent.state === 'Unknown'">
-        私有部分对象或结果证据保留，不自动清理、不自动回滚，也不属于 HDD 备份。
+        系统会保留临时文件或任务记录，不会自动清理或回滚。这些文件不能当作硬盘备份。
       </p>
     </template>
     <el-form
@@ -589,11 +668,12 @@ defineExpose({ open })
           aria-label="目标相对路径"
       /></el-form-item>
       <p>
-        完整清单最多 10,000 项、解压内容 16 GiB、输入归档 17
-        GiB。生成计划不写入目标；输入归档保持不变，目标目录必须不存在。保护文件、链接、路径穿越及不支持的成员会使整个计划拒绝。
+        请选择尚不存在的目标目录。生成计划时不会写入目标，也不会改动压缩包。压缩包最大 17
+        GiB，解压后最多 16 GiB、10,000
+        项。遇到受保护的文件、链接、越界路径或不支持的条目时，整个计划都会停止。
       </p>
     </el-form>
-    <p v-else>只查询原登记键，不重新发送登记或执行请求。未找到不代表原请求从未提交。</p>
+    <p v-else>这里只查询原任务。暂时查不到时，原请求仍可能已提交，请勿重复操作。</p>
     <template #footer
       ><div class="tree-unpack-buttons">
         <el-button @click="dialog = false">收起</el-button>
