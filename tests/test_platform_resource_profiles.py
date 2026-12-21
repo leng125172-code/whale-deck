@@ -1,4 +1,7 @@
 """Actual FD/private settings, immutable Git declarations and installer boundaries."""
+import contextlib
+import io
+import sys
 import copy
 import hashlib
 import importlib.util
@@ -26,6 +29,57 @@ class ResourcePlanTests(unittest.TestCase):
 
     def plan(self, profile=None, **options):
         return M.plan(self.database, self.source, profile, environment={}, **options)
+
+    def hardware(self, processors):
+        return dict(architecture='amd64', logicalProcessors=processors, cpuFlags={'avx'},
+                    memoryTotalBytes=4*self.host.GIB, memoryAvailableBytes=self.host.GIB)
+
+    def test_host_preview_matches_fresh_profiles_without_private_settings_or_exports(self):
+        facts = self.hardware(8)
+        with patch.dict(os.environ, {'MSSQL_CPU_LIMIT':'invalid', 'DOCKER_HOST':'tcp://invalid'}):
+            report = M.fresh_host_report(self.host, self.metadata['profiles'], facts)
+        for name, summary in report['profiles'].items():
+            actual = self.host.check(facts, self.plan(name)['resources'])
+            self.assertTrue(summary['cpuFits'])
+            self.assertTrue(summary['memoryCeilingsExceedPhysical'])
+            for key in ('largestConfiguredCpuLimit', 'configuredMemoryCeilingsBytes'):
+                self.assertEqual(summary[key], actual[key])
+        self.assertEqual(set(report['profiles']), {'compact', 'legacy'})
+        for key in ('wholePlatformInstallationProven', 'dockerChecked', 'storageChecked', 'minimumMemoryEstablished'):
+            self.assertFalse(report[key])
+
+    def test_check_host_exits_unsuitable_only_if_neither_profile_fits(self):
+        for processors in (1, 2, 7, 8):
+            output = io.StringIO()
+            with self.subTest(processors=processors), patch.object(sys, 'argv', ['resource-plan.py', 'check-host']), \
+                    patch.object(M, 'tools', return_value=(self.host, self.storage, self.cache, self.metadata)), \
+                    patch.object(self.host, 'observe', return_value=self.hardware(processors)), \
+                    patch.object(self.host, 'docker_facts', side_effect=AssertionError), \
+                    patch.object(M, 'read', side_effect=AssertionError), contextlib.redirect_stdout(output):
+                if processors == 1:
+                    with self.assertRaises(SystemExit) as stopped:
+                        M.main()
+                    self.assertEqual(stopped.exception.code, 1)
+                else:
+                    M.main()
+                results = json.loads(output.getvalue())['profiles']
+                self.assertEqual(results['compact']['cpuFits'], processors >= 2)
+                self.assertEqual(results['legacy']['cpuFits'], processors >= 8)
+
+    def test_check_host_rejects_missing_avx_and_wrong_architecture(self):
+        for change, reason in [({'cpuFlags':set()}, 'HOST_AVX_REQUIRED'),
+                               ({'architecture':'arm64'}, 'HOST_AMD64_REQUIRED')]:
+            with self.assertRaisesRegex(self.host.Rejected, reason):
+                M.fresh_host_report(self.host, self.metadata['profiles'], {**self.hardware(32), **change})
+
+    def test_check_host_cannot_be_combined_with_an_installation(self):
+        for options in (['--offline','absent.tar','--check-host'], ['--check-host','--prepare-only'],
+                        ['--dry-run','--check-host'], ['--check-host','--check-host']):
+            result = subprocess.run(['bash', str(ROOT/'install.sh'), *options],
+                                    cwd=self.root, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('Run --check-host on its own.', result.stderr)
+            self.assertEqual(list(self.root.iterdir()), [])
 
     def write(self, path, text, mode=0o600):
         path.parent.mkdir(parents=True, exist_ok=True)

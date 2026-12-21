@@ -69,7 +69,15 @@ The installer never partitions, formats or mounts a host disk to satisfy these
 checks. Whole-release installation and the support matrix still require actual
 same-version online/offline and physical-host acceptance.
 
-Preview without root access, networking, package installation or Docker actions:
+Before downloading a release, run `bash whaledeck-install.sh --check-host` on the target host.
+From a checkout, run `bash install.sh --check-host`. Use this option alone.
+It checks Linux, systemd, amd64, AVX and CPU limits for both bundled profiles.
+If only compact fits, pass `--resource-profile compact` when installing.
+Exit code 1 means neither profile fits or the check could not complete.
+This check reads no private settings and does not contact Docker. Memory ceilings
+are reported separately. Installation still checks daemon limits, storage and existing settings.
+
+To preview the installation steps without making changes, run
 
 ```bash
 bash install.sh --dry-run

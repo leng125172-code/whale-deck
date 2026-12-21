@@ -44,6 +44,7 @@ Usage: sudo ./install.sh [options]
   --prepare-only           Stop after package and Docker preparation.
   --dependencies-only      Stop after database-platform is healthy.
   --resource-profile NAME  Fresh resource template: legacy or compact; retain installed settings.
+  --check-host             Compare hardware with fresh install profiles, without Docker or network.
   --dry-run                Print stages without network, root access or changes.
   --verify-release FILE    Verify a prebuilt release without installing it.
   --online URL            Download the prebuilt release over HTTPS and install it.
@@ -67,6 +68,15 @@ Usage: sudo ./install.sh [options]
   -h, --help               Show this help.
 EOF
 }
+
+# A read-only request must never fall through to installation, even with other options.
+for option in "$@"; do
+  if [[ $option == --check-host ]]; then
+    (( $# == 1 )) || { echo 'Run --check-host on its own.' >&2; exit 2; }
+    installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    exec python3 -B -I "$installer_root/deploy/install/resource-plan.py" check-host
+  fi
+done
 
 while (($#)); do
   case "$1" in

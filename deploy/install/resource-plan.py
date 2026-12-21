@@ -259,7 +259,53 @@ def declaration(source_repository, source_revision, database_repository, databas
     return contract(json.dumps(value).encode(), source_revision, database_revision)
 
 
+def fresh_host_report(host, profiles, facts):
+    """Compare bundled defaults only. Existing installs need their private settings checked separately."""
+    results = {}
+    for name in PROFILE_NAMES:
+        profile = profiles[name]
+        database, _ = host.limits(None, host.DATABASE, environment=profile['database'])
+        identity, _ = host.limits(None, host.IDENTITY, environment=profile['identity'])
+        core, _ = host.core_limits(environment=profile['core'])
+        services = {**database, **identity, **core}
+        try:
+            report = host.check(facts, services)
+        except host.Rejected as error:
+            if str(error) != 'HOST_CONTAINER_CPU_LIMIT_EXCEEDS_HOST':
+                raise
+            results[name] = {'cpuFits': False, 'reason': str(error)}
+        else:
+            results[name] = {'cpuFits': True, 'configuredMemoryCeilingsBytes': report['configuredMemoryCeilingsBytes'],
+                             'memoryCeilingsExceedPhysical': report['memoryCeilingsExceedPhysical']}
+        results[name]['largestConfiguredCpuLimit'] = str(max(host.cpu(v['cpuLimit']) for v in services.values()))
+    return {'schemaVersion': 1, 'scope': 'fresh-install-hardware-only', 'profiles': results,
+            'architecture': facts['architecture'], 'avx': 'avx' in facts['cpuFlags'],
+            'logicalProcessors': facts['logicalProcessors'], 'memoryTotalBytes': facts['memoryTotalBytes'],
+            'memoryAvailableBytes': facts['memoryAvailableBytes'], 'minimumMemoryEstablished': False,
+            'dockerChecked': False, 'storageChecked': False, 'wholePlatformInstallationProven': False}
+
+
 def main():
+    if sys.argv[1:] == ['check-host']:
+        host, _, _, metadata = tools()
+        try:
+            report = fresh_host_report(host, metadata['profiles'], host.observe())
+        except host.Rejected as error:
+            hints = {
+                'HOST_LINUX_REQUIRED': 'Run this check on Linux.',
+                'HOST_SYSTEMD_REQUIRED': 'Run on the host with systemd as PID 1.',
+                'HOST_AMD64_REQUIRED': 'The bundled database images require Linux amd64.',
+                'HOST_AVX_REQUIRED': 'MongoDB requires AVX. Check the CPU flags exposed to the guest.',
+            }
+            if str(error) not in hints:
+                raise
+            print(str(error), hints[str(error)], file=sys.stderr)
+            sys.exit(1)
+        print(json.dumps(report, sort_keys=True, separators=(',', ':')))
+        if not any(item['cpuFits'] for item in report['profiles'].values()):
+            sys.exit(1)
+        return
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('plan','environment','source-check','database-check','release-check'))
     parser.add_argument('--database-repository', type=Path, required=True)
