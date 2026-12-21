@@ -86,7 +86,14 @@ public sealed class NativeApplicationBackupVerificationTests
             ["checksum"] = trial.Checksum, ["archiveBytes"] = "123"
         };
         var repository = new ApplicationBackupExportRepository(db);
-        Task<bool> Allowed() => ApplicationRestoreTrial.AuthorizedAsync(repository, app.ExternalId, parameters, default);
+        var service = new OperationService(new JobRepository(db), repository);
+        Task<bool> Allowed() => service.CanRehearseAsync(app.ExternalId, parameters, default);
+        var planHash = new string('b', 64);
+        var command = new OperationCommand("applications", ApplicationRestoreTrial.Action, app.ExternalId,
+            Guid.NewGuid().ToString("N"), JsonSerializer.Serialize(new { resourceId = app.ExternalId, parameters, planHash }),
+            planHash, true);
+        Task<JobDto> Submit(OperationCommand request, string actor = "fixture") =>
+            service.EnqueueAsync(actor, "trial", request, default);
         Assert.False(await Allowed());
         record.CompletedAtUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
@@ -94,19 +101,29 @@ public sealed class NativeApplicationBackupVerificationTests
         record.ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1);
         await db.SaveChangesAsync();
         Assert.False(await Allowed());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command));
         record.ExpiresAtUtc = null;
         await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command with { Confirmed = false }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command with { PlanHash = null }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command with { PlanHash = new string('a', 64) }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Submit(command, "system:backup-policy"));
+        Assert.False(await db.OperationJobs.AnyAsync(row => row.JobType == ApplicationRestoreTrial.JobType));
         var valid = trial.Receipt(4, 1024, 1);
         foreach (var scenario in new[] { "wrong-id", "wrong-backup", "canceled", "success" })
         {
-            var job = new OperationJob
-            {
-                JobType = ApplicationRestoreTrial.JobType, ActorSubject = "fixture", State = "Running",
-                ResourceId = app.Id, IdempotencyKey = Guid.NewGuid().ToString("N"),
-                RequestJson = JsonSerializer.Serialize(new { resourceId = app.ExternalId, parameters })
-            };
+            var request = command with { IdempotencyKey = Guid.NewGuid().ToString("N") };
+            var queued = await Submit(request);
+            Assert.Equal(queued.Id, (await Submit(request)).Id);
+            Assert.Equal("Queued", queued.State);
+            Assert.Null(queued.ResultJson);
+            db.ChangeTracker.Clear();
+            var job = await db.OperationJobs.SingleAsync(item => item.Id == queued.Id);
+            Assert.False(await db.BackupRecords.AnyAsync(item => item.JobId == job.Id));
+            Assert.Equal("Accepted", (await db.AuditEvents.SingleAsync(item => item.JobId == job.Id)).Result);
             job.AgentOperationId = job.Id;
-            db.OperationJobs.Add(job);
+            job.State = "Running";
+            job.Version++;
             await db.SaveChangesAsync();
             var operation = new AgentOperationDto(job.Id.ToString(), "Succeeded", "Completed", 100, null, valid);
             var first = scenario switch
@@ -121,7 +138,14 @@ public sealed class NativeApplicationBackupVerificationTests
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
             var saved = await db.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == job.Id);
-            var evt = await db.OperationJobEvents.AsNoTracking().SingleAsync(item => item.JobId == job.Id);
+            var events = await db.OperationJobEvents.AsNoTracking().Where(item => item.JobId == job.Id)
+                .OrderBy(item => item.Sequence).ToListAsync();
+            Assert.Equal(2, events.Count);
+            Assert.Equal("Queued", events[0].State);
+            var evt = events[1];
+            var visible = await service.FindAsync(job.Id, default);
+            Assert.NotNull(visible);
+            Assert.Equal(saved.ResultJson, visible.ResultJson);
             Assert.Equal(scenario switch { "success" => "Succeeded", "canceled" => "Canceled", _ => "Failed" }, saved.State);
             Assert.Equal(saved.State, evt.State);
             if (scenario == "success")
