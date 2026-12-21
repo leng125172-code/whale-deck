@@ -49,7 +49,7 @@ with app.ThreadingHTTPServer(('127.0.0.1', 0), app.Handler) as server:
                          for node in ElementTree.fromstring(book.read(name)).iter() if node.tag.endswith('}t')]
     server.shutdown()
     print(json.dumps(dict(identity=identity, integrity=True, xlsx=True,
-                     record=hashlib.sha256(json.dumps(record,sort_keys=True).encode()).hexdigest())))
+                     record=hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',', ':')).encode()).hexdigest())))
 '''
 
 
@@ -103,3 +103,55 @@ class NativePurchaseRestore(unittest.TestCase):
             before = hashlib.sha256(path.read_bytes()).digest()
             self.assertEqual(purchase(candidate, 'read', original['identity']), original)
             self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), before)
+
+    def test_downloaded_portable_purchase_verifier(self):
+        with tempfile.TemporaryDirectory() as work:
+            path, job, result, original = portable_bundle(work, self.addCleanup)
+            command = [sys.executable, '-IB', ROOT / 'deploy/validation/verify_downloaded_purchase.py',
+                       path, job, result['checksum'], str(original['identity'])]
+            receipt = json.loads(subprocess.check_output([*command, original['record']], timeout=150))
+            self.assertTrue(receipt['orderMatched'] and receipt['workbookMatched'] and receipt['sqliteIntegrity'])
+            rejected = subprocess.run([*command, '0' * 64], capture_output=True, timeout=150)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(rejected.stdout, b'')
+
+
+def portable_bundle(work, cleanup):
+    slug = 'portable-host-proof'
+    project = 'whaledeck-app-' + slug
+    fixture = fixtures.BackupHelperTests()
+    fixture.setUp()
+    cleanup(fixture.doCleanups)
+    fixture.config = fixture.config.rename(fixture.apps / slug)
+    (fixture.config / 'manifest.json').write_text(json.dumps({'slug': slug}))
+    (fixture.config / 'compose.yml').write_text('name: ' + project)
+    fixture.volume_name = project + '-data'
+    fixture.volume_path = fixture.volume_path.parent.rename(
+        fixture.volume_path.parent.with_name(fixture.volume_name)) / '_data'
+    fixture.volume.update(Name=fixture.volume_name, Mountpoint=str(fixture.volume_path))
+    fixture.volume['Labels']['com.docker.compose.project'] = project
+    fixture.member['Config']['Labels']['com.docker.compose.project'] = project
+    fixture.member['Mounts'][0]['Source'] = str(fixture.config / 'data')
+    fixture.member['Mounts'][1]['Name'] = fixture.volume_name
+    original = purchase(fixture.volume_path, 'create')
+    job = 'b' * 32
+    backup = fixtures.backup
+    result = backup.run(slug, job, 'quiesced', backup.plan(slug, 'quiesced')['fingerprint'])
+    path = Path(work) / (job + '.tar')
+    with path.open('xb') as bundle:
+        os.fchmod(bundle.fileno(), 0o600)
+        backup.export_pair(slug, job, result['checksum'], bundle)
+    return path, job, result, original
+
+
+if __name__ == '__main__':
+    import contextlib
+    import stat
+    work = Path(sys.argv[1])
+    if (os.getuid() == 0 or work.resolve() != work or work.stat().st_uid != os.getuid()
+            or stat.S_IMODE(work.stat().st_mode) != 0o700 or any(work.iterdir())):
+        sys.exit('A new private test directory is required')
+    with contextlib.ExitStack() as stack:
+        _, job, result, original = portable_bundle(work, stack.callback)
+        print(json.dumps(dict(job=job, checksum=result['checksum'], listId=original['identity'],
+                              listPayloadSha256=original['record'])))

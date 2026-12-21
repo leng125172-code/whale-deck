@@ -168,3 +168,21 @@ python3 -IB deploy/validation/prepare_purchase_restore_media.py ./restore-qa-med
 随后从原母盘创建新的无网卡副本，演练文件取自 `a3488ce2`，其中备份程序包含 `bb485d4a` 的两项检查。逐个比对演练脚本、备份程序、权限包装脚本、恢复工具和采购单测试代码，摘要与提交一致。
 
 未登记导出动作时 Agent 系统账号被拒绝。登记后，导出、普通账号导入、预检和解包通过。恢复了 4 个文件，第二个容器读到同一笔订单，SQLite 和 Excel 检查通过，原数据库未变。来宾正常关机，母盘 SHA-256 未变。串口有一条成功记录，没有失败记录，日志 SHA-256 为 `c05b195371e3ce4c89e51ae6b917c49b2506b7910751b4001d8363b7b92751b6`。这轮仍使用系统账号直接调用命令，未通过面板下载。
+
+### 2026-12-21 从 Chrome 下载文件再恢复采购单
+
+这次用真实采购单镜像生成合成订单。浏览器通过测试接口下载宿主机备份工具生成的 tar 文件。普通账号导入并解包后，另一个无网络容器读取恢复卷，检查 SQLite 完整性、外键、整笔订单的摘要和 Excel 中的订单标题。两项容器测试和一项浏览器测试通过。把预期订单摘要换成错误值，校验程序会拒绝。最初读取订单失败，原因是测试代码中的局部变量遮住了 Python 的 `http` 模块，已更名并复测。
+
+在仓库根目录运行以下命令。使用普通账号，需已安装前端依赖、Chrome 和 Docker，且本地已有采购单固定镜像。测试不会拉取镜像。
+
+```bash
+WHALEDECK_RUN_PURCHASE_RESTORE=1 python3 -IB -m unittest discover -s tests -p test_purchase_restore_native.py -v
+node deploy/validation/test_installed_purchase_download.mjs
+(
+  cd web &&
+  WHALEDECK_RUN_PURCHASE_RESTORE=1 PLAYWRIGHT_EXECUTABLE_PATH=/usr/bin/google-chrome \
+    pnpm exec playwright test e2e/purchase-download.spec.mjs
+)
+```
+
+上面的浏览器测试模拟了面板 API 和来宾状态，不能确认已安装系统上的身份认证和下载权限。实际安装演练由 `installed_portable_application_persistence.mjs` 在重建采购单容器后调用 `installed_purchase_download.mjs`。运行时保留这两个文件和 `verify_downloaded_purchase.py` 的相对位置，恢复程序放在相邻的 `../applications/restore_isolated.py`。新建备份、下载、恢复、核对订单和原容器、清理临时文件全部成功后，才写入 `purchase-download-receipt.json`。

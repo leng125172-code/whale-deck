@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
+import { verifyInstalledPurchaseDownload } from './installed_purchase_download.mjs'
 
 export async function verifyPortableApplicationPersistence({ page, read, expect, guest, lab, dataMountAlreadyPresent = false }) {
   const slug = 'portable-host-proof'
@@ -65,7 +66,9 @@ export async function verifyPortableApplicationPersistence({ page, read, expect,
   await savedDialog.getByRole('textbox', { name: '挂载 1 来源', exact: true }).scrollIntoViewIfNeeded()
   await savedDialog.screenshot({ path: lab + '/portable-ui-persistent-configuration.png', animations: 'disabled' })
   await savedDialog.getByRole('button', { name: '取消', exact: true }).click()
-  return { persistentConfigurationUiPassed: true, actualContainerRecreationPassed: true,
+  await expect(savedDialog).not.toBeVisible()
+  const download = await verifyInstalledPurchaseDownload({ page, read, expect, guest, lab })
+  return { download, persistentConfigurationUiPassed: true, actualContainerRecreationPassed: true,
     savedListAndXlsxPreserved: true, jobs, ...after,
     failureRecoveryProven: false, guestRebootPersistenceProven: false }
 }
