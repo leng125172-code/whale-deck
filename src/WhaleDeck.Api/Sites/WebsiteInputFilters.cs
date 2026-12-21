@@ -74,7 +74,7 @@ public sealed partial class WebsiteRpcErrorsAttribute : ExceptionFilterAttribute
         var action = context.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor descriptor
             ? descriptor.ControllerName + "." + descriptor.ActionName : "Website";
         if (failure.Data["WebsitePolicyStage"] is string stage &&
-            stage is "Capabilities" or "CapabilityCheck" or "GetBinding" or "BindingCheck")
+            stage is "Capabilities" or "CapabilityCheck" or "GetBinding" or "BindingCheck" or "ReadTraffic" or "TrafficReceipt")
             action += "." + stage;
         // Never log the RPC exception, its metadata, or user-supplied route values.
         Report(context.HttpContext.RequestServices.GetRequiredService<ILogger<WebsiteRpcErrorsAttribute>>(),
