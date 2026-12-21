@@ -50,30 +50,74 @@ def reader():
     return module
 
 
-def capacity(db, value):
+RESERVES = {'runtime': 64 * GIB, 'backup': 8 * GIB}
+USAGE_LIMIT = 85
+
+
+class CapacityRejected(Rejected):
+    def __init__(self, group):
+        super().__init__(group['issues'][0])
+        self.group = group
+
+
+def measure_capacity(db, value):
     groups = {}
-    for kind, reserve in [('runtime', 64 * GIB), ('backup', 8 * GIB)]:
-        root = Path(value[kind + 'Root']); existing = root
-        while not os.path.lexists(existing):
-            require(value['namespaceInodes'][kind] is None, 'INSTALL_STORAGE_NAMESPACE_MISSING')
-            require(existing != existing.parent); existing = existing.parent
-        fd = db.absolute_directory(str(existing))
+    for kind, reserve in RESERVES.items():
+        existing = Path(value[kind + 'Root'])
+        while True:
+            try:
+                fd = db.absolute_directory(str(existing))
+                break
+            except FileNotFoundError:
+                require(value['namespaceInodes'][kind] is None, 'INSTALL_STORAGE_NAMESPACE_MISSING')
+                require(existing != existing.parent)
+                existing = existing.parent
         try:
-            info = os.fstat(fd); space = os.fstatvfs(fd)
-            require(stat.S_ISDIR(info.st_mode) and space.f_frsize > 0
-                    and 0 <= space.f_bavail <= space.f_bfree <= space.f_blocks, 'INSTALL_STORAGE_CAPACITY_INVALID')
-            require(not space.f_flag & os.ST_RDONLY, 'INSTALL_STORAGE_READONLY')
-            used = space.f_blocks - space.f_bfree; denominator = used + space.f_bavail
+            info = os.fstat(fd)
+            space = os.fstatvfs(fd)
+            require(stat.S_ISDIR(info.st_mode) and space.f_frsize > 0 and
+                    0 <= space.f_bavail <= space.f_bfree <= space.f_blocks, 'INSTALL_STORAGE_CAPACITY_INVALID')
+            used = space.f_blocks - space.f_bfree
+            denominator = used + space.f_bavail
             percent = (used * 100 + denominator - 1) // denominator if denominator else 100
-            require(percent < 85, 'INSTALL_STORAGE_USAGE_LIMIT')
             free = space.f_bavail * space.f_frsize
-            group = groups.setdefault(info.st_dev, dict(availableBytes=free, requiredReserveBytes=0, domains=[]))
+            group = groups.setdefault(info.st_dev, dict(availableBytes=free, requiredReserveBytes=0,
+                usagePercent=0, readOnly=False, domains=[], issues=[]))
             group['availableBytes'] = min(group['availableBytes'], free)
-            group['requiredReserveBytes'] += reserve; group['domains'].append(kind)
-        finally: os.close(fd)
-    require(all(g['availableBytes'] >= g['requiredReserveBytes'] for g in groups.values()),
-            'INSTALL_STORAGE_RESERVE_INSUFFICIENT')
+            group['usagePercent'] = max(group['usagePercent'], percent)
+            group['readOnly'] |= bool(space.f_flag & os.ST_RDONLY)
+            group['requiredReserveBytes'] += reserve
+            group['domains'].append(kind)
+        finally:
+            os.close(fd)
+    for group in groups.values():
+        if group['readOnly']:
+            group['issues'].append('INSTALL_STORAGE_READONLY')
+        if group['usagePercent'] >= USAGE_LIMIT:
+            group['issues'].append('INSTALL_STORAGE_USAGE_LIMIT')
+        if group['availableBytes'] < group['requiredReserveBytes']:
+            group['issues'].append('INSTALL_STORAGE_RESERVE_INSUFFICIENT')
     return list(groups.values())
+
+
+def default_capacity(db):
+    # No settings or instance registration. Only the default directory ancestors.
+    result = dict(usageLimitExclusive=USAGE_LIMIT, status='unknown', filesystems=[])
+    try:
+        groups = measure_capacity(db, dict(runtimeRoot=FRESH_RUNTIME, backupRoot=FRESH_BACKUP,
+                                          namespaceInodes=dict.fromkeys(RESERVES)))
+    except (OSError, ValueError):
+        return result
+    result.update(status='insufficient' if any(g['issues'] for g in groups) else 'fits', filesystems=groups)
+    return result
+
+
+def capacity(db, value):
+    groups = measure_capacity(db, value)
+    for group in groups:
+        if group['issues']:
+            raise CapacityRejected(group)
+    return [{key: group[key] for key in ('availableBytes', 'requiredReserveBytes', 'domains')} for group in groups]
 
 
 def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, initialize_existing=False):
@@ -128,6 +172,10 @@ def main():
 
 if __name__ == '__main__':
     try: main()
+    except CapacityRejected as error:
+        print('INSTALL_STORAGE_PREFLIGHT_REJECTED', json.dumps(dict(
+            usageLimitExclusive=USAGE_LIMIT, **error.group), separators=(',', ':')), file=sys.stderr)
+        raise SystemExit(2) from None
     except Exception:
         # No private metadata, paths from an exception, or environment content.
         print('INSTALL_STORAGE_PREFLIGHT_REJECTED', file=sys.stderr)

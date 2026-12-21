@@ -96,6 +96,8 @@ class ResourcePlanTests(unittest.TestCase):
                     M.main()
                 report = json.loads(output.getvalue())
                 self.assertEqual(report['releaseTarget'], target)
+                self.assertIn(report['defaultStorage']['status'], ('fits', 'insufficient', 'unknown'))
+                self.assertEqual(report['defaultStorage']['usageLimitExclusive'], 85)
                 results = report['profiles']
                 self.assertEqual(results['compact']['cpuFits'], processors >= 2)
                 self.assertEqual(results['legacy']['cpuFits'], processors >= 8)

@@ -315,10 +315,12 @@ def release_target(architecture):
 
 def main():
     if sys.argv[1:] == ['check-host']:
-        host, _, _, metadata = tools()
+        host, db, _, metadata = tools()
         try:
             report = fresh_host_report(host, metadata['profiles'], host.observe())
             report['releaseTarget'] = release_target(report['architecture'])
+            storage = local_module(HERE / 'storage-plan.py', 'resource_storage')
+            report['defaultStorage'] = storage.default_capacity(db)
             report['scope'] = 'fresh-install-platform-and-hardware'
         except (host.Rejected, Rejected) as error:
             hints = {

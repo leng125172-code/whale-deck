@@ -121,6 +121,65 @@ class InstallStorageTests(unittest.TestCase):
             self.plan(mode='local-retention',initialize_existing=True)
         self.db.observe.assert_not_called();self.assertEqual(before,(p.read_bytes(),p.stat().st_ino))
 
+    def test_default_capacity_matches_enforcement_when_usage_is_high_but_reserve_fits(self):
+        space = SimpleNamespace(f_frsize=M.GIB, f_bavail=78, f_bfree=87, f_blocks=920, f_flag=0)
+        with patch.object(M.os, 'fstatvfs', return_value=space), \
+             patch.object(M, 'FRESH_RUNTIME', str(self.root/'missing/runtime')), \
+             patch.object(M, 'FRESH_BACKUP', str(self.root/'missing/backup')):
+            report = M.default_capacity(self.db)
+            self.assertEqual('insufficient', report['status'])
+            self.assertEqual(85, report['usageLimitExclusive'])
+            group, = report['filesystems']
+            self.assertEqual(['runtime', 'backup'], group['domains'])
+            self.assertEqual(92, group['usagePercent'])
+            self.assertEqual(72*M.GIB, group['requiredReserveBytes'])
+            self.assertEqual(['INSTALL_STORAGE_USAGE_LIMIT'], group['issues'])
+            self.assertFalse((self.root/'missing').exists())
+        with patch.object(M.os, 'fstatvfs', return_value=space):
+            with self.assertRaises(M.CapacityRejected) as stopped:
+                self.plan()
+            self.assertEqual(group, stopped.exception.group)
+
+    def test_default_capacity_reports_separate_mounts_and_all_reasons(self):
+        volumes = [SimpleNamespace(st_dev=i, st_mode=0o40700) for i in (1, 2)]
+        backup = self.space(7)
+        backup.f_flag = os.ST_RDONLY
+        with patch.object(M.os, 'fstat', side_effect=volumes), \
+             patch.object(M.os, 'fstatvfs', side_effect=[self.space(64), backup]), \
+             patch.object(M, 'FRESH_RUNTIME', str(self.root)), patch.object(M, 'FRESH_BACKUP', str(self.repo.parent)):
+            result = M.default_capacity(self.db)
+        runtime, persistent = result['filesystems']
+        self.assertEqual('insufficient', result['status'])
+        self.assertEqual([], runtime['issues'])
+        self.assertEqual(64*M.GIB, runtime['requiredReserveBytes'])
+        self.assertEqual(8*M.GIB, persistent['requiredReserveBytes'])
+        self.assertEqual(['backup'], persistent['domains'])
+        self.assertEqual(['INSTALL_STORAGE_READONLY', 'INSTALL_STORAGE_USAGE_LIMIT',
+                          'INSTALL_STORAGE_RESERVE_INSUFFICIENT'], persistent['issues'])
+
+    def test_default_capacity_does_not_fall_back_to_parent_when_access_is_denied(self):
+        with patch.object(self.db, 'absolute_directory', side_effect=PermissionError('private-path')) as opened:
+            result = M.default_capacity(self.db)
+        self.assertEqual('unknown', result['status'])
+        self.assertEqual([], result['filesystems'])
+        self.assertNotIn('private-path', json.dumps(result))
+        opened.assert_called_once_with(M.FRESH_RUNTIME)
+
+    def test_default_capacity_refuses_symlinks_and_never_reads_registration(self):
+        link = self.root/'link'
+        link.symlink_to(self.root)
+        with patch.object(M, 'FRESH_RUNTIME', str(link/'absent')), \
+             patch.object(self.db, 'profile', side_effect=AssertionError):
+            self.assertEqual('unknown', M.default_capacity(self.db)['status'])
+
+    def test_default_capacity_accepts_exact_reserve_and_rounded_84_percent(self):
+        space = SimpleNamespace(f_frsize=M.GIB, f_bavail=72, f_bfree=72, f_blocks=450, f_flag=0)
+        with patch.object(M.os, 'fstatvfs', return_value=space), \
+             patch.object(M, 'FRESH_RUNTIME', str(self.root)), patch.object(M, 'FRESH_BACKUP', str(self.root)):
+            result = M.default_capacity(self.db)
+        self.assertEqual('fits', result['status'])
+        self.assertEqual(84, result['filesystems'][0]['usagePercent'])
+
     def test_shared_filesystem_reserves_are_combined_and_boundary_is_inclusive(self):
         for free,accepted in [(71,False),(72,True)]:
             with self.subTest(free=free),patch.object(M.os,'fstatvfs',return_value=self.space(free)):

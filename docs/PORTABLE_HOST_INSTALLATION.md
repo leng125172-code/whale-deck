@@ -22,6 +22,22 @@ bash ./whaledeck-install.sh --check-host
 
 `memoryCeilingsExceedPhysical` 表示各容器的内存上限合计超过物理内存。各服务不一定同时用满，这个数字不能用作最低内存要求。安装时还会检查磁盘、Docker 实际可用资源和已有实例的配置。
 
+### 检查默认存储位置
+
+新版 `--check-host` 会报告 `defaultStorage`。它只检查新装时的两个默认目录。目录还没创建时，检查最近的现有父目录。这个结果不影响硬件预检的退出码。安装时会重新检查实际选用的目录。已打包的 `92b91277` 及之前版本没有这个字段。
+
+- `fits` 表示默认位置通过了文件系统容量检查。Docker 镜像、安装包和解包临时文件还要另留空间。
+- `insufficient` 表示至少一项不符合要求。查看 `filesystems` 中各分区的 `domains` 和 `issues`。
+- `unknown` 表示无法确认。请检查目录权限和挂载状态，尤其是目录不可读或包含符号链接的情况。
+
+| 错误码 | 怎么处理 |
+| --- | --- |
+| `INSTALL_STORAGE_USAGE_LIMIT` | 分区使用率向上取整后须低于 85%。用 `df -h /var/lib` 查看默认父目录，单独挂载的目录请直接查对应挂载点。 |
+| `INSTALL_STORAGE_RESERVE_INSUFFICIENT` | 运行数据需预留 64 GiB，备份需预留 8 GiB。同一文件系统合计 72 GiB。 |
+| `INSTALL_STORAGE_READONLY` | 检查挂载状态。新装时可另选可写的存储位置。 |
+
+例如，分区剩余 78 GiB、使用率 92% 时，剩余容量足够，但使用率仍超限。新装可以用 `--runtime-root` 和 `--backup-root` 另选目录。把目录改到同一分区的其他位置不会改变可用空间。已有实例按注册路径检查，安装器不会迁移数据。
+
 ## 当前测试结果
 
 | 版本 | 安装 | 登录后的操作 |

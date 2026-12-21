@@ -78,6 +78,15 @@ It also checks Linux, systemd, amd64, AVX and CPU limits for both bundled profil
 The check does not look up available releases.
 If only compact fits, pass `--resource-profile compact` when installing.
 Exit code 1 means neither profile fits or the check could not complete.
+Check `defaultStorage.status` separately from the exit code. It estimates capacity
+at the two fresh-install defaults, using the nearest existing directory for each.
+`fits` means the filesystems are writable at mount level, below 85% usage after
+rounding up, and have 64 GiB for runtime and 8 GiB for backups (72 GiB if shared).
+For `insufficient`, inspect each filesystem's `issues`, `usagePercent`,
+`availableBytes` and `requiredReserveBytes`. If the check reports `unknown`,
+verify directory access and mounts. Allow separate space for staging and Docker.
+Existing installations and custom roots are checked during installation.
+
 This check reads no private settings and does not contact Docker. Memory ceilings
 are reported separately. Installation still checks daemon limits, storage and existing settings.
 
@@ -261,7 +270,7 @@ findmnt --mountpoint /run/whaledeck/workspace-ide
 
 On the workspace run page, select the Web IDE task. The launch button appears after the trusted host runner publishes the healthy instance. Confirming a workspace stop plan that names an IDE run revokes workspace sessions and requests cancellation of that run. The workspace remains in the stopping state until the run has settled and the host confirms the workspace stop.
 
-This installer currently targets Ubuntu/Debian with systemd, `/data` and `/dataNvme`. Source checks report HTTP response latency; they do not automatically switch to an untrusted package mirror. An existing signed apt source is reused. A fresh Docker source is signed with the official key. Interactive mirror setup prompts `Y/n`; unattended runs preserve the current configuration unless explicitly configured. A mirror change merges unknown Docker settings, validates the candidate, waits for Docker and restores the original on failure.
+The installer targets Ubuntu or Debian with systemd. New installations can use the default local storage or specify separate runtime and backup locations. Source checks report HTTP response latency; they do not automatically switch to an untrusted package mirror. An existing signed apt source is reused. A fresh Docker source is signed with the official key. Interactive mirror setup prompts `Y/n`; unattended runs preserve the current configuration unless explicitly configured. A mirror change merges unknown Docker settings, validates the candidate, waits for Docker and restores the original on failure.
 
 The installer never accepts arbitrary commands or script paths. An existing repository must be clean and its origin must match before it is fast-forwarded. It does not delete database bind mounts, replace an existing Docker configuration wholesale, or expose database ports. Migration from the legacy running stack is an explicit separate operation; the dependency installer detects conflicting data mounts and stops.
 

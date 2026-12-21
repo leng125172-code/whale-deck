@@ -44,7 +44,7 @@ Usage: sudo ./install.sh [options]
   --prepare-only           Stop after package and Docker preparation.
   --dependencies-only      Stop after database-platform is healthy.
   --resource-profile NAME  Fresh resource template: legacy or compact; retain installed settings.
-  --check-host             Identify the release platform and compare both profiles without Docker or network.
+  --check-host             Check the release platform, CPU profiles and default storage without Docker or network.
   --dry-run                Print stages without network, root access or changes.
   --verify-release FILE    Verify a prebuilt release without installing it.
   --online URL            Download the prebuilt release over HTTPS and install it.
