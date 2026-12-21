@@ -28,7 +28,12 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const authorized = () => authSession.user.value?.isAdministrator === true && !denied.value
 const canManage = computed(authorized)
 const selected = ref<BackupRecord | null>(null)
-const restoreView = ref<'plan' | 'import' | 'unpack'>('plan')
+const restoreSource = ref<'direct' | 'pair' | 'import'>('direct')
+const restoreView = ref<'plan' | 'unpack'>('plan')
+function selectSource(source: typeof restoreSource.value) {
+  restoreSource.value = source
+  restoreView.value = 'plan'
+}
 const checkedAt = ref(Date.now())
 watch(records, (rows, _, cleanup) => {
   let expiryTimer: ReturnType<typeof setTimeout>
@@ -62,7 +67,7 @@ const vRevealRestore = {
 }
 function showRestore(record: BackupRecord) {
   checkedAt.value = Date.now()
-  restoreView.value = 'plan'
+  selectSource('direct')
   selected.value = selected.value === record ? null : record
 }
 const stop = () => {
@@ -420,52 +425,53 @@ onUnmounted(() => {
             <p>请用普通账号在已安装 Whale Deck 的主机上运行命令。备份含 .env，请妥善保管。</p>
             <div class="restore-actions">
               <el-button
+                v-for="(label, key) in {
+                  direct: '直接使用 .tar',
+                  pair: '已有两个文件',
+                  import: '从导出包导入',
+                }"
+                :key="key"
                 size="small"
-                :aria-pressed="restoreView === 'plan'"
-                :type="restoreView === 'plan' ? 'primary' : 'default'"
-                @click="restoreView = 'plan'"
-                >1. 检查备份</el-button
-              >
-              <el-button
-                size="small"
-                :aria-pressed="restoreView === 'unpack'"
-                :type="restoreView === 'unpack' ? 'primary' : 'default'"
-                @click="restoreView = 'unpack'"
-                >2. 解包到新目录</el-button
-              >
-              <el-button
-                size="small"
-                :aria-pressed="restoreView === 'import'"
-                :type="restoreView === 'import' ? 'primary' : 'default'"
-                @click="restoreView = 'import'"
-                >从导出包导入</el-button
+                :aria-pressed="restoreSource === key"
+                :type="restoreSource === key ? 'primary' : 'default'"
+                @click="selectSource(key)"
+                >{{ label }}</el-button
               >
             </div>
-            <template v-if="restoreView === 'import'">
-              <p>
-                将下载的 .tar 文件放进权限为 0700 的目录，文件权限设为 0600。将变量 bundle
-                设为文件的绝对路径。
-              </p>
-              <code>{{ instructions.importCommand }}</code>
-              <p>
-                导入后，包旁边会多一个目录。把 folder 设为返回的 copyDirectory
-                对应的完整路径，再检查备份。
-              </p>
-            </template>
-            <template v-else>
-              <p>
-                将变量 folder 设为副本目录的绝对路径。目录权限为 0700，以下两个文件的权限为 0600。
-              </p>
+            <template v-if="restoreSource === 'pair'">
+              <p>把 folder 设为副本目录的绝对路径。目录权限为 0700，以下两个文件的权限为 0600。</p>
               <code>{{ instructions.archive }}</code>
               <code>{{ instructions.metadata }}</code>
-              <p v-if="restoreView === 'plan'">检查文件和剩余空间，不写入数据。</p>
-              <p v-else>检查通过后，在同一终端运行以下命令。</p>
-              <code>{{
-                restoreView === 'plan' ? instructions.command + ' --plan' : instructions.command
-              }}</code>
-              <p v-if="restoreView === 'unpack'">
-                解包后查看 verified.json。工具不会启动应用或覆盖现有数据。
+            </template>
+            <p v-else>
+              把 .tar 放进权限为 0700 的目录，文件权限设为 0600。把 bundle 设为文件的绝对路径。
+            </p>
+            <template v-if="restoreSource === 'import'">
+              <p>需要单独保留压缩文件和元数据时，运行以下命令。</p>
+              <code>{{ instructions.importCommand }}</code>
+              <p>导入后，选择“已有两个文件”，把 folder 设为返回的 copyDirectory 对应的完整路径。</p>
+            </template>
+            <template v-else>
+              <div class="restore-actions">
+                <el-button
+                  v-for="(label, key) in { plan: '1. 检查备份', unpack: '2. 解包到新目录' }"
+                  :key="key"
+                  size="small"
+                  :aria-pressed="restoreView === key"
+                  :type="restoreView === key ? 'primary' : 'default'"
+                  @click="restoreView = key"
+                  >{{ label }}</el-button
+                >
+              </div>
+              <p v-if="restoreView === 'plan'">
+                只检查文件和剩余空间。确认 spaceAvailable 和 entriesAvailable 都为 true 后再解包。
               </p>
+              <p v-else>在同一终端运行以下命令。工具只创建新目录，不启动应用或覆盖已有数据。</p>
+              <code>{{
+                (restoreSource === 'direct' ? instructions.directCommand : instructions.command) +
+                (restoreView === 'plan' ? ' --plan' : '')
+              }}</code>
+              <p v-if="restoreView === 'unpack'">在返回的 directory 目录里查看 verified.json。</p>
             </template>
           </section>
         </article>

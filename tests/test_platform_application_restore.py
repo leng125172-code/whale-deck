@@ -63,6 +63,78 @@ class IsolatedRestoreTests(unittest.TestCase):
             fixtures.backup.export_pair('demo', self.job, self.digest, out)
         return bundle
 
+    def test_direct_export_plan_and_restore_do_not_materialize_a_backup_pair(self):
+        bundle = self.make_bundle()
+        self.archive.unlink()
+        self.meta.unlink()
+        original = bundle.read_bytes()
+        command = [sys.executable, '-IB', str(SCRIPT), '--from-bundle', str(bundle), 'demo', self.job, self.digest]
+        plan = json.loads(subprocess.check_output(command + ['--plan'], timeout=15))
+        self.assertTrue(plan['planOnly'] and plan['spaceAvailable'] and plan['entriesAvailable'])
+        self.assertEqual(list(self.folder.iterdir()), [bundle])
+        for _ in range(2):
+            receipt = json.loads(subprocess.check_output(command, timeout=15))
+            directory = self.folder / receipt['directory']
+            self.assertEqual(receipt, json.loads((directory / 'verified.json').read_bytes()))
+            self.assertEqual((directory / 'configuration/.env').stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(self.fixture.marker, json.dumps(receipt))
+            for field in ('files', 'bytes', 'backupId', 'checksum', 'estimatedDiskBytes', 'requiredEntries'):
+                self.assertEqual(receipt[field], plan[field])
+        self.assertEqual(len(list(self.folder.glob('isolated-*'))), 2)
+        self.assertEqual(len(list(self.folder.iterdir())), 3)
+        self.assertEqual(original, bundle.read_bytes())
+
+    def test_direct_export_replaced_during_unpack_removes_only_new_output(self):
+        bundle = self.make_bundle()
+        original = restore.inspect_or_unpack
+        replacement = self.folder / 'old.tar'
+        def swap(stream, directory, *args):
+            result = original(stream, directory, *args)
+            if directory:
+                bundle.rename(replacement)
+                bundle.write_bytes(b'replacement')
+            return result
+        with patch.object(restore, 'inspect_or_unpack', side_effect=swap):
+            with self.assertRaisesRegex(restore.Refused, 'INPUT_CHANGED'):
+                restore.import_bundle(bundle, 'demo', self.job, self.digest, direct=True)
+        self.assertFalse(list(self.folder.glob('isolated-*')))
+        self.assertEqual(bundle.read_bytes(), b'replacement')
+        self.assertTrue(replacement.is_file())
+
+    def test_direct_export_rejects_nonprivate_and_insufficient_space(self):
+        bundle = self.make_bundle()
+        args = (bundle, 'demo', self.job, self.digest)
+        bundle.chmod(0o644)
+        with self.assertRaisesRegex(restore.Refused, 'NOT_PRIVATE'):
+            restore.import_bundle(*args, direct=True)
+        bundle.chmod(0o600)
+        fs = SimpleNamespace(f_frsize=4096, f_bavail=1, f_files=1000, f_favail=999)
+        with patch.object(restore.os, 'statvfs', return_value=fs):
+            self.assertFalse(restore.import_bundle(*args, direct=True, plan_only=True)['spaceAvailable'])
+            with self.assertRaisesRegex(restore.Refused, 'SPACE_LOW'):
+                restore.import_bundle(*args, direct=True)
+        self.assertFalse(list(self.folder.glob('isolated-*')))
+
+    def test_bundle_reader_cannot_read_the_next_header(self):
+        data = io.BytesIO(b'header' + b'x' * 123456 + b'next')
+        with io.BufferedReader(restore.ArchiveReader(data, 6, 123456)) as part:
+            self.assertEqual(part.read(1), b'x')
+            self.assertEqual(part.read(), b'x' * 123455)
+            self.assertEqual(part.read(1), b'')
+        self.assertEqual(data.read(), b'next')
+
+    def test_direct_export_refuses_wrong_checksum_or_cancel_after_plan(self):
+        bundle = self.make_bundle()
+        args = (bundle, 'demo', self.job, self.digest)
+        before = set(self.folder.iterdir())
+        restore.import_bundle(*args, direct=True, plan_only=True)
+        with self.assertRaises(restore.Refused):
+            restore.import_bundle(*args[:-1], '0' * 64, direct=True)
+        with patch.object(restore, 'write_member', side_effect=restore.cancel):
+            with self.assertRaisesRegex(restore.Refused, 'CANCELLED'):
+                restore.import_bundle(*args, direct=True)
+        self.assertEqual(before, set(self.folder.iterdir()))
+
     def test_import_cli_checks_export_and_creates_new_copy_only(self):
         bundle = self.make_bundle()
         result = subprocess.run([sys.executable, '-IB', str(SCRIPT), '--import-bundle', str(bundle),
@@ -85,6 +157,8 @@ class IsolatedRestoreTests(unittest.TestCase):
             bundle.write_bytes(bad)
             with self.assertRaises(restore.Refused):
                 restore.import_bundle(bundle, 'demo', self.job, self.digest)
+            with self.assertRaises(restore.Refused):
+                restore.import_bundle(bundle, 'demo', self.job, self.digest, direct=True)
             self.assertEqual(set(self.folder.iterdir()), original)
         bundle.write_bytes(raw)
         with self.assertRaises(restore.Refused):
@@ -107,6 +181,8 @@ class IsolatedRestoreTests(unittest.TestCase):
                     tf.addfile(item, io.BytesIO(b'{}'))
             with self.assertRaises(restore.Refused):
                 restore.import_bundle(bundle, 'demo', self.job, self.digest)
+            with self.assertRaises(restore.Refused):
+                restore.import_bundle(bundle, 'demo', self.job, self.digest, direct=True)
             self.assertEqual(set(self.folder.iterdir()), original)
 
     def test_import_requires_private_source_and_free_space(self):

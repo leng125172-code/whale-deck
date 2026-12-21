@@ -96,6 +96,7 @@ test('Chrome saves a real purchase archive and a separate container reads the or
           xlsxContainsSavedTitle: true,
         }),
     })
+    expect(receipt.directBundle).toBe(true)
     expect(receipt.orderMatched).toBe(true)
     expect((await readdir(lab)).sort()).toEqual([
       data.job + '.tar',

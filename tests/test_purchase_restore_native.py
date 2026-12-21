@@ -87,6 +87,14 @@ class NativePurchaseRestore(unittest.TestCase):
                 backup.export_pair('demo', job, result['checksum'], bundle)
             tool = [sys.executable, '-IB', str(ROOT/'deploy/applications/restore_isolated.py')]
             identity = ['demo', job, result['checksum']]
+            direct_args = [*tool, '--from-bundle', str(path), *identity]
+            direct_plan = json.loads(subprocess.check_output([*direct_args, '--plan'], timeout=30))
+            self.assertTrue(direct_plan['spaceAvailable'] and direct_plan['entriesAvailable'])
+            self.assertEqual(list(Path(work).iterdir()), [path])
+            direct = json.loads(subprocess.check_output(direct_args, timeout=30))
+            direct_volume = Path(work) / direct['directory'] / 'volumes' / fixture.volume_name
+            self.assertFalse(list(Path(work).glob('copy-*')))
+            self.assertEqual(purchase(direct_volume, 'read', original['identity']), original)
             imported = json.loads(subprocess.check_output([*tool, '--import-bundle', str(path), *identity], timeout=30))
             folder = Path(work) / imported['copyDirectory']
             self.assertEqual(folder.resolve().parent, Path(work).resolve())
@@ -110,7 +118,7 @@ class NativePurchaseRestore(unittest.TestCase):
             command = [sys.executable, '-IB', ROOT / 'deploy/validation/verify_downloaded_purchase.py',
                        path, job, result['checksum'], str(original['identity'])]
             receipt = json.loads(subprocess.check_output([*command, original['record']], timeout=150))
-            self.assertTrue(receipt['orderMatched'] and receipt['workbookMatched'] and receipt['sqliteIntegrity'])
+            self.assertTrue(receipt['directBundle'] and receipt['orderMatched'] and receipt['workbookMatched'] and receipt['sqliteIntegrity'])
             rejected = subprocess.run([*command, '0' * 64], capture_output=True, timeout=150)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertEqual(rejected.stdout, b'')

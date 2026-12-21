@@ -76,14 +76,22 @@ for (const width of [320, 390, 1045, 1440, 1920])
       await expect(guide).toHaveCount(1)
       await guide.click()
       const details = dialog.getByRole('region', { name: '隔离恢复说明' })
-      await expect(details).toContainText(id.replace(/-/g, '') + '.json')
-      await expect(details).toContainText(id.replace(/-/g, '') + '.tar.gz')
       const command =
         'python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py "${folder:?请先指定备份副本目录}" demo ' +
         id.replace(/-/g, '') +
         ' ' +
         'a'.repeat(64)
       const shown = details.locator('code').last()
+      const direct = command.replace(
+        '"${folder:?请先指定备份副本目录}"',
+        '--from-bundle "${bundle:?请先指定导出包路径}"',
+      )
+      await expect(shown).toHaveText(direct + ' --plan')
+      await details.getByRole('button', { name: '2. 解包到新目录' }).click()
+      await expect(shown).toHaveText(direct)
+      await details.getByRole('button', { name: '已有两个文件' }).click()
+      await expect(details).toContainText(id.replace(/-/g, '') + '.json')
+      await expect(details).toContainText(id.replace(/-/g, '') + '.tar.gz')
       await expect(shown).toHaveText(command + ' --plan')
       await details.getByRole('button', { name: '从导出包导入' }).click()
       await expect(shown).toHaveText(
@@ -94,13 +102,14 @@ for (const width of [320, 390, 1045, 1440, 1920])
       )
       await expect(shown).toBeInViewport({ ratio: 0.95 })
       await expect(details).toContainText('copyDirectory')
+      await details.getByRole('button', { name: '已有两个文件' }).click()
       await details.getByRole('button', { name: '1. 检查备份' }).click()
       await expect(shown).toHaveText(command + ' --plan')
       await details.getByRole('button', { name: '2. 解包到新目录' }).click()
       await expect(shown).toHaveText(command)
       await guide.click()
       await guide.click()
-      await expect(shown).toHaveText(command + ' --plan')
+      await expect(shown).toHaveText(direct + ' --plan')
       await expect(details.locator('code').last()).toBeInViewport({ ratio: 0.95 })
       const bounds = await dialog.evaluate((element) => ({
         left: element.getBoundingClientRect().left,

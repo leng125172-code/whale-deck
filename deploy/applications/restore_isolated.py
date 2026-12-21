@@ -166,26 +166,62 @@ def bundle_size(source, name, maximum):
         return item.size
 
 
-def import_bundle(bundle, slug, backup_id, checksum):
+def bundle_members(source, backup_id, total):
+    require(total % tarfile.RECORDSIZE == 0, 'RESTORE_INVALID_BUNDLE')
+    members = []
+    for suffix, maximum in (('.tar.gz', MAX_BYTES), ('.json', 65536)):
+        name = backup_id + suffix
+        size = bundle_size(source, name, maximum)
+        require(size <= total - source.tell(), 'RESTORE_INVALID_BUNDLE')
+        members.append((name, source.tell(), size))
+        source.seek(size, os.SEEK_CUR)
+        padding = -size % tarfile.BLOCKSIZE
+        require(source.read(padding) == bytes(padding), 'RESTORE_INVALID_BUNDLE')
+    tail = total - source.tell()
+    require(1024 <= tail < 1024 + tarfile.RECORDSIZE and source.read(tail) == bytes(tail),
+            'RESTORE_INVALID_BUNDLE')
+    return members
+
+
+class ArchiveReader(io.RawIOBase):
+    """Read only the compressed member, never its TAR padding or the metadata after it."""
+    def __init__(self, source, offset, size):
+        self.source = source
+        self.remaining = size
+        source.seek(offset)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if not self.remaining or not buffer:
+            return 0
+        count = self.source.readinto(memoryview(buffer)[:self.remaining])
+        require(count, 'RESTORE_INPUT_CHANGED')
+        self.remaining -= count
+        return count
+
+
+def import_bundle(bundle, slug, backup_id, checksum, *, direct=False, plan_only=False):
     bundle = bundle.absolute()
     parent = checked_folder(bundle.parent, slug, backup_id, checksum)
     with private_input(bundle, MAX_BYTES + 128 * 1024) as source:
         before = os.fstat(source.fileno())
-        require(before.st_size % tarfile.RECORDSIZE == 0, 'RESTORE_INVALID_BUNDLE')
+        members = bundle_members(source, backup_id, before.st_size)
+        if direct:
+            _, offset, size = members[0]
+            _, meta_offset, meta_size = members[1]
+            source.seek(meta_offset)
+            metadata = json.loads(source.read(meta_size), object_pairs_hook=unique)
+            return restore_archive(parent, slug, backup_id, checksum, metadata, source, bundle,
+                                   before, offset, size, plan_only)
         require(shutil.disk_usage(parent).free >= before.st_size + RESERVE + 16 * 1024**2,
                 'RESTORE_SPACE_LOW')
         directory = Path(tempfile.mkdtemp(prefix='copy-', dir=parent))
         try:
-            for suffix, maximum in (('.tar.gz', MAX_BYTES), ('.json', 65536)):
-                name = backup_id + suffix
-                size = bundle_size(source, name, maximum)
-                require(size <= before.st_size - source.tell(), 'RESTORE_INVALID_BUNDLE')
+            for name, offset, size in members:
+                source.seek(offset)
                 copy_exact(source, size, directory / name)
-                padding = -size % tarfile.BLOCKSIZE
-                require(source.read(padding) == bytes(padding), 'RESTORE_INVALID_BUNDLE')
-            tail = before.st_size - source.tell()
-            require(1024 <= tail < 1024 + tarfile.RECORDSIZE and source.read(tail) == bytes(tail),
-                    'RESTORE_INVALID_BUNDLE')
             after = os.fstat(source.fileno())
             require(before.st_ctime_ns == after.st_ctime_ns and os.path.samestat(after, bundle.lstat()),
                     'RESTORE_INPUT_CHANGED')
@@ -203,55 +239,68 @@ def restore(folder, slug, backup_id, checksum, *, plan_only=False):
         require(entry.name in (filename, backup_id + '.json'), 'RESTORE_DEDICATED_FOLDER_REQUIRED')
     with private_input(folder / (backup_id + '.json'), 65536) as meta:
         metadata = json.load(meta, object_pairs_hook=unique)
+    path = folder / filename
+    with private_input(path, MAX_BYTES) as source:
+        before = os.fstat(source.fileno())
+        return restore_archive(folder, slug, backup_id, checksum, metadata, source, path,
+                               before, 0, before.st_size, plan_only)
+
+
+def restore_archive(folder, slug, backup_id, checksum, metadata, source, path, before, offset, size, plan_only):
+    filename = backup_id + '.tar.gz'
     require(isinstance(metadata, dict) and metadata['slug'] == slug and metadata['backupId'] == backup_id
             and metadata['relativePath'] == slug + '/' + filename and metadata['verified'] is True
             and metadata['checksumAlgorithm'] == 'SHA256' and metadata['checksum'] == checksum
             and metadata['consistency'] in ('live', 'quiesced') and metadata['compression'] == 'gzip' and metadata['configurationIncluded'] == list(CONFIG)
             and type(metadata['dataIncluded']) is bool and type(metadata['sizeBytes']) is int,
             'RESTORE_METADATA_MISMATCH')
-    with private_input(folder / filename, MAX_BYTES) as archive:
-        before = os.fstat(archive.fileno())
-        require(before.st_size == metadata['sizeBytes'] and hashlib.file_digest(archive, 'sha256').hexdigest() == checksum,
-                'RESTORE_CHECKSUM_MISMATCH')
-        def unchanged():
-            after = os.fstat(archive.fileno())
-            require((before.st_size, before.st_ctime_ns) == (after.st_size, after.st_ctime_ns), 'RESTORE_INPUT_CHANGED')
+    def reader():
+        return io.BufferedReader(ArchiveReader(source, offset, size))
 
-        archive.seek(0)
-        block_size = os.statvfs(folder).f_frsize
-        require(block_size > 0, 'RESTORE_STORAGE_UNKNOWN')
-        inventory = inspect_or_unpack(archive, None, metadata, block_size)
+    def unchanged():
+        after = os.fstat(source.fileno())
+        require((before.st_size, before.st_ctime_ns) == (after.st_size, after.st_ctime_ns)
+                and os.path.samestat(after, path.lstat()), 'RESTORE_INPUT_CHANGED')
+
+    with reader() as compressed:
+        require(size == metadata['sizeBytes'] and hashlib.file_digest(compressed, 'sha256').hexdigest() == checksum,
+                'RESTORE_CHECKSUM_MISMATCH')
+    unchanged()
+    block_size = os.statvfs(folder).f_frsize
+    require(block_size > 0, 'RESTORE_STORAGE_UNKNOWN')
+    with reader() as compressed:
+        inventory = inspect_or_unpack(compressed, None, metadata, block_size)
+    unchanged()
+    capacity = os.statvfs(folder)
+    free = capacity.f_bavail * capacity.f_frsize
+    reserve = RESERVE + 16 * 1024**2
+    fits = free >= reserve + inventory['estimatedDiskBytes']
+    inodes_fit = not capacity.f_files or capacity.f_favail >= inventory['requiredEntries']
+    if plan_only:
+        return dict(**inventory, backupId=backup_id, checksum=checksum, sourceConsistency=metadata['consistency'],
+                    freeBytes=free, reserveBytes=reserve, availableEntries=capacity.f_favail if capacity.f_files else None,
+                    spaceAvailable=fits, entriesAvailable=inodes_fit, planOnly=True)
+    require(fits, 'RESTORE_SPACE_LOW')
+    require(inodes_fit, 'RESTORE_INODES_LOW')
+    directory = Path(tempfile.mkdtemp(prefix='isolated-', dir=folder))
+    try:
+        with reader() as compressed:
+            result = inspect_or_unpack(compressed, directory, metadata, block_size)
         unchanged()
-        capacity = os.statvfs(folder)
-        free = capacity.f_bavail * capacity.f_frsize
-        reserve = RESERVE + 16 * 1024**2
-        fits = free >= reserve + inventory['estimatedDiskBytes']
-        inodes_fit = not capacity.f_files or capacity.f_favail >= inventory['requiredEntries']
-        if plan_only:
-            return dict(**inventory, backupId=backup_id, checksum=checksum, sourceConsistency=metadata['consistency'],
-                        freeBytes=free, reserveBytes=reserve, availableEntries=capacity.f_favail if capacity.f_files else None,
-                        spaceAvailable=fits, entriesAvailable=inodes_fit, planOnly=True)
-        require(fits, 'RESTORE_SPACE_LOW')
-        require(inodes_fit, 'RESTORE_INODES_LOW')
-        archive.seek(0)
-        directory = Path(tempfile.mkdtemp(prefix='isolated-', dir=folder))
-        try:
-            result = inspect_or_unpack(archive, directory, metadata, block_size)
-            unchanged()
-            require(inventory == result, 'RESTORE_INPUT_CHANGED')
-            result.update(directory=directory.name, backupId=backup_id, checksum=checksum,
-                          sourceConsistency=metadata['consistency'], applicationStarted=False, liveDataReplaced=False)
-            pending = directory / '.pending'
-            with pending.open('x') as receipt:
-                os.fchmod(receipt.fileno(), 0o600)
-                json.dump(result, receipt)
-                receipt.flush()
-                os.fsync(receipt.fileno())
-            pending.rename(directory / 'verified.json')
-            return result
-        except BaseException:
-            shutil.rmtree(directory)
-            raise
+        require(inventory == result, 'RESTORE_INPUT_CHANGED')
+        result.update(directory=directory.name, backupId=backup_id, checksum=checksum,
+                      sourceConsistency=metadata['consistency'], applicationStarted=False, liveDataReplaced=False)
+        pending = directory / '.pending'
+        with pending.open('x') as receipt:
+            os.fchmod(receipt.fileno(), 0o600)
+            json.dump(result, receipt)
+            receipt.flush()
+            os.fsync(receipt.fileno())
+        pending.rename(directory / 'verified.json')
+        return result
+    except BaseException:
+        shutil.rmtree(directory)
+        raise
 
 
 def cancel(*_):
@@ -262,12 +311,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--import-bundle', action='store_true', help='Check a private export tar and create a verified backup pair')
-    action.add_argument('--plan', action='store_true', help='Verify the archive and estimate space without writing files')
-    parser.add_argument('folder', type=Path, help='Private copy directory, or the export tar for --import-bundle')
+    action.add_argument('--from-bundle', action='store_true', help='Restore directly from an export tar without copying its members')
+    parser.add_argument('--plan', action='store_true', help='Verify the archive and estimate space without writing files')
+    parser.add_argument('folder', type=Path, help='Private copy directory, or the export tar for --import-bundle or --from-bundle')
     parser.add_argument('slug')
     parser.add_argument('backup_id')
     parser.add_argument('checksum')
     args = parser.parse_args()
+    if args.import_bundle and args.plan:
+        parser.error('--plan cannot be combined with --import-bundle')
     os.umask(0o077)
     signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGINT, cancel)
@@ -275,8 +327,9 @@ if __name__ == '__main__':
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
         limit = 768 * 1024**2
         resource.setrlimit(resource.RLIMIT_AS, (min(soft, limit) if soft != resource.RLIM_INFINITY else limit, hard))
-        if args.import_bundle:
-            report = import_bundle(args.folder, args.slug, args.backup_id, args.checksum)
+        if args.import_bundle or args.from_bundle:
+            report = import_bundle(args.folder, args.slug, args.backup_id, args.checksum,
+                                   direct=args.from_bundle, plan_only=args.plan)
         else:
             report = restore(args.folder, args.slug, args.backup_id, args.checksum, plan_only=args.plan)
         print(json.dumps(report))

@@ -20,10 +20,14 @@ export function restoreInstructions(record: BackupRecord, resourceId: string, no
   const slug = resourceId.slice('application:'.length)
   const id = record.jobId.replace(/-/g, '')
   if (record.relativePath !== `${slug}/${id}.tar.gz`) return null
+  const tool = 'python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py'
+  const identity = `${slug} ${id} ${record.checksum}`
+  const bundle = '"${bundle:?请先指定导出包路径}"'
   return {
     archive: `${id}.tar.gz`,
     metadata: `${id}.json`,
-    importCommand: `python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py --import-bundle "\${bundle:?请先指定导出包路径}" ${slug} ${id} ${record.checksum}`,
-    command: `python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py "\${folder:?请先指定备份副本目录}" ${slug} ${id} ${record.checksum}`,
+    importCommand: `${tool} --import-bundle ${bundle} ${identity}`,
+    directCommand: `${tool} --from-bundle ${bundle} ${identity}`,
+    command: `${tool} "\${folder:?请先指定备份副本目录}" ${identity}`,
   }
 }

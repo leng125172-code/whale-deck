@@ -56,12 +56,17 @@ def verify(bundle, job, checksum, identity, expected):
                                 capture_output=True, timeout=120, check=True)
         return json.loads(result.stdout)
 
-    plan = restore('--import-bundle', bundle)
+    folder = bundle.parent
+    before = set(folder.iterdir())
+    plan = restore('--from-bundle', bundle, '--plan')
+    if set(folder.iterdir()) != before:
+        raise ValueError('Direct preflight wrote unexpected files')
     if not (plan['planOnly'] and plan['spaceAvailable'] and plan['entriesAvailable']
             and plan['sourceConsistency'] == 'quiesced' and plan['namedVolumes'] == 1):
         raise ValueError('Unexpected purchase backup plan')
-    folder = bundle.parent / plan['copyDirectory']
-    result = restore(folder)
+    result = restore('--from-bundle', bundle)
+    if set(folder.iterdir()) != before | {folder / result['directory']}:
+        raise ValueError('Direct restore left unexpected files')
     if (any(result[k] != plan[k] for k in ('backupId', 'checksum', 'files', 'bytes', 'namedVolumes', 'sourceConsistency'))
             or result['liveDataReplaced'] or result['applicationStarted']):
         raise ValueError('Purchase restore did not match preflight')
@@ -78,7 +83,7 @@ def verify(bundle, job, checksum, identity, expected):
     observed = subprocess.run(cmd, capture_output=True, timeout=90, check=True).stdout.decode().strip()
     if observed != expected:
         raise ValueError('Restored purchase record differs')
-    return dict(files=result['files'], sqliteIntegrity=True, orderMatched=True, workbookMatched=True)
+    return dict(files=result['files'], directBundle=True, sqliteIntegrity=True, orderMatched=True, workbookMatched=True)
 
 
 if __name__ == '__main__':

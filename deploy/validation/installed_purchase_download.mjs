@@ -92,7 +92,7 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
     const result = await run('python3', ['-IB', script, bundle, job, record.checksum,
       String(before.listId), before.listPayloadSha256], { timeout: 360000, maxBuffer: 4096 })
     const restored = JSON.parse(result.stdout)
-    assert.ok(restored.orderMatched && restored.sqliteIntegrity && restored.workbookMatched)
+    assert.ok(restored.directBundle && restored.orderMatched && restored.sqliteIntegrity && restored.workbookMatched)
     const after = JSON.parse(guest('purchase-business'))
     assert.equal(after.containerId, before.containerId)
     assert.equal(after.listPayloadSha256, before.listPayloadSha256)
