@@ -232,7 +232,10 @@ def inspect_all():
 def registry():
     entries = read_json(REGISTRY, kind=list)
     require(all(isinstance(item, dict) for item in entries))
-    apps = next((item for item in entries if item.get('id') == 'whaledeck.apps'), {})
+    matches = [item for item in entries if item.get('id') == 'whaledeck.apps']
+    require(len(matches) == 1)
+    apps = matches[0]
+    require(isinstance(apps.get('allowedActions'), list))
     require(apps.get('path') == str(APPS) and 'backup' in apps.get('allowedActions', []))
     return entries
 

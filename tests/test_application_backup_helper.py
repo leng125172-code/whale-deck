@@ -60,7 +60,13 @@ class BackupHelperTests(unittest.TestCase):
         row, = json.loads(backup.REGISTRY.read_bytes())
         output = io.BytesIO()
         size = archive.stat().st_size
+        authorized = dict(row, protectionLevel='Managed', allowedActions=['backup', 'export-backup'])
+        backup.REGISTRY.write_text(json.dumps([row, authorized]))
+        with self.assertRaises(backup.BackupError):
+            backup.export_pair('demo', job, digest, output, framed_size=size)
+        self.assertEqual(output.getvalue(), b'')
         for level, actions, length in [('Managed', ['backup'], size),
+                                       ('Managed', 'backup,export-backup', size),
                                        ('Protected', ['backup', 'export-backup'], size),
                                        ('Managed', ['backup', 'export-backup'], size + 1)]:
             backup.REGISTRY.write_text(json.dumps([dict(row, protectionLevel=level, allowedActions=actions)]))
