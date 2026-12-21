@@ -390,3 +390,64 @@ test('confirmation cannot start a download after the selected backup expires', a
   await expect(dialog).toBeVisible()
   expect(downloads).toBe(0)
 })
+
+for (const scenario of ['confirm', 'cancel', 'expired'] as const)
+  test(`trial restore: ${scenario}`, async ({ page }) => {
+    await page.clock.install()
+    const now = Date.now()
+    await page.route('**/api/v1/backups/records**', (route) =>
+      route.fulfill({
+        json: [{ ...records[0], expiresAtUtc: new Date(now + 60000).toISOString() }, records[1]],
+      }),
+    )
+    const requests: unknown[] = []
+    await page.route('**/api/v1/applications/rehearse-restore', (route) => {
+      requests.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 202,
+        json: {
+          id,
+          jobType: 'applications.rehearse-restore',
+          state: 'Succeeded',
+          resultJson: JSON.stringify({
+            files: 4,
+            bytes: 4096,
+            namedVolumes: 1,
+            temporaryFilesRemoved: true,
+            applicationStarted: false,
+            liveDataReplaced: false,
+          }),
+        },
+      })
+    })
+    const dialog = await open(page)
+    await dialog.getByRole('button', { name: '试恢复', exact: true }).click()
+    const confirmation = page.getByRole('dialog', { name: '确认试恢复' })
+    await expect(confirmation).toBeVisible()
+    expect(requests).toHaveLength(0)
+    if (scenario === 'expired') await page.clock.fastForward(61000)
+    await confirmation
+      .getByRole('button', { name: scenario === 'cancel' ? '取消' : '确认提交', exact: true })
+      .click()
+    await expect(confirmation).toBeHidden()
+    if (scenario === 'confirm') {
+      await expect(dialog.getByText(/试恢复完成，共 4 个文件/)).toBeVisible()
+      expect(requests).toEqual([
+        expect.objectContaining({
+          confirmed: true,
+          planHash: 'b'.repeat(64),
+          resourceId: 'application:demo',
+          parameters: {
+            recordId: records[0]!.id,
+            backupId: id.replace(/-/g, ''),
+            checksum: 'a'.repeat(64),
+            archiveBytes: '1048576',
+          },
+        }),
+      ])
+    } else {
+      if (scenario === 'expired')
+        await expect(dialog.getByText(/备份记录已变更或过期/)).toBeVisible()
+      expect(requests).toHaveLength(0)
+    }
+  })

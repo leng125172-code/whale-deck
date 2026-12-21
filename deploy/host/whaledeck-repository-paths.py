@@ -162,6 +162,32 @@ def resource_entries(profile, template):
     return value
 
 
+def preserve_app_actions(rendered, installed):
+    if installed is None:
+        return rendered
+
+    def apps(rows):
+        if not isinstance(rows, list):
+            raise Rejected('Invalid application registry.')
+        matches = [row for row in rows if isinstance(row, dict) and row.get('id') == 'whaledeck.apps']
+        if len(matches) != 1:
+            raise Rejected('Expected one application directory.')
+        row = matches[0]
+        actions = row.get('allowedActions')
+        if (row.get('type') != 'ManagedDirectory' or row.get('protectionLevel') != 'Managed'
+                or not isinstance(actions, list) or not actions or not all(isinstance(a, str) and a for a in actions)):
+            raise Rejected('Invalid application permissions.')
+        return row
+
+    previous, current = apps(installed), apps(rendered)
+    allowed = [action for action in current['allowedActions'] if action in previous['allowedActions']]
+    # An empty action list would disable the Agent's allowlist check.
+    if not allowed:
+        raise Rejected('No supported application permissions remain.')
+    current['allowedActions'] = allowed
+    return rendered
+
+
 def git_environment(profile, repository):
     validate(profile)
     if repository not in ('source', 'database'):
@@ -206,7 +232,8 @@ def main():
     elif args.operation == 'registry':
         if args.template is None:
             raise Rejected('A committed resource template is required.')
-        print(json.dumps(resource_entries(profile, json.loads(args.template.read_text(), object_pairs_hook=unique))))
+        rendered = resource_entries(profile, json.loads(args.template.read_text(), object_pairs_hook=unique))
+        print(json.dumps(preserve_app_actions(rendered, read_owned(REGISTRY))))
     elif args.operation == 'scan-sandbox':
         print('[Service]\nInaccessiblePaths=-' + profile['sourceRepository'] + ' -' + profile['databaseRepository'])
     elif args.operation == 'git-environment':

@@ -157,40 +157,64 @@ async function poll() {
   }
 }
 async function submit(
-  action: 'backup' | 'verify-backup' | 'cleanup-backups',
+  action: 'backup' | 'verify-backup' | 'rehearse-restore' | 'cleanup-backups',
   record?: BackupRecord,
 ) {
   if (busy.value || pending.value || !authorized()) return
   const current = epoch
   const resource = props.resourceId
+  const trial = action === 'rehearse-restore'
+  if (trial && (!record || !canRehearse(record))) return
+  const parameters: Record<string, string> = {}
+  if (action === 'backup') parameters.consistency = consistency.value
+  else if (action === 'cleanup-backups') {
+    parameters.retentionDays = String(retentionDays.value)
+    parameters.retentionCount = String(retentionCount.value)
+  } else {
+    if (!record) return
+    parameters.backupId = record.jobId.replace(/-/g, '')
+    if (trial) {
+      parameters.recordId = record.id
+      parameters.checksum = record.checksum!
+      parameters.archiveBytes = String(record.sizeBytes)
+    }
+  }
+  const valid = () => {
+    if (current !== epoch || !authorized()) return false
+    if (
+      !trial ||
+      (record &&
+        canRehearse(record) &&
+        record.id === parameters.recordId &&
+        record.jobId.replace(/-/g, '') === parameters.backupId &&
+        record.checksum === parameters.checksum &&
+        String(record.sizeBytes) === parameters.archiveBytes)
+    )
+      return true
+    error.value = '备份记录已变更或过期，请刷新后重试。'
+    return false
+  }
   busy.value = true
   error.value = ''
-  const parameters: Record<string, string> =
-    action === 'backup'
-      ? { consistency: consistency.value }
-      : action === 'verify-backup'
-        ? { backupId: record!.jobId.replace(/-/g, '') }
-        : {
-            retentionDays: String(retentionDays.value),
-            retentionCount: String(retentionCount.value),
-          }
   try {
     const plan = await planOperation('applications', action, resource, parameters)
-    if (current !== epoch) return
+    if (!valid()) return
     await ElMessageBox.confirm(
       [...plan.changes, ...plan.warnings].join('\n'),
       action === 'backup'
         ? '确认应用备份'
         : action === 'verify-backup'
           ? '确认校验备份'
-          : '确认清理旧备份',
+          : trial
+            ? '确认试恢复'
+            : '确认清理旧备份',
       {
         type: action === 'cleanup-backups' ? 'error' : 'warning',
         confirmButtonText: '确认提交',
         cancelButtonText: '取消',
       },
     )
-    if (current !== epoch || !authorized()) return
+    if (!valid()) return
     const result = await enqueueOperation(
       'applications',
       action,
@@ -209,6 +233,47 @@ async function submit(
     if (current === epoch) busy.value = false
   }
 }
+function canRehearse(record: BackupRecord, now = Date.now()) {
+  const empty = '00000000-0000-0000-0000-000000000000'
+  return (
+    authorized() &&
+    props.modelValue &&
+    !loading.value &&
+    !pending.value &&
+    !error.value &&
+    records.value.includes(record) &&
+    record.id !== empty &&
+    record.jobId !== empty &&
+    /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(record.id) &&
+    Number.isSafeInteger(record.sizeBytes) &&
+    record.sizeBytes! > 0 &&
+    record.sizeBytes! <= 107374182400 &&
+    !!restoreInstructions(record, props.resourceId, now)
+  )
+}
+const trialSummary = computed(() => {
+  const value = job.value
+  if (value?.jobType !== 'applications.rehearse-restore' || value.state !== 'Succeeded') return ''
+  try {
+    const data = JSON.parse(value.resultJson ?? 'null')
+    if (
+      data?.temporaryFilesRemoved === true &&
+      data.applicationStarted === false &&
+      data.liveDataReplaced === false &&
+      Number.isSafeInteger(data.files) &&
+      data.files >= 3 &&
+      Number.isSafeInteger(data.bytes) &&
+      data.bytes > 0 &&
+      Number.isSafeInteger(data.namedVolumes) &&
+      data.namedVolumes >= 0
+    )
+      return `试恢复完成，共 ${data.files} 个文件，${size(data.bytes)}，含 ${data.namedVolumes} 个数据卷。临时文件已删除。`
+  } catch {
+    /* Older agents may omit the report. */
+  }
+  return '缺少试恢复结果，请查看任务记录。'
+})
+
 function downloadable(record: BackupRecord) {
   return (
     authorized() &&
@@ -343,7 +408,8 @@ onUnmounted(() => {
       </div>
       <section v-if="job" class="backup-job" aria-live="polite">
         <strong>{{ label(job.state) }} · {{ job.id.slice(0, 8) }}</strong>
-        <span>{{ job.phase }}</span
+        <span v-if="trialSummary">{{ trialSummary }}</span
+        ><span v-else>{{ job.phase }}</span
         ><small v-if="job.errorCode">{{ job.errorCode }}</small>
         <el-progress v-if="job.progressPercent !== null" :percentage="job.progressPercent" />
         <el-button v-if="pending" link type="danger" :disabled="busy" @click="cancel"
@@ -397,6 +463,14 @@ onUnmounted(() => {
               :disabled="record.status !== 'Succeeded' || busy || pending"
               @click="submit('verify-backup', record)"
               >校验此备份</el-button
+            >
+            <el-button
+              v-if="canManage && canRehearse(record, checkedAt)"
+              link
+              type="primary"
+              :disabled="busy"
+              @click="submit('rehearse-restore', record)"
+              >试恢复</el-button
             >
             <el-button
               v-if="canManage && restoreInstructions(record, resourceId, checkedAt)"

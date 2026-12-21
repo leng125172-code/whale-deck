@@ -27,6 +27,21 @@ class RepositoryPathTests(unittest.TestCase):
         self.profile = {'schemaVersion': 1, 'sourceRepository': '/srv/whaledeck/repos/whale-deck',
                         'databaseRepository': '/srv/whaledeck/repos/database-platform'}
 
+    def test_upgrade_preserves_restrictions_on_existing_application_directory(self):
+        template = json.loads((ROOT/'deploy/host/resources.json').read_text())
+        apps = next(row for row in template if row['id'] == 'whaledeck.apps')
+        self.assertIn('rehearse-restore', apps['allowedActions'])
+        self.assertIs(template, M.preserve_app_actions(template, None))
+        old = dict(apps, allowedActions=['backup', 'obsolete'])
+        for invalid in ([], [old, old], [dict(old, allowedActions=[])], [dict(old, allowedActions=['obsolete'])],
+                        [dict(old, protectionLevel='Protected')], [dict(old, allowedActions='backup')]):
+            with self.assertRaises(M.Rejected):
+                M.preserve_app_actions(template, invalid)
+        M.preserve_app_actions(template, [old])
+        self.assertEqual(apps['allowedActions'], ['backup'])
+        M.preserve_app_actions(template, [apps])
+        self.assertEqual(apps['allowedActions'], ['backup'])
+
     def publish(self, profile=None):
         return M.install(profile or self.profile, service_gid=os.getgid(), **self.options)
 

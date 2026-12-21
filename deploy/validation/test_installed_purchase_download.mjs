@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { purchaseBackup } from './installed_purchase_download.mjs'
+import { checkTrialReceipt, purchaseBackup } from './installed_purchase_download.mjs'
 
 const jobId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 const record = {
@@ -31,4 +31,20 @@ test('reject unrelated, failed, expired and malformed purchase records before do
     { sizeBytes: 128 * 1024 ** 2 }, { status: 'Running' }, { errorCode: 'FAILED' },
     { verifiedAtUtc: null }, { verifiedAtUtc: 'invalid' }, { expiresAtUtc: '2025-01-01T00:00:00Z' },
   ]) assert.throws(() => purchaseBackup([{ ...record, ...patch }], jobId))
+})
+
+test('trial belongs to the selected archive and reports cleanup without starting the app', () => {
+  const id = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+  const task = { id, jobType: 'applications.rehearse-restore', state: 'Succeeded', errorCode: null }
+  const result = { recordId: record.id, backupId: jobId.replaceAll('-', ''), checksum: record.checksum,
+    archiveBytes: record.sizeBytes, files: 4, bytes: 12345, namedVolumes: 1, temporaryFilesRemoved: true,
+    liveDataReplaced: false, applicationStarted: false }
+  const check = (patch, changes) => checkTrialReceipt(record, id,
+    { ...task, ...changes, resultJson: JSON.stringify({ ...result, ...patch }) })
+  assert.equal(check({}).trialId, id)
+  for (const patch of [{ recordId: id }, { backupId: id }, { checksum: '2'.repeat(64) }, { archiveBytes: 1 },
+    { files: 3 }, { bytes: 0 }, { namedVolumes: 0 }, { temporaryFilesRemoved: false },
+    { liveDataReplaced: true }, { applicationStarted: true }]) assert.throws(() => check(patch))
+  for (const changes of [{ id: jobId }, { state: 'Canceled' }, { jobType: 'applications.verify-backup' }])
+    assert.throws(() => check({}, changes))
 })

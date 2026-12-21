@@ -1,3 +1,4 @@
+using WhaleDeck.Application.Services;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -5,7 +6,7 @@ using WhaleDeck.Contracts.Agent.V1;
 
 namespace WhaleDeck.Agent.Services;
 
-public sealed record ApplicationBackupOptions(string Slug, string Consistency, string? BackupId, int CriticalPercent, int RetentionDays = 14, int RetentionCount = 14);
+public sealed record ApplicationBackupOptions(string Slug, string Consistency, string? BackupId, int CriticalPercent, int RetentionDays = 14, int RetentionCount = 14, ApplicationRestoreTrial? Trial = null);
 public sealed record ApplicationBackupPreview(ApplicationBackupOptions Options, string Fingerprint, string[] Changes, string Warning);
 public sealed record ApplicationBackupRecovery(string OperationId, string Slug, string JobId);
 
@@ -59,6 +60,13 @@ public sealed class ApplicationBackupManager(ResourceRegistry registry, BoundedP
     {
         registry.Require("whaledeck.apps", request.Action);
         var options = Parse(request);
+        if (options.Trial is not null)
+        {
+            var app = registry.Require("whaledeck.apps", "export-backup");
+            if (app.ProtectionLevel != "Managed" || app.AllowedActions is null ||
+                !new[] { "backup", "export-backup", "verify-backup", ApplicationRestoreTrial.Action }.All(app.AllowedActions.Contains))
+                throw Invalid();
+        }
         var output = request.Action == "cleanup-backups"
             ? await RunHelperAsync(["application-backup-cleanup-plan", options.Slug,
                 options.RetentionDays.ToString(CultureInfo.InvariantCulture), options.RetentionCount.ToString(CultureInfo.InvariantCulture)], TimeSpan.FromMinutes(2), cancellationToken)
@@ -70,6 +78,15 @@ public sealed class ApplicationBackupManager(ResourceRegistry registry, BoundedP
         var root = document.RootElement;
         var fingerprint = root.GetProperty("fingerprint").GetString() ?? throw Invalid();
         if (fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit)) throw Invalid();
+        if (options.Trial is { } trial)
+        {
+            if (root.GetProperty("sizeBytes").GetInt64() != trial.ArchiveBytes ||
+                root.GetProperty("backupId").GetString() != options.BackupId) throw Invalid();
+            return new(options, fingerprint,
+                [$"在本机临时目录试恢复 {options.Slug} 的备份 {options.BackupId}。",
+                 $"压缩文件大小 {trial.ArchiveBytes.ToString(CultureInfo.InvariantCulture)} 字节。解包后逐个回读文件，再删除临时副本。"],
+                "不会启动应用或覆盖数据。试恢复通过后，还需检查数据库和业务数据。");
+        }
         var changes = request.Action == "cleanup-backups"
             ? new[] { "Remove expired private archives: " + root.GetProperty("removeBackupIds").GetArrayLength(),
                 "Retain at least the newest archive; application runtime data is not touched" }
@@ -87,6 +104,8 @@ public sealed class ApplicationBackupManager(ResourceRegistry registry, BoundedP
         var current = await PreviewAsync(request, cancellationToken);
         if (current.Fingerprint != approved.Fingerprint || current.Options != approved.Options)
             throw new InvalidOperationException("Application backup source changed. Confirm a fresh plan.");
+        if (approved.Options.Trial is { } trial)
+            return await ApplicationRestoreRunner.RunAsync(processes, approved.Options.Slug, trial, cancellationToken);
         if (request.Action == "verify-backup")
             return await RunHelperAsync(["application-backup-verify", approved.Options.Slug,
                 approved.Options.BackupId!, approved.Fingerprint], TimeSpan.FromHours(2), cancellationToken);
@@ -241,7 +260,13 @@ public sealed class ApplicationBackupManager(ResourceRegistry registry, BoundedP
 
     internal static ApplicationBackupOptions Parse(RegisteredActionRequest request)
     {
-        if (request.Resource.ResourceType != "applications" || request.Action is not ("backup" or "verify-backup" or "cleanup-backups")) throw Invalid();
+        if (request.Resource.ResourceType != "applications" || request.Action is not ("backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups")) throw Invalid();
+        if (request.Action == ApplicationRestoreTrial.Action)
+        {
+            var trial = ApplicationRestoreTrial.Parse(request.Parameters) ?? throw Invalid();
+            return new(ComposeProjectManager.ParseResourceId(request.Resource.ResourceId), "quiesced",
+                trial.BackupId.ToString("N"), 90, Trial: trial);
+        }
         var allowed = request.Action switch
         {
             "backup" => new[] { "slug", "consistency", "capacityCriticalPercent" },

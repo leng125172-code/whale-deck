@@ -6,7 +6,7 @@ using WhaleDeck.Domain.Entities;
 
 namespace WhaleDeck.Application.Services;
 
-public sealed class OperationService(IJobRepository jobs)
+public sealed class OperationService(IJobRepository jobs, IApplicationBackupExportRepository? exports = null)
 {
     private static readonly Dictionary<string, HashSet<string>> AllowedActions =
         new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase)
@@ -18,7 +18,7 @@ public sealed class OperationService(IJobRepository jobs)
             // Active backups are canceled through the job cancellation API so
             // cancellation targets a concrete persisted Agent operation.
             ["backups"] = new(StringComparer.OrdinalIgnoreCase) { "run", "verify", "save-policy" },
-            ["applications"] = new(StringComparer.OrdinalIgnoreCase) { "install", "start", "stop", "restart", "update", "reinstall", "uninstall", "configure", "backup", "verify-backup", "cleanup-backups" },
+            ["applications"] = new(StringComparer.OrdinalIgnoreCase) { "install", "start", "stop", "restart", "update", "reinstall", "uninstall", "configure", "backup", "verify-backup", "rehearse-restore", "cleanup-backups" },
             ["compose-projects"] = new(StringComparer.OrdinalIgnoreCase) { "start", "stop", "restart", "pull", "redeploy" },
             ["host"] = new(StringComparer.OrdinalIgnoreCase) { "update-check", "update-install", "reboot", "systemd-start", "systemd-stop", "systemd-restart" },
             ["config-repository"] = new(StringComparer.OrdinalIgnoreCase) { "snapshot", "commit-push" },
@@ -31,6 +31,9 @@ public sealed class OperationService(IJobRepository jobs)
         string idempotencyKey, CancellationToken cancellationToken) =>
         EnqueueAsync(actorSubject, traceId, new OperationCommand(
             ReleaseAuditScan.Area, ReleaseAuditScan.Action, releaseSha256, idempotencyKey, "{}", null, false), cancellationToken);
+
+    public Task<bool> CanRehearseAsync(string? resource, IReadOnlyDictionary<string, string>? parameters,
+        CancellationToken token) => ApplicationRestoreTrial.AuthorizedAsync(exports, resource, parameters, token);
 
     public async Task<JobDto> EnqueueAsync(string actorSubject, string traceId, OperationCommand command, CancellationToken cancellationToken)
     {
@@ -61,6 +64,17 @@ public sealed class OperationService(IJobRepository jobs)
             }) };
         }
         RejectSensitiveParameters(command.RequestJson);
+        if (command.Action == ApplicationRestoreTrial.Action)
+        {
+            using var doc = JsonDocument.Parse(command.RequestJson);
+            var data = doc.RootElement;
+            if (actorSubject.StartsWith("system:", StringComparison.Ordinal) ||
+                data.GetProperty("resourceId").GetString() != command.ResourceId ||
+                data.GetProperty("planHash").GetString() != command.PlanHash ||
+                !await CanRehearseAsync(command.ResourceId,
+                    data.GetProperty("parameters").Deserialize<Dictionary<string, string>>(), cancellationToken))
+                throw new InvalidOperationException("RESTORE_TRIAL_SOURCE_UNAVAILABLE");
+        }
 
         var job = new OperationJob
         {
@@ -113,13 +127,13 @@ public sealed class OperationService(IJobRepository jobs)
         jobs.RequestCancellationAsync(id, actorSubject, cancellationToken);
 
     private static bool RequiresConfirmation(OperationCommand command) => command.Area == "compose-projects" || command.Action is
-        "backup" or "verify-backup" or "cleanup-backups" or "configure" or "stop" or "restart" or "delete" or "delete-principal" or "prune" or "apply-settings" or "uninstall" or
+        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "stop" or "restart" or "delete" or "delete-principal" or "prune" or "apply-settings" or "uninstall" or
         "update" or "rebuild" or "reinstall" or "reboot" or "update-install" or "commit-push" or "apply-update" or "rollback" or
         "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
 
     internal static bool RequiresPlan(OperationCommand command) => command.Area == "compose-projects" || command.Action is
-        "backup" or "verify-backup" or "cleanup-backups" or "configure" or "create" or "delete" or "delete-principal" or "prune" or "apply-settings" or "install" or "update" or "rebuild" or "reinstall" or "uninstall" or
+        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "create" or "delete" or "delete-principal" or "prune" or "apply-settings" or "install" or "update" or "rebuild" or "reinstall" or "uninstall" or
         "update-install" or "reboot" or "commit-push" or "apply-update" or "rollback" or
         "network-create" or "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";

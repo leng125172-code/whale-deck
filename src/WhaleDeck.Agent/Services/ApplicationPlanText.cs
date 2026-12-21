@@ -16,6 +16,7 @@ public static class ApplicationPlanText
         "redeploy" => "重部署",
         "configure" => "修改配置",
         "backup" => "备份",
+        "rehearse-restore" => "试恢复备份",
         "verify-backup" => "校验备份",
         "cleanup-backups" => "清理备份",
         _ => action

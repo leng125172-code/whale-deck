@@ -48,7 +48,7 @@ public sealed class ManagedResourceGrpcService(
             plan.Warnings.Add("首次安装失败会保留配置和数据，请显式修复。卸载默认保留数据，只有明确选择删除数据卷时才会删除。");
             return plan;
         }
-        if (request.Resource.ResourceType == "applications" && request.Action is "backup" or "verify-backup" or "cleanup-backups")
+        if (request.Resource.ResourceType == "applications" && request.Action is "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups")
         {
             var backupPreview = await applicationBackups.PreviewAsync(request, context.CancellationToken);
             var backupPlan = plans.Create(request.Resource.ResourceId, request.Action, request.Parameters, backupPreview.Fingerprint);
@@ -259,7 +259,7 @@ public sealed class ManagedResourceGrpcService(
 
     public override async Task<OperationHandle> RunComposeAction(RegisteredActionRequest request, ServerCallContext context)
     {
-        if (request.Resource.ResourceType == "applications" && request.Action is "backup" or "verify-backup" or "cleanup-backups")
+        if (request.Resource.ResourceType == "applications" && request.Action is "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups")
         {
             var backupKey = BuildIdempotencyKey(request.Context, "ApplicationBackup", request.Action, request.Resource.ResourceId);
             if (!Guid.TryParse(request.Context.JobId, out var backupJobId))
@@ -271,7 +271,7 @@ public sealed class ManagedResourceGrpcService(
                 var backupPreview = await applicationBackups.PreviewAsync(request, context.CancellationToken);
                 plans.VerifyAndConsume(request.PlanHash, request.Resource.ResourceId, request.Action, request.Parameters, backupPreview.Fingerprint);
                 return coordinator.Start(backupOperation, "APPLICATION_BACKUP_FAILED", token => applicationBackups.ExecuteAsync(request, backupPreview, backupOperation, token),
-                    completionWinsCancellation: true);
+                    completionWinsCancellation: request.Action != "rehearse-restore");
             }
             catch
             {

@@ -4,13 +4,13 @@
 
 ## 做到哪里了
 
-P2-08 支持从下载的 `.tar` [直接恢复到新目录](qa/APPLICATION_ISOLATED_RESTORE.md#直接恢复下载包)，不再需要先复制一份压缩文件。采购单镜像读出了恢复后的订单，也能导出 Excel。还不能在面板里提交恢复、覆盖应用或恢复六类数据库。
+P2-08 在应用备份页加了[试恢复](qa/APPLICATION_ISOLATED_RESTORE.md#在面板试恢复)。它会解包、回读并删除临时副本。采购单镜像已经从命令行恢复的副本读出订单并导出 Excel。面板还要装进虚拟机实测，覆盖恢复和六类数据库恢复仍待验收。
 
 P3-12 支持把[静态网站路由](qa/WEBSITE_ROUTING_COPY.md)导入新草稿。目标主机的监听地址和证书需要重新选择。打包公开文件后可以下载配套清单。目标站点会比对文件大小和 SHA-256。数据库还要单独备份。
 
 最新本地测试包 [`8c9b2ff0`](PORTABLE_HOST_INSTALLATION.md#8c9b2ff0-安装包) 已校验 750 个文件和六个组件，待整机安装。用[无网卡虚拟机](qa/APPLICATION_ISOLATED_RESTORE.md#在无网卡虚拟机里直接恢复)从只读测试盘运行新版恢复工具，直接恢复和拆分导入都能读出同一张采购单。
 
-[`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 在线首装、重复安装和重启通过，正在测离线安装。 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
+[`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 在线首装、重复安装和重启通过。无网卡首装已报成功，待复装、重启和退出状态复核。 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
 
 [`28914a7f`](PORTABLE_HOST_INSTALLATION.md#28914a7f-安装包) 在线和无网卡离线的首装、重复安装和重启检查全部通过。上一轮 `ac648665` 在线和离线首次安装时，网站容器已启动，核验超时，没能生成回执。
 

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Services;
 using WhaleDeck.Domain.Entities;
 using WhaleDeck.Infrastructure.Persistence;
 
@@ -43,6 +44,9 @@ public sealed class NativeApplicationBackupVerificationTests
             sizeBytes = 123, checksumAlgorithm = "SHA256", checksum
         });
         var valid = Result(record.Checksum);
+        source.ResultJson = valid;
+        await db.SaveChangesAsync();
+        await CheckTrialAsync(db, resource, record);
         var invalid = Result(new string('b', 64));
         foreach (var result in new[] { invalid, null, valid })
         {
@@ -70,6 +74,63 @@ public sealed class NativeApplicationBackupVerificationTests
             Assert.Equal(stored.ErrorCode, completed.ErrorCode);
             Assert.Equal(record.Checksum, stored.Checksum);
             if (result != valid) Assert.Null(completed.ResultJson);
+        }
+    }
+
+    private static async Task CheckTrialAsync(PlatformDbContext db, ManagedResource app, BackupRecord record)
+    {
+        var trial = new ApplicationRestoreTrial(record.Id, record.JobId, record.Checksum!, 123);
+        var parameters = new Dictionary<string, string>
+        {
+            ["recordId"] = trial.RecordId.ToString(), ["backupId"] = trial.BackupId.ToString("N"),
+            ["checksum"] = trial.Checksum, ["archiveBytes"] = "123"
+        };
+        var repository = new ApplicationBackupExportRepository(db);
+        Task<bool> Allowed() => ApplicationRestoreTrial.AuthorizedAsync(repository, app.ExternalId, parameters, default);
+        Assert.False(await Allowed());
+        record.CompletedAtUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.True(await Allowed());
+        record.ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1);
+        await db.SaveChangesAsync();
+        Assert.False(await Allowed());
+        record.ExpiresAtUtc = null;
+        await db.SaveChangesAsync();
+        var valid = trial.Receipt(4, 1024, 1);
+        foreach (var scenario in new[] { "wrong-id", "wrong-backup", "canceled", "success" })
+        {
+            var job = new OperationJob
+            {
+                JobType = ApplicationRestoreTrial.JobType, ActorSubject = "fixture", State = "Running",
+                ResourceId = app.Id, IdempotencyKey = Guid.NewGuid().ToString("N"),
+                RequestJson = JsonSerializer.Serialize(new { resourceId = app.ExternalId, parameters })
+            };
+            job.AgentOperationId = job.Id;
+            db.OperationJobs.Add(job);
+            await db.SaveChangesAsync();
+            var operation = new AgentOperationDto(job.Id.ToString(), "Succeeded", "Completed", 100, null, valid);
+            var first = scenario switch
+            {
+                "wrong-id" => operation with { OperationId = Guid.NewGuid().ToString() },
+                "wrong-backup" => operation with { ResultJson = (trial with { BackupId = Guid.NewGuid() }).Receipt(4, 1024, 1) },
+                "canceled" => operation with { State = "Canceled", Phase = "Canceled" },
+                _ => operation
+            };
+            await Worker.Worker.ApplyAgentState(db, job, first, default);
+            await Worker.Worker.ApplyAgentState(db, job, operation, default);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            var saved = await db.OperationJobs.AsNoTracking().SingleAsync(item => item.Id == job.Id);
+            var evt = await db.OperationJobEvents.AsNoTracking().SingleAsync(item => item.JobId == job.Id);
+            Assert.Equal(scenario switch { "success" => "Succeeded", "canceled" => "Canceled", _ => "Failed" }, saved.State);
+            Assert.Equal(saved.State, evt.State);
+            if (scenario == "success")
+            {
+                using var doc = JsonDocument.Parse(saved.ResultJson!);
+                Assert.True(doc.RootElement.GetProperty("temporaryFilesRemoved").GetBoolean());
+            }
+            else Assert.Null(saved.ResultJson);
+            Assert.True(await Allowed());
         }
     }
 }

@@ -510,6 +510,16 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                         var planHash = request.RootElement.TryGetProperty("planHash", out var planHashElement) && planHashElement.ValueKind == JsonValueKind.String
                             ? planHashElement.GetString()
                             : null;
+                        if (job.JobType == ApplicationRestoreTrial.JobType &&
+                            (job.ActorSubject.StartsWith("system:", StringComparison.Ordinal) ||
+                             !await ApplicationRestoreTrial.AuthorizedAsync(new ApplicationBackupExportRepository(db),
+                                 resourceId, parameters, cancellationToken)))
+                        {
+                            await Complete(db, job, "Failed", "Failed", "RESTORE_TRIAL_SOURCE_UNAVAILABLE", cancellationToken);
+                            message.ProcessedAtUtc = DateTimeOffset.UtcNow;
+                            await db.SaveChangesAsync(cancellationToken);
+                            continue;
+                        }
                         if (job.ActorSubject is "system:backup-policy" or "system:scheduler" &&
                             job.JobType is "applications.backup" or "applications.cleanup-backups")
                             planHash = (await agent.PlanAsync(split[0], split[1], resourceId, parameters, cancellationToken)).PlanHash;
@@ -531,7 +541,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                         job.Phase = "DispatchingToAgent";
                         job.StartedAtUtc ??= DateTimeOffset.UtcNow;
                         // Persist the exact handle before an RPC can reach a durable host operation.
-                        if (scanJob is not null || job.JobType is "applications.backup" or "applications.verify-backup" or "applications.cleanup-backups")
+                        if (scanJob is not null || job.JobType is "applications.backup" or "applications.verify-backup" or ApplicationRestoreTrial.JobType or "applications.cleanup-backups")
                             job.AgentOperationId = job.Id;
                         job.Version++;
                         await db.SaveChangesAsync(cancellationToken);
@@ -750,10 +760,25 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         AgentOperationDto operation,
         CancellationToken cancellationToken)
     {
-        if (job.JobType == "applications.verify-backup" && job.State is "Succeeded" or "Failed" or "Canceled")
+        if (job.JobType is "applications.verify-backup" or ApplicationRestoreTrial.JobType && job.State is "Succeeded" or "Failed" or "Canceled")
             return Task.CompletedTask;
         var transition = AgentOperationStateMapper.Map(operation);
-        if (job.JobType == "applications.verify-backup" && transition.State == "Succeeded")
+        if (job.JobType == ApplicationRestoreTrial.JobType)
+        {
+            job.ResultJson = null;
+            if (job.AgentOperationId != job.Id || !Guid.TryParse(operation.OperationId, out var handle) || handle != job.Id)
+                return Complete(db, job, "Failed", "Failed", "RESTORE_TRIAL_HANDLE_INVALID", cancellationToken);
+            if (transition.State == "Succeeded")
+            {
+                using var doc = JsonDocument.Parse(job.RequestJson);
+                var parameters = doc.RootElement.GetProperty("parameters").Deserialize<Dictionary<string, string>>();
+                if (parameters is null || ApplicationRestoreTrial.Parse(parameters) is not { } trial ||
+                    !trial.Matches(operation.ResultJson))
+                    return Complete(db, job, "Failed", "Failed", "RESTORE_TRIAL_INVALID_RESULT", cancellationToken);
+                job.ResultJson = operation.ResultJson;
+            }
+        }
+        else if (job.JobType == "applications.verify-backup" && transition.State == "Succeeded")
             job.ResultJson = string.IsNullOrWhiteSpace(operation.ResultJson) ? null : operation.ResultJson;
         else if (!string.IsNullOrWhiteSpace(operation.ResultJson)) job.ResultJson = operation.ResultJson;
         short? progress = job.JobType == ReleaseAuditScan.JobType && transition.State != "Succeeded"
@@ -915,7 +940,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
     {
         if (!job.JobType.StartsWith("applications.", StringComparison.Ordinal)) return;
         var action = job.JobType["applications.".Length..];
-        if (action is "backup" or "verify-backup" or "cleanup-backups") return;
+        if (action is "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups") return;
         using var request = JsonDocument.Parse(job.RequestJson);
         var parameters = request.RootElement.TryGetProperty("parameters", out var values) && values.ValueKind == JsonValueKind.Object
             ? values.EnumerateObject().ToDictionary(item => item.Name, item => item.Value.ToString(), StringComparer.Ordinal)

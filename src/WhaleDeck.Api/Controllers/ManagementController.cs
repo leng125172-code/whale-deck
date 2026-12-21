@@ -145,6 +145,9 @@ public sealed class ManagementController(
     [HttpPost("{area:regex(^(containers|docker|databases|backups|applications|compose-projects|host|config-repository|platform)$)}/{operation}/plan")]
     public async Task<IActionResult> Plan(string area, string operation, [FromBody] PlanRequest request, CancellationToken cancellationToken) =>
         area == "applications" && operation == "configure" ? BadRequest() :
+        operation.Equals(ApplicationRestoreTrial.Action, StringComparison.OrdinalIgnoreCase) &&
+            (area != "applications" || operation != ApplicationRestoreTrial.Action ||
+             !await operations.CanRehearseAsync(request.ResourceId, request.Parameters, cancellationToken)) ? BadRequest() :
             Ok(await agent.PlanAsync(area, operation, request.ResourceId, request.Parameters ?? new Dictionary<string, string>(), cancellationToken));
 
     [HttpPost("{area:regex(^(containers|docker|databases|backups|applications|compose-projects|host|config-repository|platform|identity)$)}/{operation}")]

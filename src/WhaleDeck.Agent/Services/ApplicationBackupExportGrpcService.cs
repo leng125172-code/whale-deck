@@ -21,25 +21,35 @@ public sealed class ApplicationBackupExportGrpcService(ResourceRegistry registry
         if (resource.ProtectionLevel != "Managed" || resource.AllowedActions?.Contains("export-backup") != true)
             throw new RpcException(new Status(StatusCode.PermissionDenied, "BACKUP_EXPORT_DENIED"));
 
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(30));
+        var receipt = await WithExportAsync(request.Slug, request.BackupId, request.Checksum, request.ArchiveBytes,
+            (input, token) => SendAsync(request, input, responseStream, token), deadline.Token);
+        await responseStream.WriteAsync(receipt, deadline.Token);
+    }
+
+    internal static async Task<T> WithExportAsync<T>(string slug, string backupId, string checksum, long archiveBytes,
+        Func<Stream, CancellationToken, Task<T>> consume, CancellationToken token)
+    {
         var start = new ProcessStartInfo("/usr/bin/sudo")
         {
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             ArgumentList = { "-n", "/usr/local/libexec/whaledeck-privileged", "application-backup-export",
-                request.Slug, request.BackupId, request.Checksum, request.ArchiveBytes.ToString(CultureInfo.InvariantCulture) }
+                slug, backupId, checksum, archiveBytes.ToString(CultureInfo.InvariantCulture) }
         };
         using var process = Process.Start(start) ?? throw new InvalidOperationException("BACKUP_EXPORT_UNAVAILABLE");
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         lifetime.CancelAfter(TimeSpan.FromMinutes(30));
         try
         {
             process.StandardInput.Close();
             var drain = process.StandardError.BaseStream.CopyToAsync(Stream.Null, lifetime.Token);
             var stream = process.StandardOutput.BaseStream;
-            var receipt = await SendAsync(request, stream, responseStream, lifetime.Token);
+            var receipt = await consume(stream, lifetime.Token);
             await process.WaitForExitAsync(lifetime.Token);
             await drain;
             if (process.ExitCode != 0) throw new InvalidOperationException("BACKUP_EXPORT_FAILED");
-            await responseStream.WriteAsync(receipt, lifetime.Token);
+            return receipt;
         }
         finally
         {

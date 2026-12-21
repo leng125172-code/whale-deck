@@ -28,6 +28,56 @@ export function purchaseBackup(records, jobId) {
   return record
 }
 
+export function checkTrialReceipt(record, trialId, task) {
+  assert.match(trialId, uuid)
+  assert.notEqual(trialId, record.jobId)
+  assert.equal(task.id, trialId)
+  assert.equal(task.jobType, 'applications.rehearse-restore')
+  assert.equal(task.state, 'Succeeded')
+  assert.equal(task.errorCode, null)
+  const result = JSON.parse(task.resultJson)
+  assert.equal(result.recordId, record.id)
+  assert.equal(result.backupId, record.jobId.replaceAll('-', ''))
+  assert.equal(result.checksum, record.checksum)
+  assert.equal(result.archiveBytes, record.sizeBytes)
+  assert.equal(result.applicationStarted, false)
+  assert.equal(result.liveDataReplaced, false)
+  assert.equal(result.temporaryFilesRemoved, true)
+  assert.equal(result.namedVolumes, 1)
+  assert.ok(Number.isSafeInteger(result.files) && result.files >= 4)
+  assert.ok(Number.isSafeInteger(result.bytes) && result.bytes > 0)
+  return { trialId, files: result.files, bytes: result.bytes, namedVolumes: result.namedVolumes }
+}
+
+async function verifyPanelTrial({ page, read, expect, dialog, entry, record }) {
+  await entry.getByRole('button', { name: '试恢复', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: '确认试恢复', exact: true })
+  const backupId = record.jobId.replaceAll('-', '')
+  await expect(confirmation).toContainText(backupId)
+  const submitted = page.waitForResponse(r => r.request().method() === 'POST' &&
+    new URL(r.url()).pathname === '/api/v1/applications/rehearse-restore')
+  await confirmation.getByRole('button', { name: '确认提交', exact: true }).click()
+  const response = await submitted
+  assert.equal(response.status(), 202)
+  const body = response.request().postDataJSON()
+  assert.equal(body.resourceId, resource)
+  assert.equal(body.confirmed, true)
+  assert.deepEqual(body.parameters, { recordId: record.id, backupId, checksum: record.checksum,
+    archiveBytes: String(record.sizeBytes) })
+  const { id } = await response.json()
+  assert.match(id, uuid)
+  let task
+  await expect.poll(async () => {
+    const result = await read(page, '/api/v1/jobs/' + id)
+    assert.equal(result.status, 200)
+    task = result.data
+    return ['Succeeded', 'Failed', 'Canceled', 'RolledBack'].includes(task.state)
+  }, { timeout: 240000, intervals: [2000] }).toBe(true)
+  const trial = checkTrialReceipt(record, id, task)
+  await expect(dialog.locator('.backup-job')).toContainText('试恢复完成，共 ' + trial.files + ' 个文件', { timeout: 30000 })
+  return trial
+}
+
 // Run after verifyPortableApplicationPersistence in the disposable VM business test.
 export async function verifyInstalledPurchaseDownload({ page, read, expect, guest, lab }) {
   const before = JSON.parse(guest('purchase-business'))
@@ -71,6 +121,7 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
   const path = '/api/v1/backups/records/' + record.id + '/download'
   const entry = dialog.locator('.archive-row').filter({ hasText: record.checksum })
   await expect(entry).toHaveCount(1, { timeout: 30000 })
+  const trial = await verifyPanelTrial({ page, read, expect, dialog, entry, record })
   await entry.getByRole('button', { name: '下载备份', exact: true }).click()
   const work = await mkdtemp(join(lab, 'purchase-download-'))
   let download
@@ -97,7 +148,7 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
     assert.equal(after.containerId, before.containerId)
     assert.equal(after.listPayloadSha256, before.listPayloadSha256)
     assert.equal(after.xlsxContainsSavedTitle, true)
-    receipt = { jobId: id, recordId: record.id, panelDownload: true, sourceOrderUnchanged: true, ...restored }
+    receipt = { jobId: id, recordId: record.id, panelDownload: true, trial, sourceOrderUnchanged: true, ...restored }
   } finally {
     try { await download?.delete() } finally { await rm(work, { recursive: true, force: true }) }
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
