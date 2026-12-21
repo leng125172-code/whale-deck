@@ -55,3 +55,19 @@ python3 -IB deploy/applications/restore_isolated.py "$folder" "$slug" "$backup_i
 python3 -B -m unittest discover -s tests -p test_platform_application_restore.py
 WHALEDECK_RUN_PURCHASE_RESTORE=1 python3 -B -m unittest discover -s tests -p test_purchase_restore_native.py
 ```
+
+## 在已安装的虚拟机副本里演练
+
+这项测试要用到来宾系统中已登记的备份目录、Docker、systemd 和采购单镜像。只在一次性、无网卡的 KVM 写时复制副本里运行。不要把测试介质挂到工作站、生产虚拟机或验收原盘上。来宾会停用原测试盘的重启检查，创建合成订单、应用配置和备份，最后关机。保留原盘和失败记录供复核。
+
+在仓库根目录以普通用户执行以下命令，需要本机有 xorriso。目标路径须不存在。
+
+```bash
+python3 -IB deploy/validation/prepare_purchase_restore_media.py ./restore-qa-media
+```
+
+把生成的 `seed.iso` 和 `media.iso` 作为只读磁盘连接到副本，使用 `-net none`，关闭宿主机目录共享，配置 `-smbios type=1,product=WhaleDeck-restore-disposable`。保留串口日志，限制为仅测试者可读。来宾需要支持从 cidata 读取新实例的 cloud-init 配置。启动前核对原盘 SHA-256 和已安装版本，完成后复核原盘未变。
+
+测试脚本先核对已安装备份程序和权限包装脚本的摘要，再通过包装脚本提交暂停归档任务。任务结束后检查容器已恢复运行、备份校验通过。来宾里的测试程序把两个文件复制到私有目录，切换至普通账号执行恢复，再用第二个断网容器读取恢复数据。这个复制步骤不代表已经通过面板下载或 Agent 权限验收。
+
+检查来宾退出状态和串口回执。需要见到一次 `WD_RESTORE_SUCCESS`，没有 `WD_RESTORE_FAILURE`，并核对订单、XLSX、数据库和原数据未变的各项结果。只有开机或生成测试介质不能判定通过。
