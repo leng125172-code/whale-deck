@@ -93,3 +93,15 @@ python3 -B deploy/runtime-images/site-examples/build.py "$payload/images/site-ex
 创建完整应用包时，给 `deploy/install/verify-release.py create` 传入 `--source-repository` 和 `--purchase-payload`。打包器从指定提交读取示例清单，将归档逐一与清单校验。安装器导入三个镜像并核对摘要、平台和运行用户，不会启动示例。
 
 本机已连续导入两次。桌面和手机浏览器的安装与编辑表单测试使用固定接口响应。还要在无网卡虚拟机里安装，并在两种环境里核对装箱结果、长期负载和升级失败后的恢复。这三个示例不需要密钥，通用运行环境的密钥挂载另测。
+
+## 在线虚拟机的装箱试算
+
+`577206f0` 的三个安装任务均已成功。在线测试介质里有试算程序，但命令分发和来宾机的授权清单都漏了 `website-examples`。用原介质复现时，命令分发返回 64，尚未调用任何示例接口。那次记录只能证明安装成功。
+
+制作在线测试介质时，在生成固定的试算处理程序后，用 `validate_packing_guest_route.prepare_online_route` 同时核对命令分发和授权清单。写入介质后、启动来宾机前再执行以下检查。
+
+```bash
+python3 -B deploy/validation/validate_packing_guest_route.py "$lab/media"
+```
+
+这项检查仅适用于隔离测试虚拟机。它不修改宿主机权限。还需要在来宾机上核对三个示例对 125、126 和 0 件的实际响应。无网卡测试走独立的通信通道。
