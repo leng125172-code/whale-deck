@@ -29,6 +29,7 @@ def main():
     parser.add_argument('--image', required=True)
     parser.add_argument('--dotnet-image', required=True)
     parser.add_argument('--output-parent', type=Path, required=True)
+    parser.add_argument('--delay-first-health', action='store_true')
     args = parser.parse_args()
     assert os.geteuid() != 0 and args.output_parent.is_dir()
     assert shutil.disk_usage(args.output_parent).free > 20 * 1024**3
@@ -39,6 +40,10 @@ def main():
         if path.is_file() and not {'bin', 'obj'} & set(path.relative_to(REPO).parts) and path.suffix in ('.cs', '.proto', '.csproj', '.json')]
     paths += [Path(__file__).resolve(), REPO / 'Directory.Build.props', REPO / 'global.json', REPO / 'deploy/sites/run-nginx.sh',
         REPO / 'deploy/validation/validate_site_runtime_provision_native.py']
+    delay = REPO / 'deploy/validation/website_first_probe_delay.sh'
+    if args.delay_first_health:
+        assert os.access(delay, os.X_OK)
+        paths.append(delay)
     frozen = {str(path.relative_to(REPO)): sha(path) for path in sorted(set(paths))}
     lab = Path(tempfile.mkdtemp(prefix='website-agent-startup.', dir=args.output_parent.resolve()))
     socket_root = Path(tempfile.mkdtemp(prefix='wd-sites-', dir='/var/tmp'))
@@ -108,6 +113,10 @@ def main():
         nonlocal running
         agent = REPO / 'src/WhaleDeck.Agent/bin/Release/net10.0'
         sock_gid = Path('/var/run/docker.sock').stat().st_gid
+        cli = ['--mount', 'type=bind,src=/usr/bin/docker,dst=/usr/bin/docker,readonly']
+        if suffix == 'first' and args.delay_first_health:
+            cli = ['--mount', 'type=bind,src=/usr/bin/docker,dst=/usr/local/bin/qa-docker,readonly',
+                   '--mount', f'type=bind,src={delay},dst=/usr/bin/docker,readonly']
         command = ['docker', 'create', '--name', name + '-' + suffix, '--label', 'whaledeck.qa.website-agent-owner=' + token,
             '--network', 'host', '--read-only', '--workdir', '/agent', '--user', f'{uid}:{gid}', '--group-add', str(sock_gid), '--cap-drop', 'ALL',
             '--security-opt', 'no-new-privileges', '--pids-limit', '256', '--memory', '512m', '--cpus', '1',
@@ -121,7 +130,7 @@ def main():
             '--mount', 'type=bind,src=' + str(socket_root) + ',dst=' + str(socket_root),
             '--mount', 'type=bind,src=' + str(lab / 'agent-state') + ',dst=/var/lib/whaledeck-agent',
             '--mount', 'type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock',
-            '--mount', 'type=bind,src=/usr/bin/docker,dst=/usr/bin/docker,readonly',
+            *cli,
             '--env', 'Agent__SocketPath=' + str(socket_root / 'a'), '--env', 'Agent__AllowedPeerGid=' + str(gid),
             '--env', 'Agent__RequireResourceRegistry=true', '--env', 'Agent__WebsiteStateDirectory=' + str(state),
             '--entrypoint', 'dotnet', args.dotnet_image, '/agent/WhaleDeck.Agent.dll']
@@ -191,6 +200,13 @@ def main():
         root_role('restore-final', 'cp /input /metadata/site-runtime.json', source_file=lab / 'original-profile.json')
         assert snapshot(metadata) == metadata_before and snapshot(source) == before
         assert {relative: sha(REPO / relative) for relative in frozen} == frozen
+        if args.delay_first_health:
+            events = [line.split() for line in (lab / 'agent-state/probe-events').read_text().splitlines()]
+            assert [event for event, _ in events[:5]] == ['network', 'create', 'start', 'delay', 'health']
+            assert all(event == 'health' for event, _ in events[5:])
+            elapsed = round((float(events[4][1]) - float(events[3][1])) * 1000)
+            assert 10000 <= elapsed < 25000
+            result['firstProbeRetry'] = dict(delayMs=elapsed, networkCreates=1, containerCreates=1, starts=1)
         result.update(status='passed', rootBytesStableAcrossPolicyRefusalAndActualAgentKill=True,
             sourceAndMetadataBytesKept=True, sourceRehashed=True, actualHostHttp=3, actualApplyCalls=1)
     finally:

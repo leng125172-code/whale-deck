@@ -68,6 +68,22 @@ jobs:
           assert result['socketRootRemoved'] and not Path(result['socketRoot']).exists()
           print('PRODUCTION_AGENT_ENTRYPOINT4_SEPARATE_CLIENTS_HTTP3_ACTUAL_SIGKILL_VALID_RPC6_REFUSALS_READONLY_REPLAY_VERIFIED')
           PY
+      - name: Verify cold first boot without replaying Docker mutations
+        run: |
+          site_image=$(docker image inspect --format '{{.Id}}' nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de)
+          dotnet_image=$(docker image inspect --format '{{.Id}}' mcr.microsoft.com/dotnet/sdk:10.0.402@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa)
+          mkdir -m 0700 "$HOME/whaledeck-agent-site-qa/cold"
+          python3 deploy/validation/validate_website_agent_startup_native.py --image "$site_image" --dotnet-image "$dotnet_image" --output-parent "$HOME/whaledeck-agent-site-qa/cold" --delay-first-health
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report, = (Path.home()/'whaledeck-agent-site-qa/cold').glob('website-agent-startup.*/result.json')
+          result = json.loads(report.read_text())
+          retry = result['firstProbeRetry']
+          assert result['status'] == 'passed' and 10000 <= retry['delayMs'] < 25000
+          assert retry['networkCreates'] == retry['containerCreates'] == retry['starts'] == 1
+          assert result['runtimeContainerRemoved'] and result['runtimeNetworkRemoved'] and result['socketRootRemoved']
+          PY
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
