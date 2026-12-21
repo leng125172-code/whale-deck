@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
@@ -123,40 +124,16 @@ public sealed class HostGrpcService(HostReader host, OperationStore operations, 
 
     public override async Task<ResourceCollectionResponse> ListStorageDevices(Empty request, ServerCallContext context)
     {
-        var inventory = await processes.RunAsync(
-            "/usr/bin/lsblk",
-            ["--json", "--bytes", "--output", "NAME,KNAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS,MODEL,ROTA,TRAN"],
-            null,
-            TimeSpan.FromSeconds(15),
-            "STORAGE_QUERY_FAILED",
-            context.CancellationToken);
-        var response = new ResourceCollectionResponse();
-        using var document = JsonDocument.Parse(inventory.StandardOutput);
-        foreach (var device in FlattenDevices(document.RootElement.GetProperty("blockdevices")))
+        var response = await ReadStorageAsync(processes, context.CancellationToken);
+        foreach (var snapshot in response.Resources)
         {
-            var name = Text(device, "name");
-            var type = Text(device, "type");
-            if (string.IsNullOrWhiteSpace(name) || type is not ("disk" or "part" or "lvm")) continue;
-            var snapshot = new ResourceSnapshot
-            {
-                ResourceId = $"storage-device:{name}",
-                DisplayName = $"/dev/{name}",
-                ResourceType = type == "disk" ? "BlockDevice" : "Filesystem",
-                State = "Available",
-                Version = Text(device, "fstype")
-            };
-            snapshot.Attributes["sizeBytes"] = Number(device, "size");
-            snapshot.Attributes["mountPoints"] = ArrayText(device, "mountpoints");
-            snapshot.Attributes["model"] = Text(device, "model");
-            snapshot.Attributes["rotational"] = Scalar(device, "rota") is "1" or "true" ? "true" : "false";
-            snapshot.Attributes["transport"] = Text(device, "tran");
-            if (type == "disk")
+            if (snapshot.ResourceType == "BlockDevice")
             {
                 try
                 {
                     var smart = await processes.RunAsync(
                         "/usr/bin/sudo",
-                        ["-n", PrivilegedHelper, "storage-smart", $"/dev/{name}"],
+                        ["-n", PrivilegedHelper, "storage-smart", snapshot.DisplayName],
                         null,
                         TimeSpan.FromSeconds(20),
                         "SMART_QUERY_FAILED",
@@ -176,10 +153,68 @@ public sealed class HostGrpcService(HostReader host, OperationStore operations, 
                     snapshot.Attributes["temperatureCelsius"] = string.Empty;
                 }
             }
+        }
+        return response;
+    }
+
+    internal static async Task<ResourceCollectionResponse> ReadStorageAsync(BoundedProcessRunner processes, CancellationToken cancellationToken)
+    {
+        var inventory = await processes.RunAsync(
+            "/usr/bin/lsblk",
+            ["--json", "--bytes", "--list", "--exclude", "7", "--output",
+                "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS,MODEL,ROTA,TRAN,FSSIZE,FSUSED,FSAVAIL"],
+            null,
+            TimeSpan.FromSeconds(15),
+            "STORAGE_QUERY_FAILED",
+            cancellationToken);
+        return ParseStorage(inventory.StandardOutput);
+    }
+
+    internal static ResourceCollectionResponse ParseStorage(string json)
+    {
+        var response = new ResourceCollectionResponse();
+        using var document = JsonDocument.Parse(json);
+        foreach (var device in document.RootElement.GetProperty("blockdevices").EnumerateArray())
+        {
+            var name = Text(device, "name");
+            var type = Text(device, "type");
+            if (string.IsNullOrWhiteSpace(name) || type is not ("disk" or "part" or "lvm" or "crypt" or "md") && !type.StartsWith("raid", StringComparison.Ordinal)) continue;
+            var snapshot = new ResourceSnapshot
+            {
+                ResourceId = $"storage-device:{name}",
+                DisplayName = $"/dev/{name}",
+                ResourceType = type == "disk" ? "BlockDevice" : "Filesystem",
+                State = "Available",
+                Version = Text(device, "fstype")
+            };
+            snapshot.Attributes["sizeBytes"] = Scalar(device, "size");
+            snapshot.Attributes["mountPoints"] = ArrayText(device, "mountpoints");
+            snapshot.Attributes["model"] = Text(device, "model");
+            snapshot.Attributes["rotational"] = Scalar(device, "rota") switch
+            {
+                "1" or "true" => "true",
+                "0" or "false" => "false",
+                _ => string.Empty
+            };
+            snapshot.Attributes["transport"] = Text(device, "tran");
+            if (snapshot.Attributes["mountPoints"].StartsWith('/') &&
+                ReadBytes(device, "fssize", out var total) && total > 0 &&
+                ReadBytes(device, "fsused", out var used) && ReadBytes(device, "fsavail", out var available) &&
+                used <= total && available <= total - used && (used > 0 || available > 0))
+            {
+                // Match df: reserved blocks are unavailable to ordinary users.
+                snapshot.Attributes["filesystemSizeBytes"] = total.ToString(CultureInfo.InvariantCulture);
+                snapshot.Attributes["usedBytes"] = used.ToString(CultureInfo.InvariantCulture);
+                snapshot.Attributes["availableBytes"] = available.ToString(CultureInfo.InvariantCulture);
+                snapshot.Attributes["usagePercent"] = Math.Ceiling(100m * used / (used + available)).ToString(CultureInfo.InvariantCulture);
+            }
             response.Resources.Add(snapshot);
         }
         return response;
     }
+
+    private static bool ReadBytes(JsonElement device, string key, out ulong bytes) =>
+        ulong.TryParse(Scalar(device, key), NumberStyles.None, CultureInfo.InvariantCulture, out bytes);
 
     public override async Task<JournalResponse> QueryJournal(JournalRequest request, ServerCallContext context)
     {
@@ -235,21 +270,8 @@ public sealed class HostGrpcService(HostReader host, OperationStore operations, 
         return response;
     }
 
-    private static IEnumerable<JsonElement> FlattenDevices(JsonElement devices)
-    {
-        foreach (var device in devices.EnumerateArray())
-        {
-            yield return device;
-            if (device.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array)
-                foreach (var child in FlattenDevices(children)) yield return child;
-        }
-    }
-
     private static string Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
-
-    private static string Number(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetRawText() : string.Empty;
 
     private static string Scalar(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
