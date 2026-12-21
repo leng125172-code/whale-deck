@@ -10,7 +10,7 @@ P3-12 支持把[静态网站路由](qa/WEBSITE_ROUTING_COPY.md)导入新草稿�
 
 最新本地测试包 [`8c9b2ff0`](PORTABLE_HOST_INSTALLATION.md#8c9b2ff0-安装包) 已校验 750 个文件和六个组件，待整机安装。用[无网卡虚拟机](qa/APPLICATION_ISOLATED_RESTORE.md#在无网卡虚拟机里直接恢复)从只读测试盘运行新版恢复工具，直接恢复和拆分导入都能读出同一张采购单。
 
-[`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 在线首装、重复安装和重启通过。无网卡首装已报成功，待复装、重启和退出状态复核。 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
+[`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 在线和无网卡离线的首装、重复安装、重启均通过。跨主机网站迁移仍在测试。 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
 
 [`28914a7f`](PORTABLE_HOST_INSTALLATION.md#28914a7f-安装包) 在线和无网卡离线的首装、重复安装和重启检查全部通过。上一轮 `ac648665` 在线和离线首次安装时，网站容器已启动，核验超时，没能生成回执。
 
