@@ -977,5 +977,69 @@ class ReleaseImageInventory(unittest.TestCase):
             self.inventory['read_exceptions'](path)
 
 
+class ReleaseImportProgress(unittest.TestCase):
+    def test_import_logging_preserves_arguments_and_stops_on_error(self):
+        script = r'''
+set -eu
+source "$1"
+release_directory='/private fixture'
+log() { printf '%s\n' "$*"; }
+fail() { log "$*"; exit 1; }
+docker() {
+  [[ $# == 4 && $1 == image && $2 == load && $3 == --input && $4 == "$release_directory/images/$archive" ]] || return 42
+  return "$exit_code"
+}
+exit_code=$2
+archive=$3
+load_release_archive "$archive"
+echo complete
+'''
+        for filename in ('containers.tar', 'purchase-list-generator.tar', 'site-examples/node.oci.tar'):
+            for code in (0, 1):
+                with self.subTest(filename=filename, code=code):
+                    run = subprocess.run(['bash', '-c', script, 'image-progress',
+                        ROOT / 'deploy/install/release-install.sh', str(code), filename],
+                        capture_output=True, text=True, timeout=5)
+                    self.assertEqual(run.returncode, code, run.stderr)
+                    self.assertIn('Importing ' + filename + ' into Docker.', run.stdout)
+                    self.assertNotIn('/private fixture', run.stdout)
+                    self.assertEqual('Docker imported ' in run.stdout, code == 0)
+                    self.assertEqual('complete' in run.stdout, code == 0)
+                    self.assertEqual('Docker could not import ' in run.stdout, code != 0)
+                    self.assertRegex(run.stdout, r' (?:in|after) [0-9]+s\.')
+
+    def test_shallow_bundle_checkout_checks_integrity_without_listing_history(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root) / 'source'
+            out = Path(root) / 'restored'
+            out.mkdir()
+            def git(*args):
+                return subprocess.check_output(['git', '-c', 'user.name=QA', '-c', 'user.email=qa@example.invalid',
+                    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', *args], cwd=root, text=True).strip()
+            git('init', '-q', '-b', 'main', str(repo))
+            for value in ('first', 'second'):
+                (repo / 'entry').write_text(value)
+                git('-C', str(repo), 'add', 'entry')
+                git('-C', str(repo), 'commit', '-qm', value)
+            revision = git('-C', str(repo), 'rev-parse', 'HEAD')
+            bundle = Path(root) / 'repositories/test.bundle'
+            bundle.parent.mkdir()
+            git('-C', str(repo), 'bundle', 'create', str(bundle), 'main')
+            def checkout(destination):
+                return subprocess.run(['bash', '-ec',
+                    'source "$1"; release_directory=$2; materialize_release_checkout main "$3" test.bundle "$4"',
+                    'verify', ROOT / 'deploy/install/release-install.sh', root, destination, revision],
+                    timeout=10, capture_output=True, text=True)
+            result = checkout(out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('dangling', result.stdout + result.stderr)
+            self.assertEqual((out / 'entry').read_text(), 'second')
+            self.assertEqual(git('-C', str(out), 'rev-parse', 'HEAD'), revision)
+            broken = Path(root) / 'broken'
+            broken.mkdir()
+            bundle.write_bytes(bundle.read_bytes()[:-10])
+            self.assertNotEqual(checkout(broken).returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

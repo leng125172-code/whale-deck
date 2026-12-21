@@ -624,7 +624,7 @@ fi
 
 install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
 
-log 'Stage 5/7: database-platform repository checkout.'
+log 'Stage 5/7: check repositories and prepare release images.'
 if [[ $release_mode == true ]]; then
   if [[ $upgrade_release == true ]]; then
     advance_release_checkout "$database_repository" main "$database_dir" "$release_database_revision"
@@ -635,6 +635,7 @@ if [[ $release_mode == true ]]; then
       restore_release_checkout "$source_repository" master "$source_dir" whaledeck.bundle "$release_source_revision"
     fi
   fi
+  log 'Repository checks passed.'
   load_release_images
 else
   log 'Using the source targets verified before Docker preparation.'

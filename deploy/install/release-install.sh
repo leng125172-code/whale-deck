@@ -442,7 +442,7 @@ materialize_release_checkout() {
   git -C "$checkout" bundle unbundle "$release_directory/repositories/$bundle" >/dev/null
   git -C "$checkout" update-ref "refs/heads/$branch" "$revision"
   git -c core.hooksPath=/dev/null -C "$checkout" reset --hard --quiet HEAD
-  git -C "$checkout" fsck --full
+  git -C "$checkout" fsck --full --no-dangling
 }
 
 restore_release_checkout() {
@@ -494,6 +494,14 @@ read_release_database_images() {
   fi
 }
 
+load_release_archive() {
+  local filename=$1 started=$SECONDS
+  log "Importing $filename into Docker."
+  docker image load --input "$release_directory/images/$filename" ||
+    fail "Docker could not import $filename after $((SECONDS - started))s."
+  log "Docker imported $filename in $((SECONDS - started))s."
+}
+
 load_release_images() {
   local image key image_file source_revision manifest identity
   local services=(gateway api worker migrator)
@@ -501,7 +509,8 @@ load_release_images() {
   if [[ ! -e $image_file && ! -L $image_file ]]; then image_file="$database_dir/.images.env.example"; fi
   read_release_database_images "$image_file"
 
-  docker image load --input "$release_directory/images/containers.tar"
+  load_release_archive containers.tar
+  log 'Checking image identities and platforms.'
   for image in "${release_database_images[@]}" "${release_site_images[@]}"; do
     key=${image%%=*}
     manifest=${image##*:}
@@ -548,8 +557,7 @@ for name in ('dotnet', 'node', 'python'):
 PY
   ) || fail 'Cannot read the verified site catalog.'
   while read -r name expected; do
-    docker image load --input "$release_directory/images/site-examples/$name.oci.tar" ||
-      fail "Cannot load the $name site example."
+    load_release_archive "site-examples/$name.oci.tar"
     identity=$(docker image inspect --platform linux/amd64 --format '{{.Id}} {{.Os}}/{{.Architecture}} {{.Config.User}}' "$expected") ||
       fail "The $name site example is missing after loading."
     [[ $identity == "$expected linux/amd64 1000:1000" ]] ||
@@ -579,7 +587,7 @@ if (sys.argv[2] != 'amd64' or value.get('platform') != 'linux/amd64' or
 print(image)
 PY
   )
-  docker image load --input "$release_directory/images/purchase-list-generator.tar"
+  load_release_archive purchase-list-generator.tar
   identity=$(docker image inspect --platform "linux/$release_architecture" --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$expected") ||
     fail 'The bundled purchase image is unavailable after loading.'
   [[ $identity == "$expected linux/$release_architecture" ]] ||
