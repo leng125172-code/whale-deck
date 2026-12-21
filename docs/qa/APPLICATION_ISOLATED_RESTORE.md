@@ -1,6 +1,6 @@
 # 在独立目录里恢复应用备份
 
-从源码目录运行 `deploy/applications/restore_isolated.py`，可以把配置文件、应用数据和卷数据恢复到一个新目录，检查备份是否能用。工具不会启动容器、执行备份里的脚本、创建 Docker 卷或覆盖现有应用。
+新版安装器会把恢复工具放到 `/usr/local/libexec/whaledeck-restore-isolated.py`。用普通账号运行它，可以把配置文件、应用数据和卷数据恢复到一个新目录，检查备份是否能用。工具不会启动容器、执行备份里的脚本、创建 Docker 卷或覆盖现有应用。
 
 目前需要事先取得有权读取的备份副本和可信的 SHA-256。面板下载和正式覆盖还未接入。不要给普通账号开放原备份库，也不要在生产目录、网站目录或自动同步的目录中操作。
 
@@ -24,10 +24,10 @@
 
 ## 普通账号导入
 
-把收到的 `export.tar` 放进自己的私有目录。目录权限为 `0700`，文件权限为 `0600`。另从可信记录取得应用标识、备份编号和 SHA-256。进入新版源码目录，设置这三个变量后运行以下命令。
+把收到的 `export.tar` 放进自己的私有目录。目录权限为 `0700`，文件权限为 `0600`。另从可信记录取得应用标识、备份编号和 SHA-256。在已安装新版工具的主机上设置这三个变量后运行以下命令。
 
 ```bash
-python3 -IB deploy/applications/restore_isolated.py --import-bundle \
+python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py --import-bundle \
   "$HOME/private/export.tar" "${slug:?}" "${backup_id:?}" "${checksum:?}"
 ```
 
@@ -49,7 +49,7 @@ python3 -IB deploy/applications/restore_isolated.py --import-bundle \
 面板默认显示“1. 检查备份”。在终端执行这条带 `--plan` 的命令，核对校验值、归档结构和应用标识。检查时不会生成恢复目录。通过后，点“2. 解包到新目录”查看解包命令。两个按钮只切换说明，不会替你执行命令。
 
 ```bash
-python3 -IB deploy/applications/restore_isolated.py "$folder" "$slug" "$backup_id" "$checksum" --plan
+python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py "$folder" "$slug" "$backup_id" "$checksum" --plan
 ```
 
 `bytes` 是文件内容的总字节数。`estimatedDiskBytes` 按所在文件系统的分配单元估算文件、目录和回执占用，实际用量还受文件系统元数据等因素影响。`reserveBytes` 包含 1 GiB 保留空间和 16 MiB 写入余量。
@@ -63,7 +63,7 @@ python3 -IB deploy/applications/restore_isolated.py "$folder" "$slug" "$backup_i
 也可以手动将目录、应用标识、备份编号和校验值作为四个参数传入。下面的变量需按实际备份填写。
 
 ```bash
-python3 -IB deploy/applications/restore_isolated.py "$folder" "$slug" "$backup_id" "$checksum"
+python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py "$folder" "$slug" "$backup_id" "$checksum"
 ```
 
 成功后，输出中的 `directory` 是副本目录下新建的 `isolated-*` 子目录。检查里面的 `verified.json`，确认备份编号和校验值。配置在 `configuration/`，绑定目录数据在 `data/`，卷数据在 `volumes/<卷名>/`。目录权限为 `0700`，文件为 `0600`。恢复结果包含原来的 `.env`，不要把目录上传到工单或提交到 Git。

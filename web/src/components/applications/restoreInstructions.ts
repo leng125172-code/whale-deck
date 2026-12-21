@@ -23,6 +23,7 @@ export function restoreInstructions(record: BackupRecord, resourceId: string, no
   return {
     archive: `${id}.tar.gz`,
     metadata: `${id}.json`,
-    command: `python3 -IB deploy/applications/restore_isolated.py "\${folder:?请先指定备份副本目录}" ${slug} ${id} ${record.checksum}`,
+    importCommand: `python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py --import-bundle "\${bundle:?请先指定导出包路径}" ${slug} ${id} ${record.checksum}`,
+    command: `python3 -IB /usr/local/libexec/whaledeck-restore-isolated.py "\${folder:?请先指定备份副本目录}" ${slug} ${id} ${record.checksum}`,
   }
 }

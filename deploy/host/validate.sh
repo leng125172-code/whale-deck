@@ -267,6 +267,9 @@ backup_environment=$(python3 -B -I /usr/local/libexec/whaledeck-file-backups.py 
 backup_root=${backup_environment#*$'\t'}
 assert_metadata "$backup_root" '700:root:root'
 python3 "$(dirname "$0")/configure-file-backups.py" --check
+assert_metadata /usr/local/libexec/whaledeck-restore-isolated.py '644:root:root'
+[[ -f /usr/local/libexec/whaledeck-restore-isolated.py && ! -L /usr/local/libexec/whaledeck-restore-isolated.py && $(stat -c %h /usr/local/libexec/whaledeck-restore-isolated.py) == 1 ]]
+cmp -s -- /usr/local/libexec/whaledeck-restore-isolated.py "$(dirname "$0")/../applications/restore_isolated.py"
 assert_metadata /usr/local/libexec/whaledeck-application-storage.py '750:root:root'
 [[ ! -L /usr/local/libexec/whaledeck-application-storage.py && $(stat -c %h /usr/local/libexec/whaledeck-application-storage.py) == 1 ]]
 cmp -s -- /usr/local/libexec/whaledeck-application-storage.py "$(dirname "$0")/whaledeck-application-storage.py"
