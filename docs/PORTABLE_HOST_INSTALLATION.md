@@ -38,6 +38,29 @@ bash ./whaledeck-install.sh --check-host
 
 例如，分区剩余 78 GiB、使用率 92% 时，剩余容量足够，但使用率仍超限。新装可以用 `--runtime-root` 和 `--backup-root` 另选目录。把目录改到同一分区的其他位置不会改变可用空间。已有实例按注册路径检查，安装器不会迁移数据。
 
+### 新装前比较其他目录
+
+如果脚本的 `--help` 列出了 `--check-storage`，可以先用普通账号试算。下面的命令只查容量，不会在数据盘建目录。
+
+```bash
+bash whaledeck-install.sh --check-storage \
+  --runtime-root /data/whaledeck-storage/runtime \
+  --backup-root /data/whaledeck-storage/persistent \
+  --storage-mode local-retention
+```
+
+`--check-storage` 必须放在最前面。只接受示例里的三个选项，每个最多一次。省略的选项按新装默认值检查，不读取已有实例的登记信息或环境变量里的存储设置。正式安装时还要把选定的目录和模式传给安装命令。
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 选定的分区满足容量要求，当前挂载没有只读标记。 |
+| 1 | 容量、使用率、只读状态或分盘要求未通过。检查顶层和各分区的 `issues`。 |
+| 2 | 参数不合法、目录冲突或无法读取分区信息。 |
+
+只把备份改到数据盘，运行数据仍会占用默认目录所在的分区。两个目录都在数据盘时，上面的 `local-retention` 可以在同一分区保留备份，但数据盘损坏也会丢失备份。选择 `separate-filesystems` 时，同一文件系统的两个目录会报 `DB_STORAGE_SEPARATE_FILESYSTEMS_REQUIRED`。
+
+这项检查不验证文件系统 UUID、持久挂载或现有实例的路径归属。正式安装时会重新检查这些条件。仅改变运行和备份目录不会把 Docker 镜像或安装临时文件迁到数据盘。
+
 ## 当前测试结果
 
 | 版本 | 安装 | 登录后的操作 |

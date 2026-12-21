@@ -45,6 +45,8 @@ Usage: sudo ./install.sh [options]
   --dependencies-only      Stop after database-platform is healthy.
   --resource-profile NAME  Fresh resource template: legacy or compact; retain installed settings.
   --check-host             Check the release platform, CPU profiles and default storage without Docker or network.
+  --check-storage          Check fresh runtime and backup capacity only. Optional flags:
+                           --runtime-root PATH --backup-root PATH --storage-mode MODE
   --dry-run                Print stages without network, root access or changes.
   --verify-release FILE    Verify a prebuilt release without installing it.
   --online URL            Download the prebuilt release over HTTPS and install it.
@@ -71,6 +73,12 @@ EOF
 
 # A read-only request must never fall through to installation, even with other options.
 for option in "$@"; do
+  if [[ $option == --check-storage || $option == --check-storage=* ]]; then
+    [[ $1 == --check-storage ]] || { echo 'Put --check-storage first and use only storage options.' >&2; exit 2; }
+    shift
+    installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    exec python3 -B -I "$installer_root/deploy/install/storage-plan.py" check-storage "$@"
+  fi
   if [[ $option == --check-host ]]; then
     (( $# == 1 )) || { echo 'Run --check-host on its own.' >&2; exit 2; }
     installer_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

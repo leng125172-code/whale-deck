@@ -90,6 +90,21 @@ Existing installations and custom roots are checked during installation.
 This check reads no private settings and does not contact Docker. Memory ceilings
 are reported separately. Installation still checks daemon limits, storage and existing settings.
 
+To compare fresh storage locations before downloading, run
+
+```bash
+bash install.sh --check-storage --runtime-root /srv/db/runtime --backup-root /srv/db/backups --storage-mode local-retention
+```
+
+Put `--check-storage` first. Only the three options shown above are accepted.
+Omitted options use fresh defaults. The command ignores storage environment
+variables and existing registration, creates no data directories and saves no
+selection. Repeat the location options when installing. Exit 0 means the
+capacity check passed, 1 indicates a reported constraint, and 2 means invalid
+options or paths, or an unavailable check. With `separate-filesystems`, two
+paths on one filesystem fail even if enough space is available. Installation
+still verifies persistent mounts, UUIDs and the actual instance paths.
+
 To preview the installation steps without making changes, run
 
 ```bash

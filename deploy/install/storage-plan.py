@@ -120,6 +120,40 @@ def capacity(db, value):
     return [{key: group[key] for key in ('availableBytes', 'requiredReserveBytes', 'domains')} for group in groups]
 
 
+def check_overlap(db, chosen, repository, source, managed):
+    # Validate cross-component namespaces before accepting a filesystem plan.
+    protected = [source, str(repository), managed, '/var/lib/whaledeck-agent', '/var/lib/whaledeck-files',
+                 '/var/lib/whaledeck-development', '/var/lib/whaledeck-development-disks',
+                 '/var/lib/whaledeck-development-images', '/var/lib/whaledeck-install']
+    for path in protected: db.path(path)
+    require(all(not db.overlaps(chosen[kind + 'Root'], path) for kind in ('runtime', 'backup') for path in protected),
+            'INSTALL_STORAGE_NAMESPACE_OVERLAP')
+
+
+def check_storage(options):
+    # Do not parse installation flags, read private registration, or echo rejected arguments.
+    names = {'--runtime-root': 'runtimeRoot', '--backup-root': 'backupRoot', '--storage-mode': 'mode'}
+    selected = dict(runtimeRoot=FRESH_RUNTIME, backupRoot=FRESH_BACKUP, mode='local-retention')
+    if len(options) % 2 or len(options) > 2 * len(names):
+        raise Rejected('INSTALL_STORAGE_OPTIONS_INVALID')
+    for flag, value in zip(options[::2], options[1::2]):
+        field = names.pop(flag, None)
+        require(field and value and not value.startswith('-'), 'INSTALL_STORAGE_OPTIONS_INVALID')
+        selected[field] = value
+    db = reader()
+    require(selected['mode'] in db.MODES, 'INSTALL_STORAGE_OPTIONS_INVALID')
+    db.roots(selected, '/data/GitRepos/database-platform')
+    check_overlap(db, selected, '/data/GitRepos/database-platform', '/data/GitRepos/whale-deck',
+                  '/var/lib/whaledeck-data')
+    groups = measure_capacity(db, dict(selected, namespaceInodes=dict.fromkeys(RESERVES)))
+    issues = []
+    if selected['mode'] == 'separate-filesystems' and len(groups) == 1:
+        issues.append('DB_STORAGE_SEPARATE_FILESYSTEMS_REQUIRED')
+    fits = not issues and not any(group['issues'] for group in groups)
+    return dict(scope='fresh-storage-capacity', mode=selected['mode'], usageLimitExclusive=USAGE_LIMIT,
+                status='fits' if fits else 'insufficient', issues=issues, filesystems=groups)
+
+
 def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, initialize_existing=False):
     db = reader(); repository = Path(repository)
     pinned = db.profile()
@@ -135,13 +169,7 @@ def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, i
         backup = FRESH_BACKUP if backup is None else backup
         mode = 'local-retention' if mode is None else mode
     chosen, _ = db.selection(repository, runtime, backup, mode, allow_missing_repository=True)
-    # Validate cross-component namespaces before accepting a filesystem plan.
-    protected = [source, str(repository), managed, '/var/lib/whaledeck-agent', '/var/lib/whaledeck-files',
-                 '/var/lib/whaledeck-development', '/var/lib/whaledeck-development-disks',
-                 '/var/lib/whaledeck-development-images', '/var/lib/whaledeck-install']
-    for path in protected: db.path(path)
-    require(all(not db.overlaps(chosen[kind + 'Root'], path) for kind in ('runtime', 'backup') for path in protected),
-            'INSTALL_STORAGE_NAMESPACE_OVERLAP')
+    check_overlap(db, chosen, repository, source, managed)
     selected = db.plan(repository, runtime, backup, mode, initialize_existing=initialize_existing)
     require(all(selected[k] == chosen[k] for k in chosen), 'INSTALL_STORAGE_SELECTION_CHANGED')
     budgets = capacity(db, selected)
@@ -152,6 +180,19 @@ def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, i
 
 
 def main():
+    if sys.argv[1:2] == ['check-storage']:
+        try:
+            report = check_storage(sys.argv[2:])
+        except Rejected as error:
+            if str(error) != 'INSTALL_STORAGE_OPTIONS_INVALID':
+                raise
+            print('Use --check-storage with optional --runtime-root, --backup-root and --storage-mode only.',
+                  file=sys.stderr)
+            raise SystemExit(2) from None
+        print(json.dumps(report, sort_keys=True, separators=(',', ':')))
+        if report['status'] != 'fits':
+            raise SystemExit(1)
+        return
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('operation', choices=('plan', 'environment'))
     p.add_argument('--database-repository', required=True); p.add_argument('--source-repository', required=True)

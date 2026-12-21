@@ -180,6 +180,58 @@ class InstallStorageTests(unittest.TestCase):
         self.assertEqual('fits', result['status'])
         self.assertEqual(84, result['filesystems'][0]['usagePercent'])
 
+    def test_custom_capacity_only_uses_explicit_options_and_does_not_read_registration(self):
+        with patch.dict(os.environ, {'WHALEDECK_STORAGE_MODE': 'separate-filesystems',
+                                     'WHALEDECK_RUNTIME_ROOT': '/etc/private'}), \
+             patch.object(self.db, 'profile', side_effect=AssertionError), \
+             patch.object(self.db, 'environment', side_effect=AssertionError), \
+             patch.object(self.db, 'absolute_directory', wraps=self.db.absolute_directory) as opened:
+            report = M.check_storage(['--backup-root', '/srv/wd-test/backup',
+                                      '--runtime-root', '/srv/wd-test/runtime'])
+        self.assertEqual('/srv/wd-test/runtime', opened.call_args_list[0].args[0])
+        self.assertIn('/srv/wd-test/backup', [call.args[0] for call in opened.call_args_list])
+        self.assertEqual('local-retention', report['mode'])
+        self.assertEqual('fits', report['status'])
+        self.assertNotIn('/srv/', json.dumps(report))
+        volume, = report['filesystems']
+        self.assertEqual(72*M.GIB, volume['requiredReserveBytes'])
+
+    def test_custom_capacity_detects_shared_disk_even_if_both_reserves_fit(self):
+        options = ['--runtime-root', '/srv/runtime', '--backup-root', '/srv/backup',
+                   '--storage-mode', 'separate-filesystems']
+        report = M.check_storage(options)
+        self.assertEqual('insufficient', report['status'])
+        self.assertEqual(['DB_STORAGE_SEPARATE_FILESYSTEMS_REQUIRED'], report['issues'])
+        with patch.object(M.os, 'fstat', side_effect=[SimpleNamespace(st_dev=i, st_mode=0o40700) for i in (1, 2)]):
+            report = M.check_storage(options)
+        self.assertEqual('fits', report['status'])
+        self.assertEqual([64*M.GIB, 8*M.GIB], [g['requiredReserveBytes'] for g in report['filesystems']])
+
+    def test_custom_capacity_rejects_unsafe_or_overlapping_roots_before_measurement(self):
+        with patch.object(M, 'measure_capacity', side_effect=AssertionError):
+            for runtime in ('relative', '/srv/../runtime', '/etc/private', '/srv/backup/sub',
+                            '/var/lib/whaledeck-agent/test', '/var/lib/whaledeck-data',
+                            '/data/GitRepos/whale-deck/data', '/data/GitRepos/database-platform/data'):
+                with self.subTest(runtime=runtime), self.assertRaises(ValueError):
+                    M.check_storage(['--runtime-root', runtime, '--backup-root', '/srv/backup'])
+
+    def test_storage_check_alone_rejects_conflicting_install_flags_and_duplicate_options(self):
+        for args in (['--offline', 'private-marker'], ['--initialize-existing-storage'], ['--upgrade'],
+                     ['--runtime-root'], ['--runtime-root', '/srv/db', '--runtime-root', '/srv/db2'],
+                     ['--storage-mode', 'private-marker'], ['--check-host'], ['--check-storage'],
+                     ['--data-root', '/srv/private-marker'], ['--prepare-only'], ['--runtime-root', '--upgrade']):
+            with self.subTest(args=args):
+                r = subprocess.run(['bash', str(ROOT/'install.sh'), '--check-storage', *args],
+                                   text=True, capture_output=True, timeout=5)
+                self.assertEqual(2, r.returncode)
+                self.assertEqual('', r.stdout)
+                self.assertNotIn('private-marker', r.stderr)
+        for args in (['--dry-run', '--check-storage'], ['--check-storage=private-marker']):
+            r = subprocess.run(['bash', str(ROOT/'install.sh'), *args], text=True, capture_output=True, timeout=5)
+            self.assertEqual(2, r.returncode)
+            self.assertEqual('', r.stdout)
+            self.assertNotIn('private-marker', r.stderr)
+
     def test_shared_filesystem_reserves_are_combined_and_boundary_is_inclusive(self):
         for free,accepted in [(71,False),(72,True)]:
             with self.subTest(free=free),patch.object(M.os,'fstatvfs',return_value=self.space(free)):
