@@ -19,6 +19,29 @@ SPEC.loader.exec_module(backup)
 REAL_LOCK = backup.lock
 
 
+class DiagnosticTests(unittest.TestCase):
+    def test_no_command_path_or_output_in_journal(self):
+        for error, label in [(subprocess.TimeoutExpired(['docker', 'secret'], 30, output=b'secret'), 'TIMEOUT'),
+                             (PermissionError('secret'), 'PERMISSION'), (ValueError('secret'), 'FAILED')]:
+            with patch.object(backup.subprocess, 'run', side_effect=error):
+                try:
+                    backup.docker('private-name')
+                except type(error) as caught:
+                    self.assertRegex(backup.failure_location(caught),
+                                     r'^APPLICATION_BACKUP_DIAGNOSTIC ' + label + r' [0-9]+$')
+                else:
+                    self.fail('expected a failed command')
+
+    def test_precondition_has_only_numeric_locations(self):
+        try:
+            backup.scope('../private-name')
+        except backup.BackupError as caught:
+            self.assertRegex(backup.failure_location(caught),
+                             r'^APPLICATION_BACKUP_DIAGNOSTIC PRECONDITION [0-9]+,[0-9]+$')
+        else:
+            self.fail('invalid slug accepted')
+
+
 class BackupHelperTests(unittest.TestCase):
     def create_archives(self, count=3):
         identities = [str(index) * 32 for index in range(1, count + 1)]

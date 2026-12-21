@@ -58,6 +58,23 @@ def require(condition):
         raise BackupError('Application backup precondition failed.')
 
 
+def failure_location(error):
+    """Only report helper line numbers and bounded categories to the local journal."""
+    category = 'FAILED'
+    for kind, label in ((subprocess.TimeoutExpired, 'TIMEOUT'), (PermissionError, 'PERMISSION'),
+                        (OSError, 'IO'), (BackupError, 'PRECONDITION'), (tarfile.TarError, 'ARCHIVE')):
+        if isinstance(error, kind):
+            category = label
+            break
+    trace = error.__traceback__
+    lines = []
+    while trace:
+        if trace.tb_frame.f_globals is globals():
+            lines.append(str(trace.tb_lineno))
+        trace = trace.tb_next
+    return 'APPLICATION_BACKUP_DIAGNOSTIC ' + category + ' ' + ','.join(lines[-6:])
+
+
 def storage_engine():
     path = STORAGE_MODULE
     require(path.resolve(strict=True) == path)
@@ -726,10 +743,14 @@ def dispatch():
                 cleanup(arguments[0], arguments[1], int(arguments[2]), int(arguments[3]), arguments[4]))
             private_json(STATE / (arguments[1] + '.done.json'),
                 {'state': 'Succeeded', 'phase': 'Completed', 'slug': arguments[0], 'job': arguments[1], 'result': result})
-        except BaseException:
+        except BaseException as error:
             private_json(STATE / (arguments[1] + '.done.json'), {'state': 'Canceled' if CANCELED else 'Failed',
                 'phase': 'Canceled' if CANCELED else 'Failed', 'slug': arguments[0], 'job': arguments[1],
                 'errorCode': 'APPLICATION_BACKUP_CANCELED' if CANCELED else 'APPLICATION_BACKUP_FAILED'})
+            try:
+                print(failure_location(error), file=sys.stderr)
+            except OSError:
+                pass
             raise
     elif verb == 'capacity' and not arguments:
         result = capacity()
