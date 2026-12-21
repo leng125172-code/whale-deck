@@ -77,12 +77,18 @@ for (const width of [320, 390, 1045, 1440, 1920])
       const details = dialog.getByRole('region', { name: '隔离恢复说明' })
       await expect(details).toContainText(id.replace(/-/g, '') + '.json')
       await expect(details).toContainText(id.replace(/-/g, '') + '.tar.gz')
-      await expect(details.locator('code').last()).toHaveText(
+      const command =
         'python3 -IB deploy/applications/restore_isolated.py "${folder:?请先指定备份副本目录}" demo ' +
-          id.replace(/-/g, '') +
-          ' ' +
-          'a'.repeat(64),
-      )
+        id.replace(/-/g, '') +
+        ' ' +
+        'a'.repeat(64)
+      const shown = details.locator('code').last()
+      await expect(shown).toHaveText(command + ' --plan')
+      await details.getByRole('button', { name: '2. 解包到新目录' }).click()
+      await expect(shown).toHaveText(command)
+      await guide.click()
+      await guide.click()
+      await expect(shown).toHaveText(command + ' --plan')
       await expect(details.locator('code').last()).toBeInViewport({ ratio: 0.95 })
       const bounds = await dialog.evaluate((element) => ({
         left: element.getBoundingClientRect().left,
@@ -287,4 +293,21 @@ test('restore refuses unrelated, unverified, expired or inconsistent records', a
   const dialog = page.getByRole('dialog', { name: '应用备份', exact: true })
   await expect(dialog.locator('.archive-row')).toHaveCount(changes.length)
   await expect(dialog.getByRole('button', { name: '隔离恢复说明' })).toHaveCount(0)
+})
+
+test('open instructions close at expiration', async ({ page }) => {
+  await page.clock.install()
+  await page.route('**/api/v1/backups/records**', (route) =>
+    route.fulfill({
+      json: [{ ...records[0], expiresAtUtc: new Date(Date.now() + 60000).toISOString() }],
+    }),
+  )
+  const dialog = await open(page)
+  const guide = dialog.getByRole('button', { name: '隔离恢复说明' })
+  await guide.click()
+  const details = dialog.getByRole('region', { name: '隔离恢复说明' })
+  await expect(details).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(details).toHaveCount(0)
+  await expect(guide).toHaveCount(0)
 })

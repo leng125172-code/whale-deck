@@ -28,6 +28,23 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const authorized = () => authSession.user.value?.isAdministrator === true && !denied.value
 const canManage = computed(authorized)
 const selected = ref<BackupRecord | null>(null)
+const unpack = ref(false)
+const checkedAt = ref(Date.now())
+watch(records, (rows, _, cleanup) => {
+  let expiryTimer: ReturnType<typeof setTimeout>
+  function refresh() {
+    checkedAt.value = Date.now()
+    const next = Math.min(
+      ...rows
+        .map((row) => Date.parse(row.expiresAtUtc ?? ''))
+        .filter((time) => time > checkedAt.value),
+    )
+    if (Number.isFinite(next))
+      expiryTimer = setTimeout(refresh, Math.min(next - checkedAt.value, 2147483647))
+  }
+  refresh()
+  cleanup(() => clearTimeout(expiryTimer))
+})
 const instructions = computed(() =>
   selected.value &&
   canManage.value &&
@@ -35,7 +52,7 @@ const instructions = computed(() =>
   !pending.value &&
   !loading.value &&
   !error.value
-    ? restoreInstructions(selected.value, props.resourceId, Date.now())
+    ? restoreInstructions(selected.value, props.resourceId, checkedAt.value)
     : null,
 )
 const vRevealRestore = {
@@ -44,6 +61,8 @@ const vRevealRestore = {
   },
 }
 function showRestore(record: BackupRecord) {
+  checkedAt.value = Date.now()
+  unpack.value = false
   selected.value = selected.value === record ? null : record
 }
 const stop = () => {
@@ -329,7 +348,7 @@ onUnmounted(() => {
               >校验此备份</el-button
             >
             <el-button
-              v-if="canManage && restoreInstructions(record, resourceId, Date.now())"
+              v-if="canManage && restoreInstructions(record, resourceId, checkedAt)"
               link
               type="primary"
               :disabled="busy || pending || loading || !!error"
@@ -345,20 +364,32 @@ onUnmounted(() => {
             aria-label="隔离恢复说明"
           >
             <p>
-              请将这两个文件的授权副本放进权限为 0700 的空目录，文件权限设为
-              0600。面板暂不提供下载。
+              请将这两个文件的授权副本放进权限为 0700 的空目录，文件权限设为 0600。副本含
+              .env，请妥善保管。面板暂不提供下载。
             </p>
             <code>{{ instructions.archive }}</code>
             <code>{{ instructions.metadata }}</code>
             <p>
-              用普通账号进入含恢复工具的 Whale Deck 源码目录。将变量 folder
-              设为副本目录的绝对路径，再运行下面的命令。
+              用普通账号进入含恢复工具的 Whale Deck 源码目录。将变量 folder 设为副本目录的绝对路径。
             </p>
-            <code>{{ instructions.command }}</code>
-            <p>
-              检查新目录中的 verified.json。恢复不会启动应用或覆盖现有数据。副本包含
-              .env，请妥善保管。
-            </p>
+            <el-button
+              size="small"
+              :aria-pressed="!unpack"
+              :type="!unpack ? 'primary' : 'default'"
+              @click="unpack = false"
+              >1. 检查备份</el-button
+            >
+            <el-button
+              size="small"
+              :aria-pressed="unpack"
+              :type="unpack ? 'primary' : 'default'"
+              @click="unpack = true"
+              >2. 解包到新目录</el-button
+            >
+            <p v-if="!unpack">复制到终端运行。检查文件和剩余空间，不写入数据。</p>
+            <p v-else>检查通过后，在同一终端运行以下命令。</p>
+            <code>{{ unpack ? instructions.command : instructions.command + ' --plan' }}</code>
+            <p v-if="unpack">解包后查看 verified.json。工具不会启动应用或覆盖现有数据。</p>
           </section>
         </article>
       </div>

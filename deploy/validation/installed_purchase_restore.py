@@ -36,9 +36,17 @@ def sha(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
-def main():
+def stage(name):
     global phase
-    assert __debug__ and os.geteuid() == 0 and Path(__file__).resolve().parent == MEDIA
+    phase = name
+    print('WD_RESTORE_STAGE=' + name, flush=True)
+
+
+def main():
+    if not __debug__:
+        raise SystemExit('Run this test with assertions enabled.')
+    stage('environment')
+    assert os.geteuid() == 0 and Path(__file__).resolve().parent == MEDIA
     assert run('systemd-detect-virt', '--vm').strip() == b'kvm'
     assert not any((p / 'device').exists() for p in Path('/sys/class/net').iterdir())
     assert not run('ip', 'route', 'show', 'default').strip()
@@ -50,7 +58,7 @@ def main():
     assert sha(BACKUP) == hashes['backup'] and sha(HELPER) == hashes['wrapper']
     assert sha(MEDIA / 'restore_isolated.py') == hashes['restore']
     assert sha(MEDIA / 'probe.py') == hashes['probe']
-    phase = 'docker'
+    stage('docker')
     run('systemctl', 'start', 'docker.service')
     assert docker('image', 'inspect', '--format', '{{.Id}}', IMAGE) == IMAGE
     account = pwd.getpwnam('whaledeck-agent')
@@ -71,21 +79,21 @@ def main():
               '--security-opt', 'no-new-privileges:true', '--memory', '384m', '--pids-limit', '64',
               '--tmpfs', '/tmp:size=16m,mode=1777,nosuid,nodev', '--entrypoint', 'python',
               '--env', 'PURCHASE_DB=' + TARGET + '/purchase.sqlite3', '--env', 'PURCHASE_REPORTS=' + TARGET + '/outputs']
-    phase = 'volume'
+    stage('volume')
     label = 'com.docker.compose.project=' + project
     assert docker('volume', 'create', '--label', label, volume) == volume
     container = docker('run', '-d', *common, '--label', label, '--label', 'com.docker.compose.service=orders',
                        '--mount', f'type=volume,src={volume},dst={TARGET}', IMAGE, '-B', '-c', 'import time;time.sleep(1200)')
     assert len(container) == 64
-    phase = 'seed'
+    stage('seed')
     first = json.loads(docker('exec', container, 'python', '-B', '-c', probe, 'create'))
     assert first['xlsx'] and first['integrity']
     original = Path(docker('volume', 'inspect', '--format', '{{.Mountpoint}}', volume)) / 'purchase.sqlite3'
     before = sha(original)
-    phase = 'plan'
+    stage('plan')
     plan = json.loads(command('plan', slug, 'quiesced', '90'))
     assert plan['namedVolumes'] == [volume] and plan['runningServices'] == 1
-    phase = 'backup'
+    stage('backup')
     command('run', slug, job, 'quiesced', plan['fingerprint'], '90')
     deadline = time.monotonic() + 240
     while True:
@@ -94,13 +102,13 @@ def main():
             break
         assert status['state'] == 'Running' and time.monotonic() < deadline
         time.sleep(1)
-    phase = 'verify'
+    stage('verify')
     assert docker('inspect', '--format', '{{.State.Running}} {{.State.Paused}}', container) == 'true false'
     approved = json.loads(command('verify-plan', slug, job))
     metadata = json.loads(command('verify', slug, job, approved['fingerprint']))
     assert metadata == status['result'] and metadata['verified'] and metadata['namedVolumes'] == [volume]
     assert metadata['consistency'] == 'quiesced' and metadata['runtimeServices'][0]['imageId'] == IMAGE
-    phase = 'copy'
+    stage('copy')
     key, location = run('python3', '-IB', BACKUP, '--environment').decode().strip().split('\t')
     assert key == 'WHALEDECK_APPLICATION_BACKUP_ROOT'
     source = Path(location) / slug
@@ -113,26 +121,36 @@ def main():
         copy.chmod(0o600)
         os.chown(copy, account.pw_uid, account.pw_gid)
     os.chown(workspace, account.pw_uid, account.pw_gid)
-    phase = 'restore'
-    receipt = json.loads(run('runuser', '-u', 'whaledeck-agent', '--', 'python3', '-IB',
-                             str(MEDIA / 'restore_isolated.py'), str(workspace), slug, job, metadata['checksum']))
+    stage('preflight')
+    tool = ['runuser', '-u', 'whaledeck-agent', '--', 'python3', '-IB',
+            str(MEDIA / 'restore_isolated.py'), str(workspace), slug, job, metadata['checksum']]
+    files = {item.name: sha(item) for item in workspace.iterdir()}
+    assert set(files) == {job + '.tar.gz', job + '.json'}
+    report = json.loads(run(*tool, '--plan'))
+    assert report['planOnly'] and report['spaceAvailable'] and report['entriesAvailable']
+    assert report['backupId'] == job and report['checksum'] == metadata['checksum']
+    assert files == {item.name: sha(item) for item in workspace.iterdir()}
+    stage('restore')
+    receipt = json.loads(run(*tool))
+    for field in ('backupId', 'checksum', 'bytes', 'files', 'namedVolumes', 'requiredEntries', 'estimatedDiskBytes'):
+        assert report[field] == receipt[field]
     candidate = workspace / receipt['directory']
     assert candidate.parent == workspace and candidate.resolve() == candidate
     assert receipt == json.loads((candidate / 'verified.json').read_bytes())
     restored = candidate / 'volumes' / volume
     assert sha(restored / 'purchase.sqlite3') == before
-    phase = 'xlsx'
+    stage('xlsx')
     second = json.loads(docker('run', '--rm', *common, '--user', f'{account.pw_uid}:{account.pw_gid}',
                                '--mount', f'type=bind,src={restored},dst={TARGET}', IMAGE,
                                '-B', '-c', probe, 'read', str(first['identity'])))
     assert first == second and sha(original) == before
-    phase = 'cleanup'
+    stage('cleanup')
     assert docker('inspect', '--format', '{{.Id}}', container) == container
     assert docker('rm', '-f', container) == container
     assert docker('volume', 'rm', volume) == volume
     return dict(registeredStorage=True, systemdBackup=True, namedVolume=True, resumed=True,
                 sameDatabase=True, originalUnchanged=True, sqliteIntegrity=True, identicalOrder=True,
-                exportedTwice=True, nonRootRestore=True, noVirtualNic=True, files=receipt['files'],
+                exportedTwice=True, nonRootRestore=True, preflightMatched=True, noVirtualNic=True, files=receipt['files'],
                 testedPanel=False, productionDataUsed=False)
 
 

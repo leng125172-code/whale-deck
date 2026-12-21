@@ -17,7 +17,7 @@
 
 ## 先检查解压空间
 
-在命令后加上 `--plan`，工具会核对校验值、检查归档结构和应用标识，不生成恢复目录。
+面板默认显示“1. 检查备份”。在终端执行这条带 `--plan` 的命令，核对校验值、归档结构和应用标识。检查时不会生成恢复目录。通过后，点“2. 解包到新目录”查看解包命令。两个按钮只切换说明，不会替你执行命令。
 
 ```bash
 python3 -IB deploy/applications/restore_isolated.py "$folder" "$slug" "$backup_id" "$checksum" --plan
