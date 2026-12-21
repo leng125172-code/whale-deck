@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readFile } from 'node:fs/promises'
 import { installTreePackingFixture } from './fixtures/tree-packings.mjs'
 import { expect, test, type Page } from '@playwright/test'
 import { installTreeUnpackingFixture } from './fixtures/tree-unpackings.mjs'
@@ -26,10 +27,12 @@ async function setup(
   partial = false,
   writable = true,
   packing = false,
+  websiteArchive?: Buffer,
 ) {
   const control = packing
-    ? await installTreePackingFixture(page)
-    : await installTreeUnpackingFixture(page)
+    ? await installTreePackingFixture(page, { websiteArchive })
+    : await installTreeUnpackingFixture(page, { websiteArchive })
+  if (websiteArchive) control.files.intent.rootId = rootId
   await page.route('**/api/v1/websites/' + siteId, (route) => route.fulfill({ json: { draft } }))
   await page.addInitScript(
     ({ rootId, site }) =>
@@ -62,7 +65,10 @@ async function setup(
   await page.route('**/api/v1/files/entries?**', (route) =>
     route.fulfill({
       json: {
-        entries: names.map((name) => ({
+        entries: (websiteArchive && !packing && control.files.intent.state === 'Succeeded'
+          ? [control.files.intent.path.split('/').at(-1)]
+          : names
+        ).map((name) => ({
           name,
           kind: name === 'public' ? 'Directory' : 'File',
           version: 'F'.repeat(64),
@@ -169,6 +175,7 @@ test('migration manifest binds completed packing to unchanged draft', async ({ p
   })
   expect(text).not.toContain(siteId)
   expect(text).not.toContain(rootId)
+  if (websiteArchive) control.files.intent.rootId = rootId
   await page.route('**/api/v1/websites/' + siteId, (route) =>
     route.fulfill({ json: { draft: { ...draft, version: 8 } } }),
   )
@@ -198,4 +205,141 @@ test('migration manifest prevents confirmation of a different archive', async ({
   await dialog.getByRole('textbox', { name: '源站压缩包的 SHA-256' }).fill(control.digest)
   await expect(dialog.getByRole('button', { name: '确认解压' })).toBeDisabled()
   expect(control.state.writes).toHaveLength(1)
+})
+
+test('installed migration driver transfers a real archive between separate browser contexts', async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(120000)
+  const { exportSite, restoreSite, readMigrationExport, importSiteDraft } =
+    await import('../../deploy/validation/installed_website_migration.mjs')
+  const body = Buffer.from('website-driver-round-trip')
+  const bytes = execFileSync(
+    'python3',
+    [
+      '-IB',
+      '-c',
+      `
+import sys,tarfile,io
+data=sys.stdin.buffer.read()
+with tarfile.open(fileobj=sys.stdout.buffer,mode='w|gz') as out:
+ root=tarfile.TarInfo('.')
+ root.type=tarfile.DIRTYPE
+ root.mode=0o755
+ out.addfile(root)
+ index=tarfile.TarInfo('index.html')
+ index.mode=0o644
+ index.size=len(data)
+ out.addfile(index,io.BytesIO(data))
+`,
+    ],
+    { input: body },
+  )
+  const source = await setup(page, ['public'], false, true, true, bytes)
+  const original = {
+    ...draft,
+    version: 1,
+    displayName: '本机网站验证',
+    routing: {
+      ...draft.routing,
+      hostnames: ['website-qa.test'],
+      listeners: [{ address: '127.0.0.1', port: 19087 }],
+      transferLimits: { maxConcurrentRequests: 8, downloadKiBPerSecond: 1024 },
+    },
+  }
+  await page.route('**/api/v1/websites/' + siteId, (route) =>
+    route.fulfill({ json: { draft: original } }),
+  )
+  const read = async (p: Page, path: string) =>
+    p.evaluate(async (url) => {
+      const result = await fetch(url)
+      return { status: result.status, data: await result.json() }
+    }, path)
+  await mkdir(info.outputDir, { recursive: true, mode: 0o700 })
+  const proof = await exportSite({ page, read, expect, draft: original, lab: info.outputDir, body })
+  expect(source.state.downloads).toBe(1)
+  const transfer = await readMigrationExport(info.outputDir, body)
+  expect(transfer.archive.equals(bytes)).toBe(true)
+  const destination = await browser.newPage({ baseURL: new URL(page.url()).origin })
+  try {
+    const control = await setup(destination, [], false, true, false, transfer.archive)
+    let targetId = ''
+    await destination.route('**/api/v1/**', (route) => {
+      const req = route.request()
+      if (!new URL(req.url()).pathname.startsWith('/api/v1/websites')) return route.fallback()
+      const path = new URL(req.url()).pathname.replace('/api/v1/websites', '')
+      const draft = { ...original, siteId: targetId }
+      if (path === '/runtime')
+        return route.fulfill({
+          json: {
+            enabled: true,
+            supportsTransferLimits: true,
+            allocation: original.routing.listeners,
+          },
+        })
+      if (path === '/certificates') return route.fulfill({ json: { items: [], nextAfter: null } })
+      if (path === '')
+        return route.fulfill({ json: { items: targetId ? [draft] : [], nextAfter: null } })
+      if (req.method() === 'PUT' && path.endsWith('/draft')) {
+        const input = req.postDataJSON()
+        expect(input).toMatchObject({
+          expectedVersion: 0,
+          displayName: original.displayName,
+          listeners: original.routing.listeners,
+          hostnames: original.routing.hostnames,
+          transferLimits: original.routing.transferLimits,
+        })
+        targetId = path.split('/')[1]!
+        return route.fulfill({
+          json: { draft: { ...draft, siteId: targetId }, revisionId: siteId, replayed: false },
+        })
+      }
+      if (targetId && path === '/' + targetId)
+        return route.fulfill({
+          json: {
+            draft,
+            publishedDraft: null,
+            publishedVersion: 0,
+            hostVersion: 1,
+            hostBusy: false,
+            activePublication: null,
+            latestPublication: null,
+          },
+        })
+      return route.fulfill({ status: 404, json: {} })
+    })
+    await destination.route('**/api/v1/files/entry?**', (route) => {
+      const folder = targetId.replace(/-/g, '')
+      if (new URL(route.request().url()).searchParams.get('path') !== folder)
+        return route.fulfill({ status: 404, json: { code: 'RESOURCE_NOT_FOUND' } })
+      return route.fulfill({
+        json: {
+          name: folder,
+          kind: 'Directory',
+          mode: '0755',
+          version: 'A'.repeat(64),
+          isProtected: false,
+        },
+      })
+    })
+    await destination.goto('/websites')
+    await importSiteDraft(destination, expect, transfer)
+    await destination.getByRole('button', { name: '保存草稿', exact: true }).click()
+    await destination.getByRole('button', { name: '核对内容准备', exact: true }).click()
+    await destination.getByRole('button', { name: '迁移网站文件', exact: true }).click()
+    await expect(destination.getByRole('region', { name: '迁移网站文件' })).toBeVisible()
+    expect(targetId).not.toBe(siteId)
+    const result = await restoreSite({
+      page: destination,
+      read,
+      expect,
+      draft: { siteId: targetId },
+      transfer,
+    })
+    expect(result.archiveSha256).toBe(proof.archiveSha256)
+    expect(control.files.state.bodyCount).toBe(1)
+  } finally {
+    await destination.close()
+  }
 })

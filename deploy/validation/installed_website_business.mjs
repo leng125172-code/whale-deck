@@ -343,7 +343,12 @@ export async function verifyRoutingCopyPreview(page, expect, draft) {
   } finally { page.off('request', track) }
 }
 
-export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, login }) {
+export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, login, migration }) {
+  // Only a fresh, isolated QA guest can run either side of this test.
+  if (migration) assert.ok(['export', 'restore'].includes(migration.mode))
+  const tools = migration ? await import('./installed_website_migration.mjs') : null
+  const transfer = migration?.mode === 'restore' ? await tools.readMigrationExport(migration.directory, body) : null
+  let migrationProof = null
   const jobs = [], authorization = [], traffic = []
   let phase = 'setup'
   async function savePhase() {
@@ -363,12 +368,16 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   assert.equal(JSON.parse(guest('website-setup')).prepared, true)
   phase = 'draft'; await savePhase()
   await page.goto(new URL('/websites', page.url()).href)
-  await page.getByRole('button', { name: '创建静态网站', exact: true }).click()
   const editor = page.getByRole('region', { name: '编辑网站草稿' })
-  await editor.getByLabel('网站名称', { exact: true }).fill(displayName)
-  await editor.getByLabel('域名（最多 32 个）', { exact: true }).fill(hostname)
-  await editor.getByLabel('全站并发请求数', { exact: true }).fill(String(limits.maxConcurrentRequests))
-  await editor.getByLabel('单个请求的下载速度', { exact: true }).fill(String(limits.downloadKiBPerSecond))
+  if (transfer) {
+    await tools.importSiteDraft(page, expect, transfer)
+  } else {
+    await page.getByRole('button', { name: '创建静态网站', exact: true }).click()
+    await editor.getByLabel('网站名称', { exact: true }).fill(displayName)
+    await editor.getByLabel('域名（最多 32 个）', { exact: true }).fill(hostname)
+    await editor.getByLabel('全站并发请求数', { exact: true }).fill(String(limits.maxConcurrentRequests))
+    await editor.getByLabel('单个请求的下载速度', { exact: true }).fill(String(limits.downloadKiBPerSecond))
+  }
   const saved = page.waitForResponse(response => response.request().method() === 'PUT' && /^\/api\/v1\/websites\/[a-f0-9-]+\/draft$/.test(new URL(response.url()).pathname))
   await editor.getByRole('button', { name: '保存草稿', exact: true }).click()
   const savedResponse = await saved; assert.equal(savedResponse.status(), 200)
@@ -435,26 +444,47 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   const routingCopyPreview = await verifyRoutingCopyPreview(page, expect, draft)
   phase = 'create-directories'; await savePhase()
   await contentStep('新建目录', '0755', draft.siteId.replaceAll('-', ''))
-  await contentStep('新建目录', '0755', publicPath)
-  const panel = page.getByRole('region', { name: '内容准备' })
-  await panel.getByRole('button', { name: '核对内容准备', exact: true }).click()
-  phase = 'upload-homepage'; await savePhase()
-  await panel.getByRole('button', { name: '打开网站内容目录', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '文件管理', exact: true })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('public')
-  await page.getByLabel('选择上传文件', { exact: true }).setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: body })
-  const plannedUpload = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/files/uploads/plan'))
-  await page.getByRole('button', { name: '校验并上传', exact: true }).click()
-  const uploadPlan = await plannedUpload; assert.equal(uploadPlan.status(), 200)
-  const input = uploadPlan.request().postDataJSON()
-  assert.equal(input.rootId, draft.contentRootId); assert.equal(input.path, publicPath + '/index.html')
-  assert.equal(input.sha256.toLowerCase(), bodySha256); assert.equal(input.expectedVersion, 'ABSENT')
-  await page.getByRole('dialog').getByRole('button', { name: '确认并上传', exact: true }).click()
-  await expect(page.getByText('已发布', { exact: true })).toBeVisible({ timeout: 150000 })
-  await expect(page.getByText('index.html', { exact: true })).toBeVisible()
-  await openSite(page, expect)
-  phase = 'homepage-permission'; await savePhase()
-  await contentStep('修改权限', '0644', publicPath + '/index.html')
+  async function migrationFolder() {
+    await openSite(page, expect)
+    const panel = page.getByRole('region', { name: '内容准备' })
+    await buttonForMigration(panel, '核对内容准备')
+    await buttonForMigration(panel, '迁移网站文件')
+    await expect(page.getByRole('region', { name: '迁移网站文件' })).toBeVisible()
+  }
+  async function buttonForMigration(panel, name) {
+    await panel.getByRole('button', { name, exact: true }).click()
+  }
+  if (transfer) {
+    phase = 'restore-website-archive'; await savePhase()
+    await migrationFolder()
+    migrationProof = await tools.restoreSite({ page, read, expect, draft, transfer })
+  } else {
+    await contentStep('新建目录', '0755', publicPath)
+    const panel = page.getByRole('region', { name: '内容准备' })
+    await panel.getByRole('button', { name: '核对内容准备', exact: true }).click()
+    phase = 'upload-homepage'; await savePhase()
+    await panel.getByRole('button', { name: '打开网站内容目录', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '文件管理', exact: true })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('public')
+    await page.getByLabel('选择上传文件', { exact: true }).setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: body })
+    const plannedUpload = page.waitForResponse(response => requestIs(response, 'POST', '/api/v1/files/uploads/plan'))
+    await page.getByRole('button', { name: '校验并上传', exact: true }).click()
+    const uploadPlan = await plannedUpload; assert.equal(uploadPlan.status(), 200)
+    const input = uploadPlan.request().postDataJSON()
+    assert.equal(input.rootId, draft.contentRootId); assert.equal(input.path, publicPath + '/index.html')
+    assert.equal(input.sha256.toLowerCase(), bodySha256); assert.equal(input.expectedVersion, 'ABSENT')
+    await page.getByRole('dialog').getByRole('button', { name: '确认并上传', exact: true }).click()
+    await expect(page.getByText('已发布', { exact: true })).toBeVisible({ timeout: 150000 })
+    await expect(page.getByText('index.html', { exact: true })).toBeVisible()
+    await openSite(page, expect)
+    phase = 'homepage-permission'; await savePhase()
+    await contentStep('修改权限', '0644', publicPath + '/index.html')
+    if (migration?.mode === 'export') {
+      phase = 'export-website-archive'; await savePhase()
+      await migrationFolder()
+      migrationProof = await tools.exportSite({ page, read, expect, draft, lab, body })
+    }
+  }
   const content = JSON.parse(guest('website-content')); assert.equal(content.siteId, draft.siteId)
   async function publish(action, verb) {
     phase = action; await savePhase()
@@ -495,7 +525,7 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   await publish('Unpublish', 'website-unpublished')
   const final = await publish('Publish', 'website-republished')
   phase = 'awaiting-real-reboot'; await savePhase()
-  const receipt = { source: final.source, siteId: draft.siteId, draftReceipt, routingCopyPreview, bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
+  const receipt = { source: final.source, siteId: draft.siteId, draftReceipt, routingCopyPreview, ...(migrationProof ? { migrationProof } : {}), bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
     actualBffWorkerAgentNativeHttp: true, originalRuntimeKept: true, postbootAccepted: false, wholeWebsiteFeatureAccepted: false }
   await writeFile(lab + '/website-ui-preboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   return receipt

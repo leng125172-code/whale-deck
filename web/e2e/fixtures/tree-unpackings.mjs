@@ -3,7 +3,7 @@ import { installFileFixture } from './files.mjs'
 
 // Explicit UI protocol fixture only. Native SQL and installed UDS/I/O have separate proofs.
 export async function installTreeUnpackingFixture(page, options = {}) {
-  const payload = Buffer.from('unpacking-fixture-not-a-real-tar')
+  const payload = options.websiteArchive ?? Buffer.from('unpacking-fixture-not-a-real-tar')
   const digest = createHash('sha256').update(payload).digest('hex').toUpperCase()
   const files = await installFileFixture(page, { ...options, mutations: true })
   files.entry.name = options.archiveName || '资料.tar.gz'; files.entry.sizeBytes = payload.length

@@ -3,7 +3,7 @@ import { installFileFixture } from './files.mjs'
 
 // Explicit UI protocol fixture only. Native SQL and installed UDS/I/O have separate proofs.
 export async function installTreePackingFixture(page, options = {}) {
-  const payload = Buffer.from('packing-fixture-not-a-real-tar')
+  const payload = options.websiteArchive ?? Buffer.from('packing-fixture-not-a-real-tar')
   const digest = createHash('sha256').update(payload).digest('hex').toUpperCase()
   const files = await installFileFixture(page, { ...options, mutations: true })
   const root = { id: 'whaledeck.files.shared', name: '共享文件', actions: ['files-list', 'files-stat', 'files-download', 'files-upload', 'files-mutate', 'files-tree-pack', 'files-archive'] }
@@ -52,7 +52,7 @@ export async function installTreePackingFixture(page, options = {}) {
       return route.fulfill({ status: 403, body: 'denied' })
     if (options.downloadUrl) return route.fulfill({ status: 302, headers: { Location: options.downloadUrl } })
     return route.fulfill({ status: 200, headers: { 'Content-Type': 'application/octet-stream',
-      'Content-Disposition': 'attachment; filename="fixture.tar.gz"', 'Content-Length': String(payload.length) }, body: payload })
+      'Content-Disposition': options.websiteArchive ? 'attachment; filename="' + row.command.target.path.split('/').at(-1) + '"' : 'attachment; filename="fixture.tar.gz"', 'Content-Length': String(payload.length) }, body: payload })
   })
   return { files, state, row, root, payload, digest }
 }
