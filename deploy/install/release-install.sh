@@ -494,12 +494,34 @@ read_release_database_images() {
   fi
 }
 
+report_image_space() {
+  local stage=$1 report status=0
+  report=$(python3 -B -I "$installer_root/deploy/install/validate-host.py" docker-storage) || status=$?
+  if [[ -n $report ]]; then
+    log "Docker storage $stage: $report"
+  else
+    log "Docker storage $stage: unavailable."
+  fi
+  return "$status"
+}
+
 load_release_archive() {
-  local filename=$1 started=$SECONDS
+  local filename=$1 started
+  report_image_space "before $filename" ||
+    fail "Cannot import $filename. Check the local Docker engine, free space, inodes and mount permissions."
+  started=$SECONDS
   log "Importing $filename into Docker."
-  docker image load --input "$release_directory/images/$filename" ||
-    fail "Docker could not import $filename after $((SECONDS - started))s."
+  if ! docker image load --input "$release_directory/images/$filename"; then
+    local elapsed=$((SECONDS - started))
+    report_image_space "after failed $filename" || true
+    fail "Docker could not import $filename after ${elapsed}s."
+  fi
   log "Docker imported $filename in $((SECONDS - started))s."
+  report_image_space "after $filename" ||
+    fail "Cannot continue after importing $filename. Check Docker storage."
+  # Shared layers make archive sizes a poor estimate. Recheck the selected
+  # runtime and backup filesystems before the next archive or service start.
+  validate_release_storage
 }
 
 load_release_images() {

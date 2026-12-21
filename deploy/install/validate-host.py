@@ -171,7 +171,7 @@ def observe():
             'cpuFlags': shared, 'memoryTotalBytes': kib('MemTotal'), 'memoryAvailableBytes': kib('MemAvailable')}
 
 
-def docker_facts(*, run=subprocess.run, find=shutil.which, environment=None):
+def local_docker_info(template, *, run, find, environment):
     env = os.environ if environment is None else environment
     require(not env.get('DOCKER_HOST') or env['DOCKER_HOST'] in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
     if not find('docker'): return None
@@ -184,7 +184,7 @@ def docker_facts(*, run=subprocess.run, find=shutil.which, environment=None):
                           capture_output=True, text=True, timeout=timeout)
             require(context.returncode == 0 and context.stdout.strip() in LOCAL_DOCKER, 'HOST_LOCAL_DOCKER_REQUIRED')
             stage = 'HOST_DOCKER_INFO'
-            result = run(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}} {{.OSType}} {{.Architecture}}'],
+            result = run(['docker', 'info', '--format', template],
                          capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             if attempt:
@@ -198,9 +198,15 @@ def docker_facts(*, run=subprocess.run, find=shutil.which, environment=None):
             # After a timeout, never turn failure to read its limits into success.
             require(attempt == 0, 'HOST_DOCKER_INFO_UNAVAILABLE')
             return None
-        break
-    require(len(result.stdout) <= 128, 'HOST_DOCKER_FACTS_INVALID')
-    fields = result.stdout.split()
+        return result.stdout
+
+
+def docker_facts(*, run=subprocess.run, find=shutil.which, environment=None):
+    raw = local_docker_info('{{.NCPU}} {{.MemTotal}} {{.OSType}} {{.Architecture}}',
+                            run=run, find=find, environment=environment)
+    if raw is None: return None
+    require(len(raw) <= 128, 'HOST_DOCKER_FACTS_INVALID')
+    fields = raw.split()
     require(len(fields) == 4 and fields[0].isdigit() and fields[1].isdigit() and
             int(fields[0]) > 0 and int(fields[1]) > 0 and fields[2] == 'linux' and
             architecture(fields[3]) == 'amd64', 'HOST_DOCKER_FACTS_INVALID')
@@ -231,7 +237,63 @@ def check(facts, configured, *, daemon=None):
             'gpuRequiredForCoreServices': False, 'services': configured}
 
 
+def filesystem_space(db, directory):
+    # Read filesystem counters only. Never enumerate image layers or container files.
+    root = os.open('/', db.DIR)
+    try:
+        fd = db.open_directory(root, directory[1:], cross_mount=True, metadata_only=True)
+        try:
+            space = os.fstatvfs(fd)
+            device = os.fstat(fd).st_dev
+        finally: os.close(fd)
+    finally: os.close(root)
+    require(space.f_frsize > 0 and 0 <= space.f_bavail <= space.f_bfree <= space.f_blocks,
+            'HOST_DOCKER_SPACE_INVALID')
+    used = space.f_blocks - space.f_bfree
+    total = used + space.f_bavail
+    return device, dict(availableBytes=space.f_bavail * space.f_frsize,
+                        usagePercent=(100 * used + total - 1) // total if total else 100,
+                        readOnly=bool(space.f_flag & os.ST_RDONLY),
+                        freeInodes=space.f_favail if space.f_files > 0 else None)
+
+
+def docker_storage(*, run=subprocess.run, find=shutil.which, environment=None):
+    template = ('{{json .DockerRootDir}}'
+                '{{range .DriverStatus}}{{if eq (index . 0) "driver-type"}}'
+                '{{if eq (index . 1) "io.containerd.snapshotter.v1"}} containerd{{end}}{{end}}{{end}}')
+    raw = local_docker_info(template, run=run, find=find, environment=environment)
+    require(raw and len(raw) <= 8192, 'HOST_DOCKER_STORAGE_UNAVAILABLE')
+    try:
+        path, end = json.JSONDecoder().raw_decode(raw)
+    except (ValueError, RecursionError):
+        raise Rejected('HOST_DOCKER_STORAGE_INVALID') from None
+    driver = raw[end:].strip()
+    require(isinstance(path, str) and path.startswith('/') and not path.startswith('//')
+            and path != '/' and str(Path(path)) == path and '..' not in Path(path).parts
+            and not any(ord(char) < 32 for char in path) and driver in ('', 'containerd'),
+            'HOST_DOCKER_STORAGE_INVALID')
+    db = reader()
+    device, facts = filesystem_space(db, path)
+    report = dict(dockerRoot=facts, containerdSnapshotter=bool(driver))
+    if driver:
+        # Docker does not tell us the configured containerd root. Label only the
+        # conventional location and never reject a custom layout on its behalf.
+        try:
+            other, location = filesystem_space(db, '/var/lib/containerd')
+            report['containerdDefaultPath'] = dict(location, sharesDockerFilesystem=other == device)
+        except (OSError, ValueError):
+            report['containerdDefaultPath'] = None
+    return report
+
+
 def main():
+    if sys.argv[1:] == ['docker-storage']:
+        report = docker_storage()
+        print(json.dumps(report, separators=(',', ':')))
+        root = report['dockerRoot']
+        if root['readOnly'] or not root['availableBytes'] or root['freeInodes'] == 0:
+            raise SystemExit(1)
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database-repository', type=Path, required=True)
     parser.add_argument('--source-repository', type=Path)

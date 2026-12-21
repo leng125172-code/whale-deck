@@ -326,4 +326,55 @@ write_runtime_environment "$1" "$2"
             self.assertEqual(before,(private.read_bytes(),private.stat().st_ino,private.stat().st_mtime_ns))
 
 
+
+class DockerImageSpace(unittest.TestCase):
+    def test_docker_report_is_private_and_only_labels_conventional_containerd_path(self):
+        def run(args, **kwargs):
+            value = 'unix:///run/docker.sock' if args[1] == 'context' else '"/srv/private-path" containerd'
+            return SimpleNamespace(returncode=0, stdout=value)
+        for other in (15, 16, PermissionError()):
+            with self.subTest(other=other), patch.object(M, 'filesystem_space', side_effect=[
+                    (15, {'availableBytes': 40}), other if isinstance(other, Exception) else (other, {'availableBytes': 10})]):
+                report = M.docker_storage(run=run, find=lambda _: True, environment={})
+                self.assertNotIn('private-path', json.dumps(report))
+                self.assertTrue(report['containerdSnapshotter'])
+                if isinstance(other, Exception):
+                    self.assertIsNone(report['containerdDefaultPath'])
+                else:
+                    self.assertEqual(other == 15, report['containerdDefaultPath']['sharesDockerFilesystem'])
+
+    def test_docker_root_must_be_local_and_canonical(self):
+        for raw in ['null', '"/"', '"private"', '"/srv/../private"', '"/srv/private" extra', 'x'*8193]:
+            with self.subTest(raw=raw), patch.object(M, 'local_docker_info', return_value=raw), \
+                    patch.object(M, 'filesystem_space', side_effect=AssertionError), self.assertRaises(M.Rejected):
+                M.docker_storage()
+        with self.assertRaisesRegex(M.Rejected, 'HOST_LOCAL_DOCKER_REQUIRED'):
+            M.docker_storage(run=lambda *_: self.fail(), environment={'DOCKER_HOST': 'tcp://remote:2376'})
+
+    def test_metadata_only_does_not_follow_an_alias(self):
+        db = M.reader()
+        with tempfile.TemporaryDirectory() as tmp:
+            location = Path(tmp)
+            (location/'alias').symlink_to(location)
+            with self.assertRaises(OSError):
+                M.filesystem_space(db, str(location/'alias'))
+            device, report = M.filesystem_space(db, str(location))
+            self.assertEqual(device, location.stat().st_dev)
+            self.assertGreater(report['availableBytes'], 0)
+
+    def test_import_check_rejects_full_readonly_or_inode_exhausted_docker_root(self):
+        for bytes_left, inodes, readonly, accepted in [(0, 1, False, False), (1, 0, False, False),
+                (1, 2, True, False), (1, None, False, True), (1, 2, False, True)]:
+            report = {'dockerRoot': {'availableBytes': bytes_left, 'freeInodes': inodes, 'readOnly': readonly}}
+            output = io.StringIO()
+            with self.subTest(report=report), patch.object(sys, 'argv', ['validate-host.py','docker-storage']), \
+                    patch.object(M, 'docker_storage', return_value=report), contextlib.redirect_stdout(output):
+                if accepted:
+                    M.main()
+                else:
+                    with self.assertRaises(SystemExit) as stopped: M.main()
+                    self.assertEqual(1, stopped.exception.code)
+                self.assertEqual(report, json.loads(output.getvalue()))
+
+
 if __name__=='__main__':unittest.main()

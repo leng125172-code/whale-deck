@@ -61,6 +61,14 @@ bash whaledeck-install.sh --check-storage \
 
 这项检查不验证文件系统 UUID、持久挂载或现有实例的路径归属。正式安装时会重新检查这些条件。仅改变运行和备份目录不会把 Docker 镜像或安装临时文件迁到数据盘。
 
+### 导入镜像时检查哪个分区
+
+安装器在每个镜像包导入前后记录 `Docker storage`。看 `dockerRoot` 的 `availableBytes`、`usagePercent` 和 `freeInodes`。如果 Docker 根目录只读、可用空间为零或没有剩余 inode，安装会停止。文件系统不提供 inode 总数时，`freeInodes` 为 `null`。
+
+如果 Docker 使用 containerd 快照，`containerdDefaultPath` 只表示默认目录 `/var/lib/containerd` 的情况。自定义目录要单独核对。若 `sharesDockerFilesystem` 为真，两个目录共用空间，不能把两个余量相加。导入失败时安装器再查一次空间，仍保留导入错误。每次导入成功后，安装器都会复查所选运行和备份分区的容量限制。它不会自动删除镜像或迁移数据。
+
+2026 年 12 月 21 日，用本机已有的固定版 Nginx 镜像按 ID 导出再导入。镜像 ID 保持一致，导入前后均读到系统盘使用率 92%，Docker 和 containerd 默认目录共用该分区。测试用 `--check-storage` 单独核对数据盘上的候选目录。空间不足、只读、inode 耗尽和中途失败使用模拟测试。尚未用这一版脚本整机安装。
+
 ## 当前测试结果
 
 | 版本 | 安装 | 登录后的操作 |

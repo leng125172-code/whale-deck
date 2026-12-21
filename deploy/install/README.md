@@ -168,6 +168,16 @@ To include development Runner images, place the native OCI archives under `runti
 
 Both installation modes import these archives into the private Runner image cache after installing the host service files. The cache validates the pinned manifest and its blobs for the host architecture and checks that its NVMe storage has enough free space. If an import fails, rerun the same release after correcting the cause. Previously imported images are reverified. Assign the images to workspace templates through the existing runtime policy.
 
+Each release image import logs Docker root filesystem counters before and after
+the load. An unreadable Docker report, a read-only mount, zero available bytes
+or exhausted inodes stops the import sequence. A null inode count means the
+filesystem does not report an inode limit. For the containerd snapshotter,
+`containerdDefaultPath` describes only `/var/lib/containerd` when available.
+Check any custom containerd root separately. Shared filesystems have one free
+space budget. After each successful load, the installer checks the selected
+runtime and backup reserves again. These checks cannot predict the expanded
+size of the next image or how many layers Docker will reuse.
+
 The installer takes the instance installation lock and checks the selected storage layout before downloading or unpacking the release. Each path must be below 85% utilization; `separate-filesystems` additionally requires different runtime and backup filesystems. `local-retention` permits the registered ordinary-system-disk layout and does not claim disk-failure protection. The online download budget is half the available staging space under `/var/tmp`, up to the 48 GiB archive limit. This reserves space for extracting the archive while the download still exists. Both modes check the blocks available for the verified files before extraction.
 
 The same `dbd4acc8` application and `120ebcdd` database release passed clean installation, same-package reruns and the first reboot in Ubuntu Server 26.04 amd64 guests. The online guest downloaded the package over HTTPS. The offline guest ran with its virtual network adapter removed. Both runs verified service health, OIDC, the bundled PostgreSQL Runner image and persisted sample data. The disconnected guest also passed an upgrade from `39ae1289` and a separate manual recovery to it. The physical workstation, cross-version HTTPS upgrade and HTTPS recovery still need acceptance with the release package. See the [headless VM evidence](../../docs/qa/INSTALLATION_HEADLESS_VM.md).

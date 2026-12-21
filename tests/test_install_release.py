@@ -978,6 +978,33 @@ class ReleaseImageInventory(unittest.TestCase):
 
 
 class ReleaseImportProgress(unittest.TestCase):
+    def test_import_stops_before_writes_or_the_next_archive_on_capacity_failure(self):
+        script = r'''
+set -eu
+source "$1"
+release_directory='/private fixture'
+installer_root='/private fixture'
+log() { printf '%s\n' "$*"; }
+fail() { log "$*"; exit 1; }
+count=0
+report_image_space() {
+  count=$((count+1))
+  [[ $count != "$stop" ]]
+}
+validate_release_storage() { [[ $stop != reserve ]] || exit 1; }
+docker() { echo write; [[ $stop != image ]]; }
+stop=$2
+load_release_archive containers.tar
+load_release_archive purchase-list-generator.tar
+'''
+        for stage, writes in [('1', 0), ('2', 1), ('reserve', 1), ('image', 1), ('ok', 2)]:
+            with self.subTest(stage=stage):
+                result = subprocess.run(['bash', '-c', script, 'check', ROOT/'deploy/install/release-install.sh', stage],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(0 if stage == 'ok' else 1, result.returncode, result.stderr)
+                self.assertEqual(writes, result.stdout.splitlines().count('write'))
+                self.assertNotIn('/private fixture', result.stdout + result.stderr)
+
     def test_import_logging_preserves_arguments_and_stops_on_error(self):
         script = r'''
 set -eu
@@ -985,6 +1012,8 @@ source "$1"
 release_directory='/private fixture'
 log() { printf '%s\n' "$*"; }
 fail() { log "$*"; exit 1; }
+report_image_space() { log "storage $1"; }
+validate_release_storage() { log "selected storage checked"; }
 docker() {
   [[ $# == 4 && $1 == image && $2 == load && $3 == --input && $4 == "$release_directory/images/$archive" ]] || return 42
   return "$exit_code"
@@ -1005,6 +1034,9 @@ echo complete
                     self.assertNotIn('/private fixture', run.stdout)
                     self.assertEqual('Docker imported ' in run.stdout, code == 0)
                     self.assertEqual('complete' in run.stdout, code == 0)
+                    self.assertTrue(run.stdout.startswith('storage before ' + filename + '\n'))
+                    self.assertIn('storage after ' + ('failed ' if code else '') + filename, run.stdout)
+                    self.assertEqual('selected storage checked' in run.stdout, code == 0)
                     self.assertEqual('Docker could not import ' in run.stdout, code != 0)
                     self.assertRegex(run.stdout, r' (?:in|after) [0-9]+s\.')
 
