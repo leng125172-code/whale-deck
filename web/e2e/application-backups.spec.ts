@@ -649,3 +649,38 @@ test('job details keep a pending cancellation while old events replay', async ({
   await expect(panel).toContainText('正在取消试恢复')
   await expect(panel.getByRole('button', { name: '取消任务' })).toHaveCount(0)
 })
+
+for (const failure of ['RESTORE_TRIAL_HOST_RECORD_MISSING', 'AGENT_OPERATION_INTERRUPTED'])
+  test(`waiting trial resumes without claiming cleanup: ${failure}`, async ({ page }) => {
+    await page.clock.install()
+    const trial = {
+      id: 'af2105f1-346f-4e16-a888-c761f8264ac9',
+      jobType: 'applications.rehearse-restore',
+      state: 'Waiting',
+      phase: 'Queued',
+      progressPercent: 0,
+      createdAtUtc: '2026-10-13T02:00:00Z',
+    }
+    let polls = 0
+    const current = () =>
+      polls ? { ...trial, state: 'Failed', errorCode: failure, resultJson: null } : trial
+    await page.route('**/api/v1/backups/records**', (route) =>
+      route.fulfill({ json: [{ ...records[0], latestTrial: current() }] }),
+    )
+    await page.route('**/api/v1/jobs/' + trial.id, (route) => {
+      polls++
+      return route.fulfill({ json: current() })
+    })
+    const dialog = await open(page)
+    const job = dialog.locator('.backup-job')
+    await expect(job).toContainText('试恢复排队中')
+    await expect(dialog.getByRole('button', { name: '立即备份' })).toBeDisabled()
+    await page.clock.fastForward(6500)
+    await expect(job).toContainText(
+      failure === 'AGENT_OPERATION_INTERRUPTED' ? '试恢复已中断' : '无法确认结果',
+    )
+    await expect(dialog).not.toContainText('临时文件已删除')
+    await expect(dialog.getByRole('button', { name: '试恢复', exact: true })).toBeEnabled()
+    await page.clock.fastForward(6500)
+    expect(polls).toBe(1)
+  })

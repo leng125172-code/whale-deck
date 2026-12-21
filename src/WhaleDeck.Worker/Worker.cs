@@ -518,6 +518,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                             await Complete(db, job, "Failed", "Failed", "RESTORE_TRIAL_SOURCE_UNAVAILABLE", cancellationToken);
                             message.ProcessedAtUtc = DateTimeOffset.UtcNow;
                             await db.SaveChangesAsync(cancellationToken);
+                            await leases.ReleaseAsync(lockKey, job.Id, workerInstanceId, cancellationToken);
                             continue;
                         }
                         if (job.ActorSubject is "system:backup-policy" or "system:scheduler" &&
@@ -711,6 +712,22 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     : job.JobType == ReleaseAuditScan.JobType
                         ? await releaseScans.ObserveAsync(operationId, ReleaseAuditScan.ReadDigest(job.RequestJson), cancellationToken)
                         : await agent.GetOperationAsync(operationId.ToString("D"), cancellationToken);
+            }
+            catch (RpcException error) when (job.JobType == ApplicationRestoreTrial.JobType &&
+                !cancellationToken.IsCancellationRequested &&
+                error.StatusCode is StatusCode.NotFound or StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+            {
+                // Dispatch persists a stable handle before calling the Agent. A missing handle
+                // alone does not prove that the Agent ever received this trial.
+                if (error.StatusCode != StatusCode.NotFound) continue;
+                var binding = JsonSerializer.Serialize(new { jobId = job.Id });
+                if (!await db.OutboxMessages.AnyAsync(item => item.MessageType == "OperationRequested" &&
+                    item.ProcessedAtUtc != null && EF.Functions.JsonContains(item.PayloadJson, binding), cancellationToken))
+                    continue;
+                job.ResultJson = null;
+                await Complete(db, job, "Failed", "HostRecordMissing", "RESTORE_TRIAL_HOST_RECORD_MISSING", cancellationToken);
+                await leases.ReleaseAsync(lockKey, job.Id, workerInstanceId, cancellationToken);
+                continue;
             }
             catch (RpcException) when (job.JobType == ReleaseAuditScan.JobType && !cancellationToken.IsCancellationRequested)
             {

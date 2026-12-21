@@ -11,7 +11,7 @@ public sealed record ApplicationRestoreTrial(Guid RecordId, Guid BackupId, strin
 
     // Cancellation is recorded separately so the Worker can keep tracking the active operation.
     internal static string VisibleState(WhaleDeck.Domain.Entities.OperationJob job) =>
-        job.JobType == JobType && job.CancelRequestedAtUtc is not null && job.State is "Queued" or "Running"
+        job.JobType == JobType && job.CancelRequestedAtUtc is not null && job.State is "Queued" or "Running" or "Waiting"
             ? "CancelRequested" : job.State;
 
     public static ApplicationRestoreTrial? Parse(IReadOnlyDictionary<string, string> fields)

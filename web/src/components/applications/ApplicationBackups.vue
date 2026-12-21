@@ -103,6 +103,7 @@ function label(state: string) {
       {
         Running: '执行中',
         Queued: '排队中',
+        Waiting: '等待执行',
         Succeeded: '已完成',
         Failed: '失败',
         CancelRequested: '正在取消',
@@ -133,7 +134,7 @@ async function load() {
         item.instanceResourceId === props.resourceId &&
         item.latestTrial?.jobType === trialType &&
         validJobId.test(item.latestTrial.id) &&
-        ['Queued', 'Running', 'CancelRequested'].includes(item.latestTrial.state),
+        ['Queued', 'Running', 'Waiting', 'CancelRequested'].includes(item.latestTrial.state),
     )
     if (activeTrial?.latestTrial && !pending.value) {
       trialRecordId.value = activeTrial.id

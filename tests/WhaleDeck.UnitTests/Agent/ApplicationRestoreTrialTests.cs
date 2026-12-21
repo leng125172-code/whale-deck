@@ -106,6 +106,42 @@ public sealed class ApplicationRestoreTrialTests
     }
 
     [Fact]
+    public async Task AbruptUnpackerExitRemovesPartialDirectoryWithoutTouchingOtherFiles()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var fixture = Directory.CreateTempSubdirectory("wd-trial-interruption-");
+        try
+        {
+            var script = Path.Combine(fixture.FullName, "stop.py");
+            var marker = Path.Combine(fixture.FullName, "started");
+            await File.WriteAllTextAsync(script, """
+                import os, sys
+                from pathlib import Path
+                root = Path(sys.argv[2]).parent
+                copy = root / 'isolated-partial'
+                copy.mkdir(mode=0o700)
+                (copy / 'partial').write_bytes(b'incomplete')
+                Path(__file__).with_name('started').write_text(str(root))
+                os._exit(23)
+                """);
+            string? folder = null;
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                ApplicationRestoreRunner.RehearseAsync(new(), script, "demo", Trial, async (path, token) =>
+                {
+                    folder = Path.GetDirectoryName(path);
+                    await File.WriteAllBytesAsync(path, new byte[10240], token);
+                    return 10240;
+                }, default));
+            Assert.Contains("RESTORE_TRIAL_FAILED", error.Message, StringComparison.Ordinal);
+            Assert.NotNull(folder);
+            Assert.Equal(folder, await File.ReadAllTextAsync(marker));
+            Assert.False(Directory.Exists(folder));
+            Assert.True(File.Exists(script));
+        }
+        finally { fixture.Delete(true); }
+    }
+
+    [Fact]
     public async Task ActualExportIsReadBackThenRemoved()
     {
         if (!OperatingSystem.IsLinux() || Environment.UserName == "root") return;

@@ -109,7 +109,7 @@ public sealed class GovernanceRepository(PlatformDbContext db) : IGovernanceRepo
               AND request_json ->> 'resourceId' = {resource}
               AND request_json -> 'parameters' ->> 'recordId' = ANY ({recordIds})
             ORDER BY request_json -> 'parameters' ->> 'recordId',
-                (state IN ('Queued', 'Running', 'CancelRequested')) DESC, created_at_utc DESC, id DESC
+                (state IN ('Queued', 'Running', 'Waiting', 'CancelRequested')) DESC, created_at_utc DESC, id DESC
             """).AsNoTracking().ToArrayAsync(cancellationToken);
 
     public async Task<IReadOnlyCollection<BackupRecord>> ListBackupRecordsAsync(

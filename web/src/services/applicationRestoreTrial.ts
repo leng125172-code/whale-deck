@@ -11,6 +11,7 @@ function bounded(value: unknown, low: number, high: number) {
 export function trialReport(job: Job, source?: { resourceId: string; record?: BackupRecord }) {
   if (job.jobType !== trialType) return ''
   switch (job.state) {
+    case 'Waiting':
     case 'Queued':
       return '试恢复排队中'
     case 'Running':
@@ -20,6 +21,10 @@ export function trialReport(job: Job, source?: { resourceId: string; record?: Ba
     case 'Canceled':
       return '试恢复已取消'
     case 'Failed':
+      if (job.errorCode === 'RESTORE_TRIAL_HOST_RECORD_MISSING')
+        return '主机上找不到这次试恢复的记录，无法确认结果。请检查临时文件后再试。'
+      if (job.errorCode === 'AGENT_OPERATION_INTERRUPTED')
+        return '主机管理服务重启，试恢复已中断。请检查临时文件后再试。'
       if (job.errorCode === 'RESTORE_TRIAL_SOURCE_UNAVAILABLE')
         return '备份已过期或记录有变动，请刷新备份列表。'
       return '试恢复失败，请查看任务错误码。'

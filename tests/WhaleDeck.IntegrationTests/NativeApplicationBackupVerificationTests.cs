@@ -1,3 +1,7 @@
+using System.Reflection;
+using Grpc.Core;
+using Microsoft.Extensions.Logging.Abstractions;
+using WhaleDeck.Application.Abstractions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -191,6 +195,82 @@ public sealed class NativeApplicationBackupVerificationTests
             }
             else Assert.Null(saved.ResultJson);
             Assert.True(await Allowed());
+        }
+
+        await CheckMissingTrialAsync(db, command, service, record.Id);
+    }
+
+    private static async Task CheckMissingTrialAsync(PlatformDbContext db, OperationCommand command,
+        OperationService service, Guid recordId)
+    {
+        var agent = DispatchProxy.Create<IAgentGateway, TrialProxy>();
+        var host = (TrialProxy)agent;
+        var identity = DispatchProxy.Create<IIdentityDirectory, TrialProxy>();
+        var leases = new ResourceLeaseManager(db);
+        Task Dispatch() => Worker.Worker.DispatchOutbox(db, agent, null!, null!, identity, null!, leases,
+            "trial-worker", NullLogger.Instance, default);
+        Task Observe() => Worker.Worker.ReconcileAgentOperations(db, agent, null!, leases, "trial-worker", default);
+        Task<JobDto> Queue() => service.EnqueueAsync("fixture", "trial", command with
+            { IdempotencyKey = Guid.NewGuid().ToString("N") }, default);
+
+        var queued = await Queue();
+        var job = await db.OperationJobs.SingleAsync(row => row.Id == queued.Id);
+        job.AgentOperationId = job.Id;
+        job.State = "Running";
+        job.Phase = "DispatchingToAgent";
+        job.Version++;
+        await db.SaveChangesAsync();
+        // Worker restarted between saving the handle and sending the original request.
+        await Observe();
+        Assert.Null(job.CompletedAtUtc);
+        await Dispatch();
+        Assert.Equal(1, host.Starts);
+        Assert.Equal("Waiting", (await service.FindAsync(job.Id, default))?.State);
+        host.Error = StatusCode.Unavailable;
+        await Observe();
+        Assert.Null(job.CompletedAtUtc);
+        await service.CancelAsync(job.Id, "fixture", default);
+        Assert.Equal("CancelRequested", (await service.FindAsync(job.Id, default))?.State);
+        host.Error = StatusCode.DeadlineExceeded;
+        await Observe();
+        Assert.Null(job.CompletedAtUtc);
+        host.Error = StatusCode.NotFound;
+        await Observe();
+        Assert.Equal("Failed", job.State);
+        Assert.Equal("RESTORE_TRIAL_HOST_RECORD_MISSING", job.ErrorCode);
+        Assert.Null(job.ResultJson);
+        Assert.NotNull(job.CompletedAtUtc);
+        Assert.False(await db.ResourceOperationLeases.AnyAsync(row => row.JobId == job.Id));
+
+        var next = await Queue();
+        var original = await db.BackupRecords.SingleAsync(row => row.Id == recordId);
+        original.ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        await Dispatch();
+        Assert.Equal("RESTORE_TRIAL_SOURCE_UNAVAILABLE", (await service.FindAsync(next.Id, default))?.ErrorCode);
+        Assert.False(await db.ResourceOperationLeases.AnyAsync(row => row.JobId == next.Id));
+        Assert.Equal(1, host.Starts);
+        original.ExpiresAtUtc = null;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+    }
+
+    public class TrialProxy : DispatchProxy
+    {
+        public StatusCode Error { get; set; } = StatusCode.NotFound;
+        public int Starts { get; private set; }
+        protected override object Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == nameof(IIdentityDirectory.ResolveCurrentAsync))
+                return Task.FromResult(new CurrentUserDto("fixture", null, [], true, DateTimeOffset.UtcNow.AddMinutes(1)));
+            if (targetMethod?.Name == nameof(IAgentGateway.ExecuteAsync))
+            {
+                Starts++;
+                return Task.FromResult(new AgentOperationDto(((Guid)args![5]!).ToString(), "Queued", "Queued", 0, null, null));
+            }
+            if (targetMethod?.Name is nameof(IAgentGateway.GetOperationAsync) or nameof(IAgentGateway.CancelOperationAsync))
+                throw new RpcException(new Status(Error, "fixture"));
+            throw new NotSupportedException();
         }
     }
 }
