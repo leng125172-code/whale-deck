@@ -32,18 +32,23 @@ const {
   canConfirm,
 } = content
 watch(locked, (value) => emit('locked', value), { immediate: true, flush: 'sync' })
-function openFiles(task = false) {
+function openFiles(task = false, migration = false) {
   if (
     !administrator.value ||
     busy.value ||
     frozen.value ||
     plan.value ||
-    (!task && (!publicDirectory.value || locked.value))
+    (migration && (props.disabled || !observed.value.length || locked.value)) ||
+    (!task && !migration && (!publicDirectory.value || locked.value))
   )
     return
   rememberFileBrowserLocation(authSession.user.value?.subject, {
     rootId: props.target.contentRootId,
-    path: publicDirectory.value ? publicPath.value : '',
+    path: migration
+      ? props.target.siteId.replace(/-/g, '')
+      : publicDirectory.value
+        ? publicPath.value
+        : '',
   })
   void router.push(
     task && intent.value ? { path: '/files', query: { operationId: intent.value.id } } : '/files',
@@ -74,6 +79,12 @@ function openFiles(task = false) {
       >
       <el-button v-if="publicDirectory" :disabled="disabled || locked" @click="openFiles()"
         >打开网站内容目录</el-button
+      >
+      <el-button
+        v-if="observed.length && target.contentRootId === 'whaledeck.files.sites'"
+        :disabled="disabled || locked"
+        @click="openFiles(false, true)"
+        >迁移网站文件</el-button
       >
     </div>
     <section v-if="plan" aria-label="内容操作确认">

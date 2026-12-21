@@ -342,3 +342,63 @@ class TreeUnpackingTests(unittest.TestCase):
         with target.open('rb') as stream: actual = hashlib.file_digest(stream, 'sha256').digest()
         self.assertEqual(actual, expected); self.assertEqual(target.stat().st_size, size)
         self.assertEqual(self.source_identity(), before)
+
+
+@unittest.skipUnless(os.name == 'posix' and os.geteuid() == 0, 'requires disposable Linux root I/O')
+class WebsiteContentMigration(unittest.TestCase):
+    def setUp(self):
+        from test_tree_packing import packing
+        fixture = common.FileTransportTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        self.source = fixture.root / uuid.uuid4().hex
+        self.destination = fixture.root / uuid.uuid4().hex
+        self.source.mkdir()
+        self.destination.mkdir()
+        policy = json.loads(fixture.registry.read_bytes())
+        policy[0]['allowedActions'] += ['files-mutate', 'files-archive', 'files-tree-pack', 'files-tree-unpack']
+        fixture.registry.write_text(json.dumps(policy))
+        self.root = fixture.root
+        self.packer = packing.FileTreePacking(driver, tree_module.FileTreeManifest, codec.TreeArchive)
+        self.unpacker = unpacking.FileTreeUnpacking(driver, tree_module.FileTreeManifest, codec.TreeArchive)
+
+    def request(self, engine, source, target):
+        command = {
+            'source': {'rootId': 'test.shared', 'path': str(source.relative_to(self.root)),
+                       'expectedVersion': driver.version(source.stat())},
+            'target': {'rootId': 'test.shared', 'path': str(target.relative_to(self.root))},
+            'format': 'tar.gz',
+        }
+        return {'operationId': uuid.uuid4().hex, 'owner': 'A' * 64, 'plan': engine.plan(command)}
+
+    def test_publish_only_public_files_and_never_replace_existing_site(self):
+        public = self.source / 'public'
+        public.mkdir()
+        public.chmod(0o755)
+        (self.source / 'private.txt').write_bytes(b'not public')
+        (public / '图片').mkdir()
+        (public / '图片' / 'logo.png').write_bytes(bytes(range(256)))
+        (public / 'index.html').write_text('<h1>首页</h1>')
+        (public / 'index.html').chmod(0o644)
+        archive = self.source / f'website-{self.source.name}-{uuid.uuid4()}.tar.gz'
+        receipt = self.packer.pack(self.request(self.packer, public, archive))
+        self.assertEqual(receipt['state'], 'Completed')
+        uploaded = Path(shutil.copyfile(archive, self.destination / archive.name))
+        self.assertEqual(hashlib.sha256(uploaded.read_bytes()).hexdigest().upper(), receipt['archiveSha256'])
+        target = self.destination / 'public'
+        job = self.request(self.unpacker, uploaded, target)
+        self.assertFalse(target.exists())
+        result = self.unpacker.unpack(job)
+        self.assertEqual(result['state'], 'Completed')
+        self.assertEqual(self.unpacker.unpack(job), result)
+        self.assertEqual({str(p.relative_to(target)) for p in target.rglob('*')},
+                         {'index.html', '图片', '图片/logo.png'})
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((target / 'index.html').stat().st_mode), 0o644)
+        self.assertEqual((target / '图片/logo.png').read_bytes(), bytes(range(256)))
+        self.assertEqual((target / 'index.html').read_text(), '<h1>首页</h1>')
+        (target / 'index.html').write_text('edited')
+        with self.assertRaises(driver.Rejected):
+            self.request(self.unpacker, uploaded, target)
+        self.assertEqual((target / 'index.html').read_text(), 'edited')
+        self.assertEqual((public / 'index.html').read_text(), '<h1>首页</h1>')

@@ -65,7 +65,9 @@ const frozenConfirmation = ref<{ planHash: string; confirmed: boolean; version: 
 )
 let notified = ''
 
+const website = ref(false)
 function reset() {
+  website.value = false
   generation++
   controller?.abort()
   controller = undefined
@@ -158,7 +160,7 @@ async function reference(manual = true) {
     if (owned(token)) busy.value = false
   }
 }
-function open(entry: FileEntry) {
+function open(entry: FileEntry, site = false) {
   if (
     !authorized.value ||
     props.disabled ||
@@ -183,6 +185,14 @@ function open(entry: FileEntry) {
     targetRoot.value === props.rootId ? props.path : '',
     `${entry.name}.tar.gz`,
   )
+  if (site) {
+    website.value = true
+    targetRoot.value = props.rootId
+    targetPath.value = filePath(
+      props.path,
+      `website-${props.path}-${createIdempotencyKey()}.tar.gz`,
+    )
+  }
   dialog.value = true
 }
 function changeFormat() {
@@ -194,6 +204,10 @@ async function queue() {
     !authorized.value ||
     busy.value ||
     !source.value ||
+    (website.value &&
+      (props.disabled ||
+        props.rootId !== source.value.rootId ||
+        props.path !== source.value.path.split('/')[0])) ||
     intent.value ||
     pendingKey.value ||
     referenceId.value
@@ -480,13 +494,18 @@ defineExpose({ open })
       />
       <el-form-item label="源目录"><el-input :model-value="source.path" readonly /></el-form-item>
       <el-form-item label="归档格式">
-        <el-select v-model="format" aria-label="归档格式" @change="changeFormat">
+        <el-select
+          v-model="format"
+          :disabled="website"
+          aria-label="归档格式"
+          @change="changeFormat"
+        >
           <el-option label="TAR.GZ（压缩）" value="tar.gz" />
           <el-option label="TAR（仅打包）" value="tar" />
         </el-select>
       </el-form-item>
       <el-form-item label="目标根"
-        ><el-select v-model="targetRoot" aria-label="目标根"
+        ><el-select v-model="targetRoot" :disabled="website" aria-label="目标根"
           ><el-option
             v-for="root in targets"
             :key="root.id"
@@ -494,7 +513,11 @@ defineExpose({ open })
             :label="root.name" /></el-select
       ></el-form-item>
       <el-form-item label="目标相对路径"
-        ><el-input v-model="targetPath" :maxlength="4096" aria-label="目标相对路径"
+        ><el-input
+          v-model="targetPath"
+          :disabled="website"
+          :maxlength="4096"
+          aria-label="目标相对路径"
       /></el-form-item>
       <p>
         完整扫描最多 10,000 项、16

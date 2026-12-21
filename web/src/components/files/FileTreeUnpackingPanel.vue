@@ -46,8 +46,26 @@ const verificationFailed = ref(false),
   confirmationUncertain = ref(false)
 const targets = computed(() => props.roots.filter(canReceiveUnpacking))
 const active = computed(() => !!intent.value && !treeTerminal(intent.value.state))
+// Recompute from the registered command so a reloaded plan still requires the source checksum.
+const expectedArchive = ref('')
+const restoresPublic = computed(() => {
+  const target = intent.value?.command.target
+  return target?.rootId === 'whaledeck.files.sites' && /^[a-f0-9]{32}\/public$/.test(target.path)
+})
+const matchesArchive = computed(() => {
+  const digest = expectedArchive.value.trim()
+  return /^[a-fA-F0-9]{64}$/.test(digest) && digest.toUpperCase() === intent.value?.archiveSha256
+})
+watch(
+  () => intent.value?.id,
+  () => {
+    expectedArchive.value = ''
+  },
+  { flush: 'sync' },
+)
 const canConfirm = computed(
   () =>
+    (!restoresPublic.value || matchesArchive.value) &&
     !verificationFailed.value &&
     !confirmationUncertain.value &&
     intent.value?.state === 'Ready' &&
@@ -64,7 +82,9 @@ const frozenConfirmation = ref<{ planHash: string; confirmed: boolean; version: 
 )
 let notified = ''
 
+const website = ref(false)
 function reset() {
+  website.value = false
   generation++
   controller?.abort()
   controller = undefined
@@ -166,7 +186,7 @@ async function reference(manual = true) {
     if (owned(token)) busy.value = false
   }
 }
-function open(entry: FileEntry) {
+function open(entry: FileEntry, site = false) {
   if (
     !authorized.value ||
     props.disabled ||
@@ -192,6 +212,11 @@ function open(entry: FileEntry) {
     targetRoot.value === props.rootId ? props.path : '',
     name !== entry.name ? name : `${entry.name}.unpacked`,
   )
+  if (site) {
+    website.value = true
+    targetRoot.value = props.rootId
+    targetPath.value = filePath(props.path, 'public')
+  }
   dialog.value = true
 }
 async function queue() {
@@ -199,6 +224,10 @@ async function queue() {
     !authorized.value ||
     busy.value ||
     !source.value ||
+    (website.value &&
+      (props.disabled ||
+        props.rootId !== source.value.rootId ||
+        props.path !== source.value.path.split('/')[0])) ||
     intent.value ||
     pendingKey.value ||
     referenceId.value
@@ -462,6 +491,21 @@ defineExpose({ open })
           <dd>{{ intent.executionJobId }}</dd></template
         >
       </dl>
+      <div v-if="restoresPublic && intent.state === 'Ready'">
+        <label
+          >源站压缩包的 SHA-256
+          <el-input
+            v-model="expectedArchive"
+            aria-label="源站压缩包的 SHA-256"
+            autocomplete="off"
+            :disabled="busy"
+          />
+        </label>
+        <p v-if="expectedArchive && !matchesArchive" role="alert">
+          校验值不一致，请检查上传的压缩包。
+        </p>
+        <p v-else-if="!matchesArchive">请粘贴源站打包完成时显示的校验值。</p>
+      </div>
       <p v-if="intent.resultCode" role="status">{{ unpackingResult(intent.resultCode) }}</p>
       <p v-if="intent.confirmation">{{ intent.confirmation.warning }}</p>
       <p
@@ -497,13 +541,13 @@ defineExpose({ open })
       />
       <el-form-item label="源归档"><el-input :model-value="source.path" readonly /></el-form-item>
       <el-form-item label="归档格式">
-        <el-select v-model="format" aria-label="归档格式">
+        <el-select v-model="format" :disabled="website" aria-label="归档格式">
           <el-option label="TAR.GZ（gzip）" value="tar.gz" />
           <el-option label="TAR" value="tar" />
         </el-select>
       </el-form-item>
       <el-form-item label="目标根"
-        ><el-select v-model="targetRoot" aria-label="目标根"
+        ><el-select v-model="targetRoot" :disabled="website" aria-label="目标根"
           ><el-option
             v-for="root in targets"
             :key="root.id"
@@ -511,7 +555,11 @@ defineExpose({ open })
             :label="root.name" /></el-select
       ></el-form-item>
       <el-form-item label="目标相对路径"
-        ><el-input v-model="targetPath" :maxlength="4096" aria-label="目标相对路径"
+        ><el-input
+          v-model="targetPath"
+          :disabled="website"
+          :maxlength="4096"
+          aria-label="目标相对路径"
       /></el-form-item>
       <p>
         完整清单最多 10,000 项、解压内容 16 GiB、输入归档 17

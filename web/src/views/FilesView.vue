@@ -56,8 +56,8 @@ import ContainerRecursiveOwnershipRecoveryPanel from '@/components/files/Contain
 import ContainerMoveRecoveryPanel from '@/components/files/ContainerMoveRecoveryPanel.vue'
 import { canCopyDirectory } from '@/services/fileTreeCopies'
 import { canMoveDirectory } from '@/services/fileTreeMoves'
-import { canPackDirectory } from '@/services/fileTreePackings'
-import { canUnpackArchive } from '@/services/fileTreeUnpackings'
+import { canPackDirectory, canReceivePacking } from '@/services/fileTreePackings'
+import { canUnpackArchive, canReceiveUnpacking } from '@/services/fileTreeUnpackings'
 import { archiveEligible } from '@/services/fileArchives'
 import { textEligible } from '@/services/fileText'
 import type { PreparedFileText } from '@/services/fileText'
@@ -216,6 +216,50 @@ const chosen = ref<File | null>(null),
   fileInput = ref<HTMLInputElement | null>(null),
   intent = ref<FileIntent | null>(null)
 const frozen = ref<{ planHash: string; confirmed: true; idempotencyKey: string } | null>(null)
+const siteFolder = computed(
+  () =>
+    rootId.value === 'whaledeck.files.sites' &&
+    /^[a-f0-9]{32}$/.test(path.value) &&
+    !/^0+$/.test(path.value),
+)
+const siteContent = computed(() => entries.value.find((entry) => entry.name === 'public'))
+const migrationBlocked = computed(
+  () =>
+    loading.value ||
+    busy.value ||
+    activeIntent.value ||
+    !!frozen.value ||
+    mutationLocked.value ||
+    !!error.value,
+)
+const migrationSource = computed(() => {
+  const root = roots.value.find((r) => r.id === rootId.value)
+  const entry = siteContent.value
+  return siteFolder.value &&
+    root &&
+    entry &&
+    canReceivePacking(root) &&
+    canPackDirectory(root, entry)
+    ? entry
+    : null
+})
+const migrationArchives = computed(() => {
+  const root = roots.value.find((r) => r.id === rootId.value)
+  if (
+    !siteFolder.value ||
+    !root ||
+    !canReceiveUnpacking(root) ||
+    siteContent.value ||
+    page.value ||
+    nextCursor.value
+  )
+    return []
+  return entries.value.filter(
+    (entry) =>
+      /^website-[a-f0-9]{32}-[a-f0-9-]{36}\.tar\.gz$/.test(entry.name) &&
+      canUnpackArchive(root, entry),
+  )
+})
 const authorized = computed(() => authSession.user.value?.isAdministrator === true)
 const activeIntent = computed(() => intent.value !== null && !fileTerminal(intent.value.state))
 const canUpload = computed(
@@ -1109,6 +1153,36 @@ onBeforeUnmount(() => {
         >
         <p v-if="frozen">登记响应可能丢失，原请求已冻结。可重试原登记，不会生成第二个任务。</p>
       </div>
+      <section
+        v-if="siteFolder && folderVersion && !loading && !error"
+        aria-label="迁移网站文件"
+        class="site-migration"
+      >
+        <h3>迁移网站文件</h3>
+        <template v-if="siteContent">
+          <p>公开目录已存在，不能直接恢复。备份只包含 public，压缩包保存在当前目录。</p>
+          <el-button
+            v-if="migrationSource"
+            :disabled="migrationBlocked"
+            @click="treePackingPanel?.open(migrationSource, true)"
+            >打包公开目录</el-button
+          >
+        </template>
+        <p v-else-if="page || nextCursor">
+          目录有多页，无法确认 public 是否存在。请先整理迁移目录。
+        </p>
+        <template v-else>
+          <p>
+            把源站的压缩包上传到这里，保留原文件名。恢复前请核对来源和文件校验值。恢复后还需单独发布。
+          </p>
+          <div v-for="archive of migrationArchives" :key="archive.name">
+            <code>{{ archive.name }}</code>
+            <el-button :disabled="migrationBlocked" @click="treeUnpackingPanel?.open(archive, true)"
+              >恢复到 public</el-button
+            >
+          </div>
+        </template>
+      </section>
       <div class="files-table" v-loading="loading">
         <el-table :data="entries" empty-text="此目录暂无可显示的文件" table-layout="fixed">
           <el-table-column label="名称" min-width="220"
@@ -1247,6 +1321,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.site-migration {
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.site-migration code {
+  display: block;
+  margin-block: 8px;
+}
+
 .file-directory-actions {
   display: flex;
   flex-wrap: wrap;

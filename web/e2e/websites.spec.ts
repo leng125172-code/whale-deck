@@ -1735,3 +1735,69 @@ test('routing copy cannot silently replace HTTPS with HTTP or activate a default
   await expect(editor.getByText('HTTPS 192.0.2.55:443')).toHaveCount(0)
   expect(submitted).toEqual([])
 })
+
+test('website migration opens the site parent before creating public', async ({ page }) => {
+  const writes = await fixture(page, { content: true })
+  const rootId = 'whaledeck.files.sites'
+  const path = siteId.replace(/-/g, '')
+  await page.route('**/api/v1/websites/' + siteId, (route) =>
+    route.fulfill({
+      json: {
+        draft: { ...draft, contentRootId: rootId },
+        publishedDraft: null,
+        publishedVersion: 0,
+        hostVersion: 1,
+        hostBusy: false,
+        activePublication: null,
+        latestPublication: null,
+      },
+    }),
+  )
+  await page.route('**/api/v1/files/roots', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: rootId,
+          name: '网站文件',
+          actions: [
+            'files-list',
+            'files-stat',
+            'files-mutate',
+            'files-upload',
+            'files-archive',
+            'files-download',
+            'files-tree-unpack',
+          ],
+        },
+      ],
+    }),
+  )
+  await page.route('**/api/v1/files/entry?**', (route) => {
+    if (new URL(route.request().url()).searchParams.get('path') !== path) return route.fallback()
+    return route.fulfill({
+      json: {
+        kind: 'Directory',
+        name: path,
+        mode: '0755',
+        version: 'D'.repeat(64),
+        isProtected: false,
+      },
+    })
+  })
+  await page.route('**/api/v1/files/entries?**', (route) =>
+    route.fulfill({ json: { entries: [], nextCursor: '', version: 'E'.repeat(64) } }),
+  )
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  await page.getByRole('button', { name: '核对内容准备' }).click()
+  await expect(page.getByRole('button', { name: '预览新建目录' })).toBeVisible()
+  const listing = page.waitForRequest(
+    (req) => new URL(req.url()).pathname === '/api/v1/files/entries',
+  )
+  await page.getByRole('button', { name: '迁移网站文件' }).click()
+  const query = new URL((await listing).url()).searchParams
+  expect(query.get('rootId')).toBe(rootId)
+  expect(query.get('path')).toBe(path)
+  await expect(page.getByRole('region', { name: '迁移网站文件' })).toBeVisible()
+  expect(writes).toEqual([])
+})
