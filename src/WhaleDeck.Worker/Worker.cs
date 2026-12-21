@@ -744,14 +744,18 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         return $"{area}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))}";
     }
 
-    private static Task ApplyAgentState(
+    internal static Task ApplyAgentState(
         PlatformDbContext db,
         OperationJob job,
         AgentOperationDto operation,
         CancellationToken cancellationToken)
     {
+        if (job.JobType == "applications.verify-backup" && job.State is "Succeeded" or "Failed" or "Canceled")
+            return Task.CompletedTask;
         var transition = AgentOperationStateMapper.Map(operation);
-        if (!string.IsNullOrWhiteSpace(operation.ResultJson)) job.ResultJson = operation.ResultJson;
+        if (job.JobType == "applications.verify-backup" && transition.State == "Succeeded")
+            job.ResultJson = string.IsNullOrWhiteSpace(operation.ResultJson) ? null : operation.ResultJson;
+        else if (!string.IsNullOrWhiteSpace(operation.ResultJson)) job.ResultJson = operation.ResultJson;
         short? progress = job.JobType == ReleaseAuditScan.JobType && transition.State != "Succeeded"
             ? null : transition.ProgressPercent;
         return Complete(db, job, transition.State, transition.Phase, transition.ErrorCode, cancellationToken, progress);
@@ -766,6 +770,34 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         CancellationToken cancellationToken,
         short? progressPercent = null)
     {
+        if (job.JobType == "applications.verify-backup" && state is "Succeeded" or "Failed")
+        {
+            using var request = JsonDocument.Parse(job.RequestJson);
+            var parameters = request.RootElement.GetProperty("parameters");
+            var resource = request.RootElement.GetProperty("resourceId").GetString();
+            BackupRecord? original = null;
+            if (parameters.TryGetProperty("backupId", out var id) && id.ValueKind == JsonValueKind.String &&
+                Guid.TryParseExact(id.GetString(), "N", out var originalJob))
+            {
+                original = await db.BackupRecords.SingleOrDefaultAsync(item => item.JobId == originalJob &&
+                    db.ManagedResources.Any(managed => managed.Id == item.InstanceResourceId &&
+                        managed.ResourceType == "ComposeApplication" && managed.ExternalId == resource), cancellationToken);
+            }
+            if (state == "Succeeded" && (original is null ||
+                !ApplicationBackupVerification.Matches(original, resource, job.ResultJson)))
+            {
+                state = "Failed";
+                phase = "Failed";
+                errorCode = "APPLICATION_BACKUP_VERIFICATION_FAILED";
+                progressPercent = null;
+                job.ResultJson = null;
+            }
+            if (original is { Status: "Succeeded" })
+            {
+                original.VerifiedAtUtc = state == "Succeeded" ? DateTimeOffset.UtcNow : null;
+                original.ErrorCode = state == "Succeeded" ? null : "APPLICATION_BACKUP_VERIFICATION_FAILED";
+            }
+        }
         if (job.State == state && job.Phase == phase && job.ProgressPercent == progressPercent && job.ErrorCode == errorCode)
         {
             return;
@@ -814,22 +846,6 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     db.OutboxMessages.Add(new OutboxMessage { MessageType = "OperationRequested", PayloadJson = JsonSerializer.Serialize(new { jobId = cleanupJob.Id }) });
                     db.AuditEvents.Add(new AuditEvent { ActorSubject = cleanupJob.ActorSubject, Action = cleanupJob.JobType,
                         TargetType = "backup-policy", TargetId = policy.Id.ToString("D"), Result = "Accepted", JobId = cleanupJob.Id, TraceId = cleanupJob.Id.ToString("N") });
-                }
-            }
-        }
-        if (job.JobType == "applications.verify-backup" && state is "Succeeded" or "Failed")
-        {
-            using var verificationRequest = JsonDocument.Parse(job.RequestJson);
-            var parameters = verificationRequest.RootElement.GetProperty("parameters");
-            var resource = verificationRequest.RootElement.GetProperty("resourceId").GetString();
-            if (parameters.TryGetProperty("backupId", out var backupId) && Guid.TryParseExact(backupId.GetString(), "N", out var originalJob))
-            {
-                var original = await db.BackupRecords.SingleOrDefaultAsync(item => item.JobId == originalJob &&
-                    db.ManagedResources.Any(managed => managed.Id == item.InstanceResourceId && managed.ExternalId == resource), cancellationToken);
-                if (original is not null)
-                {
-                    original.VerifiedAtUtc = state == "Succeeded" ? DateTimeOffset.UtcNow : null;
-                    original.ErrorCode = state == "Succeeded" ? null : "APPLICATION_BACKUP_VERIFICATION_FAILED";
                 }
             }
         }
