@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -83,10 +84,16 @@ class NativePurchaseRestore(unittest.TestCase):
         result = backup.run('demo', job, 'live', backup.plan('demo', 'live')['fingerprint'])
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
-            for suffix in ('.tar.gz', '.json'):
-                target = folder / (job + suffix)
-                shutil.copyfile(fixture.target / 'demo' / target.name, target)
-                target.chmod(0o600)
+            with tempfile.TemporaryFile() as bundle:
+                backup.export_pair('demo', job, result['checksum'], bundle)
+                bundle.seek(0)
+                with tarfile.open(fileobj=bundle, mode='r:') as pair:
+                    self.assertEqual(pair.getnames(), [job + '.tar.gz', job + '.json'])
+                    for item in pair:
+                        self.assertTrue(item.isfile())
+                        with (folder / item.name).open('xb') as target:
+                            os.fchmod(target.fileno(), 0o600)
+                            shutil.copyfileobj(pair.extractfile(item), target)
             args = [sys.executable, '-IB', str(ROOT/'deploy/applications/restore_isolated.py'),
                     work, 'demo', job, result['checksum']]
             plan = json.loads(subprocess.check_output([*args, '--plan'], timeout=30))

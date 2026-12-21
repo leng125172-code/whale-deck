@@ -7,6 +7,7 @@ import pwd
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import uuid
@@ -55,7 +56,20 @@ def main():
     assert not subprocess.run(['systemctl', 'is-active', '--quiet', 'display-manager']).returncode == 0
     os.umask(0o077)
     hashes = json.loads((MEDIA / 'digests.json').read_bytes())
-    assert sha(BACKUP) == hashes['backup'] and sha(HELPER) == hashes['wrapper']
+    assert sha(HELPER) == hashes['wrapper']
+    candidate_helper = MEDIA / 'backup-candidate.py'
+    upgraded = candidate_helper.exists()
+    if upgraded:
+        stage('upgrade-disposable-helper')
+        # Only the known 577206f0 fixture can receive this test-only component update.
+        assert sha(BACKUP) == '8ad7a9afc5c908d125ef984f083536b6f48e27a67d162fa823c615dc68ca5f8b'
+        assert sha(candidate_helper) == hashes['backup']
+        assert Path(BACKUP).resolve(strict=True) == Path(BACKUP)
+        with tempfile.NamedTemporaryFile(dir=Path(BACKUP).parent, delete=False) as new:
+            new.write(candidate_helper.read_bytes())
+            os.fchmod(new.fileno(), 0o750)
+        os.replace(new.name, BACKUP)
+    assert sha(BACKUP) == hashes['backup']
     assert sha(MEDIA / 'restore_isolated.py') == hashes['restore']
     assert sha(MEDIA / 'probe.py') == hashes['probe']
     stage('docker')
@@ -116,18 +130,22 @@ def main():
     metadata = json.loads(command('verify', slug, job, approved['fingerprint']))
     assert metadata == status['result'] and metadata['verified'] and metadata['namedVolumes'] == [volume]
     assert metadata['consistency'] == 'quiesced' and metadata['runtimeServices'][0]['imageId'] == IMAGE
-    stage('copy')
-    key, location = run('python3', '-IB', BACKUP, '--environment').decode().strip().split('\t')
-    assert key == 'WHALEDECK_APPLICATION_BACKUP_ROOT'
-    source = Path(location) / slug
+    stage('export')
     workspace = Path(tempfile.mkdtemp(prefix='restore-check-', dir='/var/tmp'))
-    for suffix in ('.tar.gz', '.json'):
-        item = source / (job + suffix)
-        assert item.is_file() and item.resolve() == item and item.stat().st_uid == 0
-        copy = workspace / item.name
-        shutil.copyfile(item, copy)
-        copy.chmod(0o600)
-        os.chown(copy, account.pw_uid, account.pw_gid)
+    with tempfile.TemporaryDirectory(dir='/var/tmp') as temp:
+        path = Path(temp) / 'export.tar'
+        with path.open('xb') as out:
+            subprocess.run(['python3', '-IB', BACKUP, 'export', slug, job, metadata['checksum']],
+                           stdout=out, stderr=subprocess.PIPE, timeout=120, check=True)
+        with tarfile.open(path, 'r:') as bundle:
+            assert bundle.getnames() == [job + '.tar.gz', job + '.json']
+            for member in bundle:
+                assert member.isfile() and member.mode == 0o600
+                copy = workspace / member.name
+                with copy.open('xb') as out:
+                    shutil.copyfileobj(bundle.extractfile(member), out)
+                os.chown(copy, account.pw_uid, account.pw_gid)
+    assert sha(workspace / (job + '.tar.gz')) == metadata['checksum']
     os.chown(workspace, account.pw_uid, account.pw_gid)
     stage('preflight')
     tool = ['runuser', '-u', 'whaledeck-agent', '--', 'python3', '-IB',
@@ -159,7 +177,7 @@ def main():
     return dict(registeredStorage=True, systemdBackup=True, namedVolume=True, resumed=True,
                 sameDatabase=True, originalUnchanged=True, sqliteIntegrity=True, identicalOrder=True,
                 exportedTwice=True, nonRootRestore=True, preflightMatched=True, noVirtualNic=True, files=receipt['files'],
-                testedPanel=False, productionDataUsed=False)
+                exportedPair=True, upgradedHelper=upgraded, testedPanel=False, productionDataUsed=False)
 
 
 if __name__ == '__main__':

@@ -43,10 +43,13 @@ def payloads():
     return {**files, 'digests.json': json.dumps(digests).encode()}
 
 
-def prepare(output):
+def prepare(output, *, upgrade_helper=False):
     if os.geteuid() == 0:
         raise SystemExit('Build the test media as an ordinary user.')
     files = payloads()
+    if upgrade_helper:
+        files['backup-candidate.py'] = (ROOT / 'deploy/host/whaledeck-application-backup.py').read_bytes()
+        compile(files['backup-candidate.py'], 'backup-candidate.py', 'exec')
     output.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(dir=output) as work:
         for name, label in [('seed', 'cidata'), ('media', 'WD_RESTORE')]:
@@ -66,5 +69,8 @@ def prepare(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='New directory for seed.iso and media.iso')
+    parser.add_argument('--upgrade-helper', action='store_true',
+                        help='Test a component update on a disposable 577206f0 clone only')
+    args = parser.parse_args()
     os.umask(0o077)
-    prepare(parser.parse_args().output)
+    prepare(args.output, upgrade_helper=args.upgrade_helper)

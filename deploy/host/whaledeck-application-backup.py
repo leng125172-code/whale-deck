@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed-scope application archives. No restore, arbitrary paths, commands or downloads."""
+"""Fixed-scope application archives. Root-only export of verified pairs. No restore or arbitrary paths."""
 from __future__ import annotations
 
 import contextlib
@@ -7,6 +7,7 @@ from collections import namedtuple
 import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import os
 import re
@@ -613,6 +614,59 @@ def verify(slug, job):
     return metadata
 
 
+def export_pair(slug, job, expected, output):
+    """Stream one verified pair. Never accept a caller-supplied filesystem path."""
+    require(SLUG.fullmatch(slug) and JOB.fullmatch(job) and IDENTIFIER.fullmatch(expected))
+    with lock(slug, blocking=False):
+        registry()
+        directory = safe_path(TARGET / slug, directory=True)
+        archive = safe_path(directory / (job + '.tar.gz'))
+        manifest = safe_path(directory / (job + '.json'))
+
+        def identity(info):
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                    and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1)
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+        def snapshot():
+            return identity(archive.lstat()), identity(manifest.lstat())
+
+        before = snapshot()
+        metadata = read_json(manifest)
+        require(metadata.get('verified') is True and metadata.get('checksum') == expected
+                and metadata.get('checksumAlgorithm') == 'SHA256'
+                and type(metadata.get('sizeBytes')) is int and metadata['sizeBytes'] == before[0][2]
+                and metadata.get('compression') == 'gzip' and metadata.get('consistency') in ('quiesced', 'live')
+                and metadata.get('configurationIncluded') == list(CONFIGURATION)
+                and type(metadata.get('dataIncluded')) is bool)
+        volumes = metadata.get('namedVolumes')
+        require(isinstance(volumes, list) and len(volumes) <= 1024 and len(set(volumes)) == len(volumes))
+        for name in volumes:
+            require(isinstance(name, str) and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}', name)
+                    and (name.startswith('whaledeck-app-' + slug + '-') or IDENTIFIER.fullmatch(name)))
+        require(verify(slug, job) == metadata and snapshot() == before)
+        fields = ('slug', 'backupId', 'relativePath', 'verified', 'checksum', 'checksumAlgorithm', 'sizeBytes',
+                  'compression', 'consistency', 'configurationIncluded', 'dataIncluded', 'namedVolumes')
+        body = json.dumps({key: metadata[key] for key in fields}, separators=(',', ':')).encode()
+        require(len(body) <= 65536)
+
+        def entry(path, size):
+            item = tarfile.TarInfo(path.name)
+            item.size = size
+            item.mode = 0o600
+            return item
+
+        with os.fdopen(os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
+            require(identity(os.fstat(source.fileno())) == before[0])
+            # A reader must discard interrupted transfers. Write metadata last.
+            with tarfile.open(fileobj=output, mode='w|', format=tarfile.PAX_FORMAT) as bundle:
+                bundle.addfile(entry(archive, metadata['sizeBytes']), source)
+                safe_path(archive)
+                safe_path(manifest)
+                require(snapshot() == before and identity(os.fstat(source.fileno())) == before[0])
+                bundle.addfile(entry(manifest, len(body)), io.BytesIO(body))
+
+
 def verify_plan(slug, job):
     require(SLUG.fullmatch(slug) is not None and JOB.fullmatch(job) is not None)
     directory = safe_path(TARGET / slug, directory=True)
@@ -790,6 +844,15 @@ def main():
         with engine.target(read_only=True) as (value, _):
             require(re.fullmatch(r'/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+', value['targetRoot']) is not None)
             print('WHALEDECK_APPLICATION_BACKUP_ROOT\t' + value['targetRoot'])
+    elif verb == 'export':
+        require(len(sys.argv) == 5 and not sys.stdout.isatty())
+        destination = os.fstat(sys.stdout.fileno())
+        require(stat.S_ISFIFO(destination.st_mode) or
+                (stat.S_ISREG(destination.st_mode) and destination.st_nlink == 1
+                 and stat.S_IMODE(destination.st_mode) == 0o600 and destination.st_size == 0))
+        with archive_storage(read_only=True):
+            export_pair(*sys.argv[2:], sys.stdout.buffer)
+            sys.stdout.buffer.flush()
     elif verb in ('recover-job', 'recover-all', 'status'):
         dispatch()
     else:

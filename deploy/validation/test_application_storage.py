@@ -1,7 +1,10 @@
 """Actual Root FD/filesystem I/O with synthetic device records, not hardware QA."""
 import copy
 import importlib.util
+import io
 import json
+import sys
+import tarfile
 import os
 from pathlib import Path
 import stat
@@ -144,6 +147,41 @@ class ApplicationStorageTests(unittest.TestCase):
                 self.assertFalse(self.fixture.backup.exists())
             finally: retained.rename(self.fixture.backup)
         self.assertEqual([], list(outside.iterdir()))
+
+    def test_export_cli_uses_registered_root_and_only_private_empty_output(self):
+        self.engine.configure()
+        job = 'a' * 32
+        with A.archive_storage():
+            folder = A.target('demo')
+            archive = folder / (job + '.tar.gz')
+            with tarfile.open(archive, 'w:gz') as tf:
+                for name in A.CONFIGURATION:
+                    item = tarfile.TarInfo('configuration/' + name)
+                    item.size = 2
+                    tf.addfile(item, io.BytesIO(b'{}'))
+            archive.chmod(0o600)
+            digest = A.checksum(archive)
+            A.private_json(folder / (job + '.json'), dict(
+                slug='demo', backupId=job, checksum=digest, verified=True, checksumAlgorithm='SHA256',
+                sizeBytes=archive.stat().st_size, relativePath='demo/' + archive.name,
+                compression='gzip', consistency='live', namedVolumes=[], dataIncluded=False,
+                configurationIncluded=list(A.CONFIGURATION)))
+        output = self.fixture.disk / 'pair.tar'
+        registry = self.fixture.disk / 'registry.json'
+        registry.write_text(json.dumps([dict(id='whaledeck.apps', path=str(A.APPS), allowedActions=['backup'])]))
+        with patch.object(A, 'STATE', self.fixture.disk / 'state'), patch.object(A, 'REGISTRY', registry), \
+                patch.object(sys, 'argv', ['helper', 'export', 'demo', job, digest]), \
+                output.open('x') as stream, patch.object(sys, 'stdout', stream):
+            output.chmod(0o644)
+            with self.assertRaises(A.BackupError): A.main()
+            self.assertEqual(0, output.stat().st_size)
+            output.chmod(0o600)
+            A.main()
+            with self.assertRaises(A.BackupError): A.main()
+        with tarfile.open(output, 'r:') as tf:
+            self.assertEqual([job + '.tar.gz', job + '.json'], tf.getnames())
+            self.assertEqual(digest, json.load(tf.extractfile(job + '.json'))['checksum'])
+        self.assertIsNone(A.STORAGE_SESSION)
 
     def test_readonly_session_refuses_history_creation_and_publication(self):
         self.engine.configure()

@@ -49,6 +49,93 @@ class BackupHelperTests(unittest.TestCase):
             backup.run('demo', identity, 'live', backup.plan('demo', 'live')['fingerprint'])
         return identities
 
+    def export_fixture(self):
+        job, = self.create_archives(1)
+        archive = self.target / 'demo' / (job + '.tar.gz')
+        metadata = self.target / 'demo' / (job + '.json')
+        return job, archive, metadata, backup.checksum(archive)
+
+    def test_export_round_trip_with_restore_tool(self):
+        job, archive, metadata, digest = self.export_fixture()
+        output = io.BytesIO()
+        backup.export_pair('demo', job, digest, output)
+        output.seek(0)
+        folder = self.target.parent / 'private'
+        folder.mkdir(mode=0o700)
+        with tarfile.open(fileobj=output) as bundle:
+            self.assertEqual(bundle.getnames(), [archive.name, metadata.name])
+            for member in bundle:
+                self.assertTrue(member.isfile())
+                self.assertEqual(member.mode, 0o600)
+                with (folder / member.name).open('xb') as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    stream.write(bundle.extractfile(member).read())
+        self.assertNotIn('runtimeServices', json.loads((folder / metadata.name).read_bytes()))
+        self.assertEqual(backup.checksum(folder / archive.name), digest)
+        if os.geteuid() == 0:
+            return  # Separate non-root process required for isolation.
+        tool = SOURCE.parents[1] / 'applications/restore_isolated.py'
+        args = ['python3', '-IB', str(tool), str(folder), 'demo', job, digest]
+        plan = json.loads(subprocess.check_output([*args, '--plan']))
+        receipt = json.loads(subprocess.check_output(args))
+        self.assertEqual(plan['files'], receipt['files'])
+        recovered = folder / receipt['directory']
+        self.assertEqual((recovered / 'data/probe.txt').read_text(), 'bind-proof')
+        self.assertEqual((recovered / 'volumes' / self.volume_name / 'probe.txt').read_text(), 'volume-proof')
+        self.assertEqual((recovered / 'configuration/.env').read_bytes(), (self.config / '.env').read_bytes())
+
+    def test_export_rejects_invalid_identifiers_and_mutations_before_output(self):
+        job, archive, metadata, digest = self.export_fixture()
+        output = io.BytesIO()
+        for args in [('../demo', job, digest), ('demo', job + '/', digest), ('demo', job, '0' * 64)]:
+            with self.assertRaises(backup.BackupError):
+                backup.export_pair(*args, output)
+        original = metadata.read_bytes()
+        for changes in [dict(slug='other'), dict(verified=False), dict(relativePath='other/' + archive.name),
+                        dict(sizeBytes=True), dict(namedVolumes=['../../foo']), dict(checksumAlgorithm='MD5')]:
+            metadata.write_text(json.dumps(dict(json.loads(original), **changes)))
+            with self.assertRaises(backup.BackupError):
+                backup.export_pair('demo', job, digest, output)
+        metadata.write_bytes(original)
+        archive.write_bytes(archive.read_bytes() + b'changed')
+        with self.assertRaises(backup.BackupError):
+            backup.export_pair('demo', job, digest, output)
+        self.assertEqual(output.getvalue(), b'')
+
+    def test_export_refuses_links_and_public_modes(self):
+        job, archive, metadata, digest = self.export_fixture()
+        output = io.BytesIO()
+        for entry in (archive, metadata):
+            entry.chmod(0o644)
+            with self.assertRaises(backup.BackupError):
+                backup.export_pair('demo', job, digest, output)
+            entry.chmod(0o600)
+            alias = self.target / 'alias'
+            os.link(entry, alias)
+            with self.assertRaises(backup.BackupError):
+                backup.export_pair('demo', job, digest, output)
+            alias.unlink()
+            entry.rename(alias)
+            entry.symlink_to(alias)
+            with self.assertRaises(backup.BackupError):
+                backup.export_pair('demo', job, digest, output)
+            alias.replace(entry)
+        self.assertEqual(output.getvalue(), b'')
+
+    def test_export_during_cleanup_or_disconnected_reader_leaves_pair_intact(self):
+        job, archive, metadata, digest = self.export_fixture()
+        saved = metadata.read_bytes()
+        with patch.object(backup, 'lock', REAL_LOCK), REAL_LOCK('demo'):
+            with self.assertRaises(BlockingIOError):
+                backup.export_pair('demo', job, digest, io.BytesIO())
+        class Disconnected:
+            def write(self, data):
+                raise BrokenPipeError
+        with self.assertRaises(BrokenPipeError):
+            backup.export_pair('demo', job, digest, Disconnected())
+        self.assertEqual(metadata.read_bytes(), saved)
+        self.assertEqual(backup.checksum(archive), digest)
+
     def test_retention_removes_only_expired_sealed_pairs_and_keeps_newest(self):
         identities = self.create_archives()
         unknown = self.target / 'demo/unrelated.txt'
