@@ -8,7 +8,7 @@ P2-08 在应用备份页加了[试恢复](qa/APPLICATION_ISOLATED_RESTORE.md#在
 
 P3-12 支持把[静态网站路由](qa/WEBSITE_ROUTING_COPY.md)导入新草稿。目标主机的监听地址和证书需要重新选择。打包公开文件后可以下载配套清单。目标站点会比对文件大小和 SHA-256。数据库还要单独备份。
 
-最新本地测试包 [`92b91277`](PORTABLE_HOST_INSTALLATION.md#92b91277-安装包) 增加了试恢复历史和登录错误记录。750 个文件和六个组件已校验，等待虚拟机安装。包内的[采购单生成器](qa/PURCHASE_RELEASE_BUSINESS.md#92b91277-容器重建)重建容器后仍能打开测试订单并导出 Excel。较早的 `8c9b2ff0` 已通过在线首装、重装和重启检查。
+最新本地测试包 [`92b91277`](PORTABLE_HOST_INSTALLATION.md#92b91277-安装包) 增加了试恢复历史和登录错误记录。750 个文件和六个组件已校验，等待虚拟机安装。包内的[采购单生成器](qa/PURCHASE_RELEASE_BUSINESS.md#92b91277-容器重建)重建容器后仍能打开测试订单并导出 Excel。较早的 `8c9b2ff0` 已通过在线和无网卡离线的首装、重装和重启检查。
 
 [`8c9b2ff0`](PORTABLE_HOST_INSTALLATION.md#8c9b2ff0-安装包) 用[无网卡虚拟机](qa/APPLICATION_ISOLATED_RESTORE.md#在无网卡虚拟机里直接恢复)从只读测试盘运行新版恢复工具，直接恢复和拆分导入都能读出同一张采购单。
 
