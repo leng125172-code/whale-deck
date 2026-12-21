@@ -4,7 +4,36 @@
 
 目前需要事先取得有权读取的备份副本和可信的 SHA-256。面板下载和正式覆盖还未接入。不要给普通账号开放原备份库，也不要在生产目录、网站目录或自动同步的目录中操作。
 
-## 准备副本
+## 从主机导出
+
+在已安装新版备份程序的主机上，管理员可以导出一份备份。先从面板的“隔离恢复说明”核对应用标识、32 位备份编号和 64 位 SHA-256，在管理员终端分别设置 `slug`、`backup_id` 和 `checksum`。下面的命令需要 root 身份。导出包含应用配置和数据，只能交给有权读取这些内容的人。
+
+```bash
+(
+  set -eu
+  umask 077
+  out=$(mktemp -d)
+  python3 -IB /usr/local/libexec/whaledeck-application-backup.py export \
+    "${slug:?}" "${backup_id:?}" "${checksum:?}" > "$out/export.partial"
+  mv "$out/export.partial" "$out/export.tar"
+  printf '%s\n' "$out/export.tar"
+)
+```
+
+工具从已登记的目录读取备份，与清理任务共用应用锁。它会核对校验值和文件身份。包里只有原始压缩文件和恢复所需的 JSON 字段。导出失败时不要使用 `export.partial`。面板下载和 Agent 授权仍待接入。
+
+## 普通账号导入
+
+把收到的 `export.tar` 放进自己的私有目录。目录权限为 `0700`，文件权限为 `0600`。另从可信记录取得应用标识、备份编号和 SHA-256。进入新版源码目录，设置这三个变量后运行以下命令。
+
+```bash
+python3 -IB deploy/applications/restore_isolated.py --import-bundle \
+  "$HOME/private/export.tar" "${slug:?}" "${backup_id:?}" "${checksum:?}"
+```
+
+成功后，`copyDirectory` 是导出包旁边新建的目录名。把 `folder` 设为该目录的绝对路径。导入会检查文件内容和预计用量，不会恢复或启动应用。若 `spaceAvailable` 或 `entriesAvailable` 为假，先腾出空间再解包。导入期间需要同时存放导出包和副本。
+
+## 已有两个文件时直接准备副本
 
 管理员在应用的“备份”窗口，点记录下方的“隔离恢复说明”，可以看到对应的两个文件名和带校验值的命令。只有已成功并校验、未过期且文件路径与当前应用和任务编号一致的记录才有这个入口。刷新历史失败时先重试，权限失效后需重新登录。
 
@@ -66,9 +95,11 @@ WHALEDECK_RUN_PURCHASE_RESTORE=1 python3 -B -m unittest discover -s tests -p tes
 python3 -IB deploy/validation/prepare_purchase_restore_media.py ./restore-qa-media
 ```
 
+默认要求来宾已安装与源码匹配的备份程序。只有从 `577206f0` 创建的一次性副本可以加 `--upgrade-helper`，单独测试新版备份程序。这个选项会替换副本内的备份程序，不能用来证明新版整包安装成功。
+
 把生成的 `seed.iso` 和 `media.iso` 作为只读磁盘连接到副本，使用 `-net none`，关闭宿主机目录共享，配置 `-smbios type=1,product=WhaleDeck-restore-disposable`。保留串口日志，限制为仅测试者可读。来宾需要支持从 cidata 读取新实例的 cloud-init 配置。启动前核对原盘 SHA-256 和已安装版本，完成后复核原盘未变。
 
-测试脚本先核对已安装备份程序和权限包装脚本的摘要，再通过包装脚本提交暂停归档任务。任务结束后检查容器已恢复运行、备份校验通过。来宾里的测试程序把两个文件复制到私有目录，切换至普通账号执行恢复，再用第二个断网容器读取恢复数据。这个复制步骤不代表已经通过面板下载或 Agent 权限验收。
+测试脚本先核对已安装备份程序和权限包装脚本的摘要，再通过包装脚本提交暂停归档任务。任务结束后检查容器已恢复运行、备份校验通过。新版演练程序调用主机导出命令，切换至普通账号导入、检查和恢复，再用第二个断网容器读取恢复数据。这个复制步骤不代表已经通过面板下载或 Agent 权限验收。
 
 检查来宾退出状态和串口回执。需要见到一次 `WD_RESTORE_SUCCESS`，没有 `WD_RESTORE_FAILURE`，并核对订单、XLSX、数据库和原数据未变的各项结果。只有开机或生成测试介质不能判定通过。
 

@@ -3,10 +3,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 
@@ -83,19 +81,17 @@ class NativePurchaseRestore(unittest.TestCase):
         backup = fixtures.backup
         result = backup.run('demo', job, 'live', backup.plan('demo', 'live')['fingerprint'])
         with tempfile.TemporaryDirectory() as work:
-            folder = Path(work)
-            with tempfile.TemporaryFile() as bundle:
+            path = Path(work) / 'export.tar'
+            with path.open('xb') as bundle:
+                os.fchmod(bundle.fileno(), 0o600)
                 backup.export_pair('demo', job, result['checksum'], bundle)
-                bundle.seek(0)
-                with tarfile.open(fileobj=bundle, mode='r:') as pair:
-                    self.assertEqual(pair.getnames(), [job + '.tar.gz', job + '.json'])
-                    for item in pair:
-                        self.assertTrue(item.isfile())
-                        with (folder / item.name).open('xb') as target:
-                            os.fchmod(target.fileno(), 0o600)
-                            shutil.copyfileobj(pair.extractfile(item), target)
-            args = [sys.executable, '-IB', str(ROOT/'deploy/applications/restore_isolated.py'),
-                    work, 'demo', job, result['checksum']]
+            tool = [sys.executable, '-IB', str(ROOT/'deploy/applications/restore_isolated.py')]
+            identity = ['demo', job, result['checksum']]
+            imported = json.loads(subprocess.check_output([*tool, '--import-bundle', str(path), *identity], timeout=30))
+            folder = Path(work) / imported['copyDirectory']
+            self.assertEqual(folder.resolve().parent, Path(work).resolve())
+            self.assertEqual({p.name for p in folder.iterdir()}, {job + '.tar.gz', job + '.json'})
+            args = [*tool, str(folder), *identity]
             plan = json.loads(subprocess.check_output([*args, '--plan'], timeout=30))
             self.assertTrue(plan['planOnly'] and plan['spaceAvailable'] and plan['entriesAvailable'])
             self.assertFalse(list(folder.glob('isolated-*')))

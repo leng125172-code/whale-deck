@@ -43,6 +43,82 @@ class IsolatedRestoreTests(unittest.TestCase):
             shutil.copyfile(self.fixture.target / 'demo' / target.name, target)
             target.chmod(0o600)
 
+    def test_large_export_size_header_is_bounded(self):
+        item = tarfile.TarInfo(self.archive.name)
+        item.mode = 0o600
+        for size in (2**33 - 1, 2**33, restore.MAX_BYTES):
+            item.size = size
+            stream = io.BytesIO(item.tobuf(format=tarfile.PAX_FORMAT))
+            self.assertEqual(size, restore.bundle_size(stream, item.name, restore.MAX_BYTES))
+            self.assertEqual(stream.tell(), len(stream.getvalue()))
+        item.size += 1
+        with self.assertRaises(restore.Refused):
+            restore.bundle_size(io.BytesIO(item.tobuf(format=tarfile.PAX_FORMAT)), item.name, restore.MAX_BYTES)
+
+    def make_bundle(self):
+        self.make_backup()
+        bundle = self.folder / 'export.tar'
+        with bundle.open('xb') as out:
+            os.fchmod(out.fileno(), 0o600)
+            fixtures.backup.export_pair('demo', self.job, self.digest, out)
+        return bundle
+
+    def test_import_cli_checks_export_and_creates_new_copy_only(self):
+        bundle = self.make_bundle()
+        result = subprocess.run([sys.executable, '-IB', str(SCRIPT), '--import-bundle', str(bundle),
+                                 'demo', self.job, self.digest], capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn(self.fixture.marker, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        copy = self.folder / report['copyDirectory']
+        self.assertEqual({self.archive.name, self.meta.name}, {p.name for p in copy.iterdir()})
+        self.assertEqual(self.archive.read_bytes(), (copy / self.archive.name).read_bytes())
+        self.assertTrue(report['planOnly'])
+        receipt = restore.restore(copy, 'demo', self.job, self.digest)
+        self.assertEqual(report['files'], receipt['files'])
+
+    def test_import_rejects_truncation_corruption_extra_data_and_wrong_digest(self):
+        bundle = self.make_bundle()
+        raw = bundle.read_bytes()
+        original = set(self.folder.iterdir())
+        for bad in [raw[:-1], raw[:-512] + b'X' * 512, raw + raw, raw[:513] + b'X' + raw[514:]]:
+            bundle.write_bytes(bad)
+            with self.assertRaises(restore.Refused):
+                restore.import_bundle(bundle, 'demo', self.job, self.digest)
+            self.assertEqual(set(self.folder.iterdir()), original)
+        bundle.write_bytes(raw)
+        with self.assertRaises(restore.Refused):
+            restore.import_bundle(bundle, 'demo', self.job, '0' * 64)
+        self.assertEqual(set(self.folder.iterdir()), original)
+
+    def test_import_rejects_links_wrong_name_duplicate_and_missing_metadata(self):
+        bundle = self.make_bundle()
+        original = set(self.folder.iterdir())
+        for bad in ('../escape', self.archive.name, 'link', 'missing'):
+            with tarfile.open(bundle, 'w') as tf:
+                item = tarfile.TarInfo(self.archive.name)
+                item.size, item.mode = 2, 0o600
+                tf.addfile(item, io.BytesIO(b'{}'))
+                if bad == 'link':
+                    item.type, item.name, item.linkname, item.size = tarfile.SYMTYPE, self.meta.name, '../escape', 0
+                    tf.addfile(item)
+                elif bad != 'missing':
+                    item.name = bad
+                    tf.addfile(item, io.BytesIO(b'{}'))
+            with self.assertRaises(restore.Refused):
+                restore.import_bundle(bundle, 'demo', self.job, self.digest)
+            self.assertEqual(set(self.folder.iterdir()), original)
+
+    def test_import_requires_private_source_and_free_space(self):
+        bundle = self.make_bundle()
+        bundle.chmod(0o644)
+        with self.assertRaisesRegex(restore.Refused, 'NOT_PRIVATE'):
+            restore.import_bundle(bundle, 'demo', self.job, self.digest)
+        bundle.chmod(0o600)
+        with patch.object(restore.shutil, 'disk_usage', return_value=SimpleNamespace(free=1024)):
+            with self.assertRaisesRegex(restore.Refused, 'SPACE_LOW'):
+                restore.import_bundle(bundle, 'demo', self.job, self.digest)
+
     def run_cli(self, *flags):
         result = subprocess.run([sys.executable, '-IB', str(SCRIPT), *flags, str(self.folder), 'demo', self.job, self.digest],
                                 capture_output=True, text=True, timeout=15)

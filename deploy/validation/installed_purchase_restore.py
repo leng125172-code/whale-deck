@@ -4,10 +4,8 @@ import json
 import os
 from pathlib import Path
 import pwd
-import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import uuid
@@ -131,25 +129,22 @@ def main():
     assert metadata == status['result'] and metadata['verified'] and metadata['namedVolumes'] == [volume]
     assert metadata['consistency'] == 'quiesced' and metadata['runtimeServices'][0]['imageId'] == IMAGE
     stage('export')
-    workspace = Path(tempfile.mkdtemp(prefix='restore-check-', dir='/var/tmp'))
-    with tempfile.TemporaryDirectory(dir='/var/tmp') as temp:
-        path = Path(temp) / 'export.tar'
-        with path.open('xb') as out:
-            subprocess.run(['python3', '-IB', BACKUP, 'export', slug, job, metadata['checksum']],
-                           stdout=out, stderr=subprocess.PIPE, timeout=120, check=True)
-        with tarfile.open(path, 'r:') as bundle:
-            assert bundle.getnames() == [job + '.tar.gz', job + '.json']
-            for member in bundle:
-                assert member.isfile() and member.mode == 0o600
-                copy = workspace / member.name
-                with copy.open('xb') as out:
-                    shutil.copyfileobj(bundle.extractfile(member), out)
-                os.chown(copy, account.pw_uid, account.pw_gid)
+    incoming = Path(tempfile.mkdtemp(prefix='restore-check-', dir='/var/tmp'))
+    path = incoming / 'export.tar'
+    with path.open('xb') as out:
+        subprocess.run(['python3', '-IB', BACKUP, 'export', slug, job, metadata['checksum']],
+                       stdout=out, stderr=subprocess.PIPE, timeout=120, check=True)
+    os.chown(path, account.pw_uid, account.pw_gid)
+    os.chown(incoming, account.pw_uid, account.pw_gid)
+    stage('import')
+    command_line = ['runuser', '-u', 'whaledeck-agent', '--', 'python3', '-IB', str(MEDIA / 'restore_isolated.py')]
+    identity = [slug, job, metadata['checksum']]
+    imported = json.loads(run(*command_line, '--import-bundle', str(path), *identity))
+    workspace = incoming / imported['copyDirectory']
+    assert workspace.parent == incoming and workspace.resolve(strict=True) == workspace
     assert sha(workspace / (job + '.tar.gz')) == metadata['checksum']
-    os.chown(workspace, account.pw_uid, account.pw_gid)
     stage('preflight')
-    tool = ['runuser', '-u', 'whaledeck-agent', '--', 'python3', '-IB',
-            str(MEDIA / 'restore_isolated.py'), str(workspace), slug, job, metadata['checksum']]
+    tool = [*command_line, str(workspace), *identity]
     files = {item.name: sha(item) for item in workspace.iterdir()}
     assert set(files) == {job + '.tar.gz', job + '.json'}
     report = json.loads(run(*tool, '--plan'))
@@ -177,7 +172,7 @@ def main():
     return dict(registeredStorage=True, systemdBackup=True, namedVolume=True, resumed=True,
                 sameDatabase=True, originalUnchanged=True, sqliteIntegrity=True, identicalOrder=True,
                 exportedTwice=True, nonRootRestore=True, preflightMatched=True, noVirtualNic=True, files=receipt['files'],
-                exportedPair=True, upgradedHelper=upgraded, testedPanel=False, productionDataUsed=False)
+                exportedPair=True, nonRootImport=True, upgradedHelper=upgraded, testedPanel=False, productionDataUsed=False)
 
 
 if __name__ == '__main__':

@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -48,11 +49,18 @@ def private_input(path, maximum):
 
 
 def write_member(archive, member, path):
+    with archive.extractfile(member) as source:
+        copy_exact(source, member.size, path)
+
+
+def copy_exact(source, size, path):
     digest = hashlib.sha256()
     written = 0
-    with archive.extractfile(member) as source, path.open('xb') as out:
+    with path.open('xb') as out:
         os.fchmod(out.fileno(), 0o600)
-        while block := source.read(1024 * 1024):
+        while written < size:
+            block = source.read(min(1024 * 1024, size - written))
+            require(block, 'RESTORE_READBACK_MISMATCH')
             if written % (16 * 1024**2) == 0:
                 require(shutil.disk_usage(path.parent).free >= RESERVE + 16 * 1024**2, 'RESTORE_SPACE_LOW')
             out.write(block)
@@ -61,7 +69,7 @@ def write_member(archive, member, path):
         out.flush()
         os.fsync(out.fileno())
     with path.open('rb') as check:
-        require(written == member.size and hashlib.file_digest(check, 'sha256').digest() == digest.digest(),
+        require(written == size and hashlib.file_digest(check, 'sha256').digest() == digest.digest(),
                 'RESTORE_READBACK_MISMATCH')
 
 
@@ -131,7 +139,7 @@ def inspect_or_unpack(stream, directory, metadata, block_size):
                 estimatedDiskBytes=allocated, requiredEntries=len(seen) + base_entries)
 
 
-def restore(folder, slug, backup_id, checksum, *, plan_only=False):
+def checked_folder(folder, slug, backup_id, checksum):
     require(os.geteuid() != 0, 'RESTORE_USE_UNPRIVILEGED_ACCOUNT')
     require(re.fullmatch('[a-z0-9][a-z0-9-]{0,62}', slug) and re.fullmatch('[a-f0-9]{32}', backup_id)
             and re.fullmatch('[a-f0-9]{64}', checksum), 'RESTORE_INVALID_IDENTITY')
@@ -139,6 +147,57 @@ def restore(folder, slug, backup_id, checksum, *, plan_only=False):
     info = folder.lstat()
     require(folder.resolve(strict=True) == folder and stat.S_ISDIR(info.st_mode)
             and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700, 'RESTORE_PRIVATE_FOLDER_REQUIRED')
+    return folder
+
+
+def bundle_size(source, name, maximum):
+    # The exporter emits a normal header or a single PAX size record for large files.
+    # Never let a bogus extension length make the parser consume the payload.
+    start = source.tell()
+    prefix = source.read(3 * tarfile.BLOCKSIZE)
+    with tarfile.open(fileobj=io.BytesIO(prefix), mode='r:') as archive:
+        item = archive.next()
+        require(item is not None and 0 < item.size <= maximum, 'RESTORE_INVALID_BUNDLE')
+        expected = tarfile.TarInfo(name)
+        expected.mode, expected.size = 0o600, item.size
+        header = expected.tobuf(format=tarfile.PAX_FORMAT)
+        require(item.offset_data == len(header) and prefix.startswith(header), 'RESTORE_INVALID_BUNDLE')
+        source.seek(start + len(header))
+        return item.size
+
+
+def import_bundle(bundle, slug, backup_id, checksum):
+    bundle = bundle.absolute()
+    parent = checked_folder(bundle.parent, slug, backup_id, checksum)
+    with private_input(bundle, MAX_BYTES + 128 * 1024) as source:
+        before = os.fstat(source.fileno())
+        require(before.st_size % tarfile.RECORDSIZE == 0, 'RESTORE_INVALID_BUNDLE')
+        require(shutil.disk_usage(parent).free >= before.st_size + RESERVE + 16 * 1024**2,
+                'RESTORE_SPACE_LOW')
+        directory = Path(tempfile.mkdtemp(prefix='copy-', dir=parent))
+        try:
+            for suffix, maximum in (('.tar.gz', MAX_BYTES), ('.json', 65536)):
+                name = backup_id + suffix
+                size = bundle_size(source, name, maximum)
+                require(size <= before.st_size - source.tell(), 'RESTORE_INVALID_BUNDLE')
+                copy_exact(source, size, directory / name)
+                padding = -size % tarfile.BLOCKSIZE
+                require(source.read(padding) == bytes(padding), 'RESTORE_INVALID_BUNDLE')
+            tail = before.st_size - source.tell()
+            require(1024 <= tail < 1024 + tarfile.RECORDSIZE and source.read(tail) == bytes(tail),
+                    'RESTORE_INVALID_BUNDLE')
+            after = os.fstat(source.fileno())
+            require(before.st_ctime_ns == after.st_ctime_ns and os.path.samestat(after, bundle.lstat()),
+                    'RESTORE_INPUT_CHANGED')
+            report = restore(directory, slug, backup_id, checksum, plan_only=True)
+            return dict(report, copyDirectory=directory.name)
+        except BaseException:
+            shutil.rmtree(directory)
+            raise
+
+
+def restore(folder, slug, backup_id, checksum, *, plan_only=False):
+    folder = checked_folder(folder, slug, backup_id, checksum)
     filename = backup_id + '.tar.gz'
     for entry in folder.iterdir():
         require(entry.name in (filename, backup_id + '.json'), 'RESTORE_DEDICATED_FOLDER_REQUIRED')
@@ -201,8 +260,10 @@ def cancel(*_):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--plan', action='store_true', help='Verify the archive and estimate space without writing files')
-    parser.add_argument('folder', type=Path)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--import-bundle', action='store_true', help='Check a private export tar and create a verified backup pair')
+    action.add_argument('--plan', action='store_true', help='Verify the archive and estimate space without writing files')
+    parser.add_argument('folder', type=Path, help='Private copy directory, or the export tar for --import-bundle')
     parser.add_argument('slug')
     parser.add_argument('backup_id')
     parser.add_argument('checksum')
@@ -214,7 +275,10 @@ if __name__ == '__main__':
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
         limit = 768 * 1024**2
         resource.setrlimit(resource.RLIMIT_AS, (min(soft, limit) if soft != resource.RLIM_INFINITY else limit, hard))
-        report = restore(args.folder, args.slug, args.backup_id, args.checksum, plan_only=args.plan)
+        if args.import_bundle:
+            report = import_bundle(args.folder, args.slug, args.backup_id, args.checksum)
+        else:
+            report = restore(args.folder, args.slug, args.backup_id, args.checksum, plan_only=args.plan)
         print(json.dumps(report))
         if args.plan and not (report['spaceAvailable'] and report['entriesAvailable']):
             sys.exit(1)
