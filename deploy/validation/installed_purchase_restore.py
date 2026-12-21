@@ -100,7 +100,15 @@ def main():
         status = json.loads(command('status', slug, job))
         if status['state'] == 'Succeeded':
             break
-        assert status['state'] == 'Running' and time.monotonic() < deadline
+        if status['state'] != 'Running':
+            reason = status.get('errorCode')
+            stage({'APPLICATION_BACKUP_NO_RECEIPT': 'backup-no-receipt',
+                   'APPLICATION_BACKUP_CANCELED': 'backup-canceled',
+                   'APPLICATION_BACKUP_FAILED': 'backup-failed'}.get(reason, 'backup-unexpected-state'))
+            raise AssertionError
+        if time.monotonic() >= deadline:
+            stage('backup-timeout')
+            raise TimeoutError
         time.sleep(1)
     stage('verify')
     assert docker('inspect', '--format', '{{.State.Running}} {{.State.Paused}}', container) == 'true false'
