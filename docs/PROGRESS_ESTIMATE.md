@@ -8,7 +8,9 @@ P2-08 在应用备份页加了[试恢复](qa/APPLICATION_ISOLATED_RESTORE.md#在
 
 P3-12 支持把[静态网站路由](qa/WEBSITE_ROUTING_COPY.md)导入新草稿。目标主机的监听地址和证书需要重新选择。打包公开文件后可以下载配套清单。目标站点会比对文件大小和 SHA-256。数据库还要单独备份。
 
-最新本地测试包 [`8c9b2ff0`](PORTABLE_HOST_INSTALLATION.md#8c9b2ff0-安装包) 已校验 750 个文件和六个组件，待整机安装。用[无网卡虚拟机](qa/APPLICATION_ISOLATED_RESTORE.md#在无网卡虚拟机里直接恢复)从只读测试盘运行新版恢复工具，直接恢复和拆分导入都能读出同一张采购单。
+最新本地测试包 [`58931970`](PORTABLE_HOST_INSTALLATION.md#58931970-安装包) 包含面板试恢复，750 个文件和六个组件已校验，待整机安装。
+
+[`8c9b2ff0`](PORTABLE_HOST_INSTALLATION.md#8c9b2ff0-安装包) 用[无网卡虚拟机](qa/APPLICATION_ISOLATED_RESTORE.md#在无网卡虚拟机里直接恢复)从只读测试盘运行新版恢复工具，直接恢复和拆分导入都能读出同一张采购单。
 
 [`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 在线和无网卡离线的首装、重复安装、重启均通过。跨主机网站迁移仍在测试。 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
 
