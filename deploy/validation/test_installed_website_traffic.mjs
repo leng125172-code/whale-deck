@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { waitForScheduledSample, availabilityDiagnostic, verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { requireTrafficResponse, waitForScheduledSample, availabilityDiagnostic, verifyTransferLimits, verifyAvailability, verifyHomepageReport, verifyTrafficDelta, verifyTrafficSearch } from './installed_website_business.mjs'
 
 const siteId = '11111111-1111-4111-8111-111111111111'
 const checkedAtUtc = '2026-12-15T08:30:00Z'
@@ -156,4 +159,37 @@ test('failed, paused or replaced schedules never pass by retrying an invalid obs
     await assert.rejects(waitForScheduledSample(saved, siteId, 3, read), assert.AssertionError)
     assert.equal(calls, 1)
   }
+})
+
+test('traffic failure retains only the first safe request id and still fails validation', async t => {
+  const traceId = '0HN12ABCD3456:0000000F'
+  for (const [code, value, expected] of [
+    ['WEBSITE_RUNTIME_UNAVAILABLE', traceId, traceId],
+    ['WEBSITE_RUNTIME_UNAVAILABLE', 'private detail', null],
+    ['OTHER', traceId, null],
+    [null, null, null],
+  ]) {
+    const lab = await mkdtemp(join(tmpdir(), 'wd-traffic-test-'))
+    t.after(() => rm(lab, { recursive: true, force: true }))
+    const response = {
+      status: () => 503,
+      json: async () => {
+        if (!code) throw new SyntaxError('not JSON')
+        return { code, traceId: value, detail: 'private detail' }
+      },
+    }
+    await assert.rejects(requireTrafficResponse(response, 'slowest', lab), /slowest failed with HTTP 503/)
+    await assert.rejects(requireTrafficResponse(response, 'open', lab), { code: 'EEXIST' })
+    const file = join(lab, 'website-traffic-failure.json')
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { step: 'slowest', status: 503, traceId: expected })
+    assert.equal((await stat(file)).mode & 0o077, 0)
+  }
+})
+
+test('traffic success still requires no-store and the original reply', async () => {
+  const row = { requests: 1 }
+  const response = { status: () => 200, json: async () => row, headers: () => ({}) }
+  await assert.rejects(requireTrafficResponse(response, 'filter-404'), /no-store/)
+  response.headers = () => ({ 'cache-control': 'no-store' })
+  assert.equal(await requireTrafficResponse(response, 'filter-404'), row)
 })

@@ -215,6 +215,22 @@ export async function checkSchedule({page, read, expect, lab}, id, version, verb
   assert.fail('Scheduled homepage check did not finish')
 }
 
+// Keep only the Kestrel request identifier. Response details may contain private data.
+export async function requireTrafficResponse(response, step, lab) {
+  assert.ok(['open', 'filter-404', 'slowest'].includes(step))
+  const status = response.status()
+  if (status !== 200) {
+    const problem = status === 503 ? await response.json().catch(() => null) : null
+    const trace = problem?.code === 'WEBSITE_RUNTIME_UNAVAILABLE' ? problem.traceId : null
+    const traceId = typeof trace === 'string' && /^[A-Z0-9]{13}:[A-F0-9]{8}$/.test(trace) ? trace : null
+    const failure = { step, status, traceId }
+    await writeFile(lab + '/website-traffic-failure.json', JSON.stringify(failure) + '\n', { flag: 'wx', mode: 0o600 })
+    assert.fail('Website traffic ' + step + ' failed with HTTP ' + status)
+  }
+  assert.match(response.headers()['cache-control'] || '', /no-store/i)
+  return response.json()
+}
+
 async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   const path = trafficPath(id)
   const before = await read(page, path + '?hours=24&status=404')
@@ -225,27 +241,25 @@ async function measureTraffic({ page, read, expect, guest, lab }, id, verb) {
   assert.equal(native.siteId, id)
   const panel = page.getByRole('region', { name: '网站访问统计' })
   await expect(panel).toHaveCount(0)
-  const query = async (status, click) => {
+  const query = async (step, status, order, click) => {
     const reply = page.waitForResponse(response => requestIs(response, 'GET', path) &&
-      new URL(response.url()).searchParams.get('status') === status)
+      new URL(response.url()).searchParams.get('status') === status &&
+      new URL(response.url()).searchParams.get('order') === order)
     await click()
-    const response = await reply
-    assert.equal(response.status(), 200)
-    assert.match(response.headers()['cache-control'] || '', /no-store/i)
-    return response.json()
+    return requireTrafficResponse(await reply, step, lab)
   }
-  const all = await query(null, () => page.getByRole('button', { name: '查看访问统计', exact: true }).click())
+  const all = await query('open', null, null, () => page.getByRole('button', { name: '查看访问统计', exact: true }).click())
   await expect(panel).toContainText('平均耗时')
   await expect(panel).toContainText('耗时 P95')
   await panel.locator('.el-select').filter({ has: page.getByRole('combobox', { name: '响应状态' }) }).click()
-  const filtered = await query('404', () => page.getByRole('option', { name: '404', exact: true }).click())
+  const filtered = await query('filter-404', '404', null, () => page.getByRole('option', { name: '404', exact: true }).click())
   const evidence = verifyTrafficDelta(before.data, all, filtered, native)
   await panel.getByText('查看最近 ' + filtered.requests + ' 条记录', { exact: true }).click()
   await expect(panel.getByRole('cell', { name: '404', exact: true })).toHaveCount(filtered.requests)
   await panel.screenshot({ path: lab + '/' + verb + '-traffic.png', animations: 'disabled' })
   const sort = panel.locator('.el-select').filter({ has: page.getByRole('combobox', { name: '记录排序' }) })
   await sort.click()
-  const sorted = await query('404', () => page.getByRole('option', { name: '最慢优先', exact: true }).click())
+  const sorted = await query('slowest', '404', 'slowest', () => page.getByRole('option', { name: '最慢优先', exact: true }).click())
   await expect(panel).toContainText('查看最慢的 ' + filtered.requests + ' 条记录')
   assert.ok(filtered.recent.every(row => row.bodyBytes < 1024))
   const empty = await read(page, path + '?status=404&minBodyBytes=1024')
