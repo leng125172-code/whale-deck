@@ -927,6 +927,7 @@ service HostService {
   rpc GetHostInfo(google.protobuf.Empty) returns (HostInfoResponse);
   rpc StreamMetrics(MetricsRequest) returns (stream MetricPoint);
   rpc ListNetworkInterfaces(google.protobuf.Empty) returns (ResourceCollectionResponse);
+  rpc ScanStorageDirectories(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListStorageDevices(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc QueryJournal(JournalRequest) returns (JournalResponse);
   rpc ListProcesses(HostProcessesRequest) returns (HostProcessesResponse);

@@ -122,6 +122,9 @@ public sealed class HostGrpcService(HostReader host, OperationStore operations, 
         return Task.FromResult(response);
     }
 
+    public override Task<ResourceCollectionResponse> ScanStorageDirectories(Empty request, ServerCallContext context) =>
+        HostDirectoryUsage.ScanAsync(context.CancellationToken);
+
     public override async Task<ResourceCollectionResponse> ListStorageDevices(Empty request, ServerCallContext context)
     {
         var response = await ReadStorageAsync(processes, context.CancellationToken);

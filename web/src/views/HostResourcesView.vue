@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HostDirectoryUsage from '@/components/HostDirectoryUsage.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RefreshRight } from '@element-plus/icons-vue'
 import { ApiError, apiRequest } from '@/services/apiClient'
@@ -105,6 +106,7 @@ onMounted(load)
       <small v-if="volumes.length">使用率按已用和可用空间计算，不含系统保留空间。</small>
       <span v-else-if="!loading && !error">未发现已挂载的磁盘分区</span>
     </section>
+    <HostDirectoryUsage v-if="!loading && !error" />
     <section class="panel resource-section" v-loading="loading">
       <div class="section-heading">
         <h2>网络接口</h2>

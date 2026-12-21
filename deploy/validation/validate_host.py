@@ -15,8 +15,52 @@ from validate_governance import request
 from validate_oidc import authenticate, required_environment
 
 
+def validate_storage_usage(storage: list[dict], rows: list[dict]) -> None:
+    mounted = 0
+    for item in storage:
+        attrs = item["attributes"]
+        if "usagePercent" not in attrs:
+            continue
+        used, available, size = (int(attrs[key]) for key in ("usedBytes", "availableBytes", "filesystemSizeBytes"))
+        capacity = used + available
+        if (not attrs["mountPoints"].startswith("/") or min(used, available) < 0
+                or not 0 < capacity <= size or int(attrs["usagePercent"]) != (100 * used + capacity - 1) // capacity):
+            raise RuntimeError("Inconsistent mounted filesystem usage")
+        mounted += 1
+    if not mounted:
+        raise RuntimeError("No mounted filesystem reported usage")
+
+    expected = {"/var/log", "/var/cache"}
+    roots = {}
+    children = {path: [] for path in expected}
+    for row in rows:
+        attrs = row["attributes"]
+        name = row["name"]
+        if row["isProtected"] is not True or row["state"] not in {"Complete", "Partial", "Limited"}:
+            raise RuntimeError("Directory scan was unavailable or returned an unprotected result")
+        size = int(attrs["allocatedBytes"])
+        if size < 0 or size % 512:
+            raise RuntimeError("Expected allocated disk blocks")
+        if row["type"] == "StorageRoot" and name in expected and name not in roots:
+            if not 0 <= int(attrs["skipped"]) <= int(attrs["entries"]) <= 20000:
+                raise RuntimeError("Invalid directory scan counts")
+            roots[name] = size
+        elif row["type"] == "StorageDirectory" and attrs["root"] in expected:
+            parent, _, leaf = name.rpartition("/")
+            if parent != attrs["root"] or leaf in ("", ".", ".."):
+                raise RuntimeError("Unexpected directory scope")
+            children[parent].append(size)
+        else:
+            raise RuntimeError("Unexpected directory result")
+    if roots.keys() != expected or len({row["name"] for row in rows}) != len(rows):
+        raise RuntimeError("Incomplete or repeated directory results")
+    for path, sizes in children.items():
+        if len(sizes) > 8 or sizes != sorted(sizes, reverse=True) or sum(sizes) > roots[path]:
+            raise RuntimeError("Invalid directory ranking")
+
+
 def main() -> int:
-    base_url = os.environ.get("WHALEDECK_URL", "http://192.168.100.13:8080").rstrip("/")
+    base_url = required_environment("WHALEDECK_URL").rstrip("/")
     session, _ = authenticate(
         base_url,
         required_environment("VALIDATION_USERNAME"),
@@ -31,6 +75,11 @@ def main() -> int:
     storage = request(api, "GET", "host/storage-devices").json()
     if not storage or not any(item.get("type") == "BlockDevice" for item in storage):
         raise RuntimeError("The host storage inventory did not contain a block device")
+
+    directories = request(api, "GET", "host/storage-directories")
+    if "no-store" not in directories.headers.get("Cache-Control", "").lower():
+        raise RuntimeError("Directory scan must disable response caching")
+    validate_storage_usage(storage, directories.json())
 
     journal = request(api, "GET", "host/journal?take=20&sinceMinutes=1440").json()
     if not isinstance(journal, list):

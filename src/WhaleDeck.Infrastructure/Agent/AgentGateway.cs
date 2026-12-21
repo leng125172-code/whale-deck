@@ -234,6 +234,7 @@ public sealed partial class AgentGateway : IAgentGateway, IManagementQuery, IHos
             "networks" => Map(await _docker.ListNetworksAsync(new Empty(), Headers("/whaledeck.agent.v1.DockerService/ListNetworks"), cancellationToken: cancellationToken)),
             "volumes" => Map(await _docker.ListVolumesAsync(new Empty(), Headers("/whaledeck.agent.v1.DockerService/ListVolumes"), cancellationToken: cancellationToken)),
             "host-network-interfaces" => Map(await _host.ListNetworkInterfacesAsync(new Empty(), Headers("/whaledeck.agent.v1.HostService/ListNetworkInterfaces"), cancellationToken: cancellationToken)),
+            "host-storage-directories" => Map(await _host.ScanStorageDirectoriesAsync(new Empty(), Headers("/whaledeck.agent.v1.HostService/ScanStorageDirectories"), cancellationToken: cancellationToken)),
             "host-storage-devices" => Map(await _host.ListStorageDevicesAsync(new Empty(), Headers("/whaledeck.agent.v1.HostService/ListStorageDevices"), cancellationToken: cancellationToken)),
             "overview" => (await ListContainersAsync(true, cancellationToken))
                 .Where(IsOverviewContainer)
