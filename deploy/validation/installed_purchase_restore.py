@@ -163,9 +163,30 @@ def main():
     assert framed[8:] == path.read_bytes()
     os.chown(path, account.pw_uid, account.pw_gid)
     os.chown(incoming, account.pw_uid, account.pw_gid)
-    stage('import')
+    stage('direct-plan')
     command_line = ['runuser', '-u', 'whaledeck-agent', '--', 'python3', '-IB', str(MEDIA / 'restore_isolated.py')]
     identity = [slug, job, metadata['checksum']]
+    direct_tool = [*command_line, '--from-bundle', str(path), *identity]
+    archive_digest = sha(path)
+    direct_plan = json.loads(run(*direct_tool, '--plan'))
+    assert direct_plan['planOnly'] and direct_plan['spaceAvailable'] and direct_plan['entriesAvailable']
+    assert list(incoming.iterdir()) == [path]
+    stage('direct-restore')
+    direct = json.loads(run(*direct_tool))
+    direct_root = incoming / direct['directory']
+    assert direct_root.parent == incoming and direct_root.resolve(strict=True) == direct_root
+    assert set(incoming.iterdir()) == {path, direct_root} and sha(path) == archive_digest
+    assert direct_root.stat().st_uid == account.pw_uid and direct_root.stat().st_mode & 0o777 == 0o700
+    assert direct == json.loads((direct_root / 'verified.json').read_bytes())
+    assert not direct['applicationStarted'] and not direct['liveDataReplaced']
+    direct_volume = direct_root / 'volumes' / volume
+    assert sha(direct_volume / 'purchase.sqlite3') == before
+    stage('direct-xlsx')
+    observed = json.loads(docker('run', '--rm', *common, '--user', f'{account.pw_uid}:{account.pw_gid}',
+                                 '--mount', f'type=bind,src={direct_volume},dst={TARGET}', IMAGE,
+                                 '-B', '-c', probe, 'read', str(first['identity'])))
+    assert first == observed and sha(original) == before
+    stage('import')
     imported = json.loads(run(*command_line, '--import-bundle', str(path), *identity))
     workspace = incoming / imported['copyDirectory']
     assert workspace.parent == incoming and workspace.resolve(strict=True) == workspace
@@ -181,7 +202,7 @@ def main():
     stage('restore')
     receipt = json.loads(run(*tool))
     for field in ('backupId', 'checksum', 'bytes', 'files', 'namedVolumes', 'requiredEntries', 'estimatedDiskBytes'):
-        assert report[field] == receipt[field]
+        assert report[field] == receipt[field] == direct[field] == direct_plan[field]
     candidate = workspace / receipt['directory']
     assert candidate.parent == workspace and candidate.resolve() == candidate
     assert receipt == json.loads((candidate / 'verified.json').read_bytes())
@@ -196,7 +217,8 @@ def main():
     assert docker('inspect', '--format', '{{.Id}}', container) == container
     assert docker('rm', '-f', container) == container
     assert docker('volume', 'rm', volume) == volume
-    return dict(registeredStorage=True, systemdBackup=True, namedVolume=True, resumed=True,
+    return dict(directBundle=True, directPlanReadOnly=True, directOrderMatched=True,
+                registeredStorage=True, systemdBackup=True, namedVolume=True, resumed=True,
                 sameDatabase=True, originalUnchanged=True, sqliteIntegrity=True, identicalOrder=True,
                 exportedTwice=True, nonRootRestore=True, preflightMatched=True, noVirtualNic=True, files=receipt['files'],
                 exportedPair=True, agentAccountPipe=True, unregisteredRejected=upgraded, nonRootImport=True, upgradedHelper=upgraded, testedPanel=False, productionDataUsed=False)
