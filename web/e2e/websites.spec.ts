@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { configurationResponse } from './fixtures/configuration.mjs'
 
@@ -759,7 +760,15 @@ test('a persistent runtime failure shows only the latest trace until refresh suc
       },
     })
   })
+  // Wait for the retry response before timing how long the UI takes to show it.
+  const retry = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/v1/websites/runtime' &&
+      response.status() === 503 &&
+      reads === 2,
+  )
   await page.goto('/websites')
+  await retry
   await expect(page.getByText('追踪号：request:2')).toBeVisible()
   await expect(page.getByText('追踪号：request:1')).toHaveCount(0)
   await expect(page.getByText('internal-error-text')).toHaveCount(0)
@@ -1602,3 +1611,127 @@ for (const limits of ['supported', 'mismatch', 'unsupported'] as const) {
     expect(submitted).toHaveLength(1)
   })
 }
+
+test('installed routing preview closes without writing a draft', async ({ page }) => {
+  const { verifyRoutingCopyPreview } =
+    await import('../../deploy/validation/installed_website_business.mjs')
+  const submitted = await fixture(page, { limits: 'supported' })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  const result = await verifyRoutingCopyPreview(page, expect, {
+    ...draft,
+    routing: {
+      ...draft.routing,
+      transferLimits: { maxConcurrentRequests: 5, downloadKiBPerSecond: 128 },
+    },
+  })
+  expect(result.writes).toBe(0)
+  expect(submitted).toEqual([])
+})
+
+for (const width of [360, 1440]) {
+  test(
+    'routing copy creates a separate draft only after selecting a local listener ' + width,
+    async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 })
+      const submitted = await fixture(page, { limits: 'supported' })
+      await page.goto('/websites')
+      await page.getByRole('button', { name: '查看', exact: true }).click()
+      const event = page.waitForEvent('download')
+      await page.getByRole('button', { name: '导出草稿路由' }).click()
+      const file = await event
+      expect(file.suggestedFilename()).toBe('website-routing-v3.json')
+      const bytes = await readFile(await file.path())
+      await file.delete()
+      expect(bytes.toString()).not.toContain(siteId)
+      expect(bytes.toString()).not.toContain('site-content')
+      const chooser = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: '导入路由草稿' }).click()
+      await (
+        await chooser
+      ).setFiles({ name: 'copy.json', mimeType: 'application/json', buffer: bytes })
+      const editor = page.getByRole('region', { name: '编辑网站草稿' })
+      await expect(editor.getByLabel('网站名称', { exact: true })).toHaveValue(draft.displayName)
+      await expect(editor.getByLabel('域名（最多 32 个）', { exact: true })).toHaveValue(
+        draft.routing.hostnames[0]!,
+      )
+      const save = editor.getByRole('button', { name: '保存草稿' })
+      await expect(save).toBeDisabled()
+      const address = editor.getByRole('checkbox', { name: '127.0.0.1:8088' })
+      await expect(address).not.toBeChecked()
+      await editor.getByText('127.0.0.1:8088', { exact: true }).click()
+      await expect(address).toBeChecked()
+      await expect(save).toBeEnabled()
+      expect(submitted).toEqual([])
+      await expect(editor.getByRole('heading', { name: '创建静态网站' })).toBeInViewport()
+      await page.screenshot({ path: info.outputPath('routing.png') })
+      await save.click()
+      await expect.poll(() => submitted.length).toBe(1)
+      expect(submitted[0]?.path).toMatch(/^websites\/[0-9a-f-]{36}\/draft$/)
+      expect(submitted[0]?.path).not.toContain(siteId)
+      expect(submitted[0]?.body).toMatchObject({
+        expectedVersion: 0,
+        displayName: draft.displayName,
+        listeners: [listener],
+        hostnames: draft.routing.hostnames,
+        isDefault: false,
+        transferLimits: { maxConcurrentRequests: 5, downloadKiBPerSecond: 128 },
+      })
+    },
+  )
+}
+
+test('routing copy rejects oversized and malformed data before opening the editor', async ({
+  page,
+}) => {
+  const submitted = await fixture(page)
+  await page.goto('/websites')
+  const input = page.locator('input[aria-label="网站路由文件"]')
+  await expect(page.getByRole('button', { name: '导入路由草稿' })).toBeEnabled()
+  for (const [data, message] of [
+    [Buffer.alloc(65537), '不能超过 64 KiB'],
+    [Buffer.from('{}'), '无法读取路由文件'],
+  ] as const) {
+    await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: data })
+    await expect(page.getByText(message, { exact: false })).toBeVisible()
+  }
+  await expect(page.getByRole('region', { name: '编辑网站草稿' })).toHaveCount(0)
+  expect(submitted).toEqual([])
+})
+
+test('routing copy cannot silently replace HTTPS with HTTP or activate a default site', async ({
+  page,
+}) => {
+  const submitted = await fixture(page, { http01: true })
+  await page.goto('/websites')
+  await expect(page.getByRole('button', { name: '导入路由草稿' })).toBeEnabled()
+  const buffer = Buffer.from(
+    JSON.stringify(
+      {
+        format: 'whaledeck.static-routing.v1',
+        displayName: '原 HTTPS 网站',
+        hostnames: ['www.example.test'],
+        isDefault: true,
+        allowHttp01: false,
+        listeners: [{ address: '192.0.2.55', port: 443, tls: true }],
+        httpsRedirect: null,
+        transferLimits: null,
+      },
+      null,
+      2,
+    ),
+  )
+  await page
+    .locator('input[aria-label="网站路由文件"]')
+    .setInputFiles({ name: 'site.json', mimeType: 'application/json', buffer })
+  const editor = page.getByRole('region', { name: '编辑网站草稿' })
+  await expect(editor.getByText('HTTPS 192.0.2.55:443')).toBeVisible()
+  await expect(editor.getByRole('checkbox', { name: /默认站点/ })).not.toBeChecked()
+  await editor.getByText('127.0.0.1:8088', { exact: true }).click()
+  await expect(editor.getByRole('button', { name: '保存草稿' })).toBeDisabled()
+  await editor.getByRole('button', { name: '关闭编辑' }).click()
+  await page.getByRole('button', { name: '创建静态网站' }).click()
+  await expect(editor.getByLabel('网站名称', { exact: true })).toHaveValue('')
+  await expect(editor.getByText('HTTPS 192.0.2.55:443')).toHaveCount(0)
+  expect(submitted).toEqual([])
+})

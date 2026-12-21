@@ -292,6 +292,57 @@ async function openSite(page, expect) {
   await expect(page.getByRole('region', { name: '网站详情' })).toContainText(displayName)
 }
 
+export async function verifyRoutingCopyPreview(page, expect, draft) {
+  const writes = []
+  const track = request => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/websites/') &&
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push(request.method())
+  }
+  page.on('request', track)
+  try {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '导出草稿路由', exact: true }).click(),
+    ])
+    let bytes
+    try {
+      assert.equal(file.suggestedFilename(), 'website-routing-v' + draft.version + '.json')
+      bytes = await readFile(await file.path())
+    } finally { await file.delete() }
+    assert.ok(bytes.length > 0 && bytes.length <= 65536)
+    const { hostnames, transferLimits, listeners } = draft.routing
+    assert.deepEqual(JSON.parse(bytes.toString('utf8')), {
+      format: 'whaledeck.static-routing.v1', displayName: draft.displayName, hostnames,
+      isDefault: false, allowHttp01: false, httpsRedirect: null, transferLimits,
+      listeners: listeners.map(({ address, port }) => ({ address, port, tls: false })),
+    })
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: '导入路由草稿', exact: true }).click(),
+    ])
+    await chooser.setFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: bytes })
+    const editor = page.getByRole('region', { name: '编辑网站草稿' })
+    await expect(editor.getByRole('heading', { name: '创建静态网站' })).toBeVisible()
+    for (const [name, value] of [
+      ['网站名称', draft.displayName], ['域名（最多 32 个）', hostnames.join('\n')],
+      ['全站并发请求数', transferLimits.maxConcurrentRequests],
+      ['单个请求的下载速度', transferLimits.downloadKiBPerSecond],
+    ]) await expect(editor.getByLabel(name, { exact: true })).toHaveValue(String(value))
+    const label = listeners[0].address + ':' + listeners[0].port
+    const choice = editor.getByRole('checkbox', { name: label, exact: true })
+    await expect(choice).toHaveCount(1)
+    await expect(choice).not.toBeChecked()
+    const save = editor.getByRole('button', { name: '保存草稿', exact: true })
+    await expect(save).toBeDisabled()
+    await editor.getByText(label, { exact: true }).click()
+    await expect(save).toBeEnabled()
+    await editor.getByRole('button', { name: '关闭编辑', exact: true }).click()
+    await expect(editor).toHaveCount(0)
+    assert.deepEqual(writes, [])
+    return { version: draft.version, bytes: bytes.length, previewOnly: true, writes: writes.length }
+  } finally { page.off('request', track) }
+}
+
 export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, login }) {
   const jobs = [], authorization = [], traffic = []
   let phase = 'setup'
@@ -379,6 +430,9 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
     await expect(panel.getByRole('region', { name: '内容操作任务' })).toContainText('已完成')
     await savePhase()
   }
+  phase = 'routing-copy-preview'; await savePhase()
+  await openSite(page, expect)
+  const routingCopyPreview = await verifyRoutingCopyPreview(page, expect, draft)
   phase = 'create-directories'; await savePhase()
   await contentStep('新建目录', '0755', draft.siteId.replaceAll('-', ''))
   await contentStep('新建目录', '0755', publicPath)
@@ -441,7 +495,7 @@ export async function verifyWebsiteBusiness({ page, read, expect, guest, lab, lo
   await publish('Unpublish', 'website-unpublished')
   const final = await publish('Publish', 'website-republished')
   phase = 'awaiting-real-reboot'; await savePhase()
-  const receipt = { source: final.source, siteId: draft.siteId, draftReceipt, bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
+  const receipt = { source: final.source, siteId: draft.siteId, draftReceipt, routingCopyPreview, bodySha256, authorization, jobs, traffic, realWebsiteUiWorkflow: true,
     actualBffWorkerAgentNativeHttp: true, originalRuntimeKept: true, postbootAccepted: false, wholeWebsiteFeatureAccepted: false }
   await writeFile(lab + '/website-ui-preboot-receipt.json', JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
   return receipt

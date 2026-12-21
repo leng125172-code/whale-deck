@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElCheckboxGroup, ElRadio } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
@@ -14,6 +14,12 @@ import WebsiteTrafficPanel from '@/components/WebsiteTrafficPanel.vue'
 import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
 import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
+import {
+  readRoutingCopy,
+  serializeRoutingCopy,
+  routingCopyLimit,
+  type RoutingCopy,
+} from '@/services/websiteRoutingCopy'
 import { createWebsiteCenter } from '@/services/websiteCenter'
 import {
   redirectSummary,
@@ -72,6 +78,81 @@ const editor = reactive({
   listeners: [] as string[],
   tls: null as WebsiteTlsChange | null,
 })
+const copySummary = ref<HTMLElement>()
+const copyInput = ref<HTMLInputElement>()
+const copyError = ref('')
+const imported = ref<RoutingCopy | null>(null)
+const readingCopy = ref(false)
+let copyEpoch = 0
+function clearCopy() {
+  copyEpoch++
+  readingCopy.value = false
+  imported.value = null
+  copyError.value = ''
+  if (copyInput.value) copyInput.value.value = ''
+}
+function exportRouting() {
+  if (!administrator.value || busy.value || loading.value || !selected.value) return
+  copyError.value = ''
+  try {
+    const draft = selected.value.draft
+    const file = new Blob([serializeRoutingCopy(draft)], { type: 'application/json' })
+    const url = URL.createObjectURL(file)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'website-routing-v' + draft.version + '.json'
+      link.click()
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+    }
+  } catch {
+    copyError.value = '无法导出当前草稿，请刷新网站详情后重试。'
+  }
+}
+async function importRouting(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !canWrite.value || editing.value || readingCopy.value) return
+  const epoch = ++copyEpoch
+  readingCopy.value = true
+  copyError.value = ''
+  try {
+    if (file.size > routingCopyLimit) {
+      copyError.value = '路由文件不能超过 64 KiB。'
+      return
+    }
+    const bytes = await file.arrayBuffer()
+    if (copyEpoch !== epoch || !canWrite.value || editing.value) return
+    const data = readRoutingCopy(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    if (
+      (data.listeners.some((l) => l.tls) && !tlsSupported.value) ||
+      (data.httpsRedirect && !redirectSupported.value) ||
+      (data.transferLimits && !limitsSupported.value)
+    ) {
+      copyError.value = '本机缺少原站点使用的 HTTPS、跳转或限速功能，请先检查网站运行环境。'
+      return
+    }
+    edit()
+    imported.value = data
+    editor.displayName = data.displayName
+    editor.hostnames = data.hostnames.join('\n')
+    editor.maxRequests = String(data.transferLimits?.maxConcurrentRequests ?? 0)
+    editor.downloadRate = String(data.transferLimits?.downloadKiBPerSecond ?? 0)
+    editor.hadLimits = !!data.transferLimits
+    editor.listeners = []
+    if (data.httpsRedirect) editor.redirect = { ...data.httpsRedirect }
+    await nextTick()
+    copySummary.value?.focus({ preventScroll: true })
+    copySummary.value?.scrollIntoView({ block: 'start' })
+  } catch {
+    if (epoch === copyEpoch)
+      copyError.value = '无法读取路由文件，请选择从网站详情导出的原始 JSON 文件。'
+  } finally {
+    if (epoch === copyEpoch) readingCopy.value = false
+  }
+}
 const editorTlsValid = ref(false)
 const redirectSupported = computed(() => runtime.value?.supportsHttpsRedirect === true)
 const redirectReady = computed(
@@ -181,8 +262,17 @@ const http01NamesValid = computed(
       (name) => name.includes('.') && !name.includes('*') && !/^[\d.]+$/.test(name),
     ),
 )
+const importedTlsReady = computed(() => {
+  const source = imported.value?.listeners
+  if (!source?.some((l) => l.tls)) return true
+  return (
+    !!editor.tls?.listeners.length && (source.some((l) => !l.tls) || !plainListeners.value.length)
+  )
+})
 const editorValid = computed(
   () =>
+    importedTlsReady.value &&
+    editor.listeners.length === editorListeners.value.length &&
     requestsValid.value &&
     rateValid.value &&
     redirectValid.value &&
@@ -208,6 +298,7 @@ watch(
     administrator.value,
   ],
   () => {
+    clearCopy()
     latestOrder.value = ''
     editing.value = false
     editor.siteId = ''
@@ -245,12 +336,14 @@ watch(
   { immediate: true },
 )
 watch(selected, () => {
+  if (!editing.value) clearCopy()
   deleteConfirmed.value = false
   contentError.value = ''
   contentGeneration++
   contentBusy.value = false
 })
 onBeforeUnmount(() => {
+  clearCopy()
   contentGeneration++
 })
 
@@ -262,6 +355,7 @@ function edit(draft?: WebsiteDraft) {
     (draft?.routing.transferLimits && !limitsSupported.value)
   )
     return
+  clearCopy()
   editorTlsValid.value = false
   editor.tls = draft?.tls
     ? {
@@ -313,6 +407,7 @@ async function save() {
 }
 async function showSaved(id: string) {
   if (editor.siteId !== id || !administrator.value) return
+  clearCopy()
   editing.value = false
   await center.load()
   if (editor.siteId === id && !editing.value) await center.open(id)
@@ -322,6 +417,7 @@ async function checkSave(retry: boolean) {
   if (await (retry ? center.retrySave() : center.querySave())) await showSaved(id)
 }
 function closeEditor() {
+  clearCopy()
   center.discardSave()
   editing.value = false
 }
@@ -378,11 +474,27 @@ async function openContent() {
         <el-button :disabled="busy || loading || contentLocked" @click="center.load()"
           >刷新列表</el-button
         >
+        <input
+          v-if="administrator"
+          hidden
+          ref="copyInput"
+          type="file"
+          accept=".json,application/json"
+          aria-label="网站路由文件"
+          @change="importRouting"
+        />
+        <el-button
+          v-if="administrator"
+          :disabled="!canWrite || editing || readingCopy"
+          @click="copyInput?.click()"
+          >导入路由草稿</el-button
+        >
         <el-button type="primary" :disabled="!canWrite || editing" @click="edit()"
           >创建静态网站</el-button
         >
       </div>
     </header>
+    <el-alert v-if="copyError" :title="copyError" type="error" :closable="false" />
     <el-alert v-if="!administrator" title="请使用管理员账号登录" type="warning" :closable="false" />
     <el-alert
       v-if="error"
@@ -454,8 +566,31 @@ async function openContent() {
       >
     </section>
 
-    <section v-if="editing && administrator" class="panel website-editor" aria-label="编辑网站草稿">
+    <section
+      v-if="editing && administrator"
+      class="panel website-editor"
+      ref="copySummary"
+      tabindex="-1"
+      aria-label="编辑网站草稿"
+    >
       <h2>{{ editor.expectedVersion ? '编辑草稿' : '创建静态网站' }}</h2>
+      <div v-if="imported" class="routing-copy" role="status">
+        <p>正在创建新站点。请重新选择本机监听地址。网站文件和数据库需要单独恢复。</p>
+        <p>原站点监听地址</p>
+        <ul>
+          <li v-for="l in imported.listeners" :key="websiteListenerLabel(l)">
+            {{ l.tls ? 'HTTPS' : 'HTTP' }} {{ websiteListenerLabel(l) }}
+          </li>
+        </ul>
+        <p v-if="imported.isDefault">
+          原站点是默认站点。如需接收未匹配域名的请求，请手动勾选默认站点。
+        </p>
+        <p v-if="imported.allowHttp01">原站点允许 HTTP-01 验证。请核对本机 80 端口后手动开启。</p>
+        <p v-if="!importedTlsReady" role="alert">
+          请为原有 HTTPS 服务选择本机证书和监听地址。原站点仅使用 HTTPS 时，所有地址都需要启用
+          HTTPS。
+        </p>
+      </div>
       <p>保存后仍是草稿。域名每行一个，可填写中文域名；不要包含协议、端口或路径。</p>
       <p v-if="saveNotFound" role="status">
         暂时没查到这次保存。你可以稍后再查，或按原样重试。关闭编辑会丢弃本次输入。
@@ -716,6 +851,9 @@ async function openContent() {
           @click="edit(selected.draft)"
           >编辑草稿</el-button
         >
+        <el-button v-if="administrator" :disabled="busy || loading" @click="exportRouting"
+          >导出草稿路由</el-button
+        >
         <el-button
           type="primary"
           :disabled="
@@ -923,6 +1061,11 @@ async function openContent() {
   gap: 20px;
   min-width: 0;
 }
+.routing-copy {
+  padding: 0 12px;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--el-color-primary);
+}
 .website-actions {
   display: flex;
   flex-wrap: wrap;
@@ -955,6 +1098,7 @@ async function openContent() {
   padding: 16px;
 }
 .website-editor {
+  scroll-margin-top: 84px;
   max-width: 960px;
   width: 100%;
   box-sizing: border-box;
