@@ -45,6 +45,9 @@ public sealed class FileHttpTransport(FileManagementService files, TerminalCooki
     internal static async Task CopyArchiveVerifiedAsync(IAsyncEnumerable<FileDownloadPart> parts, HttpResponse response, string version, CancellationToken cancellationToken)
         => await CopyCoreAsync(parts, response, version, FileTreePackingValidation.MaximumArchiveBytes, cancellationToken);
 
+    internal static Task CopyBackupVerifiedAsync(IAsyncEnumerable<FileDownloadPart> parts, HttpResponse response, string version, CancellationToken cancellationToken)
+        => CopyCoreAsync(parts, response, version, ApplicationBackupDownload.MaximumBytes, cancellationToken);
+
     private static async Task CopyCoreAsync(IAsyncEnumerable<FileDownloadPart> parts, HttpResponse response, string version, long maximumBytes, CancellationToken cancellationToken)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

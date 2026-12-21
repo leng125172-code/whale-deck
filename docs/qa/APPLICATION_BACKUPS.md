@@ -4,7 +4,7 @@
 
 ## 状态
 
-新版 P0 运行时 `ad4f0d8` 已部署。Root journal/清理 schema 安全修复，以及原生共享卷/失效计划/SIGKILL 恢复/损坏归档拒绝均经验证，详见 [P0 恢复验收](P0_RECOVERY.md)。后续 P2 将实现恢复/下载，不再作为 HOLD；目前接口仍未提供。下方版本是历史证据。
+新版 P0 运行时 `ad4f0d8` 已部署。Root journal/清理 schema 安全修复，以及原生共享卷/失效计划/SIGKILL 恢复/损坏归档拒绝均经验证，详见 [P0 恢复验收](P0_RECOVERY.md)。开发版的下载、导入和隔离恢复见[操作说明和测试记录](APPLICATION_ISOLATED_RESTORE.md)。下方记录对应历史版本。
 
 最终运行时 `723ba55` 包含手机容量规则提示修正，补充 34 项容量/布局回归通过；部署正常结束，真实容量/协议/迁移/OpenAPI 复验通过。下面的版本为各功能实施和验收基线，不是当前运行时回退。
 
@@ -14,7 +14,7 @@
 
 宿主机归档适配器已接入固定 helper、独立 systemd 服务、Agent RPC/API/Worker。真实临时应用验收通过配置/data/独占卷、手动记录、只读校验、取消后恢复、Agent 重启接续原任务、策略启用确认/调度/禁用/并发版本与保留清理；原生强杀、共享卷、损坏归档和失效计划在 P0 已补证。**真实主机断电和更广范围组合仍待验证；容量状态转换已有隔离库验证，没有生产 HDD 饱和演练。** 不把已有数据库备份或配置仓库快照称为普通应用完整备份。
 
-归档设计覆盖三类批准数据：`compose.yml/.env/manifest.json`、本应用固定 `data` 目录、当前挂载或具有该 Compose 项目所有权标签的本地命名卷。容器可写层、tmpfs 与外部服务明确排除。HDD 固定目标为 `/data/DockerData/whaledeck/application-backups`，私有目录 0700、归档及元数据 0600；不提供恢复或文件下载入口。
+归档设计覆盖三类批准数据：`compose.yml/.env/manifest.json`、本应用固定 `data` 目录、当前挂载或具有该 Compose 项目所有权标签的本地命名卷。容器可写层、tmpfs 与外部服务明确排除。HDD 固定目标为 `/data/DockerData/whaledeck/application-backups`，私有目录 0700、归档及元数据 0600；该版本未提供恢复或文件下载入口。
 
 ## 当前代码约束
 

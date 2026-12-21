@@ -2134,3 +2134,16 @@ service ContainerRecycleArchiveRetirementService {
   rpc Inspect(ContainerRecycleArchiveRetirementRequest) returns (ContainerRecycleArchiveRetirementReceipt);
   rpc Discard(ContainerRecycleArchiveRetirementRequest) returns (ContainerRecycleArchiveRetirementReceipt);
 }
+
+message ApplicationBackupExportRequest {
+  string slug = 1;
+  string backup_id = 2;
+  string checksum = 3;
+  int64 archive_bytes = 4;
+  string record_id = 5;
+  string actor_subject = 6;
+  string trace_id = 7;
+}
+service ApplicationBackupExportService {
+  rpc Download(ApplicationBackupExportRequest) returns (stream FileDownloadFrame);
+}

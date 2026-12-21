@@ -203,6 +203,9 @@ public static class DependencyInjection
         services.AddSingleton<IFileTreePackingGateway>(provider => provider.GetRequiredService<AgentGateway>());
         services.AddScoped<IFileTreePackingRepository, FileTreePackingRepository>();
         services.AddScoped<FileTreePackingService>();
+        services.AddSingleton<IApplicationBackupExportGateway>(provider => provider.GetRequiredService<AgentGateway>());
+        services.AddScoped<IApplicationBackupExportRepository, ApplicationBackupExportRepository>();
+        services.AddScoped<ApplicationBackupDownload>();
         services.AddScoped<FileTreePackingDispatcher>();
         services.AddSingleton<IFileTreeUnpackingProtector, FilePlanProtector>();
         services.AddSingleton<IFileTreeUnpackingGateway>(provider => provider.GetRequiredService<AgentGateway>());

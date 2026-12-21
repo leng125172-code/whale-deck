@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ApiError, apiRequest } from '@/services/apiClient'
+import { ApiError, apiRequest, apiUrl } from '@/services/apiClient'
 import { authSession } from '@/services/authSession'
 import { enqueueOperation, planOperation } from '@/services/operations'
 import type { BackupRecord, Job } from '@/services/contracts'
@@ -204,6 +204,52 @@ async function submit(
     if (current === epoch) busy.value = false
   }
 }
+function downloadable(record: BackupRecord) {
+  return (
+    authorized() &&
+    props.modelValue &&
+    !busy.value &&
+    !loading.value &&
+    !pending.value &&
+    !error.value &&
+    records.value.includes(record) &&
+    /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(record.id) &&
+    !!restoreInstructions(record, props.resourceId, Date.now())
+  )
+}
+
+async function download(record: BackupRecord) {
+  if (!downloadable(record)) return
+  const current = epoch
+  const checksum = record.checksum
+  try {
+    await ElMessageBox.confirm(
+      '备份包含应用数据和 .env 中的密码或密钥。请保存在只有你能访问的目录中。',
+      '下载应用备份',
+      {
+        type: 'warning',
+        confirmButtonText: '确认下载',
+        cancelButtonText: '取消',
+      },
+    )
+    if (!checksum || current !== epoch || !downloadable(record) || checksum !== record.checksum)
+      return
+    const link = document.createElement('a')
+    link.href = apiUrl(
+      `backups/records/${record.id}/download?${new URLSearchParams({ expectedVersion: checksum })}`,
+    )
+    link.referrerPolicy = 'same-origin'
+    document.body.append(link)
+    try {
+      link.click()
+    } finally {
+      link.remove()
+    }
+  } catch (reason) {
+    if (current === epoch && reason !== 'cancel' && reason !== 'close') fail(reason)
+  }
+}
+
 async function cancel() {
   if (!pending.value || busy.value || !authorized()) return
   const current = epoch
@@ -356,6 +402,14 @@ onUnmounted(() => {
               @click="showRestore(record)"
               >隔离恢复说明</el-button
             >
+            <el-button
+              v-if="canManage && restoreInstructions(record, resourceId, checkedAt)"
+              link
+              type="primary"
+              :disabled="!downloadable(record)"
+              @click="download(record)"
+              >下载备份</el-button
+            >
           </div>
           <section
             v-if="selected === record && instructions"
@@ -363,10 +417,7 @@ onUnmounted(() => {
             class="restore-guide"
             aria-label="隔离恢复说明"
           >
-            <p>
-              请用普通账号在已安装 Whale Deck 的主机上运行命令。备份含
-              .env，请妥善保管。面板暂不提供下载。
-            </p>
+            <p>请用普通账号在已安装 Whale Deck 的主机上运行命令。备份含 .env，请妥善保管。</p>
             <div class="restore-actions">
               <el-button
                 size="small"
@@ -392,7 +443,7 @@ onUnmounted(() => {
             </div>
             <template v-if="restoreView === 'import'">
               <p>
-                将 export.tar 放进权限为 0700 的目录，文件权限设为 0600。将变量 bundle
+                将下载的 .tar 文件放进权限为 0700 的目录，文件权限设为 0600。将变量 bundle
                 设为文件的绝对路径。
               </p>
               <code>{{ instructions.importCommand }}</code>

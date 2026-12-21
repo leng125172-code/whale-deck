@@ -157,6 +157,7 @@ app.MapGrpcService<FileArchiveGrpcService>();
 app.MapGrpcService<FileTreeCopyGrpcService>();
 app.MapGrpcService<FileTreeMoveGrpcService>();
 app.MapGrpcService<FileTreePackingGrpcService>();
+app.MapGrpcService<ApplicationBackupExportGrpcService>();
 app.MapGrpcService<FileTreeUnpackingGrpcService>();
 app.MapGrpcService<FileTreeRecyclingGrpcService>();
 app.MapGrpcService<FileTreeRestoringGrpcService>();

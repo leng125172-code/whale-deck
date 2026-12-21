@@ -18,7 +18,7 @@ public sealed class CapabilityValidator(IConfiguration configuration)
 
     public bool Validate(string? token, string method)
     {
-        if (method is DevelopmentStorageBinding.Method or DevelopmentStorageBinding.AttestationMethod ||
+        if (method is ApplicationBackupExportBinding.Method or DevelopmentStorageBinding.Method or DevelopmentStorageBinding.AttestationMethod ||
             method.StartsWith(DevelopmentLifecycleBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentArchiveBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(ReleaseAuditScanBinding.Service, StringComparison.Ordinal) ||
@@ -105,6 +105,11 @@ public sealed class CapabilityValidator(IConfiguration configuration)
     public bool ValidateDevelopmentArchive(string? token, string method, WorkspaceArchiveRequest request) =>
         DevelopmentArchiveBinding.IsMethod(method) && DevelopmentArchiveBinding.IsValid(request) &&
         ValidateContentBound(token, method, DevelopmentArchiveBinding.Hash(request), DevelopmentArchiveBinding.Payload);
+
+    public bool ValidateBackupExport(string? token, ApplicationBackupExportRequest request) =>
+        ApplicationBackupExportBinding.IsValid(request) &&
+        ValidateContentBound(token, ApplicationBackupExportBinding.Method,
+            ApplicationBackupExportBinding.Hash(request), ApplicationBackupExportBinding.Payload);
 
     public bool ValidateReleaseAuditScan(string? token, string method, ReleaseAuditScanRequest request) =>
         ReleaseAuditScanBinding.IsMethod(method) && ReleaseAuditScanBinding.IsValid(request) &&
@@ -396,6 +401,13 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
         ServerCallContext context,
         ServerStreamingServerMethod<TRequest, TResponse> continuation)
     {
+        if (context.Method == ApplicationBackupExportBinding.Method)
+        {
+            var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
+            if (tokens.Length != 1 || request is not ApplicationBackupExportRequest export ||
+                !validator.ValidateBackupExport(tokens[0].Value, export)) throw Denied();
+            return continuation(request, responseStream, context);
+        }
         if (context.Method == DevelopmentSourceBinding.ExportPrevious)
         {
             var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();

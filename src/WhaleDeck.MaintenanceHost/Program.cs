@@ -39,6 +39,7 @@ builder.Services.AddReverseProxy()
         [
             TerminalProxyConfiguration.CreateRoute(),
             FileProxyConfiguration.CreateRoute(),
+            FileProxyConfiguration.BackupRoute(),
             ContainerFileProxyConfiguration.CreateRoute(),
             ContainerUploadProxyConfiguration.CreateRoute(),
             .. TavernCardProxyConfiguration.CreateRoutes(),
@@ -74,6 +75,7 @@ builder.Services.AddReverseProxy()
         [
         TerminalProxyConfiguration.CreateCluster(),
         FileProxyConfiguration.CreateCluster(),
+        FileProxyConfiguration.BackupCluster(),
         ContainerFileProxyConfiguration.CreateCluster(),
         ContainerUploadProxyConfiguration.CreateCluster(),
         TavernCardProxyConfiguration.CreateCluster(),

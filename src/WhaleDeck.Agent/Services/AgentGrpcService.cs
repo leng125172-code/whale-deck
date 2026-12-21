@@ -80,6 +80,7 @@ public sealed class AgentGrpcService(DockerEngine docker, IWebsitePublicationHos
             "files.tree-copy-intents",
             "files.tree-move-intents",
             "files.tree-pack-intents",
+            ApplicationBackupExportBinding.Capability,
             "files.tree-pack-download",
             "files.tree-unpack-intents",
             "files.tree-trash-intents",

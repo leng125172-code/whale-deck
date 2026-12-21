@@ -1,10 +1,11 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { configurationResponse } from './fixtures/configuration.mjs'
 
 const id = 'cb2105f1-346f-4e16-a888-c761f8264ac9'
 const records = [
   {
-    id: 'record-one',
+    id: '41d38c8a-4861-4002-a968-b1ea9fa40d7d',
     instanceResourceId: 'application:demo',
     policyId: null,
     jobId: id,
@@ -304,6 +305,7 @@ test('restore refuses unrelated, unverified, expired or inconsistent records', a
   const dialog = page.getByRole('dialog', { name: '应用备份', exact: true })
   await expect(dialog.locator('.archive-row')).toHaveCount(changes.length)
   await expect(dialog.getByRole('button', { name: '隔离恢复说明' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '下载备份' })).toHaveCount(0)
 })
 
 test('open instructions close at expiration', async ({ page }) => {
@@ -321,4 +323,61 @@ test('open instructions close at expiration', async ({ page }) => {
   await page.clock.fastForward(61000)
   await expect(details).toHaveCount(0)
   await expect(guide).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '下载备份' })).toHaveCount(0)
+})
+
+test('download asks before requesting a single verified backup', async ({ page }) => {
+  let calls = 0
+  await page.route('**/api/v1/backups/records/*/download?*', (route) => {
+    calls++
+    return route.fulfill({
+      body: 'fixture',
+      contentType: 'application/octet-stream',
+      headers: { 'Content-Disposition': 'attachment; filename="backup.tar"' },
+    })
+  })
+  const dialog = await open(page)
+  const button = dialog.getByRole('button', { name: '下载备份' })
+  await expect(button).toHaveCount(1)
+  await button.click()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect.poll(() => calls).toBe(0)
+  await button.click()
+  const event = page.waitForEvent('download')
+  await page.getByRole('button', { name: '确认下载' }).click()
+  const item = await event
+  expect(new URL(item.url()).pathname).toBe(
+    '/api/v1/backups/records/' + records[0]!.id + '/download',
+  )
+  expect(new URL(item.url()).searchParams.get('expectedVersion')).toBe('a'.repeat(64))
+  expect(calls).toBe(1)
+  expect(item.suggestedFilename()).toBe('backup.tar')
+  expect(await item.failure()).toBeNull()
+  expect(await readFile(await item.path(), 'utf8')).toBe('fixture')
+  await item.delete()
+})
+
+test('confirmation cannot start a download after the selected backup expires', async ({ page }) => {
+  await page.clock.install()
+  let downloads = 0
+  await page.route('**/api/v1/backups/records/*/download?*', (route) => {
+    downloads++
+    return route.abort()
+  })
+  await page.route('**/api/v1/backups/records?*', (route) =>
+    route.fulfill({
+      json: [{ ...records[0], expiresAtUtc: new Date(Date.now() + 60000).toISOString() }],
+    }),
+  )
+  const dialog = await open(page)
+  const button = dialog.getByRole('button', { name: '下载备份' })
+  await button.click()
+  const confirm = page.getByRole('button', { name: '确认下载' })
+  await expect(confirm).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(button).toHaveCount(0)
+  await confirm.click()
+  await expect(confirm).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  expect(downloads).toBe(0)
 })
