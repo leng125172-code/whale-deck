@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
+import { migrationManifest, siteForPacking, snapshotRouting } from '@/services/websiteMigration'
+import { websites } from '@/services/websites'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
 import { filePath } from '@/services/fileManagement'
@@ -66,8 +68,49 @@ const frozenConfirmation = ref<{ planHash: string; confirmed: boolean; version: 
 let notified = ''
 
 const website = ref(false)
+let beforePacking: ReturnType<typeof snapshotRouting> | null = null
+const migrationError = ref('')
+async function downloadManifest() {
+  const row = intent.value
+  const snapshot = beforePacking
+  if (
+    !snapshot ||
+    !row ||
+    busy.value ||
+    !authorized.value ||
+    verificationFailed.value ||
+    row.state !== 'Succeeded'
+  )
+    return
+  const token = generation
+  busy.value = true
+  migrationError.value = ''
+  try {
+    const { draft } = await websites.get(snapshot.siteId)
+    if (!owned(token) || intent.value !== row) return
+    const raw = migrationManifest(snapshot, draft, row)
+    const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'website-migration-v' + draft.version + '.json'
+      link.click()
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+    }
+  } catch (reason) {
+    if (owned(token)) {
+      if (reason instanceof ApiError) fail(reason)
+      else migrationError.value = '无法确认草稿与打包前一致。请检查网站设置，重新打包。'
+    }
+  } finally {
+    if (owned(token)) busy.value = false
+  }
+}
 function reset() {
   website.value = false
+  beforePacking = null
+  migrationError.value = ''
   generation++
   controller?.abort()
   controller = undefined
@@ -229,9 +272,14 @@ async function queue() {
   const token = generation,
     key = createIdempotencyKey()
   busy.value = true
-  pendingKey.value = key
   controller = new AbortController()
   try {
+    if (website.value) {
+      const { draft } = await websites.get(siteForPacking(command.source.path))
+      if (!owned(token)) return
+      beforePacking = snapshotRouting(draft, command.source.path)
+    }
+    pendingKey.value = key
     // Save only an opaque registration reference BEFORE sending. Reload and
     // re-login recover by GET, never resubmit a POST from stored browser data.
     const query: LocationQueryRaw = { ...route.query, treePackKey: key }
@@ -249,7 +297,11 @@ async function queue() {
       throw new Error('计划目标与原请求不一致，保留原引用')
     await accept(result, token)
   } catch (reason) {
-    if (owned(token)) fail(reason)
+    if (owned(token)) {
+      if (website.value && !pendingKey.value && !(reason instanceof ApiError))
+        error.value = '无法核对源站草稿，请返回网站详情检查配置。'
+      else fail(reason)
+    }
   } finally {
     if (owned(token)) busy.value = false
   }
@@ -436,6 +488,7 @@ defineExpose({ open })
     class="tree-pack-dialog"
   >
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <el-alert v-if="migrationError" type="error" :title="migrationError" :closable="false" />
     <template v-if="intent">
       <el-alert
         :title="packingState(intent.state)"
@@ -554,6 +607,12 @@ defineExpose({ open })
           rel="noopener noreferrer"
           referrerpolicy="no-referrer"
           >下载归档</a
+        >
+        <el-button
+          v-if="website && intent?.state === 'Succeeded' && !error"
+          :disabled="busy || verificationFailed"
+          @click="downloadManifest"
+          >下载迁移清单</el-button
         >
         <el-button
           v-if="intent?.state === 'Ready' || frozenConfirmation"

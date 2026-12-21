@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { installTreePackingFixture } from './fixtures/tree-packings.mjs'
 import { expect, test, type Page } from '@playwright/test'
 import { installTreeUnpackingFixture } from './fixtures/tree-unpackings.mjs'
 
@@ -5,8 +7,30 @@ const site = '123456781234423489011234567890ab'
 const rootId = 'whaledeck.files.sites'
 const archive = 'website-' + 'b'.repeat(32) + '-00000000-0000-4000-8000-000000000001.tar.gz'
 
-async function setup(page: Page, names: string[], partial = false, writable = true) {
-  const control = await installTreeUnpackingFixture(page)
+const siteId = '12345678-1234-4234-8901-1234567890ab'
+const draft = {
+  siteId,
+  contentRootId: rootId,
+  version: 7,
+  displayName: '测试站',
+  routing: {
+    listeners: [{ address: '127.0.0.1', port: 8088 }],
+    hostnames: ['sample.test'],
+    isDefault: false,
+  },
+}
+
+async function setup(
+  page: Page,
+  names: string[],
+  partial = false,
+  writable = true,
+  packing = false,
+) {
+  const control = packing
+    ? await installTreePackingFixture(page)
+    : await installTreeUnpackingFixture(page)
+  await page.route('**/api/v1/websites/' + siteId, (route) => route.fulfill({ json: { draft } }))
   await page.addInitScript(
     ({ rootId, site }) =>
       sessionStorage.setItem(
@@ -126,4 +150,52 @@ test('public restore requires the source checksum again after reload', async ({ 
   await expect
     .poll(() => control.state.writes.filter((w) => w.path.endsWith('/confirm')).length)
     .toBe(1)
+})
+
+test('migration manifest binds completed packing to unchanged draft', async ({ page }) => {
+  const control = await setup(page, ['public'], false, true, true)
+  await page.getByRole('button', { name: '打包公开目录' }).click()
+  const dialog = page.getByRole('dialog', { name: '压缩目录' })
+  await dialog.getByRole('button', { name: '生成计划' }).click()
+  await dialog.getByRole('button', { name: '确认压缩' }).click()
+  const download = dialog.getByRole('button', { name: '下载迁移清单' })
+  const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
+  const text = await readFile(await file.path(), 'utf8')
+  await file.delete()
+  expect(JSON.parse(text)).toMatchObject({
+    format: 'whaledeck.static-migration.v1',
+    routing: { displayName: draft.displayName },
+    archive: { sha256: control.digest, bytes: control.payload.length, draftVersion: 7 },
+  })
+  expect(text).not.toContain(siteId)
+  expect(text).not.toContain(rootId)
+  await page.route('**/api/v1/websites/' + siteId, (route) =>
+    route.fulfill({ json: { draft: { ...draft, version: 8 } } }),
+  )
+  await download.click()
+  await expect(dialog.getByText('无法确认草稿', { exact: false })).toBeVisible()
+})
+
+test('migration manifest prevents confirmation of a different archive', async ({ page }) => {
+  const control = await setup(page, [archive])
+  await page.evaluate(
+    ({ site, size }) =>
+      sessionStorage.setItem(
+        'whaledeck-site-archive-bindings-v1',
+        JSON.stringify({
+          subject: 'preview-user',
+          items: { [site]: { bytes: size, draftVersion: 7, sha256: 'B'.repeat(64) } },
+        }),
+      ),
+    { site, size: control.payload.length },
+  )
+  await page.getByRole('button', { name: '恢复到 public' }).click()
+  const dialog = page.getByRole('dialog', { name: '解压归档至新目录' })
+  await dialog.getByRole('button', { name: '生成计划' }).click()
+  await expect(dialog.getByText('压缩包与导入的迁移清单不符', { exact: false })).toBeVisible({
+    timeout: 15000,
+  })
+  await dialog.getByRole('textbox', { name: '源站压缩包的 SHA-256' }).fill(control.digest)
+  await expect(dialog.getByRole('button', { name: '确认解压' })).toBeDisabled()
+  expect(control.state.writes).toHaveLength(1)
 })

@@ -1801,3 +1801,38 @@ test('website migration opens the site parent before creating public', async ({ 
   await expect(page.getByRole('region', { name: '迁移网站文件' })).toBeVisible()
   expect(writes).toEqual([])
 })
+
+test('migration manifest binds only the saved new site to its archive', async ({ page }) => {
+  const submitted = await fixture(page, { limits: 'supported' })
+  await page.goto('/websites')
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: '导出草稿路由' }).click(),
+  ])
+  const routing = JSON.parse(await readFile(await file.path(), 'utf8'))
+  await file.delete()
+  const archive = { bytes: 2048, sha256: 'A'.repeat(64), draftVersion: 3 }
+  const manifest = { format: 'whaledeck.static-migration.v1', routing, archive }
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: '导入路由草稿' }).click(),
+  ])
+  await chooser.setFiles({
+    name: 'migration.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(manifest, null, 2)),
+  })
+  const editor = page.getByRole('region', { name: '编辑网站草稿' })
+  await expect(editor).toContainText(archive.sha256)
+  const saved = () =>
+    page.evaluate(() =>
+      JSON.parse(sessionStorage.getItem('whaledeck-site-archive-bindings-v1') || 'null'),
+    )
+  expect(await saved()).toBeNull()
+  await editor.getByText('127.0.0.1:8088', { exact: true }).click()
+  await editor.getByRole('button', { name: '保存草稿' }).click()
+  await expect.poll(() => submitted.length).toBe(1)
+  const id = submitted[0]!.path.split('/')[1]!.replace(/-/g, '')
+  await expect.poll(saved).toEqual({ subject: 'preview-user', items: { [id]: archive } })
+})

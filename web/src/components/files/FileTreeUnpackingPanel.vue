@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
+import { expectedSiteArchive } from '@/services/websiteMigration'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
 import { filePath } from '@/services/fileManagement'
@@ -52,6 +53,22 @@ const restoresPublic = computed(() => {
   const target = intent.value?.command.target
   return target?.rootId === 'whaledeck.files.sites' && /^[a-f0-9]{32}\/public$/.test(target.path)
 })
+const manifestStatus = computed(() => {
+  const row = intent.value
+  if (!row || !restoresPublic.value || row.state !== 'Ready') return ''
+  try {
+    const archive = expectedSiteArchive(
+      authSession.user.value?.subject || '',
+      row.command.target.path,
+    )
+    if (!archive) return ''
+    return archive.sha256 === row.archiveSha256 && archive.bytes === row.archiveBytes
+      ? 'match'
+      : 'mismatch'
+  } catch {
+    return 'unavailable'
+  }
+})
 const matchesArchive = computed(() => {
   const digest = expectedArchive.value.trim()
   return /^[a-fA-F0-9]{64}$/.test(digest) && digest.toUpperCase() === intent.value?.archiveSha256
@@ -65,6 +82,8 @@ watch(
 )
 const canConfirm = computed(
   () =>
+    manifestStatus.value !== 'mismatch' &&
+    manifestStatus.value !== 'unavailable' &&
     (!restoresPublic.value || matchesArchive.value) &&
     !verificationFailed.value &&
     !confirmationUncertain.value &&
@@ -492,6 +511,14 @@ defineExpose({ open })
         >
       </dl>
       <div v-if="restoresPublic && intent.state === 'Ready'">
+        <p v-if="manifestStatus === 'mismatch'" role="alert">
+          压缩包与导入的迁移清单不符，请选择配套文件。
+        </p>
+        <p v-else-if="manifestStatus === 'unavailable'" role="alert">
+          无法读取迁移清单，请检查浏览器存储设置。
+        </p>
+        <p v-else-if="manifestStatus === 'match'">压缩包与导入的清单一致。</p>
+        <p v-else>当前标签页没有配套清单，请单独核对源站记录。</p>
         <label
           >源站压缩包的 SHA-256
           <el-input

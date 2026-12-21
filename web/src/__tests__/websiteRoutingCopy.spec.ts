@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { readRoutingCopy, routingCopy, serializeRoutingCopy } from '../services/websiteRoutingCopy'
+import {
+  clearSiteArchives,
+  expectedSiteArchive,
+  readMigration,
+  rememberArchive,
+  siteForPacking,
+  snapshotRouting,
+} from '../services/websiteMigration'
 import type { WebsiteDraft } from '../services/websites'
 
 const endpoint = { address: '::1', port: 8443 }
@@ -62,5 +70,63 @@ describe('portable routing copy', () => {
     expect(() => readRoutingCopy(JSON.stringify({ ...copy, ...patch }, null, 2))).toThrow(
       'INVALID_WEBSITE_ROUTING_COPY',
     )
+  })
+})
+
+describe('site migration manifest', () => {
+  const archive = { bytes: 1024, sha256: 'A'.repeat(64), draftVersion: 2 }
+  const manifest = { format: 'whaledeck.static-migration.v1', routing: routingCopy(draft), archive }
+  const raw = JSON.stringify(manifest, null, 2)
+  const folder = '123456781234423489011234567890ab'
+  const path = folder + '/public'
+  const siteId = siteForPacking(path)
+  it('retains standalone routing imports', () => {
+    expect(readMigration(serializeRoutingCopy(draft))).toEqual({
+      routing: manifest.routing,
+      archive: null,
+    })
+    expect(readMigration(raw)).toEqual({ routing: manifest.routing, archive })
+  })
+  it.each([
+    { bytes: 0 },
+    { bytes: 17 * 1024 ** 3 + 1 },
+    { sha256: 'x' },
+    { draftVersion: 1.5 },
+    { file: '/etc' },
+  ])('rejects invalid archive fields %j', (patch) => {
+    expect(() =>
+      readMigration(JSON.stringify({ ...manifest, archive: { ...archive, ...patch } }, null, 2)),
+    ).toThrow('INVALID_WEBSITE_MIGRATION')
+  })
+  it('rejects hidden, duplicate and nested extra fields', () => {
+    for (const data of [
+      raw.replace('{', '{"format":"old",'),
+      raw.replace('"bytes":', '"bytes":7,"bytes":'),
+      raw.replace('"routing": {', '"routing": {"key":"hidden",'),
+    ]) {
+      expect(() => readMigration(data)).toThrow(/INVALID_WEBSITE/)
+    }
+  })
+  it('requires the exact site and registered website root', () => {
+    const local = { ...draft, siteId, contentRootId: 'whaledeck.files.sites' }
+    expect(snapshotRouting(local, path).version).toBe(2)
+    expect(() => snapshotRouting({ ...local, siteId: 'wrong' }, path)).toThrow(
+      'INVALID_WEBSITE_MIGRATION',
+    )
+    expect(() =>
+      snapshotRouting({ ...local, contentRootId: 'whaledeck.files.shared' }, path),
+    ).toThrow('INVALID_WEBSITE_MIGRATION')
+    expect(() => siteForPacking(path + '/nested')).toThrow('INVALID_WEBSITE_MIGRATION')
+  })
+  it('scopes the expected archive to the target and current subject', () => {
+    try {
+      rememberArchive('first', siteId, archive)
+      expect(expectedSiteArchive('first', path)).toEqual(archive)
+      expect(expectedSiteArchive('other', path)).toBeNull()
+      expect(expectedSiteArchive('first', 'b'.repeat(32) + '/public')).toBeNull()
+    } finally {
+      clearSiteArchives()
+    }
+    expect(expectedSiteArchive('first', path)).toBeNull()
   })
 })

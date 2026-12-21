@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElCheckboxGroup, ElRadio } from 'element-plus'
+import { ElMessage, ElCheckboxGroup, ElRadio } from 'element-plus'
 import { ApiError, apiRequest, createIdempotencyKey } from '@/services/apiClient'
+import { readMigration, rememberArchive, type WebsiteArchive } from '@/services/websiteMigration'
 import { authSession } from '@/services/authSession'
 import { rememberFileBrowserLocation } from '@/services/fileBrowserLocation'
 import type { FileRoot } from '@/services/fileManagement'
@@ -15,7 +16,6 @@ import WebsiteContentPanel from '@/components/WebsiteContentPanel.vue'
 import WebsiteAcmeRequest from '@/components/WebsiteAcmeRequest.vue'
 import WebsiteCertificatesPanel from '@/components/WebsiteCertificatesPanel.vue'
 import {
-  readRoutingCopy,
   serializeRoutingCopy,
   routingCopyLimit,
   type RoutingCopy,
@@ -83,11 +83,13 @@ const copyInput = ref<HTMLInputElement>()
 const copyError = ref('')
 const imported = ref<RoutingCopy | null>(null)
 const readingCopy = ref(false)
+const importedArchive = ref<WebsiteArchive | null>(null)
 let copyEpoch = 0
 function clearCopy() {
   copyEpoch++
   readingCopy.value = false
   imported.value = null
+  importedArchive.value = null
   copyError.value = ''
   if (copyInput.value) copyInput.value.value = ''
 }
@@ -125,7 +127,9 @@ async function importRouting(event: Event) {
     }
     const bytes = await file.arrayBuffer()
     if (copyEpoch !== epoch || !canWrite.value || editing.value) return
-    const data = readRoutingCopy(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    const { routing: data, archive } = readMigration(
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+    )
     if (
       (data.listeners.some((l) => l.tls) && !tlsSupported.value) ||
       (data.httpsRedirect && !redirectSupported.value) ||
@@ -136,6 +140,7 @@ async function importRouting(event: Event) {
     }
     edit()
     imported.value = data
+    importedArchive.value = archive
     editor.displayName = data.displayName
     editor.hostnames = data.hostnames.join('\n')
     editor.maxRequests = String(data.transferLimits?.maxConcurrentRequests ?? 0)
@@ -147,8 +152,7 @@ async function importRouting(event: Event) {
     copySummary.value?.focus({ preventScroll: true })
     copySummary.value?.scrollIntoView({ block: 'start' })
   } catch {
-    if (epoch === copyEpoch)
-      copyError.value = '无法读取路由文件，请选择从网站详情导出的原始 JSON 文件。'
+    if (epoch === copyEpoch) copyError.value = '无法读取路由文件，请选择原始路由文件或迁移清单。'
   } finally {
     if (epoch === copyEpoch) readingCopy.value = false
   }
@@ -407,7 +411,15 @@ async function save() {
 }
 async function showSaved(id: string) {
   if (editor.siteId !== id || !administrator.value) return
+  const archive = importedArchive.value
   clearCopy()
+  if (archive) {
+    try {
+      rememberArchive(authSession.user.value?.subject || '', id, archive)
+    } catch {
+      ElMessage.warning('草稿已保存。浏览器无法保留清单，请在恢复前手动核对源站校验值。')
+    }
+  }
   editing.value = false
   await center.load()
   if (editor.siteId === id && !editing.value) await center.open(id)
@@ -486,6 +498,7 @@ async function openContent() {
         <el-button
           v-if="administrator"
           :disabled="!canWrite || editing || readingCopy"
+          title="选择路由文件或打包后下载的迁移清单"
           @click="copyInput?.click()"
           >导入路由草稿</el-button
         >
@@ -576,6 +589,11 @@ async function openContent() {
       <h2>{{ editor.expectedVersion ? '编辑草稿' : '创建静态网站' }}</h2>
       <div v-if="imported" class="routing-copy" role="status">
         <p>正在创建新站点。请重新选择本机监听地址。网站文件和数据库需要单独恢复。</p>
+        <p v-if="importedArchive">
+          清单对应源站草稿第
+          {{ importedArchive.draftVersion }} 版。请在当前标签页恢复配套压缩包。<br />SHA-256
+          <code>{{ importedArchive.sha256 }}</code>
+        </p>
         <p>原站点监听地址</p>
         <ul>
           <li v-for="l in imported.listeners" :key="websiteListenerLabel(l)">

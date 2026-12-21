@@ -1,3 +1,4 @@
+import { clearSiteArchives } from './websiteMigration'
 import {
   clearRetirementHints,
   reconcileRetirementHints,
@@ -72,6 +73,7 @@ function expireSession() {
   initialized.value = true
   initialization = undefined
   clearFileBrowserLocation()
+  clearSiteArchives()
   clearDirectoryHints()
   clearCopyHints()
   clearPermissionHints()
@@ -235,6 +237,7 @@ function redirectToAuthentik(returnUrl = '/') {
 
 async function logout() {
   clearFileBrowserLocation()
+  clearSiteArchives()
   clearDirectoryHints()
   clearCopyHints()
   clearPermissionHints()
