@@ -55,6 +55,26 @@ class BackupHelperTests(unittest.TestCase):
         metadata = self.target / 'demo' / (job + '.json')
         return job, archive, metadata, backup.checksum(archive)
 
+    def test_agent_export_requires_explicit_managed_action_and_matching_size(self):
+        job, archive, metadata, digest = self.export_fixture()
+        row, = json.loads(backup.REGISTRY.read_bytes())
+        output = io.BytesIO()
+        size = archive.stat().st_size
+        for level, actions, length in [('Managed', ['backup'], size),
+                                       ('Protected', ['backup', 'export-backup'], size),
+                                       ('Managed', ['backup', 'export-backup'], size + 1)]:
+            backup.REGISTRY.write_text(json.dumps([dict(row, protectionLevel=level, allowedActions=actions)]))
+            with self.assertRaises(backup.BackupError):
+                backup.export_pair('demo', job, digest, output, framed_size=length)
+            self.assertEqual(output.getvalue(), b'')
+        backup.export_pair('demo', job, digest, output, framed_size=size)
+        output.seek(0)
+        length = int.from_bytes(output.read(8), 'big')
+        self.assertEqual(length, len(output.getvalue()) - 8)
+        self.assertEqual(0, length % 10240)
+        with tarfile.open(fileobj=output, mode='r:') as bundle:
+            self.assertEqual([archive.name, metadata.name], bundle.getnames())
+
     def test_export_round_trip_with_restore_tool(self):
         job, archive, metadata, digest = self.export_fixture()
         output = io.BytesIO()

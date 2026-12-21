@@ -1399,6 +1399,11 @@ case "$action" in
       --property="ExecStopPost=/usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py recover-job $3" \
       /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py "$backup_verb" "$2" "$3" "$4" "$5" "$6"
     ;;
+  application-backup-export)
+    [[ $# -eq 5 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ && "$3" =~ ^[a-f0-9]{32}$ &&
+       "$4" =~ ^[a-f0-9]{64}$ && "$5" =~ ^[1-9][0-9]{0,11}$ && "$5" -le 107374182400 ]] || exit 2
+    exec /usr/bin/python3 -IB /usr/local/libexec/whaledeck-application-backup.py export-stream "$2" "$3" "$4" "$5"
+    ;;
   application-backup-status)
     [[ $# -eq 3 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
     exec /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py status "$2" "$3"

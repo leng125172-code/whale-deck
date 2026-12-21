@@ -48,6 +48,7 @@ def prepare(output, *, upgrade_helper=False):
         raise SystemExit('Build the test media as an ordinary user.')
     files = payloads()
     if upgrade_helper:
+        files['wrapper-candidate'] = (ROOT / 'deploy/host/whaledeck-privileged').read_bytes()
         files['backup-candidate.py'] = (ROOT / 'deploy/host/whaledeck-application-backup.py').read_bytes()
         compile(files['backup-candidate.py'], 'backup-candidate.py', 'exec')
     output.mkdir(mode=0o700)

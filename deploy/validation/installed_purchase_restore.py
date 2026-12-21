@@ -54,19 +54,22 @@ def main():
     assert not subprocess.run(['systemctl', 'is-active', '--quiet', 'display-manager']).returncode == 0
     os.umask(0o077)
     hashes = json.loads((MEDIA / 'digests.json').read_bytes())
-    assert sha(HELPER) == hashes['wrapper']
     candidate_helper = MEDIA / 'backup-candidate.py'
     upgraded = candidate_helper.exists()
     if upgraded:
         stage('upgrade-disposable-helper')
         # Only the known 577206f0 fixture can receive this test-only component update.
         assert sha(BACKUP) == '8ad7a9afc5c908d125ef984f083536b6f48e27a67d162fa823c615dc68ca5f8b'
-        assert sha(candidate_helper) == hashes['backup']
-        assert Path(BACKUP).resolve(strict=True) == Path(BACKUP)
-        with tempfile.NamedTemporaryFile(dir=Path(BACKUP).parent, delete=False) as new:
-            new.write(candidate_helper.read_bytes())
-            os.fchmod(new.fileno(), 0o750)
-        os.replace(new.name, BACKUP)
+        assert sha(HELPER) == '388401ffb5d1f21704ca69bef97494e01e657b852b1b203c4880cee6c84fd1f5'
+        for target, candidate, expected in [(BACKUP, candidate_helper, hashes['backup']),
+                                             (HELPER, MEDIA / 'wrapper-candidate', hashes['wrapper'])]:
+            assert sha(candidate) == expected
+            assert Path(target).resolve(strict=True) == Path(target)
+            with tempfile.NamedTemporaryFile(dir=Path(target).parent, delete=False) as new:
+                new.write(candidate.read_bytes())
+                os.fchmod(new.fileno(), 0o750)
+            os.replace(new.name, target)
+    assert sha(HELPER) == hashes['wrapper']
     assert sha(BACKUP) == hashes['backup']
     assert sha(MEDIA / 'restore_isolated.py') == hashes['restore']
     assert sha(MEDIA / 'probe.py') == hashes['probe']
@@ -134,6 +137,30 @@ def main():
     with path.open('xb') as out:
         subprocess.run(['python3', '-IB', BACKUP, 'export', slug, job, metadata['checksum']],
                        stdout=out, stderr=subprocess.PIPE, timeout=120, check=True)
+    stage('export-pipe')
+    assert path.stat().st_size <= 16 * 1024**2
+    export = ['runuser', '-u', 'whaledeck-agent', '--', '/usr/bin/sudo', '-n', HELPER,
+              'application-backup-export', slug, job, metadata['checksum'], str(metadata['sizeBytes'])]
+    if upgraded:
+        # Old registration must not gain export authority from an updated executable alone.
+        failed = subprocess.run(export, capture_output=True, timeout=120)
+        assert failed.returncode != 0 and not failed.stdout
+        registry = Path('/etc/whaledeck/resources.json')
+        assert registry.resolve(strict=True) == registry and registry.stat().st_nlink == 1
+        rows = json.loads(registry.read_bytes())
+        app, = [r for r in rows if r['id'] == 'whaledeck.apps']
+        assert app == apps and app['protectionLevel'] == 'Managed' and 'export-backup' not in app['allowedActions']
+        app['allowedActions'].append('export-backup')
+        info = registry.stat()
+        with tempfile.NamedTemporaryFile(dir=registry.parent, delete=False) as new:
+            new.write(json.dumps(rows).encode())
+            os.fchown(new.fileno(), info.st_uid, info.st_gid)
+            os.fchmod(new.fileno(), info.st_mode & 0o777)
+        os.replace(new.name, registry)
+    stage('export-authorized')
+    framed = run(*export)
+    assert int.from_bytes(framed[:8], 'big') == len(framed) - 8
+    assert framed[8:] == path.read_bytes()
     os.chown(path, account.pw_uid, account.pw_gid)
     os.chown(incoming, account.pw_uid, account.pw_gid)
     stage('import')
@@ -172,7 +199,7 @@ def main():
     return dict(registeredStorage=True, systemdBackup=True, namedVolume=True, resumed=True,
                 sameDatabase=True, originalUnchanged=True, sqliteIntegrity=True, identicalOrder=True,
                 exportedTwice=True, nonRootRestore=True, preflightMatched=True, noVirtualNic=True, files=receipt['files'],
-                exportedPair=True, nonRootImport=True, upgradedHelper=upgraded, testedPanel=False, productionDataUsed=False)
+                exportedPair=True, agentAccountPipe=True, unregisteredRejected=upgraded, nonRootImport=True, upgradedHelper=upgraded, testedPanel=False, productionDataUsed=False)
 
 
 if __name__ == '__main__':

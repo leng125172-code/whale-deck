@@ -614,7 +614,7 @@ def verify(slug, job):
     return metadata
 
 
-def export_pair(slug, job, expected, output):
+def export_pair(slug, job, expected, output, *, framed_size=None):
     """Stream one verified pair. Never accept a caller-supplied filesystem path."""
     require(SLUG.fullmatch(slug) and JOB.fullmatch(job) and IDENTIFIER.fullmatch(expected))
     with lock(slug, blocking=False):
@@ -658,6 +658,15 @@ def export_pair(slug, job, expected, output):
 
         with os.fdopen(os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as source:
             require(identity(os.fstat(source.fileno())) == before[0])
+            if framed_size is not None:
+                require(metadata['sizeBytes'] == framed_size)
+                require(any(row.get('id') == 'whaledeck.apps' and row.get('protectionLevel') == 'Managed'
+                            and 'export-backup' in row.get('allowedActions', []) for row in registry()))
+                total = 2 * tarfile.BLOCKSIZE
+                for member in (entry(archive, framed_size), entry(manifest, len(body))):
+                    total += len(member.tobuf(format=tarfile.PAX_FORMAT))
+                    total += member.size + (-member.size % tarfile.BLOCKSIZE)
+                output.write((total + (-total % tarfile.RECORDSIZE)).to_bytes(8, 'big'))
             # A reader must discard interrupted transfers. Write metadata last.
             with tarfile.open(fileobj=output, mode='w|', format=tarfile.PAX_FORMAT) as bundle:
                 bundle.addfile(entry(archive, metadata['sizeBytes']), source)
@@ -844,6 +853,11 @@ def main():
         with engine.target(read_only=True) as (value, _):
             require(re.fullmatch(r'/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+', value['targetRoot']) is not None)
             print('WHALEDECK_APPLICATION_BACKUP_ROOT\t' + value['targetRoot'])
+    elif verb == 'export-stream':
+        require(len(sys.argv) == 6 and stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode))
+        with archive_storage(read_only=True):
+            export_pair(*sys.argv[2:5], sys.stdout.buffer, framed_size=int(sys.argv[5]))
+            sys.stdout.buffer.flush()
     elif verb == 'export':
         require(len(sys.argv) == 5 and not sys.stdout.isatty())
         destination = os.fstat(sys.stdout.fileno())
