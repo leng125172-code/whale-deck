@@ -267,7 +267,8 @@ export const websites = {
     if (search.minBodyBytes) query.set('minBodyBytes', String(search.minBodyBytes))
     if (search.order !== 'recent') query.set('order', search.order)
     if (statusClass) query.set(statusClass >= 100 ? 'status' : 'statusClass', String(statusClass))
-    return apiRequest<WebsiteTraffic>(`${path(id)}/traffic?${query}`, { signal })
+    // Allow the agent's 20-second budget plus the BFF's scope and session checks.
+    return apiRequest<WebsiteTraffic>(`${path(id)}/traffic?${query}`, { signal, timeoutMs: 25_000 })
   },
   runtime: () => apiRequest<WebsiteRuntime>('websites/runtime'),
   list: (after?: string) =>

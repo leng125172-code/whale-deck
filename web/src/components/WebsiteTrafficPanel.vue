@@ -17,6 +17,7 @@ const codes = [200, 204, 206, 301, 302, 304, 400, 401, 403, 404, 405, 413, 429, 
 const report = ref<WebsiteTraffic | null>(null)
 const loading = ref(false)
 const error = ref('')
+const requestId = ref('')
 let active: AbortController | undefined
 
 function clear() {
@@ -25,6 +26,7 @@ function clear() {
   report.value = null
   loading.value = false
   error.value = ''
+  requestId.value = ''
 }
 function collapse() {
   clear()
@@ -142,6 +144,12 @@ async function refresh() {
       emit('denied', reason)
       return
     }
+    if (reason instanceof ApiError && reason.status === 503) {
+      const id = reason.problem.traceId
+      if (typeof id === 'string' && /^[A-Z0-9]{13}:[A-F0-9]{8}$/.test(id)) requestId.value = id
+      error.value = '统计服务暂时不可用。请稍后点“刷新统计”，筛选条件已保留。'
+      return
+    }
     error.value =
       reason instanceof ApiError && reason.status === 404
         ? '网站已停用或不可访问，请刷新网站详情。'
@@ -197,7 +205,9 @@ async function refresh() {
       <el-button @click="collapse">收起统计</el-button>
     </div>
     <p>只查容器最近 256 行日志。本站的首页检查和旧版本请求也计入统计。</p>
-    <el-alert v-if="error" type="warning" :closable="false" :title="error" />
+    <el-alert v-if="error" type="warning" :closable="false" :title="error">
+      <span v-if="requestId" class="request-id">请求编号 {{ requestId }}</span>
+    </el-alert>
     <template v-else-if="report">
       <p>截至 {{ new Date(report.checkedAtUtc).toLocaleString('zh-CN', { hour12: false }) }}</p>
       <p v-if="!report.requests" role="status">这批记录中没有符合条件的请求。</p>
@@ -265,6 +275,9 @@ async function refresh() {
   </section>
 </template>
 <style scoped>
+.request-id {
+  overflow-wrap: anywhere;
+}
 .site-traffic {
   min-width: 0;
   container-type: inline-size;

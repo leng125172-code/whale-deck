@@ -807,6 +807,8 @@ for (const width of [320, 1440])
     )
     let queries = 0
     let error = 0
+    let traceId = '0HN12ABCD3456:0000000F'
+    let lastQuery = ''
     let stale = false
     let invalid: 'percentile' | 'order' | 'threshold' | null = null
     await page.route(`**/api/v1/websites/${siteId}/traffic?*`, (route) => {
@@ -814,8 +816,12 @@ for (const width of [320, 1440])
       expect(request.method()).toBe('GET')
       const params = new URL(request.url()).searchParams
       queries++
+      lastQuery = params.toString()
       if (error)
-        return route.fulfill({ status: error, json: { code: 'WEBSITE_RUNTIME_UNAVAILABLE' } })
+        return route.fulfill({
+          status: error,
+          json: { code: 'WEBSITE_RUNTIME_UNAVAILABLE', traceId, detail: 'private-detail' },
+        })
       const group = Number(params.get('statusClass')) || null
       const exact = Number(params.get('status')) || null
       const visit = { status: 404, bodyBytes: 182, atUtc: '2026-12-15T10:00:00Z', durationMs: 12 }
@@ -895,7 +901,24 @@ for (const width of [320, 1440])
     await select('响应状态', '全部状态')
     await expect(panel).toContainText('9 ms')
     await expect(panel).toContainText('耗时 P95')
+    error = 503
     await select('记录排序', '最慢优先')
+    await expect(panel).toContainText('统计服务暂时不可用')
+    await expect(panel).toContainText(traceId)
+    await expect(panel).not.toContainText('private-detail')
+    await expect(panel).not.toContainText('9 ms')
+    const failedQuery = lastQuery
+    expect(failedQuery).toContain('order=slowest')
+    traceId = 'unsafe trace value'
+    await panel.getByRole('button', { name: '刷新统计' }).click()
+    await expect(panel).not.toContainText('请求编号')
+    await expect(panel).toContainText('统计服务暂时不可用')
+    await expect(panel).not.toContainText(traceId)
+    error = 0
+    await panel.getByRole('button', { name: '刷新统计' }).click()
+    await expect(panel).toContainText('查看最慢的 2 条记录')
+    expect(lastQuery).toBe(failedQuery)
+    await expect(panel).not.toContainText('统计服务暂时不可用')
     await panel.getByText('查看最慢的 2 条记录').click()
     await expect(panel.locator('tbody tr').first()).toContainText('404')
     await select('记录排序', '响应体最大')
