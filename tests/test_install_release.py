@@ -1041,5 +1041,61 @@ echo complete
             self.assertNotEqual(checkout(broken).returncode, 0)
 
 
+class DependencyFailureDiagnostics(unittest.TestCase):
+    def run_stage(self, release, exit_code):
+        installer = (ROOT / 'install.sh').read_text()
+        functions = installer[installer.index('report_dependency_failure() {'):installer.index('read_env_value() {')]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'bootstrap'
+            folder.mkdir()
+            for name, script in {
+                'install-dependencies.sh': f'exit {exit_code}',
+                'install-workstation-update-systemd.sh': 'echo update-started',
+            }.items():
+                path = folder / name
+                path.write_text('#!/bin/bash\n' + script + '\n')
+                path.chmod(0o700)
+            docker = Path(tmp) / 'docker'
+            docker.write_text('''#!/bin/bash
+[[ $1 == container && $2 == inspect && $3 == --format ]] || exit 2
+[[ $4 == *'.State.OOMKilled'* && $4 != *'.Log'* && $4 != *'.Env'* ]] || exit 3
+echo '/database-platform-postgres running healthy 0 0 false'
+echo '/database-platform-sqlserver restarting unhealthy 1 137 true'
+echo '/database-platform-valkey running healthy 0 0 false unwanted'
+echo '/database-platform-unknown running healthy 0 0 false'
+echo 'unwanted' >&2
+exit 1
+''')
+            docker.chmod(0o700)
+            return subprocess.run(['bash', '-Eeuo', 'pipefail', '-c', functions + '''
+log() { echo "$1"; }
+release_mode=$1
+database_storage_arguments=()
+release_database_images=()
+prepare_release_authentik() { :; }
+deploy_dependencies "$2"
+echo next-stage
+''', 'test', release, tmp], env={'PATH': tmp + ':/usr/bin:/bin'},
+                                  capture_output=True, text=True, timeout=12)
+
+    def test_dependency_exit_survives_partial_inspection_and_redacts_unexpected_output(self):
+        for mode in ('true', 'false'):
+            with self.subTest(mode=mode):
+                result = self.run_stage(mode, 43)
+                self.assertEqual(result.returncode, 43, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    'Stage 6/7 dependency setup failed (exit 43). Container state at failure:',
+                    'postgres status=running health=healthy restarts=0 exit=0 oomKilled=false',
+                    'sqlserver status=restarting health=unhealthy restarts=1 exit=137 oomKilled=true',
+                ])
+                self.assertEqual(result.stderr, '')
+
+    def test_success_never_runs_failure_inspection(self):
+        for mode in ('true', 'false'):
+            result = self.run_stage(mode, 0)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, ('update-started\n' if mode == 'false' else '') + 'next-stage\n')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -402,15 +402,32 @@ clone_or_update() {
   fi
 }
 
+report_dependency_failure() {
+  local rc=$1 name line
+  local fields='{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}}'
+  # Inspect known containers only. Health probe output and environment can contain credentials.
+  local pattern='^/database-platform-(postgres|mariadb|mongodb|sqlserver|valkey|valkey72|authentik-server|authentik-worker) (created|restarting|running|removing|paused|exited|dead) (starting|healthy|unhealthy|none) ([0-9]+) ([0-9]+) (true|false)$'
+  log "Stage 6/7 dependency setup failed (exit $rc). Container state at failure:"
+  while IFS= read -r line; do
+    [[ $line =~ $pattern ]] || continue
+    name=${BASH_REMATCH[1]}
+    log "$name status=${BASH_REMATCH[2]} health=${BASH_REMATCH[3]} restarts=${BASH_REMATCH[4]} exit=${BASH_REMATCH[5]} oomKilled=${BASH_REMATCH[6]}"
+  done < <(timeout -k 2s 8s docker container inspect --format "$fields" \
+    database-platform-{postgres,mariadb,mongodb,sqlserver,valkey,valkey72,authentik-server,authentik-worker} 2>/dev/null || :)
+  return "$rc"
+}
+
 deploy_dependencies() {
   local repository=$1
   if [[ $release_mode == true ]]; then
     (
       prepare_release_authentik "$repository"
-      env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh" "${database_storage_arguments[@]}"
+      env DATABASE_PLATFORM_OFFLINE=1 "${release_database_images[@]}" "$repository/bootstrap/install-dependencies.sh" "${database_storage_arguments[@]}" ||
+        report_dependency_failure "$?"
     )
   else
-    "$repository/bootstrap/install-dependencies.sh" "${database_storage_arguments[@]}"
+    "$repository/bootstrap/install-dependencies.sh" "${database_storage_arguments[@]}" ||
+      report_dependency_failure "$?"
     "$repository/bootstrap/install-workstation-update-systemd.sh"
   fi
 }
