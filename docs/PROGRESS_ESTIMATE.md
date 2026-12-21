@@ -8,7 +8,9 @@ P2-08 支持从下载的 `.tar` [直接恢复到新目录](qa/APPLICATION_ISOLAT
 
 P3-12 支持把[静态网站路由](qa/WEBSITE_ROUTING_COPY.md)导入新草稿。目标主机的监听地址和证书需要重新选择。打包公开文件后可以下载配套清单。目标站点会比对文件大小和 SHA-256。数据库还要单独备份。
 
-最新本地测试包 [`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 包含网站迁移功能，750 个文件和六个组件已校验。上一版 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
+最新本地测试包 [`8c9b2ff0`](PORTABLE_HOST_INSTALLATION.md#8c9b2ff0-安装包) 已校验 750 个文件和六个组件，待整机安装。用[无网卡虚拟机](qa/APPLICATION_ISOLATED_RESTORE.md#在无网卡虚拟机里直接恢复)从只读测试盘运行新版恢复工具，直接恢复和拆分导入都能读出同一张采购单。
+
+[`cb60115c`](PORTABLE_HOST_INSTALLATION.md#cb60115c-安装包) 在线首装、重复安装和重启通过，正在测离线安装。 [`6483fb0b`](PORTABLE_HOST_INSTALLATION.md#6483fb0b-安装包) 通过无网卡离线首装、重复安装和重启检查。在线首装时 SQL Server 两次崩溃，安装停在第 6 步。
 
 [`28914a7f`](PORTABLE_HOST_INSTALLATION.md#28914a7f-安装包) 在线和无网卡离线的首装、重复安装和重启检查全部通过。上一轮 `ac648665` 在线和离线首次安装时，网站容器已启动，核验超时，没能生成回执。
 

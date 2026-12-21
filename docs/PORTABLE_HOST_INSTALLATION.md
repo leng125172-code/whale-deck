@@ -26,7 +26,8 @@ bash ./whaledeck-install.sh --check-host
 
 | 版本 | 安装 | 登录后的操作 |
 | --- | --- | --- |
-| `cb60115c` | [安装包校验通过](#cb60115c-安装包)，正在验证在线首装 | 待验证跨主机网站迁移 |
+| `8c9b2ff0` | [安装包校验通过](#8c9b2ff0-安装包)，待整机安装 | 从下载包直接恢复已用只读测试盘演练 |
+| `cb60115c` | [在线首装、重复安装和重启通过](#cb60115c-安装包)，已开始离线测试 | 待验证跨主机网站迁移 |
 | `6483fb0b` | [离线三项通过，在线首装失败](#6483fb0b-安装包) | [采购单备份下载与恢复](qa/APPLICATION_ISOLATED_RESTORE.md)待安装后联调 |
 | `28914a7f` | [在线和无网卡离线的首装、重复安装、重启均通过](#28914a7f-安装包) | [网站首次探测超时后恢复](qa/WEBSITE_RUNTIME_REFRESH.md#超时后会不会重复启动容器)，登录后的操作待测 |
 | `7cba7c60` | 本地候选包校验通过，750 个文件、六个组件的版本已核对。等待虚拟机安装 | 待测 |
@@ -48,7 +49,25 @@ bash ./whaledeck-install.sh --check-host
 
 上表的测试配置为无桌面 Ubuntu 26.04 amd64、8 vCPU、16 GiB 内存、160 GiB 普通系统盘。安装包自带采购单生成器。选用在线安装的测试使用本地 HTTPS 下载源。
 
+## 8c9b2ff0 安装包
+
+Ubuntu 26.04 amd64 本地测试包，带采购单生成器。可以[直接恢复下载包](qa/APPLICATION_ISOLATED_RESTORE.md#直接恢复下载包)，在解压计划里重新选择网站迁移清单。数据库依赖安装失败时会显示容器状态。用普通账号运行 `--check-host` 识别到 Ubuntu 26.04 amd64。分别用摘要字符串和校验文件运行 `--verify-release`，两次均通过 750 个文件的校验。另核对了 712 个宿主机文件、六个组件、采购单镜像和 112 个变更文件。
+
+用以下命令检查手里的包。先从可信记录核对脚本和校验值，再在三个文件所在目录执行。实际安装见 [README](../README.md#安装)。
+
+```bash
+bash ./whaledeck-install.sh --check-host
+bash ./whaledeck-install.sh --verify-release ./release.tar --release-sha256-file ./release.sha256
+```
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `release.tar` | 2,766,929,920 | `951662a0c7910f8687be49c0b8ea02b4d1cf79c1c4d709fa257de13560c093db` |
+| `whaledeck-install.sh` | 259,036 | `a28aade01cddba550e09f2a2280250e47f28ede7ec3d5284a8b01c2d543b2791` |
+
 ## cb60115c 安装包
+
+在线首装、重复安装和重启均返回 PASS。首次启动 SQL Server 后约 19 秒通过健康检查。重启后内外两个登录入口的 OIDC 检查通过。重启检查以 0 退出，约 6 秒后关机时 cloud-init 在同步最后一个阶段时记录 `BrokenPipeError`，随后系统正常关机。该版本的无网卡离线测试和两台主机之间的迁移尚未验完。
 
 Ubuntu 26.04 amd64 本地测试包，包含采购单生成器、静态网站路由和文件迁移。已校验 750 个文件和六个组件，另核对了 712 个宿主机文件和 108 个变更文件。
 
