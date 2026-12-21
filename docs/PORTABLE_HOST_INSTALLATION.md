@@ -12,7 +12,11 @@ WhaleDeck 在每台受支持的主机上独立安装，并管理该主机的应�
 bash ./whaledeck-install.sh --check-host
 ```
 
-检查只读本机的系统和硬件信息。不联网、不启动 Docker，也不读取已有实例的配置。请直接在运行 systemd 的 Linux 主机上执行，容器或沙箱里的结果可能不同。
+请直接在运行 systemd 的 Linux 主机上执行。脚本只读取本机的系统和硬件信息，不联网、不启动 Docker，也不读取已有实例的配置。
+
+开发版新增了 `releaseTarget`，下载时要逐项核对发行版、版本号和软件包架构。比如结果为 `ubuntu`、`26.04`、`amd64`，就要选 Ubuntu 26.04 amd64 的包。即使 CPU 相同，Ubuntu 24.04 也不能使用这个包。预检通过只说明主机满足这些条件，具体有哪些版本可用，仍要看发布清单。
+
+`28914a7f` 随包脚本还没有 `releaseTarget` 字段，使用该版本时请自行核对系统版本。
 
 看输出中的 `profiles`。如果只有 `compact.cpuFits` 为真，安装时要显式加 `--resource-profile compact`。当前 compact 配置中单个容器的 CPU 上限最高为 2，默认 legacy 配置则为 8。两种配置都不适用时，命令返回 1。缺少 AVX 或架构不符也会停止检查。
 

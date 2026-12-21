@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 
 HERE = Path(__file__).resolve().parent
 PROFILE_NAMES = ('legacy', 'compact')
@@ -285,13 +286,46 @@ def fresh_host_report(host, profiles, facts):
             'dockerChecked': False, 'storageChecked': False, 'wholePlatformInstallationProven': False}
 
 
+def release_target(architecture):
+    # Match release-install.sh without sourcing shell code in a read-only check.
+    try:
+        raw = Path('/etc/os-release').read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        raise Rejected('HOST_OS_RELEASE_INVALID') from None
+    fields = {}
+    for line in raw.splitlines():
+        key, _, value = line.partition('=')
+        if key not in ('ID', 'VERSION_ID'):
+            continue
+        require(key not in fields, 'HOST_OS_RELEASE_INVALID')
+        if len(value) >= 2 and value[0] in ('"', "'") and value[-1] == value[0]:
+            value = value[1:-1]
+        fields[key] = value
+    require(fields.get('ID') in ('ubuntu', 'debian'), 'HOST_DISTRIBUTION_UNSUPPORTED')
+    require(re.fullmatch(r'[0-9]{1,2}(?:\.[0-9]{1,2})?', fields.get('VERSION_ID', '')),
+            'HOST_OS_RELEASE_INVALID')
+    try:
+        package_arch = subprocess.run(['/usr/bin/dpkg', '--print-architecture'], check=True,
+                                      capture_output=True, timeout=5, env={'LC_ALL': 'C'}).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        raise Rejected('HOST_PACKAGE_ARCH_UNAVAILABLE') from None
+    require(package_arch == b'amd64' and architecture == 'amd64', 'HOST_PACKAGE_ARCH_MISMATCH')
+    return {'distribution': fields['ID'], 'version': fields['VERSION_ID'], 'architecture': architecture}
+
+
 def main():
     if sys.argv[1:] == ['check-host']:
         host, _, _, metadata = tools()
         try:
             report = fresh_host_report(host, metadata['profiles'], host.observe())
-        except host.Rejected as error:
+            report['releaseTarget'] = release_target(report['architecture'])
+            report['scope'] = 'fresh-install-platform-and-hardware'
+        except (host.Rejected, Rejected) as error:
             hints = {
+                'HOST_OS_RELEASE_INVALID': 'Check ID and VERSION_ID in /etc/os-release.',
+                'HOST_DISTRIBUTION_UNSUPPORTED': 'Release installation requires Ubuntu or Debian.',
+                'HOST_PACKAGE_ARCH_UNAVAILABLE': 'Check that dpkg --print-architecture works.',
+                'HOST_PACKAGE_ARCH_MISMATCH': 'The bundled release requires amd64 packages on an amd64 host.',
                 'HOST_LINUX_REQUIRED': 'Run this check on Linux.',
                 'HOST_SYSTEMD_REQUIRED': 'Run on the host with systemd as PID 1.',
                 'HOST_AMD64_REQUIRED': 'The bundled database images require Linux amd64.',

@@ -48,12 +48,44 @@ class ResourcePlanTests(unittest.TestCase):
         for key in ('wholePlatformInstallationProven', 'dockerChecked', 'storageChecked', 'minimumMemoryEstablished'):
             self.assertFalse(report[key])
 
+    def test_release_target_matches_package_metadata(self):
+        for distro, version in [('ubuntu', '26.04'), ('debian', '13')]:
+            raw = f"ID='{distro}'\nVERSION_ID=\"{version}\"\nNAME=ignored\n"
+            with patch.object(Path, 'read_text', return_value=raw), patch.object(subprocess, 'run') as run:
+                run.return_value.stdout = b'amd64\n'
+                self.assertEqual(M.release_target('amd64'),
+                                 dict(distribution=distro, version=version, architecture='amd64'))
+                run.assert_called_once_with(['/usr/bin/dpkg', '--print-architecture'], check=True,
+                                            capture_output=True, timeout=5, env={'LC_ALL': 'C'})
+
+    def test_invalid_platform_stops_before_dpkg(self):
+        for raw in ['ID=fedora\nVERSION_ID=43', 'ID=ubuntu', 'ID=debian\nVERSION_ID=13-beta',
+                    'ID=ubuntu\nID=debian\nVERSION_ID=13', 'ID=ubuntu\nVERSION_ID=$(echo 26.04)',
+                    'ID=ubuntu\nVERSION_ID=26.04\nVERSION_ID=24.04']:
+            with patch.object(Path, 'read_text', return_value=raw), patch.object(subprocess, 'run') as run:
+                with self.assertRaises(M.Rejected):
+                    M.release_target('amd64')
+                run.assert_not_called()
+
+    def test_package_architecture_must_match_even_on_amd64_kernel(self):
+        with patch.object(Path, 'read_text', return_value='ID=debian\nVERSION_ID=13'), \
+                patch.object(subprocess, 'run') as run:
+            run.return_value.stdout = b'i386\n'
+            with self.assertRaisesRegex(M.Rejected, 'HOST_PACKAGE_ARCH_MISMATCH'):
+                M.release_target('amd64')
+            for failure in (FileNotFoundError(), subprocess.TimeoutExpired('dpkg', 5)):
+                run.side_effect = failure
+                with self.assertRaisesRegex(M.Rejected, 'HOST_PACKAGE_ARCH_UNAVAILABLE'):
+                    M.release_target('amd64')
+
     def test_check_host_exits_unsuitable_only_if_neither_profile_fits(self):
+        target = dict(distribution='ubuntu', version='26.04', architecture='amd64')
         for processors in (1, 2, 7, 8):
             output = io.StringIO()
             with self.subTest(processors=processors), patch.object(sys, 'argv', ['resource-plan.py', 'check-host']), \
                     patch.object(M, 'tools', return_value=(self.host, self.storage, self.cache, self.metadata)), \
                     patch.object(self.host, 'observe', return_value=self.hardware(processors)), \
+                    patch.object(M, 'release_target', return_value=target), \
                     patch.object(self.host, 'docker_facts', side_effect=AssertionError), \
                     patch.object(M, 'read', side_effect=AssertionError), contextlib.redirect_stdout(output):
                 if processors == 1:
@@ -62,7 +94,9 @@ class ResourcePlanTests(unittest.TestCase):
                     self.assertEqual(stopped.exception.code, 1)
                 else:
                     M.main()
-                results = json.loads(output.getvalue())['profiles']
+                report = json.loads(output.getvalue())
+                self.assertEqual(report['releaseTarget'], target)
+                results = report['profiles']
                 self.assertEqual(results['compact']['cpuFits'], processors >= 2)
                 self.assertEqual(results['legacy']['cpuFits'], processors >= 8)
 

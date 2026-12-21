@@ -71,7 +71,11 @@ same-version online/offline and physical-host acceptance.
 
 Before downloading a release, run `bash whaledeck-install.sh --check-host` on the target host.
 From a checkout, run `bash install.sh --check-host`. Use this option alone.
-It checks Linux, systemd, amd64, AVX and CPU limits for both bundled profiles.
+Match the distribution, version and architecture in `releaseTarget` to the release
+before downloading it. The installer reads Ubuntu or Debian's `/etc/os-release`
+and checks the native package architecture with `dpkg --print-architecture`.
+It also checks Linux, systemd, amd64, AVX and CPU limits for both bundled profiles.
+The check does not look up available releases.
 If only compact fits, pass `--resource-profile compact` when installing.
 Exit code 1 means neither profile fits or the check could not complete.
 This check reads no private settings and does not contact Docker. Memory ceilings
