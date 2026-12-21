@@ -172,13 +172,14 @@ public sealed partial class SiteRuntimeProvisioning
                 await CommandAsync(["start", containerId], cancellationToken);
                 Begin("verify-container");
                 var runtime = Bind(intent, allocation);
-                using var ready = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                ready.CancelAfter(TimeSpan.FromSeconds(15));
-                while (true)
+                await VerifyInitialRuntimeAsync(token => runtime.VerifyAsync(Bootstrap, [], token), async token =>
                 {
-                    try { await runtime.VerifyAsync(Bootstrap, [], ready.Token); break; }
-                    catch (InvalidOperationException) { await Task.Delay(TimeSpan.FromMilliseconds(100), ready.Token); }
-                }
+                    await revalidateAuthorization(token);
+                    _content?.RequireReadable(_user);
+                    if (_files.Exists("runtime-receipt.json") ||
+                        _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-intent.json") != intent)
+                        throw new InvalidOperationException("SITE_RUNTIME_REPLAY_MISMATCH");
+                }, cancellationToken);
                 Begin("record-ready");
                 var receipt = intent with { Outcome = "Ready" };
                 _files.WriteJson("runtime-receipt.json", receipt);
@@ -198,8 +199,26 @@ public sealed partial class SiteRuntimeProvisioning
         finally { SitePublicationFiles.ProcessGate.Release(); }
     }
 
-    // A cold Docker daemon can outlive the first inspection deadline on reboot.
-    // Only a previously completed operation reaches this path, under the installation lock.
+    // Only the read-only health check gets a second deadline. Never replay Docker start.
+    internal static async Task VerifyInitialRuntimeAsync(Func<CancellationToken, Task> verify,
+        Func<CancellationToken, Task> revalidate, CancellationToken token)
+    {
+        await VerifyRecordedRuntimeAsync(async current =>
+        {
+            using var ready = CancellationTokenSource.CreateLinkedTokenSource(current);
+            ready.CancelAfter(TimeSpan.FromSeconds(15));
+            while (true)
+            {
+                ready.Token.ThrowIfCancellationRequested();
+                try { await verify(ready.Token); ready.Token.ThrowIfCancellationRequested(); return; }
+                catch (InvalidOperationException) { await Task.Delay(TimeSpan.FromMilliseconds(100), ready.Token); }
+            }
+        }, revalidate, token);
+        await revalidate(token);
+        token.ThrowIfCancellationRequested();
+    }
+
+    // Both callers hold the installation lock and recheck the original record before retrying.
     internal static async Task VerifyRecordedRuntimeAsync(Func<CancellationToken, Task> inspect,
         Func<CancellationToken, Task> revalidate, CancellationToken token)
     {

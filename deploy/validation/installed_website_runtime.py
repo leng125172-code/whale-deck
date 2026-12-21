@@ -20,6 +20,36 @@ phase = 'entry'
 observed_refusal_code = None
 
 
+def startup_failure():
+    """Attach only known Agent fields from this service invocation."""
+    try:
+        invocation = subprocess.run(
+            ['systemctl', 'show', 'whaledeck-agent.service', '-p', 'InvocationID', '--value'],
+            capture_output=True, check=True, timeout=3).stdout.strip()
+        if not re.fullmatch(b'[0-9a-f]{32}', invocation):
+            return None
+        raw = subprocess.run([
+            'journalctl', '--no-pager', '-b', '-u', 'whaledeck-agent.service',
+            '_SYSTEMD_INVOCATION_ID=' + invocation.decode('ascii'),
+            '--grep=WEBSITE_RUNTIME_REGISTRATION_DEFERRED', '-n', '1', '-o', 'cat'],
+            capture_output=True, check=True, timeout=5).stdout
+        if len(raw) > 16384 or b'WEBSITE_RUNTIME_REGISTRATION_DEFERRED' not in raw:
+            return None
+        props = json.loads(raw)['Properties']
+        if (props['Stage'] not in ('registered-policy', 'private-state', 'runtime-creation', 'private-rpc')
+                or props['Step'] not in ('registration', 'initialize', 'create-network', 'record-network',
+                    'authorize-create', 'create-container', 'record-container', 'authorize-start',
+                    'start-container', 'verify-container', 'record-ready')
+                or props['Kind'] not in ('Cancelled', 'Timeout', 'Denied', 'IO', 'InvalidData',
+                                         'Process', 'InvalidInput', 'Rejected')
+                or type(props['ElapsedMilliseconds']) is not int
+                or not 0 <= props['ElapsedMilliseconds'] <= 86400000):
+            return None
+        return {key: props[key] for key in ('Stage', 'Step', 'Kind', 'ElapsedMilliseconds')}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, RecursionError):
+        return None
+
+
 def run(arguments, *, expected=0):
     result = subprocess.run(arguments, capture_output=True, timeout=50)
     assert result.returncode == expected, 'WEBSITE_INSTALLED_COMMAND_REFUSED'
@@ -196,5 +226,7 @@ if __name__ == '__main__':
         result = {'phase': phase, 'type': type(error).__name__, 'operatorCode': observed_refusal_code}
         if isinstance(error, AssertionError) and re.fullmatch('[A-Z_]{1,100}', str(error)):
             result['check'] = str(error)
+        if phase == 'runtime-receipt' and (failure := startup_failure()):
+            result['agentFailure'] = failure
         print('WHALEDECK_INSTALLED_WEBSITE_RUNTIME_FAILED='+json.dumps(result), flush=True)
         sys.exit(1)

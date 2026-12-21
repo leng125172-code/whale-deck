@@ -6,6 +6,54 @@ namespace WhaleDeck.UnitTests.Agent;
 public sealed class SiteRuntimeReplayTests
 {
     [Fact]
+    public async Task ColdFirstStartRechecksIntentBeforeRetryAndBeforeReceipt()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var calls = new List<string>();
+        var deadlines = new List<CancellationToken>();
+        await SiteRuntimeProvisioning.VerifyInitialRuntimeAsync(token =>
+        {
+            calls.Add("verify");
+            deadlines.Add(token);
+            if (deadlines.Count == 1) throw new TaskCanceledException();
+            return Task.CompletedTask;
+        }, _ => { calls.Add("guard"); return Task.CompletedTask; }, default);
+        Assert.Equal(["verify", "guard", "verify", "guard"], calls);
+        Assert.NotEqual(deadlines[0], deadlines[1]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangedIntentBlocksRetryOrReceipt(bool timeout)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var checks = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SiteRuntimeProvisioning.VerifyInitialRuntimeAsync(_ =>
+            {
+                checks++;
+                if (timeout) throw new OperationCanceledException();
+                return Task.CompletedTask;
+            }, _ => throw new InvalidOperationException("SITE_RUNTIME_REPLAY_MISMATCH"), default));
+        Assert.Equal(1, checks);
+    }
+
+    [Fact]
+    public async Task SecondInitialProbeTimeoutLeavesCreationUnresolved()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var checks = 0;
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            SiteRuntimeProvisioning.VerifyInitialRuntimeAsync(_ =>
+            {
+                checks++;
+                throw new OperationCanceledException();
+            }, _ => Task.CompletedTask, default));
+        Assert.Equal(2, checks);
+    }
+
+    [Fact]
     public async Task InspectionTimeoutRevalidatesBeforeFreshInspection()
     {
         if (!OperatingSystem.IsLinux()) return;
