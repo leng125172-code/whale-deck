@@ -78,6 +78,46 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
 })
 
+describe('Image cleanup receipts', () => {
+  it.each(['partial', 'invalid', 'rejected'])(
+    'shows only confirmed deletions for %s',
+    async (kind) => {
+      const image = 'sha256:' + 'd'.repeat(64)
+      const row = {
+        ...source,
+        jobType: 'containers.prune',
+        errorCode:
+          kind === 'rejected' ? 'IMAGE_CLEANUP_PLAN_REJECTED' : 'IMAGE_CLEANUP_INTERRUPTED',
+        resultJson:
+          kind === 'rejected'
+            ? null
+            : JSON.stringify({
+                removed: [image],
+                ...(kind === 'invalid' ? { extra: 'hidden-data' } : {}),
+              }),
+      }
+      request.mockImplementation(async (path: string) =>
+        path.endsWith('/events') ? [] : path === 'jobs?take=100' ? [row] : row,
+      )
+      const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+      wrappers.push(wrapper)
+      await flushPromises()
+      await wrapper.get('.el-table__body tr').trigger('click')
+      await flushPromises()
+      const result = wrapper.get('.image-receipt').text()
+      expect(result).not.toContain('hidden-data')
+      expect(result.includes(image)).toBe(kind === 'partial')
+      expect(result).toContain(
+        kind === 'partial'
+          ? '清理已中断'
+          : kind === 'invalid'
+            ? '未收到有效的删除记录'
+            : '清理前检查未通过',
+      )
+    },
+  )
+})
+
 describe('Job retry', () => {
   it.each([
     ['websites.publish', 'Queued'],

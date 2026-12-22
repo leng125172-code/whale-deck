@@ -70,9 +70,16 @@ public sealed class ImageCleanupDaemonTests
             Assert.Equal(new[] { a, b }, plan.Changes.Skip(1));
             if (scenario == "replace") ids[0] = "sha256:" + new string('c', 64);
             Task<OperationHandle> Execute() => engine.RunActionAsync("", "prune", options, plan.PlanHash, "job", "key", default);
-            if (scenario == "success") await Execute();
-            else await Assert.ThrowsAsync<InvalidOperationException>(Execute);
+            var first = await Execute();
+            Assert.Equal(scenario switch
+            {
+                "success" => "",
+                "replace" => "IMAGE_CLEANUP_PLAN_REJECTED",
+                _ => "IMAGE_CLEANUP_INTERRUPTED"
+            }, first.ErrorCode);
             var replay = await Execute();
+            Assert.Equal(first.OperationId, replay.OperationId);
+            Assert.Equal(first.ResultJson, replay.ResultJson);
             Assert.Equal(scenario == "success" ? OperationState.Succeeded : OperationState.Failed, replay.State);
             Assert.Equal(new[] { a, b }.Take(attempts), deletes);
             if (scenario != "replace")

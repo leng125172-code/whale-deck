@@ -224,6 +224,30 @@ public sealed class OperationServiceTests
         { job.ResultJson = bad; Assert.Null(ContainerAclJobResults.ForJob(job)); }
     }
 
+    [Theory]
+    [InlineData("Succeeded")]
+    [InlineData("Failed")]
+    public async Task CleanupOnlyExposesConfirmedIds(string state)
+    {
+        var id = "sha256:" + new string('a', 64);
+        var json = System.Text.Json.JsonSerializer.Serialize(new { removed = new[] { id } });
+        var job = new OperationJob { Id = Guid.NewGuid(), ActorSubject = "subject", IdempotencyKey = "key",
+            JobType = "containers.prune", State = state, ResultJson = json };
+        var service = new OperationService(new RecordingJobRepository { Job = job });
+        Assert.Equal(json, (await service.FindAsync(job.Id, default))!.ResultJson);
+        Assert.Equal(json, Assert.Single(await service.ListAsync(100, default)).ResultJson);
+        foreach (var invalid in new[] { "null", "{", """{"removed":["other"]}""",
+            """{"removed":[],"extra":"private"}""", """{"removed":[],"removed":[]}""",
+            System.Text.Json.JsonSerializer.Serialize(new { removed = new[] { id, id } }) })
+        {
+            job.ResultJson = invalid;
+            Assert.Null((await service.FindAsync(job.Id, default))!.ResultJson);
+        }
+        job.State = "Running";
+        job.ResultJson = json;
+        Assert.Null((await service.FindAsync(job.Id, default))!.ResultJson);
+    }
+
     private sealed class RecordingJobRepository : IJobRepository
     {
         public OperationJob? Job { get; set; }

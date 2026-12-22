@@ -138,8 +138,33 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         "network-create" or "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
 
+    private static readonly System.Buffers.SearchValues<char> ImageIdHex = System.Buffers.SearchValues.Create("0123456789abcdef");
+
+    public static string? ImageCleanupResult(string state, string? json)
+    {
+        if (state is not ("Succeeded" or "Failed") || string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1 ||
+                !root.TryGetProperty("removed", out var removed) || removed.ValueKind != JsonValueKind.Array)
+                return null;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var value in removed.EnumerateArray())
+            {
+                if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: 71 } id ||
+                    !id.StartsWith("sha256:", StringComparison.Ordinal) ||
+                    id.AsSpan(7).ContainsAnyExcept(ImageIdHex) || !ids.Add(id)) return null;
+            }
+            return JsonSerializer.Serialize(new { removed = ids.Order(StringComparer.Ordinal) });
+        }
+        catch (JsonException) { return null; }
+    }
+
     private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, ApplicationRestoreTrial.VisibleState(job), job.Phase, job.ProgressPercent, job.ErrorCode,
-        job.CreatedAtUtc, job.CompletedAtUtc, ContainerRecycleArchiveRetirementJobResults.IsRetirement(job.JobType)
+        job.CreatedAtUtc, job.CompletedAtUtc, job.JobType == "containers.prune" ? ImageCleanupResult(job.State, job.ResultJson) :
+            ContainerRecycleArchiveRetirementJobResults.IsRetirement(job.JobType)
             ? ContainerRecycleArchiveRetirementJobResults.ForJob(job) : job.JobType is "containers.files.acl" or "containers.files.acl-plan"
             ? ContainerAclJobResults.ForJob(job) : job.JobType is "containers.files.recursive-acl-restore" or "containers.files.recursive-acl-restore-plan"
                 ? ContainerRecursiveAclRestoreJobResults.ForJob(job) : job.JobType is "containers.files.recycle" or "containers.files.recycle-plan" ? ContainerRecycleJobResults.ForJob(job) : job.JobType is "containers.files.recycle-restore" or "containers.files.recycle-restore-plan" ? ContainerRecycleRestoreJobResults.ForJob(job) : job.JobType is "containers.files.recycle-purge" or "containers.files.recycle-purge-plan" ? ContainerRecyclePurgeJobResults.ForJob(job) : job.JobType is "containers.files.recycle-archive" or "containers.files.recycle-archive-plan" ? ContainerRecycleArchiveJobResults.ForJob(job) : job.State == "Succeeded" ? job.ResultJson : null);

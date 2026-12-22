@@ -346,6 +346,14 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
             operation.Phase = "Completed";
             operation.ProgressPercent = 100;
         }
+        catch (Exception exception) when (action == "prune" && exception is not OperationCanceledException)
+        {
+            // Return the failed handle so the Worker can persist any confirmed deletions.
+            operation.State = OperationState.Failed;
+            operation.Phase = "Failed";
+            operation.ErrorCode = string.IsNullOrEmpty(operation.ResultJson)
+                ? "IMAGE_CLEANUP_PLAN_REJECTED" : "IMAGE_CLEANUP_INTERRUPTED";
+        }
         catch (ContainerUpdateException exception)
         {
             operation.State = OperationState.Failed;

@@ -23,6 +23,29 @@ const route = inject(routeLocationKey, null)
 const jobs = ref<Job[]>([])
 const loading = ref(false)
 const selected = ref<Job | null>(null)
+const removedImages = computed<string[] | null>(() => {
+  const job = selected.value
+  if (
+    job?.jobType !== 'containers.prune' ||
+    !['Succeeded', 'Failed'].includes(job.state) ||
+    !job.resultJson
+  )
+    return null
+  try {
+    const result = JSON.parse(job.resultJson)
+    const ids: unknown = result.removed
+    if (
+      Object.keys(result).length !== 1 ||
+      !Array.isArray(ids) ||
+      new Set(ids).size !== ids.length ||
+      !ids.every((id) => typeof id === 'string' && /^sha256:[a-f0-9]{64}$/.test(id))
+    )
+      return null
+    return ids
+  } catch {
+    return null
+  }
+})
 const events = ref<JobEvent[]>([])
 const streamNotice = ref('')
 const eventsTruncated = ref(false)
@@ -480,6 +503,22 @@ onBeforeUnmount(() => {
               >下载扫描报告</el-link
             >
             <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
+            <div v-else-if="selected.jobType === 'containers.prune'" class="image-receipt">
+              <template v-if="removedImages">
+                <p>Docker 已确认删除 {{ removedImages.length }} 个镜像。</p>
+                <code v-for="image in removedImages" :key="image">{{ image }}</code>
+              </template>
+              <p v-else-if="selected.errorCode === 'IMAGE_CLEANUP_PLAN_REJECTED'">
+                清理前检查未通过，请重新查看镜像清单。
+              </p>
+              <p v-else-if="['Failed', 'Succeeded', 'Canceled'].includes(selected.state)">
+                未收到有效的删除记录，请刷新镜像列表核对。
+              </p>
+              <p v-else>等待清理结果。</p>
+              <p v-if="removedImages && selected.state === 'Failed'">
+                清理已中断。请刷新镜像列表，核对其余镜像后再操作。
+              </p>
+            </div>
             <ContainerAclJobResult
               v-else-if="aclTask"
               :job-type="selected.jobType"
@@ -716,6 +755,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.image-receipt {
+  overflow-wrap: anywhere;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+.image-receipt code {
+  display: block;
+  margin-block: 4px;
+}
+
 .jobs-page {
   display: grid;
   gap: 18px;
