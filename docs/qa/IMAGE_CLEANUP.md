@@ -45,7 +45,7 @@ bash deploy/validation/validate_image_lifecycle_vm.sh \
   "$UBUNTU_QCOW2" "$RELEASE_ROOT/payload/packages" "$QA_DIR"
 ```
 
-测试机会关机，宿主机保留本次测试目录。检查 `guest.log` 中的存储驱动和四条结果。缺少任何一条，脚本都会报错退出。
+测试机关机后，脚本会核对 `guest.log` 里的存储驱动和四条结果。加测拉取时还需要 `WD_PULL_VERIFIED`。检查通过后，脚本删除本次生成的虚拟磁盘、启动光盘和解包的 SDK、Docker、仓库服务，保留 Agent、探针、校验文件、启动配置和串口日志。检查失败时保留测试目录，方便复查。
 
 | 标记 | 核对内容 |
 | --- | --- |
@@ -112,3 +112,9 @@ bash deploy/validation/validate_image_lifecycle_vm.sh --verify-pull-log "$RUN_DI
 另一个标签只存在于本地。拉取该标签时，Agent 返回 `IMAGE_PULL_NOT_CONFIRMED`，原镜像 ID 不变。测试覆盖了 Agent 拉取，未验证面板推送或外部仓库认证。
 
 本次五条标记齐全，虚拟机已关机，宿主脚本退出码为 0。串口日志 SHA-256 为 `af892f26a35e48e5e6b6cb5a612b866cef3c09f2ab3231cb6d45ab1fc31aef46`。
+
+### 12 月 22 日，测试结束后清理临时文件
+
+无网卡虚拟机完成五项检查并关机，宿主脚本退出码为 0。已核对 `root.qcow2`、`seed.iso`、`media/sdk`、`media/docker` 和 `registry` 均已移除。目录剩余 15 MiB，保留的串口日志再次通过拉取检查。日志 SHA-256 为 `4dd391bada993f3be8ffcca3ed8bb9c5dd42b8c0af331b9ac77ca805f75814f3`。
+
+目录标识不一致、未见关机记录或清理目标为符号链接时，测试脚本拒绝清理。

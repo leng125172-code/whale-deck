@@ -40,3 +40,38 @@ class ImageLifecycleLogTests(unittest.TestCase):
             self.assertNotEqual(verify([lines[0], *lines]), 0)
             self.assertNotEqual(verify([*lines, lines[1]]), 0)
             self.assertNotEqual(verify(["WD_DRIVER=unknown", *lines[1:]]), 0)
+
+    def test_cleanup_is_scoped_to_a_matching_private_guest(self):
+        script = Path(__file__).with_name("validate_image_lifecycle_vm.sh").resolve()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            guest = root / "image-lifecycle.12345678"
+            media = guest / "media"
+            for item in ("sdk", "agent", "docker"):
+                (media / item).mkdir(parents=True)
+            (guest / "seed.iso").touch()
+            (guest / "root.qcow2").touch()
+            guest.chmod(0o700)
+            (guest / "guest.log").touch()
+            (media / "meta-data").write_text("instance-id: another-run\n")
+            (root / "keep").touch()
+
+            def cleanup():
+                return subprocess.run(["bash", "-c", 'source "$1"; cleanup_passed_guest',
+                                       "test", str(script)], cwd=guest, capture_output=True, timeout=5, check=False).returncode
+
+            self.assertNotEqual(cleanup(), 0)
+            (media / "meta-data").write_text("instance-id: " + guest.name + "\n")
+            self.assertNotEqual(cleanup(), 0)
+            (guest / "guest.log").write_text("WD_DRIVER=overlayfs\nWD_TAG_VERIFIED\nWD_RECEIPT_VERIFIED\n"
+                                            "WD_CACHE_VERIFIED\nWD_IMAGE_LIFECYCLE_DONE\nreboot: Power down\n")
+            (guest / "registry").symlink_to(root)
+            self.assertNotEqual(cleanup(), 0)
+            self.assertTrue((guest / "seed.iso").exists())
+            (guest / "registry").unlink()
+            self.assertEqual(cleanup(), 0)
+            for item in ("media/sdk", "media/docker", "root.qcow2", "seed.iso"):
+                self.assertFalse((guest / item).exists())
+            for item in ("media/agent", "media/meta-data", "guest.log"):
+                self.assertTrue((guest / item).exists())
+            self.assertTrue((root / "keep").exists())

@@ -31,6 +31,20 @@ verify_log() {
         }' "$1"
 }
 
+# Only called in the private directory created by this run, after QEMU exits.
+cleanup_passed_guest() {
+    [[ ${PWD##*/} =~ ^image-lifecycle\.[a-zA-Z0-9]{8}$ && -O . && ! -L media && -d media ]] || return 1
+    [[ $(stat -c %a .) == 700 && -f guest.log && ! -L guest.log ]] || return 1
+    verify_log guest.log "${1:-0}" || return 1
+    grep -Fxq "instance-id: ${PWD##*/}" media/meta-data || return 1
+    for item in seed.iso root.qcow2 media/sdk media/docker registry; do
+        [[ ! -L $item ]] || return 1
+    done
+    # Keep the exact Agent, probe, checksums, cloud-init instructions and serial log.
+    rm -f -- seed.iso root.qcow2
+    rm -rf --one-file-system -- media/sdk media/docker registry
+}
+
 # Bash reads the whole function before starting the guest.
 run_vm() {
 if [[ $# == 2 && $1 == --verify-pull-log ]]; then
@@ -192,6 +206,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-if [[ -n $registry ]]; then verify_log guest.log 2; else verify_log guest.log; fi
+if [[ -n $registry ]]; then cleanup_passed_guest 2; else cleanup_passed_guest; fi
 }
-run_vm "$@"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_vm "$@"; fi
