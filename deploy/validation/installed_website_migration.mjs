@@ -98,6 +98,18 @@ async function completed(page, read, path, id, source, target) {
   return row
 }
 
+async function waitForPlan({ page, read, expect, dialog, task, path, ready }) {
+  const rejected = dialog.getByText(/^(压缩未完成|解压未完成|已取消|未确认计划已过期|结果未知，保留锁与证据)$/)
+  await expect(ready.or(rejected).first()).toBeVisible({ timeout })
+  if (await rejected.first().isVisible()) {
+    const result = await read(page, path + '/' + task.id)
+    const code = result.data?.resultCode
+    const reason = result.status === 200 && result.data?.id === task.id &&
+      typeof code === 'string' && /^FILES_[A-Z0-9_]{1,80}$/.test(code) ? code : 'PLAN_REJECTED'
+    throw new Error('Website migration plan failed: ' + reason)
+  }
+}
+
 export async function exportSite({ page, read, expect, draft, lab, body }) {
   const path = '/api/v1/files/tree-packings'
   const folder = draft.siteId.replaceAll('-', '')
@@ -106,6 +118,7 @@ export async function exportSite({ page, read, expect, draft, lab, body }) {
   const task = await post(page, path, button(dialog, '生成计划'))
   assert.match(task.id, uuid)
   const confirm = button(dialog, '确认压缩')
+  await waitForPlan({ page, read, expect, dialog, task, path, ready: confirm })
   await expect(confirm).toBeEnabled({ timeout })
   await post(page, path + '/' + task.id + '/confirm', confirm)
   await expect(dialog.getByText('原压缩任务已完成', { exact: true })).toBeVisible({ timeout })
@@ -157,7 +170,8 @@ export async function restoreSite({ page, read, expect, draft, transfer }) {
   const path = '/api/v1/files/tree-unpackings'
   const task = await post(page, path, button(dialog, '生成计划'))
   assert.match(task.id, uuid)
-  await expect(dialog.getByText('压缩包与导入的清单一致。', { exact: true })).toBeVisible({ timeout })
+  await waitForPlan({ page, read, expect, dialog, task, path,
+    ready: dialog.getByText('压缩包与导入的清单一致。', { exact: true }) })
   const confirm = button(dialog, '确认解压')
   await expect(confirm).toBeDisabled()
   await dialog.getByRole('textbox', { name: '源站压缩包的 SHA-256' }).fill(proof.archiveSha256)

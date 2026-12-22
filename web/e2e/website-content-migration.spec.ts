@@ -28,9 +28,10 @@ async function setup(
   writable = true,
   packing = false,
   websiteArchive?: Buffer,
+  protectedPlan = false,
 ) {
   const control = packing
-    ? await installTreePackingFixture(page, { websiteArchive })
+    ? await installTreePackingFixture(page, { websiteArchive, protectedPlan })
     : await installTreeUnpackingFixture(page, { websiteArchive })
   if (websiteArchive) control.files.intent.rootId = rootId
   await page.route('**/api/v1/websites/' + siteId, (route) => route.fulfill({ json: { draft } }))
@@ -204,6 +205,24 @@ test('migration manifest prevents confirmation of a different archive', async ({
   await dialog.getByRole('textbox', { name: '源站压缩包的 SHA-256' }).fill(control.digest)
   await expect(dialog.getByRole('button', { name: '确认解压' })).toBeDisabled()
   expect(control.state.writes).toHaveLength(1)
+})
+
+test('migration reports a protected entry without waiting for a missing confirm button', async ({
+  page,
+}, info) => {
+  test.setTimeout(30000)
+  const { exportSite } = await import('../../deploy/validation/installed_website_migration.mjs')
+  const control = await setup(page, ['public'], false, true, true, undefined, true)
+  const read = async (p: Page, path: string) =>
+    p.evaluate(async (url) => {
+      const result = await fetch(url)
+      return { status: result.status, data: await result.json() }
+    }, path)
+  await expect(
+    exportSite({ page, read, expect, draft, lab: info.outputDir, body: Buffer.from('site') }),
+  ).rejects.toThrow('Website migration plan failed: FILES_TREE_PROTECTED')
+  expect(control.state.writes).toHaveLength(1)
+  expect(control.state.downloads).toBe(0)
 })
 
 test('installed migration driver transfers a real archive between separate browser contexts', async ({
