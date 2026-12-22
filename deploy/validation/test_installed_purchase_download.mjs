@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { checkRestoreInventory, checkTrialReceipt, purchaseBackup, purchasePost } from './installed_purchase_download.mjs'
+import { checkRestoreInventory, checkTrialReceipt, matchPurchaseHistory, purchaseBackup, purchasePost } from './installed_purchase_download.mjs'
 
 const jobId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 const record = {
@@ -48,6 +48,24 @@ test('trial belongs to the selected archive and reports cleanup without starting
     { liveDataReplaced: true }, { applicationStarted: true }]) assert.throws(() => check(patch))
   for (const changes of [{ id: jobId }, { state: 'Canceled' }, { jobType: 'applications.verify-backup' }])
     assert.throws(() => check({}, changes))
+})
+
+test('saved history must still identify the downloaded archive and the same trial', () => {
+  const trialId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+  const counts = { files: 4, bytes: 12345, namedVolumes: 1 }
+  const latestTrial = { id: trialId, jobType: 'applications.rehearse-restore', state: 'Succeeded', errorCode: null,
+    resultJson: JSON.stringify({ ...counts, recordId: record.id, backupId: jobId.replaceAll('-', ''),
+      checksum: record.checksum, archiveBytes: record.sizeBytes, temporaryFilesRemoved: true,
+      liveDataReplaced: false, applicationStarted: false }) }
+  const saved = { ...record, latestTrial }
+  const receipt = { jobId, recordId: record.id, checksum: record.checksum, archiveBytes: record.sizeBytes,
+    trial: { trialId, ...counts }, ...counts, panelDownload: true, trialHistoryReopened: true }
+  assert.equal(matchPurchaseHistory([saved], receipt), saved)
+  for (const patch of [{ recordId: jobId }, { checksum: '2'.repeat(64) }, { archiveBytes: 1 },
+    { bytes: 1 }, { panelDownload: false }, { trialHistoryReopened: false }])
+    assert.throws(() => matchPurchaseHistory([saved], { ...receipt, ...patch }))
+  for (const trial of [null, { ...latestTrial, id: record.id }, { ...latestTrial, state: 'Failed' }])
+    assert.throws(() => matchPurchaseHistory([{ ...saved, latestTrial: trial }], receipt))
 })
 
 test('backup preflight, missing requests and missing responses are distinct', async () => {

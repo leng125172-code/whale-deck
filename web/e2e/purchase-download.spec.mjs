@@ -4,7 +4,10 @@ import { mkdtemp, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configurationResponse } from './fixtures/configuration.mjs'
-import { verifyInstalledPurchaseDownload } from '../../deploy/validation/installed_purchase_download.mjs'
+import {
+  verifyInstalledPurchaseDownload,
+  verifySavedPurchaseHistory,
+} from '../../deploy/validation/installed_purchase_download.mjs'
 
 test('Chrome saves a real purchase archive and a separate container reads the order', async ({
   page,
@@ -156,6 +159,15 @@ test('Chrome saves a real purchase archive and a separate container reads the or
     })
     expect(receipt.directBundle).toBe(true)
     expect(receipt.orderMatched).toBe(true)
+    await page.reload()
+    const history = await verifySavedPurchaseHistory({
+      page,
+      expect,
+      lab,
+      row: page.locator('article.installed-row').filter({ hasText: '普通主机页面安装验证' }),
+      read: async () => ({ status: 200, data: [record] }),
+    })
+    expect(history).toEqual({ recordId: record.id, trialId, checksum: record.checksum })
     expect((await readdir(lab)).sort()).toEqual([
       data.job + '.tar',
       'purchase-download-receipt.json',

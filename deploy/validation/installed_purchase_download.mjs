@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -202,11 +202,41 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
     assert.equal(after.containerId, before.containerId)
     assert.equal(after.listPayloadSha256, before.listPayloadSha256)
     assert.equal(after.xlsxContainsSavedTitle, true)
-    receipt = { jobId: id, recordId: record.id, panelDownload: true, trialHistoryReopened: true, trial, sourceOrderUnchanged: true, ...restored }
+    receipt = { jobId: id, recordId: record.id, checksum: record.checksum, archiveBytes: record.sizeBytes,
+      panelDownload: true, trialHistoryReopened: true, trial, sourceOrderUnchanged: true, ...restored }
   } finally {
     try { await download?.delete() } finally { await rm(work, { recursive: true, force: true }) }
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   }
   await writeFile(join(lab, 'purchase-download-receipt.json'), JSON.stringify(receipt) + '\n', { mode: 0o600, flag: 'wx' })
   return receipt
+}
+
+
+export function matchPurchaseHistory(records, receipt) {
+  assert.equal(receipt.panelDownload, true)
+  assert.equal(receipt.trialHistoryReopened, true)
+  const saved = purchaseBackup(records, receipt.jobId)
+  assert.equal(saved.id, receipt.recordId)
+  assert.equal(saved.checksum, receipt.checksum)
+  assert.equal(saved.sizeBytes, receipt.archiveBytes)
+  assert.deepEqual(checkTrialReceipt(saved, receipt.trial.trialId, saved.latestTrial), receipt.trial)
+  checkRestoreInventory(receipt.trial, receipt)
+  return saved
+}
+
+export async function verifySavedPurchaseHistory({ page, read, expect, lab, row }) {
+  const receipt = JSON.parse(await readFile(join(lab, 'purchase-download-receipt.json'), 'utf8'))
+  const history = await read(page, '/api/v1/backups/records?take=100&instanceResourceId=' + encodeURIComponent(resource))
+  assert.equal(history.status, 200)
+  const saved = matchPurchaseHistory(history.data, receipt)
+  await row.getByRole('button', { name: '备份', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '应用备份', exact: true })
+  await expect(dialog.locator('.backup-resource')).toHaveText(slug)
+  const entry = dialog.locator('.archive-row').filter({ hasText: saved.checksum })
+  await expect(entry).toHaveCount(1, { timeout: 30000 })
+  await expect(entry).toContainText('试恢复完成，共 ' + receipt.files + ' 个文件')
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  return { recordId: saved.id, trialId: saved.latestTrial.id, checksum: saved.checksum }
 }

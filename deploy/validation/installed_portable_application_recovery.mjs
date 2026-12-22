@@ -1,3 +1,4 @@
+import { verifySavedPurchaseHistory } from './installed_purchase_download.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 
@@ -99,7 +100,8 @@ export async function verifyPortableApplicationReboot({ page, read, expect, gues
   assert.deepEqual(service.mounts, [{ type: 'volume', source: 'whaledeck-app-portable-host-proof-data',
     target: '/var/lib/purchase-list-generator', readOnly: false }])
   await row.screenshot({ path: lab + '/portable-ui-rebooted-application.png', animations: 'disabled' })
-  return { guestRebootPersistenceProven: true, guestBootIdChanged: true,
+  const purchaseHistory = await verifySavedPurchaseHistory({ page, read, expect, lab, row })
+  return { purchaseHistory, guestRebootPersistenceProven: true, guestBootIdChanged: true,
     beforeBootId: before.bootId, noApplicationRedeployAfterReboot: true,
     savedListAndXlsxPreserved: true, failureRecoveryProven: true, ...after }
 }
