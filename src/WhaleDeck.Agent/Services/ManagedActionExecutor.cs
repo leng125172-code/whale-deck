@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using WhaleDeck.Application.Security;
 
 namespace WhaleDeck.Agent.Services;
 
@@ -747,10 +748,7 @@ public sealed partial class ManagedActionExecutor(
     internal static void ValidateImage(string image)
     {
         if (!ImagePattern().IsMatch(image) || image.Contains("..", StringComparison.Ordinal)) throw new InvalidOperationException("The image reference is invalid.");
-        var first = image.Split('/')[0];
-        var hasExplicitRegistry = image.Contains('/', StringComparison.Ordinal) &&
-            (first.Contains('.', StringComparison.Ordinal) || first.Contains(':', StringComparison.Ordinal) || first == "localhost");
-        if (hasExplicitRegistry && first is not ("docker.io" or "ghcr.io" or "quay.io" or "xuanyuan.cloud" or "docker.xuanyuan.run" or "registry.cn-hangzhou.aliyuncs.com"))
+        if (!ImagePullReference.IsRegistryApproved(image))
             throw new InvalidOperationException("The image registry is not approved.");
     }
 

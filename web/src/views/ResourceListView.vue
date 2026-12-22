@@ -154,7 +154,7 @@ async function pullImage() {
   if (pulling.value || !pullDialogVisible.value || !isImages.value) return
   const image = imageReference.value.trim()
   if (!image) {
-    ElMessage.warning('请输入 OCI 镜像名称和标签。')
+    ElMessage.warning('请输入镜像名称，例如 nginx:alpine。')
     return
   }
   const current = Symbol()
@@ -166,8 +166,16 @@ async function pullImage() {
     imageReference.value = ''
     showImageJob(job.id, '已提交拉取任务 · ' + image)
   } catch (reason) {
-    if (current === pendingPull.value)
-      ElMessage.error(reason instanceof Error ? reason.message : '提交失败，请先查看任务记录。')
+    if (current !== pendingPull.value) return
+    if (
+      reason instanceof ApiError &&
+      reason.status === 400 &&
+      reason.problem.code === 'VALIDATION_FAILED'
+    ) {
+      ElMessage.error('请检查镜像名称、标签或摘要，并确认仓库在允许列表中。')
+      return
+    }
+    ElMessage.error(reason instanceof Error ? reason.message : '提交失败，请先查看任务记录。')
   } finally {
     if (current === pendingPull.value) pendingPull.value = undefined
   }

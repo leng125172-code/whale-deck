@@ -55,6 +55,38 @@ public sealed class NativeImageCleanupTests
             }
         }
     }
+
+    [NativePostgresFact]
+    public async Task RejectedPullLeavesTheKeyAvailableForOneCorrectedRequest()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_TEST_CONNECTION"));
+        if (connection.Database is null || !Regex.IsMatch(connection.Database, @"\Awdv_images_[a-f0-9]{16}\z"))
+            throw new InvalidOperationException("Requires an isolated image test database.");
+        await using var db = new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connection.ConnectionString).Options);
+        await db.Database.MigrateAsync();
+        var service = new OperationService(new JobRepository(db));
+        var key = Guid.NewGuid().ToString("N");
+        var actor = "pull-" + key;
+        Task<JobDto> Submit(string image) => service.EnqueueAsync(actor, key,
+            new OperationCommand("containers", "pull", null, key,
+                JsonSerializer.Serialize(new { resourceId = (string?)null, parameters = new { image }, planHash = (string?)null }),
+                null, false), default);
+
+        var initial = await db.OutboxMessages.CountAsync();
+        await Assert.ThrowsAsync<ArgumentException>(() => Submit("team//app:v1"));
+        Assert.False(await db.OperationJobs.AnyAsync(job => job.ActorSubject == actor));
+        Assert.False(await db.AuditEvents.AnyAsync(row => row.ActorSubject == actor));
+        Assert.Equal(initial, await db.OutboxMessages.CountAsync());
+
+        var accepted = await Submit("team/app:v1");
+        db.ChangeTracker.Clear();
+        Assert.Equal(accepted.Id, (await Submit("team/app:v1")).Id);
+        var audit = await db.AuditEvents.SingleAsync(row => row.ActorSubject == actor);
+        Assert.Equal("Accepted", audit.Result);
+        Assert.Equal(accepted.Id, audit.JobId);
+        Assert.Equal(initial + 1, await db.OutboxMessages.CountAsync());
+    }
+
     [NativePostgresFact]
     public async Task ImageReceiptMustMatchTheRequestedTagAndSource()
     {

@@ -10,6 +10,8 @@ for (const width of [320, 1440]) {
     const id = '42b86986-7b50-45e5-a146-e29cde76197a'
     const image = 'docker.io/library/nginx:alpine'
     const imageId = 'sha256:' + 'a'.repeat(64)
+    const invalid = 'team//nginx:alpine'
+    const rejected: string[] = []
     const requests: unknown[] = []
     let release!: () => void
     const pending = new Promise<void>((resolve) => {
@@ -35,6 +37,10 @@ for (const width of [320, 1440]) {
       if (url.endsWith('/jobs/' + id + '/events'))
         return route.fulfill({ contentType: 'text/event-stream', body: '' })
       if (url.endsWith('/containers/pull')) {
+        if (request.postDataJSON().parameters.image === invalid) {
+          rejected.push(invalid)
+          return route.fulfill({ json: { code: 'VALIDATION_FAILED' }, status: 400 })
+        }
         requests.push(request.postDataJSON())
         await pending
         return route.fulfill({ json: { id }, status: 202 })
@@ -45,6 +51,15 @@ for (const width of [320, 1440]) {
     await page.getByRole('button', { name: '拉取镜像', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '拉取 OCI 镜像' })
     const input = dialog.getByRole('textbox')
+    await input.fill(invalid)
+    await input.press('Enter')
+    await expect(
+      page.getByText('请检查镜像名称、标签或摘要，并确认仓库在允许列表中。'),
+    ).toBeVisible()
+    await expect(input).toHaveValue(invalid)
+    await expect(input).toBeEnabled()
+    await expect(page.getByRole('link', { name: '查看任务详情' })).toHaveCount(0)
+    expect(rejected).toEqual([invalid])
     try {
       await input.fill(image)
       await input.press('Enter')

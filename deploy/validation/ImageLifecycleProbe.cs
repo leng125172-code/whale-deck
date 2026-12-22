@@ -151,6 +151,12 @@ if (args is ["--pull"])
     async System.Threading.Tasks.Task<OperationHandle> Pull(string reference) =>
         await engine.RunActionAsync("", "pull", new Dictionary<string, string> { ["image"] = reference },
             null, "pull-" + reference.Split(':')[1], "once", token);
+    var rejectedPull = await engine.RunActionAsync("", "pull",
+        new Dictionary<string, string> { ["image"] = target, ["extra"] = "unexpected" },
+        null, "reject-extra", "once", token);
+    if (rejectedPull.State != OperationState.Failed || rejectedPull.ErrorCode != "IMAGE_PULL_NOT_CONFIRMED" ||
+        rejectedPull.ResultJson != "" || (await engine.ListImagesAsync(token)).Any(row => row.RepoTags?.Contains(target) == true))
+        throw new InvalidOperationException("Malformed pull changed the local image list or returned a receipt.");
     var pulled = await Pull(target);
     var repeated = await Pull(target);
     var actual = (await engine.InspectImageAsync(target, false, token)).ID;

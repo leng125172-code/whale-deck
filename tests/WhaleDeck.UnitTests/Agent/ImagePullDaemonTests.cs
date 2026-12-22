@@ -13,6 +13,8 @@ namespace WhaleDeck.UnitTests.Agent;
 public sealed class ImagePullDaemonTests
 {
     [Theory]
+    [InlineData("extra")]
+    [InlineData("whitespace")]
     [InlineData("error")]
     [InlineData("detail")]
     [InlineData("empty")]
@@ -36,10 +38,12 @@ public sealed class ImagePullDaemonTests
             builder.Logging.ClearProviders();
             builder.WebHost.ConfigureKestrel(server => server.ListenUnixSocket(At("socket")));
             await using var daemon = builder.Build();
+            var requests = 0;
             var pulls = 0;
             var inspections = 0;
             daemon.Run(async context =>
             {
+                requests++;
                 var request = context.Request;
                 context.Response.ContentType = "application/json";
                 if (request.Method == "POST" && request.Path == "/images/create" &&
@@ -69,11 +73,15 @@ public sealed class ImagePullDaemonTests
             using var clientConfig = new DockerClientConfiguration(new Uri("unix://" + At("socket")));
             using var engine = new DockerEngine(null!, new OperationStore(config), new PlanStore(config), clientConfig.CreateClient());
             var options = new Dictionary<string, string> { ["image"] = "postgres:17" };
+            if (scenario == "extra") options["target"] = "private";
+            if (scenario == "whitespace") options["image"] = " postgres:17";
             Task<OperationHandle> Execute() => engine.RunActionAsync("", "pull", options, null, "job", "key", default);
             var first = await Execute();
             var replay = await Execute();
             Assert.Equal(first.OperationId, replay.OperationId);
-            Assert.Equal(1, pulls);
+            var rejected = scenario is "extra" or "whitespace";
+            if (rejected) Assert.Equal(0, requests);
+            Assert.Equal(rejected ? 0 : 1, pulls);
             Assert.Equal(scenario is "missing" or "invalid" or "success" ? 1 : 0, inspections);
             Assert.Equal(scenario == "success" ? OperationState.Succeeded : OperationState.Failed, first.State);
             Assert.Equal(scenario == "success" ? "" : "IMAGE_PULL_NOT_CONFIRMED", first.ErrorCode);

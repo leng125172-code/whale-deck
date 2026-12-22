@@ -65,6 +65,13 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             }) };
         }
         RejectSensitiveParameters(command.RequestJson);
+        if (command is { Area: "containers", Action: "pull" })
+        {
+            using var doc = JsonDocument.Parse(command.RequestJson);
+            if (command.ResourceId is not null || command.PlanHash is not null ||
+                !TryReadImagePull(doc.RootElement, out _))
+                throw new ArgumentException("Specify one image from an approved registry.");
+        }
         if (command.Action is "image-tag" or "image-push" or "image-build")
         {
             using var doc = JsonDocument.Parse(command.RequestJson);
@@ -163,6 +170,17 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             : @"\A[a-z0-9.:-]+/[a-z0-9._/-]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z",
             RegexOptions.NonBacktracking);
 
+    private static bool TryReadImagePull(JsonElement request, out string? image)
+    {
+        image = null;
+        return request.ValueKind == JsonValueKind.Object &&
+            request.TryGetProperty("resourceId", out var id) && id.ValueKind == JsonValueKind.Null &&
+            (!request.TryGetProperty("planHash", out var plan) || plan.ValueKind == JsonValueKind.Null) &&
+            request.TryGetProperty("parameters", out var options) && options.ValueKind == JsonValueKind.Object &&
+            options.EnumerateObject().Count() == 1 && options.TryGetProperty("image", out var value) &&
+            value.ValueKind == JsonValueKind.String && ImagePullReference.IsValid(image = value.GetString());
+    }
+
     public static bool IsImageWrite(string jobType) =>
         jobType is "containers.pull" or "containers.image-tag" or "containers.image-push" or "containers.image-build";
 
@@ -179,16 +197,10 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
                 result.GetProperty("imageId").GetString() is not { } id ||
                 result.GetProperty("target").GetString() is not { Length: > 0 and <= 255 } target ||
                 !IsDigest(id)) return null;
-            var parameters = input.GetProperty("parameters");
             if (jobType == "containers.pull")
-            {
-                if (input.GetProperty("resourceId").ValueKind != JsonValueKind.Null ||
-                    parameters.GetProperty("image").GetString() != target ||
-                    target.Contains("..", StringComparison.Ordinal) ||
-                    !Regex.IsMatch(target, @"\A[a-z0-9][a-z0-9._/-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?\z",
-                        RegexOptions.NonBacktracking)) return null;
-                return JsonSerializer.Serialize(new { imageId = id, target });
-            }
+                return TryReadImagePull(input, out var image) && image == target
+                    ? JsonSerializer.Serialize(new { imageId = id, target }) : null;
+            var parameters = input.GetProperty("parameters");
             if (input.GetProperty("resourceId").GetString() is not { } resource ||
                 parameters.GetProperty("target").GetString() != target ||
                 !ValidImageTarget(target, jobType == "containers.image-push")) return null;

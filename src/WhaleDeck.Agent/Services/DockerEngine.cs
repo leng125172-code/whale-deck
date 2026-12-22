@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Docker.DotNet;
 using Docker.DotNet.Models;
+using WhaleDeck.Application.Security;
 using WhaleDeck.Contracts.Agent.V1;
 using WhaleDeck.Contracts.Applications;
 
@@ -353,7 +354,9 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
                     operation.ResultJson = await AddImageTagAsync(resourceId, parameters, cancellationToken);
                     break;
                 case "pull":
-                    var reference = Required(parameters, "image");
+                    if (resourceId.Length != 0 || !string.IsNullOrEmpty(planHash) || parameters.Count != 1 ||
+                        !parameters.TryGetValue("image", out var reference) || !ImagePullReference.IsValid(reference))
+                        throw new InvalidOperationException("Invalid pull request.");
                     var pulledId = await PullImageAsync(reference, cancellationToken);
                     operation.ResultJson = JsonSerializer.Serialize(new { imageId = pulledId, target = reference });
                     break;
@@ -1442,10 +1445,7 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
     {
         if (!ImagePattern.IsMatch(image) || image.Contains("..", StringComparison.Ordinal))
             throw new InvalidOperationException("Image reference is invalid.");
-        var first = image.Split('/')[0];
-        var hasExplicitRegistry = image.Contains('/', StringComparison.Ordinal) &&
-            (first.Contains('.', StringComparison.Ordinal) || first.Contains(':', StringComparison.Ordinal) || first == "localhost");
-        if (hasExplicitRegistry && first is not ("docker.io" or "ghcr.io" or "quay.io" or "xuanyuan.cloud" or "docker.xuanyuan.run" or "registry.cn-hangzhou.aliyuncs.com"))
+        if (!ImagePullReference.IsRegistryApproved(image))
             throw new InvalidOperationException("The image registry is not approved.");
     }
 

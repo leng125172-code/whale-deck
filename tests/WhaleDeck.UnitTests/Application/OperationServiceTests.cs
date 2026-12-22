@@ -261,6 +261,46 @@ public sealed class OperationServiceTests
 
     [Theory]
     [InlineData("postgres")]
+    [InlineData("docker.io/library/postgres:17")]
+    [InlineData("team_a/name__test--1:Release_2")]
+    [InlineData("ghcr.io/team/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public async Task ValidPullCanBeQueuedWithoutAPlan(string image)
+    {
+        var repository = new RecordingJobRepository();
+        var request = System.Text.Json.JsonSerializer.Serialize(new { resourceId = (string?)null, parameters = new { image }, planHash = (string?)null });
+        var job = await new OperationService(repository).EnqueueAsync("owner", "trace",
+            new OperationCommand("containers", "pull", null, "key", request, null, false), default);
+        Assert.Equal("containers.pull", job.JobType);
+        Assert.Equal("new", repository.Audit!.TargetId);
+    }
+
+    [Theory]
+    [InlineData("postgres:17", "container", false)]
+    [InlineData("postgres:17", null, true)]
+    [InlineData(" postgres:17", null, false)]
+    [InlineData("team//app:v1", null, false)]
+    [InlineData("team/app:", null, false)]
+    [InlineData("unknown.example/app:1", null, false)]
+    [InlineData("localhost:5000/library/a", null, false)]
+    [InlineData("localhost/app", null, false)]
+    [InlineData("ghcr.io/app@sha256:bad", null, false)]
+    [InlineData("user:secret@ghcr.io/app", null, false)]
+    public async Task InvalidPullDoesNotQueueOrAudit(string image, string? resourceId, bool extra)
+    {
+        var repository = new RecordingJobRepository();
+        var parameters = new Dictionary<string, string> { ["image"] = image };
+        if (extra) parameters.Add("target", "unexpected");
+        var request = System.Text.Json.JsonSerializer.Serialize(new { resourceId, parameters });
+        var command = new OperationCommand("containers", "pull", resourceId, "key", request, null, false);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            new OperationService(repository).EnqueueAsync("owner", "trace", command, default));
+        Assert.Null(repository.Job);
+        Assert.Null(repository.Outbox);
+        Assert.Null(repository.Audit);
+    }
+
+    [Theory]
+    [InlineData("postgres")]
     [InlineData("postgres:17")]
     [InlineData("ghcr.io/team/app:V1")]
     [InlineData("docker.io/library/postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
