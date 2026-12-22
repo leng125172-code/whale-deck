@@ -9,11 +9,30 @@ using Microsoft.Extensions.Configuration;
 using WhaleDeck.Agent.Services;
 using WhaleDeck.Contracts.Agent.V1;
 
-if (args.Length != 4 || args.Distinct().Count() != 4 ||
-    args.Any(id => !Regex.IsMatch(id, @"\Asha256:[0-9a-f]{64}\z")) ||
-    File.ReadAllText("/sys/class/dmi/id/product_serial").Trim() != "wd-disposable-image-qa" ||
+if (File.ReadAllText("/sys/class/dmi/id/product_serial").Trim() != "wd-disposable-image-qa" ||
     !Directory.GetDirectories("/sys/class/net").SequenceEqual(new[] { "/sys/class/net/lo" }))
-    throw new InvalidOperationException("Requires isolated image QA guest and four distinct image IDs.");
+    throw new InvalidOperationException("Requires isolated image QA guest.");
+
+if (args is ["--cache", var expected] && int.TryParse(expected, out var count) && count >= 0)
+{
+    using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(135));
+    var cache = new DockerBuildCache();
+    ResourceSnapshot row;
+    do
+    {
+        row = (await cache.ReadAsync(deadline.Token)).Resources.Single();
+    } while (row.State == "Running");
+    if (row.State != "Complete" || !row.ProtectedResource || row.Attributes["count"] != expected ||
+        (count == 0 ? row.Attributes["sizeBytes"] != "0" : long.Parse(row.Attributes["sizeBytes"]) < 262144) || !row.Attributes.ContainsKey("sampledAt") ||
+        row.Attributes.Keys.Count(key => key.StartsWith("idle", StringComparison.Ordinal)) != 8 ||
+        new[] { 3, 7, 30, 90 }.Any(age => row.Attributes[$"idle{age}Count"] != "0" || row.Attributes[$"idle{age}Bytes"] != "0"))
+        throw new InvalidOperationException("Fresh build cache does not match Docker inventory or age buckets.");
+    if (count > 0) Console.WriteLine("WD_CACHE_VERIFIED");
+    return;
+}
+if (args.Length != 4 || args.Distinct().Count() != 4 ||
+    args.Any(id => !Regex.IsMatch(id, @"\Asha256:[0-9a-f]{64}\z")))
+    throw new InvalidOperationException("Requires four distinct image IDs.");
 
 var folder = Directory.CreateTempSubdirectory("wd-image-qa-");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

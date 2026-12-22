@@ -38,19 +38,20 @@ Agent 按完整镜像 ID 操作，拒绝受保护的镜像、平台保留名称�
 
 这次运行只测了清理。7 B 是测试镜像大小，没有测量实际释放的磁盘空间。串口日志 SHA-256 为 `f79b8e4b5cd42ea5bfad2ca3e992ba9ff8504b82479fc36f6767687e0fb06ff0`。
 
-下面的脚本还会给镜像加第二个标签，验证重名时不能覆盖，并用同一个任务 ID 重放清理请求。需要 KVM、QEMU、genisoimage、isoinfo、dpkg-deb 和 .NET 10 SDK。先还原 Agent 的项目依赖，使用已校验的 Ubuntu Server 云镜像和同架构发布包中的 Docker 软件包。把测试目录放在有充足空间的数据盘上。
+下面的脚本还会给镜像加第二个标签，验证重名时不能覆盖，并用同一个任务 ID 重放清理请求。需要 KVM、QEMU、genisoimage、isoinfo、dpkg-deb 和 .NET 10 SDK。先还原 Agent 的项目依赖，使用已校验的 Ubuntu Server 云镜像和同架构发布包中的 Docker 软件包（含 Buildx）。把测试目录放在有充足空间的数据盘上。
 
 ```bash
 bash deploy/validation/validate_image_lifecycle_vm.sh \
   "$UBUNTU_QCOW2" "$RELEASE_ROOT/payload/packages" "$QA_DIR"
 ```
 
-测试机会关机，宿主机保留本次测试目录。检查 `guest.log` 中的存储驱动和三条结果。缺少任何一条，脚本都会报错退出。
+测试机会关机，宿主机保留本次测试目录。检查 `guest.log` 中的存储驱动和四条结果。缺少任何一条，脚本都会报错退出。
 
 | 标记 | 核对内容 |
 | --- | --- |
 | `WD_TAG_VERIFIED` | 新标签指向源镜像，另一个镜像不能使用同名标签 |
 | `WD_RECEIPT_VERIFIED` | 删除清单、回执、重放结果和剩余镜像一致 |
+| `WD_CACHE_VERIFIED` | 无网卡环境中从 scratch 构建镜像。Agent 统计条数与 Docker CLI 一致，四档闲置记录均为零 |
 | `WD_IMAGE_LIFECYCLE_DONE` | Docker CLI 独立核对了两个标签、容器、镜像和卷 |
 
 脚本直接调用 Agent 的 Docker 操作。它不覆盖登录、浏览器提交、Worker 调度或生产主机的存储驱动。
@@ -80,10 +81,18 @@ Chrome 录入模拟响应，覆盖 320 和 1440 像素宽度下的切换标签�
 
 第一次生成测试光盘时目录被合并到根目录。修正后核对了 379 个路径，虚拟机也通过了文件校验。测试过程中修改宿主脚本，导致 Bash 在虚拟机关机后从错误位置继续读取，命令以 127 退出。按修改前后的文件字节位置复查，原本读取标记的位置变成了字母 `a`。单独重跑原检查通过。
 
-现在启动前会读完整个函数。还可独立复核已有的串口日志，检查驱动、三条标记及关机顺序。
+启动前会读完整个函数。复核旧版三条标记的串口日志时用 `--verify-legacy-log`。含构建缓存检查的新日志用 `--verify-log`。
 
 ```bash
-bash deploy/validation/validate_image_lifecycle_vm.sh --verify-log "$RUN_DIR/guest.log"
+bash deploy/validation/validate_image_lifecycle_vm.sh --verify-legacy-log "$RUN_DIR/guest.log"
 ```
 
-新版检查通过了原始日志和缺失、重复、乱序、未知驱动等反例。未使用新版宿主脚本重跑完整启动流程。日志 SHA-256 为 `3d1d738c9065de5ac5f826d0a8a1c199b1ce935cafd78051b2eb2d948eb3c30d`。此次联合测试不包含后续提交的仓库摘要检查。
+旧版日志检查通过了原始日志和缺失、重复、乱序、未知驱动等反例。未使用新版宿主脚本重跑完整启动流程。日志 SHA-256 为 `3d1d738c9065de5ac5f826d0a8a1c199b1ce935cafd78051b2eb2d948eb3c30d`。此次联合测试不包含后续提交的仓库摘要检查。
+
+### 12 月 22 日，构建缓存
+
+第一轮用 Buildx 从空白镜像构建，Docker CLI 和 Agent 的缓存条数一致。串口中 Buildx 的颜色重置和光标恢复指令紧贴 `WD_CACHE_VERIFIED`，宿主脚本以 1 退出。改用纯文本进度后，检查器也能识别旧日志中这一对控制符，仍拒绝其他前缀。原始日志的 SHA-256 为 `b5dd59afbc01ea4f1a37f64ad92c67333bb4059388f5709c97733a89a12ad276`。
+
+第二轮在构建前检查空缓存，Agent 未能返回零条。另开一台干净的虚拟机，Docker CLI 显示 `Build Cache 0`，接口返回 `"BuildCacheUsage": {}`。主机页和镜像页现在都识别这种空对象。整个字段缺失且没有旧版数组时，仍然报告无法统计。
+
+第三轮使用 Ubuntu 26.04、OverlayFS 和随包 Docker，在没有网卡的虚拟机中先验证空缓存，再构建含 256 KiB 随机文件的镜像。Agent 返回的条数与 Docker CLI 一致，四档闲置条数和容量均为零。标签、删除回执和重放检查通过，测试机停止 Docker、卸载测试盘并关机，宿主脚本退出码为 0。日志 SHA-256 为 `17762aeaff438d656b42ce609e8106e162d30486314455cb80cde69731a029f0`。单独编译测试程序时有 Google.Protobuf 程序集版本警告 CS1701，Agent 构建无警告。

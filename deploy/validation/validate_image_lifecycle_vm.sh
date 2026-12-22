@@ -3,32 +3,39 @@
 set -euo pipefail
 umask 077
 verify_log() {
-    LC_ALL=C awk '
+    LC_ALL=C awk -v legacy="${2:-0}" '
         BEGIN {
             marker[1]="WD_TAG_VERIFIED"
             marker[2]="WD_RECEIPT_VERIFIED"
-            marker[3]="WD_IMAGE_LIFECYCLE_DONE"
+            last=legacy ? 3 : 4
+            marker[3]="WD_CACHE_VERIFIED"
+            marker[last]="WD_IMAGE_LIFECYCLE_DONE"
         }
         { sub(/\r$/, "") }
+        { sub(/^\033\[0m\033\[\?25hWD_CACHE_VERIFIED$/, "WD_CACHE_VERIFIED") }
         /WD_DRIVER=/ {
             if (driver || step || $0 !~ /(^|login: )WD_DRIVER=(overlayfs|overlay2|vfs)$/) exit 1
             driver=$0
             sub(/^.*WD_DRIVER=/,"",driver)
         }
         /^WD_/ && !/^WD_DRIVER=/ {
-            if (!driver || step >= 3 || $0 != marker[step+1]) { bad=1; exit 1 }
+            if (!driver || step >= last || $0 != marker[step+1]) { bad=1; exit 1 }
             step++
         }
-        /reboot: Power down$/ { if (step==3) stopped=1 }
+        /reboot: Power down$/ { if (step==last) stopped=1 }
         END {
-            if (bad || step != 3 || !stopped) exit 1
+            if (bad || step != last || !stopped) exit 1
             print "WD_DRIVER=" driver
-            for (i=1; i<=3; i++) print marker[i]
+            for (i=1; i<=last; i++) print marker[i]
         }' "$1"
 }
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-legacy-log ]]; then
+    verify_log "$2" 1
+    return
+fi
 if [[ $# == 2 && $1 == --verify-log ]]; then
     verify_log "$2"
     return
@@ -61,10 +68,10 @@ cp -a "$runtime"/{dotnet,host,shared} sdk/
 refs=()
 for file in sdk/shared/*/10.*/*.dll agent/*.dll; do refs+=("-r:$file"); done
 dotnet "$sdk/$version/Roslyn/bincore/csc.dll" -nologo -nullable:enable -t:exe -out:agent/check.dll "${refs[@]}" ../check.cs
-for pkg in docker-ce docker-ce-cli containerd.io; do
+for pkg in docker-ce docker-ce-cli docker-buildx-plugin containerd.io; do
     dpkg-deb -x "$packages/${pkg}_amd64.deb" docker
 done
-find agent sdk docker/usr/bin -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+find agent sdk docker/usr/bin docker/usr/libexec/docker/cli-plugins -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 printf 'instance-id: %s\nlocal-hostname: wd-images\n' "$(basename "$d")" >meta-data
 printf 'version: 2\nethernets: {}\n' >network-config
 cat >user-data <<'END'
@@ -89,6 +96,7 @@ runcmd:
       echo '{"features":{"containerd-snapshotter":false},"storage-driver":"vfs"}' >/etc/docker/daemon.json
     fi
     dockerd --iptables=false --ip6tables=false --bridge=none --ip-forward=false --ip-masq=false >/root/docker.log 2>&1 &
+    daemon=$!
     for i in $(seq 1 90); do if docker info >/dev/null 2>&1; then break; fi; sleep 1; done
     docker info --format 'WD_DRIVER={{.Driver}}' || { tail -20 /root/docker.log; exit 1; }
     makeimg() { echo "$1" >/root/file; shift; tar -C /root -cf - file | docker import "$@" -; }
@@ -107,6 +115,22 @@ runcmd:
     done
     test "$(docker container inspect --format '{{.Image}}' stopped)" = "$busy"
     docker volume inspect preserved >/dev/null
+    sdk/dotnet exec --runtimeconfig agent/WhaleDeck.Agent.runtimeconfig.json --depsfile agent/WhaleDeck.Agent.deps.json agent/check.dll --cache 0
+    mkdir -p /root/.docker/cli-plugins /root/cache-test
+    ln -s /mnt/qa/docker/usr/libexec/docker/cli-plugins/docker-buildx /root/.docker/cli-plugins/docker-buildx
+    echo 'FROM scratch' >/root/cache-test/Dockerfile
+    echo 'COPY payload /payload' >>/root/cache-test/Dockerfile
+    dd if=/dev/urandom of=/root/cache-test/payload bs=1024 count=256 status=none
+    docker buildx build --progress=plain --network none --load --provenance=false -t localtest:cache /root/cache-test
+    docker image inspect localtest:cache >/dev/null
+    docker system df --format '{{.Type}} {{.TotalCount}}' >/root/usage
+    count=$(awk '/^Build Cache / {print $3}' /root/usage)
+    test "$count" -gt 0
+    sdk/dotnet exec --runtimeconfig agent/WhaleDeck.Agent.runtimeconfig.json --depsfile agent/WhaleDeck.Agent.deps.json agent/check.dll --cache "$count"
+    cd /
+    kill -TERM "$daemon"
+    wait "$daemon"
+    umount /mnt/qa
     echo WD_IMAGE_LIFECYCLE_DONE
 END
 genisoimage -quiet -output ../seed.iso -volid cidata -joliet -rock .

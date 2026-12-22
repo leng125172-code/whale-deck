@@ -22,13 +22,19 @@ public sealed class DockerBuildCache
     private sealed record Item(string? ID, string? Type, bool? Shared, bool? InUse, long? Size,
         DateTimeOffset? CreatedAt, DateTimeOffset? LastUsedAt);
     private sealed record Summary(long? TotalCount, long? TotalSize, long? Reclaimable, Item[]? Items);
-    private sealed record Usage(Summary? BuildCacheUsage, Item[]? BuildCache);
+    private sealed record Usage(JsonElement BuildCacheUsage, Item[]? BuildCache);
 
     internal static ResourceCollectionResponse Parse(ReadOnlySpan<byte> data, DateTimeOffset now)
     {
         var usage = JsonSerializer.Deserialize<Usage>(data) ?? throw new InvalidDataException();
-        var summary = usage.BuildCacheUsage;
-        var entries = summary?.Items ?? usage.BuildCache ?? throw new InvalidDataException();
+        var summary = DockerStorageUsage.CacheSummary(usage.BuildCacheUsage, usage.BuildCache, new Summary(0, 0, 0, []));
+        var entries = summary switch
+        {
+            null => usage.BuildCache ?? throw new InvalidDataException(),
+            { Items: { } items } => items,
+            { TotalCount: 0, TotalSize: 0 } => Array.Empty<Item>(),
+            _ => throw new InvalidDataException("Missing Docker cache entries.")
+        };
         var seen = new HashSet<string>(StringComparer.Ordinal);
         long total = 0, shared = 0, active = 0;
         var count = new int[RetentionDays.Length];

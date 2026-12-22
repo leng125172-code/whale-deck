@@ -76,7 +76,7 @@ public sealed class DockerStorageUsage
 
     private sealed record Summary(long? TotalCount, long? TotalSize, long? Reclaimable, long? ActiveCount);
     private sealed record CacheEntry(long? Size, bool? Shared);
-    private sealed record Usage(Summary? ImageUsage, Summary? BuildCacheUsage, long? LayersSize, JsonElement Images, CacheEntry[]? BuildCache);
+    private sealed record Usage(Summary? ImageUsage, JsonElement BuildCacheUsage, long? LayersSize, JsonElement Images, CacheEntry[]? BuildCache);
 
     internal static ResourceCollectionResponse Parse(ReadOnlySpan<byte> json)
     {
@@ -84,7 +84,7 @@ public sealed class DockerStorageUsage
         var images = usage.ImageUsage;
         if (images == null && usage.Images.ValueKind == JsonValueKind.Array)
             images = new(usage.Images.GetArrayLength(), usage.LayersSize, null, null);
-        var cache = usage.BuildCacheUsage;
+        var cache = CacheSummary(usage.BuildCacheUsage, usage.BuildCache, new Summary(0, 0, 0, 0));
         var entries = usage.BuildCache;
         if (entries != null && entries.All(entry => entry?.Size is >= 0))
         {
@@ -100,6 +100,16 @@ public sealed class DockerStorageUsage
             cacheRow.Attributes["sharedBytes"] = shared.ToString(CultureInfo.InvariantCulture);
         }
         return new() { Resources = { imageRow, cacheRow } };
+    }
+
+    // Docker omits zero-valued counters. A fresh daemon returns {"BuildCacheUsage":{}}.
+    internal static T? CacheSummary<T>(JsonElement value, Array? legacy, T empty) where T : class
+    {
+        if (value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+        if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException();
+        if (value.EnumerateObject().Any()) return value.Deserialize<T>();
+        if (legacy is { Length: > 0 }) throw new InvalidDataException("Conflicting Docker cache inventories.");
+        return empty;
     }
 
     private static ResourceSnapshot Aggregate(string name, Summary? summary)

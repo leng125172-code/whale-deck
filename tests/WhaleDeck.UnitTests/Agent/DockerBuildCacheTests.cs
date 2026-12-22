@@ -39,8 +39,41 @@ public sealed class DockerBuildCacheTests
         Assert.Equal("4", legacy.Resources[0].Attributes["idle3Count"]);
     }
 
+    [Fact]
+    public void FreshDockerOmitsAllZeroCountersOnBothPages()
+    {
+        var json = """{"BuildCacheUsage":{}}"""u8;
+        var row = DockerStorageUsage.Parse(json).Resources[1];
+        var cache = DockerBuildCache.Parse(json, Now).Resources.Single();
+        foreach (var result in new[] { row, cache })
+        {
+            Assert.Equal("Complete", result.State);
+            Assert.Equal("0", result.Attributes["count"]);
+            Assert.Equal("0", result.Attributes["sizeBytes"]);
+        }
+        Assert.Equal("Unavailable", DockerStorageUsage.Parse("{}"u8).Resources[1].State);
+    }
+
+    [Theory]
+    [InlineData("""{"BuildCacheUsage":{"TotalCount":0,"TotalSize":0,"Items":null}}""")]
+    [InlineData("""{"BuildCacheUsage":{"TotalCount":0,"TotalSize":0}}""")]
+    [InlineData("""{"BuildCache":[]}""")]
+    public void EmptyCacheReportsZeroInsteadOfAnUnavailableScan(string json)
+    {
+        var row = Assert.Single(DockerBuildCache.Parse(System.Text.Encoding.UTF8.GetBytes(json), Now).Resources);
+        Assert.Equal("Complete", row.State);
+        Assert.Equal("0", row.Attributes["count"]);
+        Assert.Equal("0", row.Attributes["sizeBytes"]);
+        Assert.Equal("0", row.Attributes["idle7Bytes"]);
+    }
+
     [Theory]
     [InlineData("{}")]
+    [InlineData("""{"BuildCacheUsage":{"unknown":0}}""")]
+    [InlineData("""{"BuildCacheUsage":{},"BuildCache":[{"ID":"x","Size":1}]}""")]
+    [InlineData("""{"BuildCacheUsage":{"TotalCount":0}}""")]
+    [InlineData("""{"BuildCacheUsage":{"TotalCount":0,"TotalSize":0,"Reclaimable":1}}""")]
+    [InlineData("""{"BuildCacheUsage":{"TotalCount":1,"TotalSize":1},"BuildCache":[{"ID":"x","Size":1,"Shared":false,"InUse":false}]}""")]
     [InlineData("""{"BuildCache":[null]}""")]
     [InlineData("""{"BuildCache":[{"ID":"x","Size":1,"Shared":false}]}""")]
     [InlineData("""{"BuildCacheUsage":{"TotalCount":0,"TotalSize":1,"Items":[]}}""")]
