@@ -29,11 +29,14 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
     private readonly PlanStore _plans;
 
     public DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans)
+        : this(registry, operations, plans, new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient()) { }
+
+    internal DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, DockerClient client)
     {
         _registry = registry;
         _operations = operations;
         _plans = plans;
-        _client = new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient();
+        _client = client;
     }
 
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken) =>
@@ -159,7 +162,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         string? dockerResourceChange = null;
         string? dockerResourceWarning = null;
         string? deleteName = null;
-        long? unusedImageBytes = null;
+        ImageCleanupPlan? cleanup = null;
         if (action == "create")
         {
             createConfiguration = ParseContainerConfiguration(parameters);
@@ -182,10 +185,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         }
         else if (action == "prune")
         {
-            // Match the execution filter. Shared layers make this an upper bound, not a guarantee.
-            unusedImageBytes = (await _client.Images.ListImagesAsync(
-                new ImagesListParameters { All = true, Filters = DanglingImageFilters() }, cancellationToken))
-                .Sum(item => Math.Max(0, item.Size));
+            cleanup = await ReadCleanupPlanAsync(parameters, cancellationToken);
         }
         else if (action is "batch-start" or "batch-stop" or "batch-restart" or "batch-delete")
         {
@@ -220,7 +220,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
 
         // Persist the confirmation token only after every preflight check has passed.
         // This prevents rejected requests from leaving usable-but-invalid plan files behind.
-        var response = _plans.Create(resourceId, action, parameters);
+        var response = _plans.Create(resourceId, action, parameters, cleanup?.Fingerprint);
         if (createConfiguration is not null)
         {
             response.Changes.Clear();
@@ -257,10 +257,12 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
                 ? "匿名卷将随容器删除；命名卷仍会保留。"
                 : "数据卷与镜像将保留。");
         }
-        else if (unusedImageBytes.HasValue)
+        else if (cleanup is not null)
         {
             response.Changes.Clear();
-            response.Changes.Add(ImageCleanupDescription(unusedImageBytes.Value));
+            response.Changes.Add(ImageCleanupDescription(cleanup.UpperBound));
+            response.Warnings.Add($"悬空镜像中，待清理 {cleanup.Ids.Length} 个，保留 {cleanup.Retained} 个。不会清理数据卷和构建缓存，也不会递归删除父镜像。");
+            response.Changes.AddRange(cleanup.Ids);
         }
         else if (batchPlan is not null)
         {
@@ -301,9 +303,10 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
 
         try
         {
+            var cleanup = action == "prune" ? await ReadCleanupPlanAsync(parameters, cancellationToken) : null;
             if (action is "create" or "prune" or "update" or "rebuild" or "network-create" or "network-delete" or "volume-delete" or
                 "batch-start" or "batch-stop" or "batch-restart" or "batch-delete")
-                _plans.VerifyAndConsume(planHash ?? string.Empty, resourceId, action, NormalizePlanParameters(parameters));
+                _plans.VerifyAndConsume(planHash ?? string.Empty, resourceId, action, NormalizePlanParameters(parameters), cleanup?.Fingerprint);
             switch (action)
             {
                 case "pull":
@@ -319,7 +322,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
                     operation.ResultJson = await RebuildManagedContainerAsync(resourceId, jobId, cancellationToken);
                     break;
                 case "prune":
-                    await PruneAsync(parameters, cancellationToken);
+                    await RemovePlannedImagesAsync(cleanup!, parameters, operation, cancellationToken);
                     break;
                 case "batch-start":
                 case "batch-stop":
@@ -712,23 +715,32 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         throw new TimeoutException("The replacement container did not become healthy before the timeout.");
     }
 
-    private async Task PruneAsync(IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    private async Task<ImageCleanupPlan> ReadCleanupPlanAsync(
+        IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
     {
-        var pruneImages = !parameters.TryGetValue("images", out var images) || !bool.TryParse(images, out var parsedImages) || parsedImages;
-        var pruneVolumes = parameters.TryGetValue("volumes", out var volumes) && bool.TryParse(volumes, out var parsedVolumes) && parsedVolumes;
-        if (pruneImages)
+        ImageCleanupPlan.Validate(parameters);
+        var dangling = await _client.Images.ListImagesAsync(
+            new ImagesListParameters { All = true, Filters = DanglingImageFilters() }, cancellationToken);
+        return ImageCleanupPlan.Select(dangling, await ListContainersAsync(true, cancellationToken));
+    }
+
+    private async Task RemovePlannedImagesAsync(ImageCleanupPlan plan,
+        IReadOnlyDictionary<string, string> parameters, OperationHandle operation, CancellationToken cancellationToken)
+    {
+        // Never issue a daemon-wide prune. A newly dangling image was not confirmed.
+        var removed = new List<string>();
+        operation.ResultJson = JsonSerializer.Serialize(new { removed });
+        foreach (var id in plan.Ids)
         {
-            await _client.Images.PruneImagesAsync(new ImagesPruneParameters
-            {
-                Filters = DanglingImageFilters()
-            }, cancellationToken);
-        }
-        if (pruneVolumes)
-        {
-            await _client.Volumes.PruneAsync(new VolumesPruneParameters
-            {
-                Filters = new Dictionary<string, IDictionary<string, bool>> { ["label!"] = new Dictionary<string, bool> { ["io.whaledeck.protected=true"] = true } }
-            }, cancellationToken);
+            var current = await ReadCleanupPlanAsync(parameters, cancellationToken);
+            if (!current.Ids.Contains(id, StringComparer.Ordinal))
+                throw new InvalidOperationException("Image eligibility changed. Review a new cleanup plan.");
+            var receipt = await _client.Images.DeleteImageAsync(id, new ImageDeleteParameters { Force = false, NoPrune = true }, cancellationToken);
+            if (!receipt.Any(entry => entry.TryGetValue("Deleted", out var deleted) && deleted == id))
+                throw new InvalidOperationException("Docker did not confirm image deletion.");
+            removed.Add(id);
+            operation.ResultJson = JsonSerializer.Serialize(new { removed });
+            _operations.Save(operation);
         }
     }
 

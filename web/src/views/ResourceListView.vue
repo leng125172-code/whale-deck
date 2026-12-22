@@ -12,7 +12,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
-import { enqueueOperation, planOperation } from '@/services/operations'
+import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
 
@@ -26,6 +26,14 @@ const networkDialogVisible = ref(false)
 const imageReference = ref('')
 const networkForm = ref({ name: '', internal: false, attachable: true })
 const actionRunning = ref('')
+const cleanup = ref<OperationPlan | null>(null)
+const cleanupOptions = { images: 'true', volumes: 'false' }
+const cleanupVisible = computed({
+  get: () => !!cleanup.value,
+  set: (open: boolean) => {
+    if (!open) cleanup.value = null
+  },
+})
 const title = computed(() => route.meta.title || '资源')
 const endpoint = computed(() => String(route.meta.endpoint || ''))
 const isImages = computed(() => endpoint.value === 'images')
@@ -51,6 +59,7 @@ let generation = 0
 let controller: AbortController | undefined
 function clearPrivateData() {
   generation++
+  cleanup.value = null
   controller?.abort()
   resources.value = []
   loading.value = false
@@ -120,17 +129,53 @@ async function pullImage() {
 }
 
 async function pruneImages() {
-  const parameters = { images: 'true', volumes: 'false' }
+  const current = generation
   actionRunning.value = 'prune'
   try {
-    const plan = await planOperation('containers', 'prune', null, parameters)
-    await ElMessageBox.confirm(
-      [...plan.changes, ...plan.warnings, '仅清理未使用的悬空镜像，不清理数据卷。'].join('\n'),
-      '清理镜像确认',
-      { type: 'warning', confirmButtonText: '确认清理' },
+    const plan = await planOperation('containers', 'prune', null, cleanupOptions)
+    if (current !== generation || !isImages.value) return
+    if (
+      !plan.planHash ||
+      !Array.isArray(plan.changes) ||
+      !plan.changes.length ||
+      new Set(plan.changes).size !== plan.changes.length ||
+      !plan.changes.slice(1).every((id) => /^sha256:[0-9a-f]{64}$/.test(id))
+    ) {
+      ElMessage.error('清理清单不完整，请重新检查。')
+      return
+    }
+    cleanup.value = plan
+  } catch (reason) {
+    if (current === generation)
+      ElMessage.error(reason instanceof Error ? reason.message : '无法获取清理清单')
+  } finally {
+    actionRunning.value = ''
+  }
+}
+
+async function confirmCleanup() {
+  const current = generation
+  const plan = cleanup.value
+  if (!plan || plan.changes.length < 2 || actionRunning.value || !isImages.value) return
+  cleanup.value = null
+  if (!(Date.parse(plan.expiresAtUtc) > Date.now())) {
+    ElMessage.warning('清单已过期，请重新检查。')
+    return
+  }
+  actionRunning.value = 'prune'
+  try {
+    const job = await enqueueOperation(
+      'containers',
+      'prune',
+      null,
+      cleanupOptions,
+      true,
+      plan.planHash,
     )
-    const job = await enqueueOperation('containers', 'prune', null, parameters, true, plan.planHash)
-    ElMessage.success(`清理任务已提交：${job.id}`)
+    if (current === generation) ElMessage.success(`清理任务已提交：${job.id}`)
+  } catch (reason) {
+    if (current === generation)
+      ElMessage.error(reason instanceof Error ? reason.message : '提交失败，请先查看任务记录。')
   } finally {
     actionRunning.value = ''
   }
@@ -245,7 +290,13 @@ watch(
       <div>
         <span class="panel__eyebrow">MANAGEMENT</span>
         <h1>{{ title }}</h1>
-        <p>读取工作站上的真实资源状态；管理动作只对管理员开放。</p>
+        <p>
+          {{
+            isImages
+              ? '已停止的容器也会占用镜像。清理前可以查看完整清单。'
+              : '只有管理员能更改这些资源。'
+          }}
+        </p>
       </div>
       <el-button :loading="loading" @click="load"
         ><el-icon><RefreshRight /></el-icon>刷新</el-button
@@ -388,6 +439,32 @@ watch(
         </el-table-column>
       </el-table>
     </section>
+    <el-dialog
+      v-model="cleanupVisible"
+      title="清理悬空镜像"
+      width="min(680px, 92vw)"
+      destroy-on-close
+    >
+      <template v-if="cleanup">
+        <p>{{ cleanup.changes.length > 1 ? cleanup.changes[0] : '没有可清理的悬空镜像。' }}</p>
+        <p v-for="warning in cleanup.warnings" :key="warning">{{ warning }}</p>
+        <ul v-if="cleanup.changes.length > 1" class="cleanup-ids" aria-label="待清理镜像">
+          <li v-for="id in cleanup.changes.slice(1)" :key="id">
+            <code>{{ id }}</code>
+          </li>
+        </ul>
+        <p v-if="cleanup.changes.length > 1">仅删除清单中的镜像。共享存储层可能仍被占用。</p>
+      </template>
+      <template #footer>
+        <el-button @click="cleanup = null">关闭</el-button>
+        <el-button
+          v-if="cleanup && cleanup.changes.length > 1"
+          type="danger"
+          @click="confirmCleanup"
+          >确认清理</el-button
+        >
+      </template>
+    </el-dialog>
     <el-dialog v-model="pullDialogVisible" title="拉取 OCI 镜像" width="min(520px, 92vw)">
       <el-form label-position="top" @submit.prevent="pullImage">
         <el-form-item label="镜像名称">
@@ -433,6 +510,18 @@ watch(
 </template>
 
 <style scoped>
+.cleanup-ids {
+  max-height: 35vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+  padding: 0;
+}
+.cleanup-ids li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
 .resource-page {
   display: grid;
   gap: 18px;

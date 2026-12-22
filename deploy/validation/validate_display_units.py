@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-import os
+from pathlib import Path
 import re
 import subprocess
 from decimal import Decimal, ROUND_HALF_UP
@@ -41,26 +41,49 @@ def bytes_text(value: int) -> str:
     return f"{text} {units[unit]}"
 
 
+def eligible_images(dangling: list[dict], containers: list[dict]) -> list[dict]:
+    manifests = Path(__file__).resolve().parents[2] / "src/WhaleDeck.Contracts/Applications"
+    purchase = json.loads((manifests / "purchase-list-generator.json").read_text())
+    sites = json.loads((manifests / "site-examples.json").read_text())
+    protected = {purchase["image"], *(site["manifest"] for site in sites["images"].values())}
+    protected.update(container["ImageID"] for container in containers)
+    result = []
+    for image in dangling:
+        labels = image.get("Labels") or {}
+        if image["Id"] in protected or image.get("Containers", -1) > 0:
+            continue
+        if any(labels.get("io.whaledeck." + key, "false").lower() != "false"
+               for key in ("protected", "keep", "retain")):
+            continue
+        if set(image.get("RepoTags") or []) - {"<none>:<none>"}:
+            continue
+        if set(image.get("RepoDigests") or []) - {"<none>@<none>"}:
+            continue
+        result.append(image)
+    return sorted(result, key=lambda item: item["Id"])
+
+
 def main() -> int:
-    base = os.environ.get("WHALEDECK_URL", "http://192.168.100.13:8080").rstrip("/")
+    base = required_environment("WHALEDECK_URL").rstrip("/")
     session, _ = authenticate(base, required_environment("VALIDATION_USERNAME"), required_environment("VALIDATION_PASSWORD"))
     api = Api(base, session)
     before = inventory()
     query = quote(json.dumps({"dangling": {"true": True}}, separators=(",", ":")))
     dangling = docker_get(f"/images/json?all=1&filters={query}")
-    total = sum(max(0, item["Size"]) for item in dangling)
+    eligible = eligible_images(dangling, docker_get("/containers/json?all=1"))
+    total = sum(item["Size"] for item in eligible)
     plan = api.post("containers/prune/plan", {
         "resourceId": None, "parameters": {"images": "true", "volumes": "false"},
     }, 200).json()
     expected = f"清理未使用的悬空镜像，预计最多回收 {bytes_text(total)}"
-    if plan.get("changes") != [expected] or not plan.get("planHash"):
+    if plan.get("changes") != [expected, *(image["Id"] for image in eligible)] or not plan.get("planHash"):
         raise RuntimeError("Image-cleanup preflight did not match native dangling-only capacity")
     if not re.fullmatch(r".*\d+(?:\.\d+)? (?:B|KiB|MiB|GiB|TiB|PiB|EiB)", expected):
         raise RuntimeError("Cleanup capacity has an invalid unit")
     if inventory() != before:
         raise RuntimeError("Read-only preflight unexpectedly changed image, volume or container inventory")
     print(expected)
-    print(f"PASS: native dangling-only estimate ({len(dangling)} images); image/volume/container inventories unchanged; no cleanup job submitted")
+    print(f"PASS: native dangling-only estimate ({len(eligible)} of {len(dangling)} images); image/volume/container inventories unchanged; no cleanup job submitted")
     return 0
 
 

@@ -239,18 +239,23 @@ public sealed class DockerGrpcService(
     public override async Task<ResourceCollectionResponse> ListImages(Empty request, ServerCallContext context)
     {
         var response = new ResourceCollectionResponse();
-        foreach (var image in await docker.ListImagesAsync(context.CancellationToken))
+        var images = await docker.ListImagesAsync(context.CancellationToken);
+        var counts = (await docker.ListContainersAsync(true, context.CancellationToken))
+            .GroupBy(container => container.ImageID, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var image in images)
         {
             var snapshot = new ResourceSnapshot
             {
                 ResourceId = $"image:{image.ID}",
                 DisplayName = image.RepoTags?.FirstOrDefault() ?? image.ID,
                 ResourceType = "Image",
-                State = image.Containers > 0 ? "InUse" : "Unused",
+                ProtectedResource = ImageCleanupPlan.Protected(image),
+                State = counts.ContainsKey(image.ID) || image.Containers > 0 ? "InUse" : "Unused",
                 Version = image.ID
             };
             snapshot.Attributes["sizeBytes"] = image.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            snapshot.Attributes["containerCount"] = image.Containers.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            snapshot.Attributes["containerCount"] = Math.Max(image.Containers, counts.GetValueOrDefault(image.ID)).ToString(System.Globalization.CultureInfo.InvariantCulture);
             snapshot.Attributes["tags"] = string.Join(',', (image.RepoTags ?? []).Where(item => item != "<none>:<none>").Take(20));
             snapshot.Attributes["digests"] = string.Join(',', (image.RepoDigests ?? []).Take(20));
             snapshot.Attributes["createdAtUtc"] = image.Created != default
