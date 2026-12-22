@@ -8,6 +8,7 @@ before exposure. A failed attempt is observed, never re-compressed/promoted.
 import contextlib
 import base64
 import fcntl
+import functools
 import hashlib
 import hmac
 import json
@@ -51,6 +52,17 @@ class FileTreePacking:
         if not re.fullmatch('[A-F0-9]{64}',command['source']['expectedVersion']): self.reject('FILES_VERSION_CONFLICT')
         if not command['target']['path'].endswith('.'+command['format']): self.reject('FILES_ARCHIVE_FORMAT_INVALID')
 
+    def inventory(self, command):
+        source, target = command['source'], command['target']
+        if (source['rootId'] == target['rootId'] == 'whaledeck.files.sites'
+                and command['format'] == 'tar.gz' and re.fullmatch(r'[a-f0-9]{32}/public', source['path'])):
+            site = source['path'][:32]
+            prefix = site + '/website-' + site + '-'
+            if target['path'].startswith(prefix) and re.fullmatch(
+                    r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.tar\.gz', target['path'][len(prefix):]):
+                return functools.partial(self.manifest_type, website_export=True)
+        return self.manifest_type
+
     def policies(self, command):
         roots = self.f.roots(); source = roots.get(command['source']['rootId']); target = roots.get(command['target']['rootId'])
         if source is None or target is None or not {'files-list','files-download','files-archive','files-tree-pack'} <= set(source['allowedActions']) or not {'files-mutate','files-upload','files-archive','files-tree-pack'} <= set(target['allowedActions']):
@@ -80,7 +92,7 @@ class FileTreePacking:
 
     def plan(self, command):
         self.validate(command); source,target = self.policies(command)
-        manifest = self.manifest_type(self.f,cancelled=self.cancelled).scan(command['source'])
+        manifest = self.inventory(command)(self.f,cancelled=self.cancelled).scan(command['source'])
         with self.target(command) as (_,parent,leaf):
             try: os.stat(leaf,dir_fd=parent,follow_symlinks=False)
             except FileNotFoundError: pass
@@ -182,7 +194,7 @@ class FileTreePacking:
             if self.cancelled is not None and self.cancelled(): self.reject('FILES_TREE_CANCELED')
             if time.monotonic() >= deadline: self.reject('FILES_TREE_DEADLINE')
             return False
-        codec = self.codec_type(self.f,self.manifest_type,cancelled=check)
+        codec = self.codec_type(self.f,self.inventory(command),cancelled=check)
         policy = self.bound(plan); check()
         with self.target(command) as (_,parent,leaf):
             if self.identity(parent) != plan['targetParent']: self.reject('FILES_PARENT_CHANGED')
@@ -202,12 +214,12 @@ class FileTreePacking:
                 os.fchown(output,policy.get('ownerUid',0),policy.get('ownerGid',0)); os.fchmod(output,0o640); os.fsync(output)
                 record.update(state='Ready',newIdentity=self.f.publication_identity(os.fstat(output)),archiveBytes=result['archiveBytes'],archiveSha256=result['archiveSha256'],contentSha256=result['contentSha256'])
                 self.save(folder,record); self.checkpoint('Ready'); check(); self.bound(plan)
-                self.manifest_type(self.f,cancelled=check).verify(command['source'],plan['manifestSha256'])
+                self.inventory(command)(self.f,cancelled=check).verify(command['source'],plan['manifestSha256'])
                 with self.target(command) as (_,current,_):
                     if self.identity(current) != plan['targetParent']: self.reject('FILES_PARENT_CHANGED')
                 self.verify(output,record,codec)
                 record['state']='Publishing'; self.save(folder,record); self.checkpoint('Publishing'); check(); self.bound(plan)
-                self.manifest_type(self.f,cancelled=check).verify(command['source'],plan['manifestSha256'])
+                self.inventory(command)(self.f,cancelled=check).verify(command['source'],plan['manifestSha256'])
                 with self.target(command) as (_,current,_):
                     if self.identity(current) != plan['targetParent']: self.reject('FILES_PARENT_CHANGED')
                 if self.f.publication_identity(os.stat(name,dir_fd=private,follow_symlinks=False)) != record['newIdentity']: self.reject('FILES_ARCHIVE_CHANGED')

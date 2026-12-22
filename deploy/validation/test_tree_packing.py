@@ -10,6 +10,7 @@ from pathlib import Path
 import signal
 import shutil
 import stat
+import subprocess
 import tarfile
 import unittest
 from unittest.mock import patch
@@ -50,6 +51,104 @@ class TreePackingTests(unittest.TestCase):
     def pending(self, request): return self.root/driver.STAGING/(request['operationId']+'.tree-pack')
 
     def source_identity(self): return driver.publication_identity(self.file.stat())+[self.file.stat().st_ctime_ns]
+
+    def website_upload(self):
+        self.data = b"<html>website packing test</html>"
+        root_id = 'whaledeck.files.sites'
+        policy = json.loads(self.registry.read_bytes())
+        policy[0]['id'] = root_id
+        self.registry.write_text(json.dumps(policy))
+        site = uuid.uuid4().hex
+        public = self.root/site/'public'
+        public.mkdir(parents=True)
+        upload = self.fixture.command(self.data, site+'/public/index.html')
+        upload['rootId'] = root_id
+        driver.upload(upload, self.fixture.body(self.data))
+        stage = public/driver.STAGING
+        self.assertEqual([], list(stage.iterdir()))
+        command = {'source':{'rootId':root_id,'path':site+'/public','expectedVersion':driver.version(public.stat())},
+            'target':{'rootId':root_id,'path':site+'/website-'+site+'-'+str(uuid.uuid4())+'.tar.gz'},'format':'tar.gz'}
+        return command,stage
+
+    def test_website_export_after_real_upload_excludes_empty_private_stage(self):
+        command,stage = self.website_upload()
+        with self.assertRaisesRegex(driver.Rejected, 'FILES_TREE_PROTECTED'):
+            tree_module.FileTreeManifest(driver).scan(command['source'])
+        request = {'operationId':uuid.uuid4().hex,'owner':'A'*64,'plan':self.engine.plan(command)}
+        result = self.engine.pack(request)
+        self.assertEqual('Completed',result['state'])
+        with tarfile.open(self.root/command['target']['path']) as archive:
+            self.assertEqual(['.', 'index.html'], archive.getnames())
+            self.assertEqual(self.data, archive.extractfile('index.html').read())
+        self.assertTrue(stage.is_dir())
+
+    def test_website_export_rechecks_stage_after_plan_and_preserves_private_file(self):
+        command,stage = self.website_upload()
+        request = {'operationId':uuid.uuid4().hex,'owner':'A'*64,'plan':self.engine.plan(command)}
+        private = stage/'pending.upload'
+        private.write_bytes(b'private')
+        with self.assertRaisesRegex(driver.Rejected, 'FILES_TREE_PROTECTED'):
+            self.engine.pack(request)
+        self.assertEqual(b'private', private.read_bytes())
+        self.assertFalse((self.root/command['target']['path']).exists())
+
+    def test_website_export_rejects_same_device_mount_over_stage(self):
+        command,stage = self.website_upload()
+        foreign = self.root/'foreign'
+        foreign.mkdir(mode=0o700)
+        result = subprocess.run(['mount', '--bind', str(foreign), str(stage)], capture_output=True)
+        if result.returncode:
+            self.skipTest('isolated Linux runner lacks bind-mount capability')
+        try:
+            self.assertEqual(foreign.stat().st_dev, stage.stat().st_dev)
+            with self.assertRaisesRegex(driver.Rejected, 'FILES_TREE_PROTECTED'):
+                self.engine.plan(command)
+        finally:
+            subprocess.run(['umount', str(stage)], check=True)
+
+    def test_website_export_rechecks_private_stage_before_publish(self):
+        command,stage = self.website_upload()
+        request = {'operationId':uuid.uuid4().hex,'owner':'A'*64,'plan':self.engine.plan(command)}
+        def checkpoint(phase):
+            if phase == 'Publishing': (stage/'pending.upload').write_bytes(b'private')
+        self.engine.checkpoint = checkpoint
+        with self.assertRaisesRegex(driver.Rejected, 'FILES_TREE_PROTECTED'):
+            self.engine.pack(request)
+        self.assertEqual((stage/'pending.upload').read_bytes(), b'private')
+        self.assertFalse((self.root/command['target']['path']).exists())
+        self.assertEqual(self.lookup(request)['state'], 'Aborted')
+
+    def test_website_export_does_not_relax_other_archive_or_protected_member_checks(self):
+        command,stage = self.website_upload()
+        public = stage.parent
+        def denied():
+            command['source']['expectedVersion'] = driver.version(public.stat())
+            with self.assertRaisesRegex(driver.Rejected, 'FILES_TREE_PROTECTED'):
+                self.engine.plan(command)
+        target = command['target']['path']
+        command['target']['path'] = 'ordinary.tar.gz'
+        denied()
+        command['target']['path'] = target
+        stage.chmod(0o755)
+        denied()
+        stage.chmod(0o700)
+        os.chown(stage, 1000, 1000)
+        denied()
+        os.chown(stage, 0, 0)
+        for name in ('.env', '.whaledeck-private', 'server.key'):
+            (public/name).write_bytes(b'protected')
+            denied()
+            (public/name).unlink()
+        nested = public/'nested'/driver.STAGING
+        nested.mkdir(mode=0o700,parents=True)
+        denied()
+        nested.rmdir()
+        stage.rmdir()
+        stage.symlink_to(public/'nested')
+        denied()
+        stage.unlink()
+        stage.write_bytes(b'private')
+        denied()
 
     def test_complete_both_formats_source_bytes_metadata_preserved_and_normal_tar_compatible(self):
         before = self.source_identity()

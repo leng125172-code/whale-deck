@@ -22,8 +22,9 @@ class FileTreeManifest:
 
     def __init__(self, files, *, max_entries=10000, max_depth=32,
                  max_bytes=16 * 1024**3, max_manifest_bytes=16 * 1024**2,
-                 timeout_seconds=300, cancelled=None, clock=time.monotonic):
+                 timeout_seconds=300, cancelled=None, clock=time.monotonic, website_export=False):
         self.f = files
+        self.website_export = website_export
         for value, minimum, maximum in ((max_entries, 1, 10000), (max_depth, 0, 32),
                 (max_bytes, 0, 16 * 1024**3), (max_manifest_bytes, 128, 16 * 1024**2)):
             if type(value) is not int or not minimum <= value <= maximum:
@@ -48,6 +49,22 @@ class FileTreeManifest:
             if any(127 <= ord(character) <= 159 for character in result): self.reject('FILES_PATH_INVALID')
             return result
         except UnicodeError: self.reject('FILES_PATH_INVALID')
+
+    def empty_site_stage(self, parent):
+        # Only a fresh upload leaves an empty private directory. Never descend
+        # into retained revisions, remove staging, or follow a mount or link.
+        try:
+            fd = self.f.open_at(parent, self.f.STAGING, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                info = os.fstat(fd)
+                if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700: return False
+                with os.scandir(fd) as entries:
+                    if next(entries, None) is not None: return False
+                current = os.stat(self.f.STAGING, dir_fd=parent, follow_symlinks=False)
+                return self.f.version(info) == self.f.version(current)
+            finally: os.close(fd)
+        except (OSError, self.f.Rejected):
+            return False
 
     def scan(self, command):
         if not isinstance(command, dict) or set(command) != {'rootId', 'path', 'expectedVersion'} or any(type(value) is not str for value in command.values()):
@@ -134,7 +151,13 @@ class FileTreeManifest:
                     if depth >= self.max_depth: self.reject('FILES_TREE_DEPTH_LIMIT')
                     inside = child.name if not relative else relative + '/' + child.name
                     full = self.path(command['path'] + '/' + inside)
-                    if self.f.protected(full): self.reject('FILES_TREE_PROTECTED')
+                    if self.f.protected(full):
+                        if (self.website_export and depth == 0 and child.name == self.f.STAGING
+                                and command['rootId'] == 'whaledeck.files.sites'
+                                and re.fullmatch(r'[a-f0-9]{32}/public', command['path'])
+                                and self.empty_site_stage(folder)):
+                            continue
+                        self.reject('FILES_TREE_PROTECTED')
                     names.append(child.name)
             if self.f.version(os.fstat(folder)) != self.f.version(before): self.reject('FILES_TREE_CHANGED')
             # Canonical directory-preorder, sorting each sibling set by UTF-8.

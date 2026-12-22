@@ -350,23 +350,32 @@ class WebsiteContentMigration(unittest.TestCase):
         from test_tree_packing import packing
         fixture = common.FileTransportTests()
         fixture.setUp()
+        self.fixture = fixture
+        self.root_id = 'whaledeck.files.sites'
         self.addCleanup(fixture.tearDown)
         self.source = fixture.root / uuid.uuid4().hex
         self.destination = fixture.root / uuid.uuid4().hex
         self.source.mkdir()
         self.destination.mkdir()
         policy = json.loads(fixture.registry.read_bytes())
+        policy[0]['id'] = self.root_id
         policy[0]['allowedActions'] += ['files-mutate', 'files-archive', 'files-tree-pack', 'files-tree-unpack']
         fixture.registry.write_text(json.dumps(policy))
         self.root = fixture.root
         self.packer = packing.FileTreePacking(driver, tree_module.FileTreeManifest, codec.TreeArchive)
         self.unpacker = unpacking.FileTreeUnpacking(driver, tree_module.FileTreeManifest, codec.TreeArchive)
 
+    def upload(self, target, content):
+        command = self.fixture.command(content, str(target.relative_to(self.root)))
+        command['rootId'] = self.root_id
+        driver.upload(command, self.fixture.body(content))
+        self.assertTrue((target.parent / driver.STAGING).is_dir())
+
     def request(self, engine, source, target):
         command = {
-            'source': {'rootId': 'test.shared', 'path': str(source.relative_to(self.root)),
+            'source': {'rootId': self.root_id, 'path': str(source.relative_to(self.root)),
                        'expectedVersion': driver.version(source.stat())},
-            'target': {'rootId': 'test.shared', 'path': str(target.relative_to(self.root))},
+            'target': {'rootId': self.root_id, 'path': str(target.relative_to(self.root))},
             'format': 'tar.gz',
         }
         return {'operationId': uuid.uuid4().hex, 'owner': 'A' * 64, 'plan': engine.plan(command)}
@@ -378,12 +387,13 @@ class WebsiteContentMigration(unittest.TestCase):
         (self.source / 'private.txt').write_bytes(b'not public')
         (public / '图片').mkdir()
         (public / '图片' / 'logo.png').write_bytes(bytes(range(256)))
-        (public / 'index.html').write_text('<h1>首页</h1>')
+        self.upload(public / 'index.html', '<h1>首页</h1>'.encode())
         (public / 'index.html').chmod(0o644)
         archive = self.source / f'website-{self.source.name}-{uuid.uuid4()}.tar.gz'
         receipt = self.packer.pack(self.request(self.packer, public, archive))
         self.assertEqual(receipt['state'], 'Completed')
-        uploaded = Path(shutil.copyfile(archive, self.destination / archive.name))
+        uploaded = self.destination / archive.name
+        self.upload(uploaded, archive.read_bytes())
         self.assertEqual(hashlib.sha256(uploaded.read_bytes()).hexdigest().upper(), receipt['archiveSha256'])
         target = self.destination / 'public'
         job = self.request(self.unpacker, uploaded, target)
@@ -391,6 +401,7 @@ class WebsiteContentMigration(unittest.TestCase):
         result = self.unpacker.unpack(job)
         self.assertEqual(result['state'], 'Completed')
         self.assertEqual(self.unpacker.unpack(job), result)
+        self.assertFalse((target / driver.STAGING).exists())
         self.assertEqual({str(p.relative_to(target)) for p in target.rglob('*')},
                          {'index.html', '图片', '图片/logo.png'})
         self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
