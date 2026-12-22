@@ -53,11 +53,27 @@ Environment="Agent__ImageBuilds__demo=替换为摘要"
 - 基础镜像使用 scratch 或固定 SHA-256。预览和执行都会核对构建包。换包后要更新配置，重启 Agent，再生成计划。
 - Buildx 最长运行 15 分钟。失败或取消后，Docker 可能保留缓存或无标签镜像。先刷新列表再决定是否删除。构建期间避免从其他终端修改同名标签。
 
+### 构建在哪一步失败
+
+任务详情和事件记录会显示 Buildx 报告的指令和阶段内的步骤编号，例如“当前阶段第 2/4 步 · COPY”。多阶段构建会重新编号。运行中只记录部分步骤，短任务可能直接显示结果。失败时以 Buildx 明确标记出错的步骤为准。没有步骤信息时，只显示错误类别。
+
+- `COPY` 失败时检查源文件是否打包、是否被 `.dockerignore` 排除。跨阶段复制还要检查上一阶段的输出。
+- `RUN` 失败时检查基础镜像里的工具和离线依赖。构建命令不能联网。
+
+任务记录不保存 Dockerfile 命令参数、文件路径、构建阶段名和原始日志。单条进度消息超过 64 KiB 时跳过该条，仍以 Buildx 退出状态、镜像 ID 和标签检查判断结果。
+
 ### 12 月 22 日，普通用户构建测试
 
 Ubuntu 26.04 无网卡虚拟机中，普通用户在 NoNewPrivs=1 下通过 Docker 套接字构建。缺少 COPY 源文件时任务失败，没有成功回执。补齐 256 KiB 文件后，重复提交返回同一任务，已有标签不能覆盖。随后核对了缓存、本机仓库推送摘要和拉回的文件。虚拟机正常关机，临时盘已删除。
 
-用 `deploy/validation/validate_image_lifecycle_vm.sh --verify-build-push-log guest.log` 复核串口记录。日志 SHA-256 为 `e0231fcb642d48e2beeb22715c4ea013855a27f9f2b6497e0fbab49b19ab6b8b`。这次直接调用 Agent，未通过安装后的面板提交。安装包 `30d6e83d` 不含此功能。
+第二次测试核对了缺失文件时的失败步骤。Agent 返回 `BuildStep:COPY:1/1`，用同一任务标识再次查询，步骤相同。单独用 PostgreSQL 17 测试 Worker，确认进度百分比不变时仍写入步骤，迟到的成功消息不会覆盖失败记录。两次虚拟机测试都直接调用 Agent，没有通过面板提交。
+
+| 串口日志 SHA-256 | 复核参数 |
+| --- | --- |
+| `e0231fcb642d48e2beeb22715c4ea013855a27f9f2b6497e0fbab49b19ab6b8b` | `--verify-build-push-log` |
+| `d2610863e35b7989d70d31aa5c98da8cf9e4f7152906c0cfc1666cecf1ef6d57` | `--verify-build-step-push-log` |
+
+复核第二次记录用 `bash deploy/validation/validate_image_lifecycle_vm.sh --verify-build-step-push-log guest.log`。旧日志缺少失败步骤，不能通过这项检查。安装包 `30d6e83d` 没有构建功能，`571c79aa` 支持构建，但没有步骤编号。
 
 ### 在安装后的面板上复测
 

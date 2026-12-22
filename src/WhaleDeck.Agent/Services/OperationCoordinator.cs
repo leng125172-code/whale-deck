@@ -53,7 +53,7 @@ public sealed class OperationCoordinator(OperationStore store, ILogger<Operation
             catch (DockerEngine.BuildFailure failure)
             {
                 operation.State = OperationState.Failed;
-                operation.Phase = "Failed";
+                operation.Phase = failure.Step ?? "Failed";
                 operation.ErrorCode = failure.Message;
                 LogFailure(logger, operation.OperationId, operation.ErrorCode, null);
             }

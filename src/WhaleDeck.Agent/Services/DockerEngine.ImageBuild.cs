@@ -102,7 +102,10 @@ public sealed partial class DockerEngine
         if (!found) throw new InvalidDataException("Missing Dockerfile or base image.");
     }
 
-    internal sealed class BuildFailure(string code) : Exception(code);
+    internal sealed class BuildFailure(string code, string? step = null) : Exception(code)
+    {
+        internal string? Step { get; } = step;
+    }
 
     private async Task<string?> ExecuteBuildAsync(string resourceId, IReadOnlyDictionary<string, string> parameters,
         string? planHash, OperationHandle operation, CancellationToken token)
@@ -114,6 +117,7 @@ public sealed partial class DockerEngine
             return await BuildImageAsync(resourceId, parameters, operation, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (BuildFailure) { throw; }
         catch (Exception error)
         {
             // Never pass raw Docker, archive or process messages to the operation log.
@@ -121,7 +125,7 @@ public sealed partial class DockerEngine
             {
                 TagInUseException => "IMAGE_TAG_IN_USE",
                 OperationCanceledException => "IMAGE_BUILD_INTERRUPTED",
-                _ when operation.Phase == "Building" => "IMAGE_BUILD_FAILED",
+                _ when operation.Phase == "Building" || operation.Phase.StartsWith("BuildStep:", StringComparison.Ordinal) => "IMAGE_BUILD_FAILED",
                 _ when operation.Phase == "VerifyingImage" => "IMAGE_BUILD_NOT_CONFIRMED",
                 _ => "IMAGE_BUILD_PLAN_REJECTED"
             });
@@ -136,7 +140,14 @@ public sealed partial class DockerEngine
         operation.Phase = "Building";
         operation.ProgressPercent = 30;
         _operations.Save(operation);
-        var id = await RunBuildxAsync(input.Bytes, token);
+        var lastUpdate = Stopwatch.StartNew();
+        var id = await RunBuildxAsync(input.Bytes, phase =>
+        {
+            if (operation.Phase == phase || operation.Phase != "Building" && lastUpdate.Elapsed < TimeSpan.FromSeconds(2)) return;
+            operation.Phase = phase;
+            _operations.Save(operation);
+            lastUpdate.Restart();
+        }, token);
         operation.Phase = "VerifyingImage";
         operation.ProgressPercent = 90;
         _operations.Save(operation);
@@ -144,7 +155,7 @@ public sealed partial class DockerEngine
         return JsonSerializer.Serialize(new { imageId = id, target = input.Target, contextSha256 = input.Hash });
     }
 
-    private static async Task<string> RunBuildxAsync(byte[] bytes, CancellationToken token)
+    private static async Task<string> RunBuildxAsync(byte[] bytes, Action<string> report, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
@@ -161,17 +172,18 @@ public sealed partial class DockerEngine
             start.Environment["HOME"] = folder.FullName;
             start.Environment["PATH"] = "/usr/bin:/bin";
             foreach (var arg in new[] { "buildx", "build", "--network=none", "--load", "--provenance=false",
-                         "--progress=plain", "--iidfile", output, "-" }) start.ArgumentList.Add(arg);
+                         "--progress=rawjson", "--iidfile", output, "-" }) start.ArgumentList.Add(arg);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Build unavailable.");
+            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+            var stderr = ImageBuildProgress.ReadAsync(process.StandardError.BaseStream, report, timeout.Token);
             try
             {
-                var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                await process.StandardInput.BaseStream.WriteAsync(bytes, timeout.Token);
-                process.StandardInput.Close();
-                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdout, stderr);
-                if (process.ExitCode != 0 || new FileInfo(output).Length > 80)
-                    throw new InvalidOperationException("Build failed.");
+                try { await process.StandardInput.BaseStream.WriteAsync(bytes, timeout.Token); }
+                finally { process.StandardInput.Close(); }
+                await process.WaitForExitAsync(timeout.Token);
+                var failedStep = await stderr;
+                if (process.ExitCode != 0) throw new BuildFailure("IMAGE_BUILD_FAILED", failedStep);
+                if (new FileInfo(output).Length > 80) throw new InvalidOperationException("Build failed.");
                 var id = (await File.ReadAllTextAsync(output, token)).Trim();
                 if (!Regex.IsMatch(id, @"\Asha256:[0-9a-f]{64}\z")) throw new InvalidDataException("No image ID.");
                 return id;
@@ -180,6 +192,7 @@ public sealed partial class DockerEngine
             {
                 if (!process.HasExited) process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync(CancellationToken.None);
+                await Task.WhenAll(stdout, stderr);
             }
         }
         finally { folder.Delete(recursive: true); }

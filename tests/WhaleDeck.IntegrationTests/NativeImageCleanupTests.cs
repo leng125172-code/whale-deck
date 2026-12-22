@@ -86,7 +86,8 @@ public sealed class NativeImageCleanupTests
             var state = scenario == "failure" ? "Failed" : "Succeeded";
             var failed = build ? "IMAGE_BUILD_FAILED" : "IMAGE_PUSH_NOT_CONFIRMED";
             var invalid = build ? "IMAGE_BUILD_RECEIPT_INVALID" : "IMAGE_PUSH_RECEIPT_INVALID";
-            var operation = new AgentOperationDto(job.AgentOperationId.Value.ToString("D"), state, state, 100,
+            var phase = build && scenario == "failure" ? "BuildStep:COPY:2/4" : state;
+            var operation = new AgentOperationDto(job.AgentOperationId.Value.ToString("D"), state, phase, 100,
                 scenario == "failure" ? failed : null, JsonSerializer.Serialize(receipt));
             if (build)
             {
@@ -96,6 +97,12 @@ public sealed class NativeImageCleanupTests
                 }, default);
                 await db.SaveChangesAsync();
                 Assert.Equal("Building", job.Phase);
+                await Worker.Worker.ApplyAgentState(db, job, operation with
+                {
+                    State = "Running", Phase = "BuildStep:RUN:1/4", ProgressPercent = 30, ErrorCode = null, ResultJson = null
+                }, default);
+                await db.SaveChangesAsync();
+                Assert.Equal("BuildStep:RUN:1/4", job.Phase);
                 Assert.Equal<short?>(30, job.ProgressPercent);
                 Assert.Null(job.ResultJson);
                 Assert.False(await db.AuditEvents.AnyAsync(row => row.JobId == job.Id));
@@ -108,6 +115,13 @@ public sealed class NativeImageCleanupTests
             var audit = await db.AuditEvents.SingleAsync(row => row.JobId == job.Id);
             Assert.Equal(scenario == "success" ? "Succeeded" : "Failed", stored.State);
             Assert.Equal(stored.State, audit.Result);
+            if (build)
+            {
+                var phases = await db.OperationJobEvents.Where(e => e.JobId == job.Id).OrderBy(e => e.Sequence)
+                    .Select(e => e.Phase).ToListAsync();
+                Assert.Equal(["Building", "BuildStep:RUN:1/4", stored.Phase], phases);
+                if (scenario == "failure") Assert.Equal("BuildStep:COPY:2/4", stored.Phase);
+            }
             if (scenario == "success")
             {
                 Assert.Contains(build ? digest[7..] : digest, stored.ResultJson);

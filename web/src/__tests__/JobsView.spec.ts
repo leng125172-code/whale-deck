@@ -114,6 +114,30 @@ for (const build of [false, true]) {
   )
 }
 
+it.each([
+  ['BuildStep:COPY:2/4', '当前阶段第 2/4 步 · COPY', '复制文件失败'],
+  ['BuildStep:RUN:1/3', '当前阶段第 1/3 步 · RUN', '构建时不能联网'],
+  ['BuildStep:UNKNOWN:9/3 hidden-data', '构建镜像', '请检查 Dockerfile'],
+])('renders only safe image build phase fields (%s)', async (phase, label, hint) => {
+  const row = {
+    ...source,
+    jobType: 'containers.image-build',
+    phase,
+    errorCode: 'IMAGE_BUILD_FAILED',
+  }
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/events') ? [{ ...row, sequence: 1 }] : path === 'jobs?take=100' ? [row] : row,
+  )
+  const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  await wrapper.get('.el-table__body tr').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain(label)
+  expect(wrapper.text()).toContain(hint)
+  expect(wrapper.text()).not.toContain('hidden-data')
+})
+
 it('warns that a local tag may be stale after an unconfirmed pull', async () => {
   const row = {
     ...source,

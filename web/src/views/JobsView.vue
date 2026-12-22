@@ -23,6 +23,17 @@ const route = inject(routeLocationKey, null)
 const jobs = ref<Job[]>([])
 const loading = ref(false)
 const selected = ref<Job | null>(null)
+function phaseLabel(jobType: string, phase: string) {
+  if (jobType !== 'containers.image-build') return phase
+  if (!phase.startsWith('BuildStep:')) return phase
+  const match =
+    /^BuildStep:(COPY|RUN|FROM|WORKDIR|USER|ENV|LABEL|EXPOSE|CMD|ENTRYPOINT):([1-9]\d{0,4})\/([1-9]\d{0,4})$/.exec(
+      phase,
+    )
+  if (!match || Number(match[2]) > Number(match[3])) return '构建镜像'
+  return '当前阶段第 ' + match[2] + '/' + match[3] + ' 步 · ' + match[1]
+}
+
 const imageWrite = computed(() => {
   const job = selected.value
   const build = job?.jobType === 'containers.image-build'
@@ -477,7 +488,9 @@ onBeforeUnmount(() => {
             }}</el-tag></template
           ></el-table-column
         >
-        <el-table-column prop="phase" label="阶段" min-width="180" />
+        <el-table-column label="阶段" min-width="180">
+          <template #default="{ row }">{{ phaseLabel(row.jobType, row.phase) }}</template>
+        </el-table-column>
         <el-table-column label="进度" width="180"
           ><template #default="scope"
             ><el-progress
@@ -524,7 +537,9 @@ onBeforeUnmount(() => {
               selected.state === 'CancelRequested' ? '正在取消' : selected.state
             }}</el-tag></el-descriptions-item
           >
-          <el-descriptions-item label="阶段">{{ selected.phase }}</el-descriptions-item>
+          <el-descriptions-item label="阶段">{{
+            phaseLabel(selected.jobType, selected.phase)
+          }}</el-descriptions-item>
           <el-descriptions-item label="错误码">{{
             selected.errorCode || '—'
           }}</el-descriptions-item>
@@ -551,12 +566,23 @@ onBeforeUnmount(() => {
                 构建前检查未通过，请核对构建包和计划有效期。
               </p>
               <p v-else-if="selected.errorCode === 'IMAGE_BUILD_FAILED'">
-                构建失败，请检查 Dockerfile、构建包内容和 Buildx 服务。
+                <template v-if="selected.phase.startsWith('BuildStep:COPY:')">
+                  复制文件失败，请核对源文件路径和
+                  .dockerignore。跨阶段复制时，请检查上一阶段的输出。
+                </template>
+                <template v-else-if="selected.phase.startsWith('BuildStep:RUN:')">
+                  命令执行失败。构建时不能联网，请确认所需工具和依赖已备齐。
+                </template>
+                <template v-else>构建失败，请检查 Dockerfile、构建包内容和 Buildx 服务。</template>
               </p>
               <p v-else-if="['Succeeded', 'Failed', 'Canceled'].includes(selected.state)">
                 无法确认构建结果，请先刷新镜像列表再重试。
               </p>
-              <p v-else-if="selected.phase === 'Building'">正在构建镜像。</p>
+              <p
+                v-else-if="selected.phase === 'Building' || selected.phase.startsWith('BuildStep:')"
+              >
+                正在构建镜像。
+              </p>
               <p v-else-if="selected.phase === 'VerifyingImage'">正在核对镜像 ID 和标签。</p>
               <p v-else>等待构建。</p>
             </div>
@@ -734,7 +760,7 @@ onBeforeUnmount(() => {
               placement="top"
             >
               <div class="job-events__phase">
-                <strong>{{ event.phase }}</strong>
+                <strong>{{ phaseLabel(selected.jobType, event.phase) }}</strong>
                 <el-tag
                   size="small"
                   :type="event.phase === 'Unknown' ? 'warning' : stateType(event.state)"

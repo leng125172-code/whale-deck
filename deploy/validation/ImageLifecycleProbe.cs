@@ -69,6 +69,9 @@ if (args is ["--build" or "--failed-build", var checksum])
     {
         if (built.State != OperationState.Failed || built.ErrorCode != "IMAGE_BUILD_FAILED" || built.ResultJson.Length != 0)
             throw new InvalidOperationException("Unexpected failed build state: " + built.ErrorCode);
+        if (built.Phase != "BuildStep:COPY:1/1" || (await Build()).Phase != built.Phase)
+            throw new InvalidOperationException("Missing or inconsistent failed COPY step.");
+        Console.WriteLine("Failed COPY step and replay verified.");
         Console.WriteLine("Build failure verified.");
         return;
     }
