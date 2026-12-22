@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WhaleDeck.Application.Models;
+using WhaleDeck.Application.Services;
 using WhaleDeck.Domain.Entities;
 using WhaleDeck.Infrastructure.Persistence;
 
@@ -66,7 +67,7 @@ public sealed class NativeImageCleanupTests
         const string target = "ghcr.io/team/app:v1";
         var digest = "sha256:" + new string('d', 64);
         foreach (var build in new[] { false, true })
-        foreach (var scenario in new[] { "success", "tag", "image", "invalid", "extra", "failure" })
+        foreach (var scenario in new[] { "success", "tag", "image", "invalid", "extra", "failure", "canceled" })
         {
             var job = new OperationJob
             {
@@ -83,7 +84,7 @@ public sealed class NativeImageCleanupTests
                 [build ? "contextSha256" : "digest"] = scenario == "invalid" ? image[7..] : build ? digest[7..] : digest
             };
             if (scenario == "extra") receipt.Add("extra", "private");
-            var state = scenario == "failure" ? "Failed" : "Succeeded";
+            var state = scenario switch { "failure" => "Failed", "canceled" => "Canceled", _ => "Succeeded" };
             var failed = build ? "IMAGE_BUILD_FAILED" : "IMAGE_PUSH_NOT_CONFIRMED";
             var invalid = build ? "IMAGE_BUILD_RECEIPT_INVALID" : "IMAGE_PUSH_RECEIPT_INVALID";
             var phase = build && scenario == "failure" ? "BuildStep:COPY:2/4" : state;
@@ -107,16 +108,30 @@ public sealed class NativeImageCleanupTests
                 Assert.Null(job.ResultJson);
                 Assert.False(await db.AuditEvents.AnyAsync(row => row.JobId == job.Id));
             }
+            var service = new OperationService(new JobRepository(db));
+            if (build && scenario is "success" or "failure" or "canceled")
+            {
+                await service.CancelAsync(job.Id, "fixture", default);
+                var version = job.Version;
+                await service.CancelAsync(job.Id, "fixture", default);
+                Assert.Equal(version, job.Version);
+                Assert.Equal("Running", job.State);
+                Assert.Equal("CancelRequested", (await service.FindAsync(job.Id, default))!.State);
+                var binding = JsonSerializer.Serialize(new { jobId = job.Id });
+                Assert.Single(await db.OutboxMessages.Where(row => row.MessageType == "OperationCancellationRequested" &&
+                    EF.Functions.JsonContains(row.PayloadJson, binding)).ToListAsync());
+            }
             await Worker.Worker.ApplyAgentState(db, job, operation, default);
             await Worker.Worker.ApplyAgentState(db, job, operation with { State = "Succeeded", ResultJson = "{}" }, default);
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
             var stored = await db.OperationJobs.SingleAsync(row => row.Id == job.Id);
             var audit = await db.AuditEvents.SingleAsync(row => row.JobId == job.Id);
-            Assert.Equal(scenario == "success" ? "Succeeded" : "Failed", stored.State);
+            Assert.Equal(scenario switch { "success" => "Succeeded", "canceled" => "Canceled", _ => "Failed" }, stored.State);
             Assert.Equal(stored.State, audit.Result);
             if (build)
             {
+                Assert.Equal(stored.State, (await service.FindAsync(job.Id, default))!.State);
                 var phases = await db.OperationJobEvents.Where(e => e.JobId == job.Id).OrderBy(e => e.Sequence)
                     .Select(e => e.Phase).ToListAsync();
                 Assert.Equal(["Building", "BuildStep:RUN:1/4", stored.Phase], phases);
@@ -130,7 +145,7 @@ public sealed class NativeImageCleanupTests
             else
             {
                 Assert.Null(stored.ResultJson);
-                Assert.Equal(scenario == "failure" ? failed : invalid, stored.ErrorCode);
+                Assert.Equal(scenario switch { "failure" => failed, "canceled" => null, _ => invalid }, stored.ErrorCode);
                 Assert.Equal("{}", audit.DetailJson);
             }
         }

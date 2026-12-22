@@ -11,6 +11,33 @@ internal static partial class ImageBuildProgress
     [GeneratedRegex(@"\A\[(?:[a-zA-Z0-9_.-]+ )?([1-9][0-9]{0,4})/([1-9][0-9]{0,4})\] (COPY|RUN|FROM|WORKDIR|USER|ENV|LABEL|EXPOSE|CMD|ENTRYPOINT)(?: |$)", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Step();
 
+    // A fast COPY can immediately precede a long, silent RUN. Sample the latest
+    // start even if Buildx emits nothing else until that command finishes.
+    internal static async Task<string?> ObserveAsync(Stream stream, Action<string> report,
+        TimeSpan interval, CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(interval);
+        string? latest = null;
+        string? published = null;
+        var reader = ReadAsync(stream, phase => Volatile.Write(ref latest, phase), token);
+        while (!reader.IsCompleted)
+        {
+            var tick = timer.WaitForNextTickAsync(CancellationToken.None).AsTask();
+            if (await Task.WhenAny(reader, tick) == reader || reader.IsCompleted) break;
+            var phase = Volatile.Read(ref latest);
+            if (phase is null || phase == published) continue;
+            try { report(phase); }
+            catch (Exception error)
+            {
+                // If a write fails, still drain stderr so Buildx can exit.
+                await reader;
+                throw new IOException("Cannot record build progress.", error);
+            }
+            published = phase;
+        }
+        return await reader;
+    }
+
     internal static async Task<string?> ReadAsync(Stream stream, Action<string> report, CancellationToken token)
     {
         var buffer = new byte[8192];
@@ -18,7 +45,6 @@ internal static partial class ImageBuildProgress
         var line = new byte[limit];
         var length = 0;
         string? failed = null;
-        Exception? writeError = null;
         int count;
         while ((count = await stream.ReadAsync(buffer, token)) > 0)
         {
@@ -35,12 +61,11 @@ internal static partial class ImageBuildProgress
             }
         }
         if (length is > 0 and <= limit) Parse(line.AsMemory(0, length));
-        if (writeError is not null) throw new IOException("Cannot record build progress.", writeError);
         return failed;
 
         void Parse(ReadOnlyMemory<byte> data)
         {
-            if (writeError is not null || !System.Text.Unicode.Utf8.IsValid(data.Span)) return;
+            if (!System.Text.Unicode.Utf8.IsValid(data.Span)) return;
             try
             {
                 using var json = JsonDocument.Parse(data);
@@ -59,11 +84,7 @@ internal static partial class ImageBuildProgress
                     if (vertex.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String &&
                         !string.IsNullOrWhiteSpace(error.GetString())) failed ??= phase;
                     else if (!vertex.TryGetProperty("completed", out _) && failed is null)
-                    {
-                        // Drain stderr even when persistence fails, or Buildx can block on a full pipe.
-                        try { report(phase); }
-                        catch (Exception errorWriting) { writeError = errorWriting; return; }
-                    }
+                        report(phase);
                 }
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException) { } // Buildx can also print non-JSON diagnostics.

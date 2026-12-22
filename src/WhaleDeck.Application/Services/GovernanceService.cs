@@ -78,7 +78,7 @@ public sealed class GovernanceService(IGovernanceRepository repository)
                     !byId.TryGetValue(trial.RecordId, out var record) || record.JobId != trial.BackupId ||
                     record.SizeBytes != trial.ArchiveBytes || record.Checksum != trial.Checksum) continue;
                 var receipt = job.State == "Succeeded" ? trial.ReadStoredReceipt(job.ResultJson) : null;
-                trials[record.Id] = new(job.Id, job.JobType, ApplicationRestoreTrial.VisibleState(job), job.Phase, job.ProgressPercent,
+                trials[record.Id] = new(job.Id, job.JobType, OperationService.VisibleState(job), job.Phase, job.ProgressPercent,
                     job.ErrorCode, job.CreatedAtUtc, job.CompletedAtUtc, receipt);
             }
         }

@@ -27,15 +27,16 @@ public sealed class OperationGrpcService(OperationStore store, OperationCoordina
 
     public override async Task WatchOperation(OperationRequest request, IServerStreamWriter<OperationHandle> responseStream, ServerCallContext context)
     {
-        OperationState? previous = null;
+        (OperationState State, string Phase, int Progress)? previous = null;
         while (!context.CancellationToken.IsCancellationRequested)
         {
             var operation = store.Get(request.OperationId)
                 ?? throw new RpcException(new Status(StatusCode.NotFound, "Operation was not found."));
-            if (operation.State != previous)
+            var progress = (operation.State, operation.Phase, operation.ProgressPercent);
+            if (progress != previous)
             {
                 await responseStream.WriteAsync(operation);
-                previous = operation.State;
+                previous = progress;
             }
             if (operation.State is OperationState.Succeeded or OperationState.Failed or OperationState.RolledBack or OperationState.Canceled)
             {

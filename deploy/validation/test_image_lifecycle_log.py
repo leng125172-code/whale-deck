@@ -47,6 +47,11 @@ class ImageLifecycleLogTests(unittest.TestCase):
             self.assertEqual(verify([*pushed[:3], copied, *build, *pushed[3:]], mode), 0)
             for records in [build, [copied, copied, *build], [*build, copied], [build[0], copied, build[1]]]:
                 self.assertNotEqual(verify([*pushed[:3], *records, *pushed[3:]], mode), 0)
+            mode = "--verify-build-progress-push-log"
+            running = "Running step 2/2 observed."
+            self.assertEqual(verify([*pushed[:3], copied, build[0], running, build[1], *pushed[3:]], mode), 0)
+            for steps in [build, [running, *build], [*build, running], [build[0], running, running, build[1]]]:
+                self.assertNotEqual(verify([*pushed[:3], copied, *steps, *pushed[3:]], mode), 0)
             legacy = [line for line in lines if line != "WD_CACHE_VERIFIED"]
             self.assertEqual(verify(legacy, "--verify-legacy-log"), 0)
             self.assertNotEqual(verify(lines, "--verify-legacy-log"), 0)

@@ -138,6 +138,53 @@ it.each([
   expect(wrapper.text()).not.toContain('hidden-data')
 })
 
+it('keeps pending and completed build cancellation visible across event replay', async () => {
+  const job = {
+    ...source,
+    jobType: 'containers.image-build',
+    state: 'CancelRequested',
+    phase: 'BuildStep:RUN:2/2',
+    completedAtUtc: null,
+    errorCode: null,
+  }
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/events') ? [] : path === 'jobs?take=100' ? [{ ...job }] : { ...job },
+  )
+  const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  await wrapper.get('.el-table__body tr').trigger('click')
+  await flushPromises()
+  const handler = subscribe.mock.calls[0]![1]
+  const stale = {
+    state: 'Running',
+    phase: 'Building',
+    sequence: 1,
+    progressPercent: 30,
+    messageCode: 'JOB_RUNNING',
+    occurredAtUtc: source.createdAtUtc,
+  }
+  handler.progress(stale)
+  await flushPromises()
+  expect(wrapper.text()).toContain('正在等待主机确认')
+  expect(wrapper.findAll('button').some((button) => button.text() === '取消任务')).toBe(false)
+  job.state = 'Canceled'
+  job.phase = 'Canceled'
+  handler.progress({
+    ...stale,
+    sequence: 2,
+    state: 'Canceled',
+    phase: 'Canceled',
+    messageCode: 'JOB_CANCELED',
+  })
+  await flushPromises()
+  handler.progress(stale)
+  await flushPromises()
+  expect(wrapper.text()).toContain('构建已取消')
+  expect(wrapper.text()).not.toContain('正在构建镜像')
+  expect(wrapper.findAll('button').some((button) => button.text() === '取消任务')).toBe(false)
+})
+
 it('warns that a local tag may be stale after an unconfirmed pull', async () => {
   const row = {
     ...source,

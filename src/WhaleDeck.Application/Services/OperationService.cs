@@ -216,7 +216,12 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         catch (JsonException) { return null; }
     }
 
-    private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, ApplicationRestoreTrial.VisibleState(job), job.Phase, job.ProgressPercent, job.ErrorCode,
+    // Cancellation is recorded separately so the Worker can keep tracking the active operation.
+    internal static string VisibleState(OperationJob job) =>
+        job.JobType is ApplicationRestoreTrial.JobType or "containers.image-build" && job.CancelRequestedAtUtc is not null && job.State is "Queued" or "Running" or "Waiting"
+            ? "CancelRequested" : job.State;
+
+    private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, VisibleState(job), job.Phase, job.ProgressPercent, job.ErrorCode,
         job.CreatedAtUtc, job.CompletedAtUtc, job.JobType is "containers.image-push" or "containers.image-build" ? ImageWriteResult(job.JobType, job.State, job.RequestJson, job.ResultJson) :
             job.JobType == "containers.prune" ? ImageCleanupResult(job.State, job.ResultJson) :
             ContainerRecycleArchiveRetirementJobResults.IsRetirement(job.JobType)

@@ -19,14 +19,18 @@ verify_log() {
             driver=$0
             sub(/^.*WD_DRIVER=/,"",driver)
         }
-        build==2 && $0=="Failed COPY step and replay verified." {
+        build>=2 && $0=="Failed COPY step and replay verified." {
             if (step != 2 || failed || copied++) { bad=1; exit 1 }
         }
         build && $0=="Build failure verified." {
-            if (build==2 && !copied) { bad=1; exit 1 }
+            if (build>=2 && !copied) { bad=1; exit 1 }
             if (step != 2 || failed++ || built) { bad=1; exit 1 }
         }
+        build==3 && $0=="Running step 2/2 observed." {
+            if (step != 2 || !failed || built || running++) { bad=1; exit 1 }
+        }
         build && $0=="Build receipt and existing tag verified." {
+            if (build==3 && !running) { bad=1; exit 1 }
             if (step != 2 || !failed || built++) { bad=1; exit 1 }
         }
         legacy==3 && $0=="Registry manifest digest verified." {
@@ -66,6 +70,10 @@ finish_guest() {
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-build-progress-push-log ]]; then
+    verify_log "$2" 3 3
+    return
+fi
 if [[ $# == 2 && $1 == --verify-build-step-push-log ]]; then
     verify_log "$2" 3 2
     return
@@ -204,7 +212,15 @@ runcmd:
     tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile
     build_probe --failed-build
     if docker image inspect localtest:cache >/dev/null 2>&1; then exit 1; fi
-    tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile payload
+    # A real, silent step after COPY. Use only the guest's sleep and its runtime.
+    mkdir /root/cache-test/rootfs
+    cp /root/cache-test/payload /root/cache-test/rootfs/payload
+    cp -L --parents /usr/bin/sleep /root/cache-test/rootfs
+    ldd /usr/bin/sleep | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | while read -r lib; do
+      cp -L --parents "$lib" /root/cache-test/rootfs
+    done
+    printf '%s\n' 'FROM scratch' 'COPY rootfs /' 'RUN ["/usr/bin/sleep", "6"]' >/root/cache-test/Dockerfile
+    tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile rootfs
     build_probe --build
     test -z "$(find /tmp -maxdepth 1 -name 'wd-build-*' -print -quit)"
     docker image inspect localtest:cache >/dev/null
@@ -260,6 +276,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,product=wd-disposable-image-qa,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-if [[ -n $registry ]]; then finish_guest 3 2; else finish_guest 0 2; fi
+if [[ -n $registry ]]; then finish_guest 3 3; else finish_guest 0 3; fi
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_vm "$@"; fi

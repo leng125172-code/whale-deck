@@ -60,10 +60,13 @@ if (args is ["--build" or "--failed-build", var checksum])
     var built = await Build();
     if (built.State != OperationState.Queued || (await Build()).OperationId != built.OperationId)
         throw new InvalidOperationException("Build acknowledgement was not stable.");
+    var observedRun = false;
     while (built.State is OperationState.Queued or OperationState.Running)
     {
         await System.Threading.Tasks.Task.Delay(100, deadline.Token);
         built = store.Get(built.OperationId) ?? throw new InvalidOperationException("Missing build operation.");
+        if (built.State == OperationState.Running && built.Phase == "BuildStep:RUN:2/2")
+            observedRun = true;
     }
     if (args[0] == "--failed-build")
     {
@@ -77,6 +80,8 @@ if (args is ["--build" or "--failed-build", var checksum])
     }
     if (built.State != OperationState.Succeeded || (await Build()).OperationId != built.OperationId)
         throw new InvalidOperationException("Build failed: " + built.ErrorCode);
+    if (!observedRun) throw new InvalidOperationException("Silent RUN step was not visible during the build.");
+    Console.WriteLine("Running step 2/2 observed.");
     using var proof = JsonDocument.Parse(built.ResultJson);
     if (proof.RootElement.GetProperty("imageId").GetString() != (await engine.InspectImageAsync(tagName, false, deadline.Token)).ID ||
         proof.RootElement.GetProperty("contextSha256").GetString() != checksum ||

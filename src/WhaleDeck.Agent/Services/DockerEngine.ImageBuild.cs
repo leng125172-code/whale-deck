@@ -140,13 +140,10 @@ public sealed partial class DockerEngine
         operation.Phase = "Building";
         operation.ProgressPercent = 30;
         _operations.Save(operation);
-        var lastUpdate = Stopwatch.StartNew();
         var id = await RunBuildxAsync(input.Bytes, phase =>
         {
-            if (operation.Phase == phase || operation.Phase != "Building" && lastUpdate.Elapsed < TimeSpan.FromSeconds(2)) return;
             operation.Phase = phase;
             _operations.Save(operation);
-            lastUpdate.Restart();
         }, token);
         operation.Phase = "VerifyingImage";
         operation.ProgressPercent = 90;
@@ -175,7 +172,7 @@ public sealed partial class DockerEngine
                          "--progress=rawjson", "--iidfile", output, "-" }) start.ArgumentList.Add(arg);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Build unavailable.");
             var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-            var stderr = ImageBuildProgress.ReadAsync(process.StandardError.BaseStream, report, timeout.Token);
+            var stderr = ImageBuildProgress.ObserveAsync(process.StandardError.BaseStream, report, TimeSpan.FromSeconds(2), timeout.Token);
             try
             {
                 try { await process.StandardInput.BaseStream.WriteAsync(bytes, timeout.Token); }

@@ -310,6 +310,7 @@ async function openJobById(id: string) {
         events.value = events.value.slice(-500)
       }
       if (selected.value) {
+        if (terminalStates.has(selected.value.state)) return
         if (selected.value.state === 'CancelRequested' && !terminalStates.has(event.state)) return
         selected.value.state = event.state
         selected.value.phase = event.phase
@@ -559,7 +560,11 @@ onBeforeUnmount(() => {
               <code>{{ imageWrite.imageId }}</code>
             </div>
             <div v-else-if="selected.jobType === 'containers.image-build'">
-              <p v-if="selected.errorCode === 'IMAGE_TAG_IN_USE'">
+              <p v-if="selected.state === 'CancelRequested'">已请求停止构建，正在等待主机确认。</p>
+              <p v-else-if="selected.state === 'Canceled'">
+                构建已取消。重试前请刷新镜像列表，确认目标标签是否可用。
+              </p>
+              <p v-else-if="selected.errorCode === 'IMAGE_TAG_IN_USE'">
                 标签已被占用，请刷新镜像列表后换一个版本号。
               </p>
               <p v-else-if="selected.errorCode === 'IMAGE_BUILD_PLAN_REJECTED'">
