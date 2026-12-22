@@ -2,6 +2,37 @@
 # Build a read-only NoCloud test disk and run the probe on a private qcow2 overlay.
 set -euo pipefail
 umask 077
+verify_log() {
+    LC_ALL=C awk '
+        BEGIN {
+            marker[1]="WD_TAG_VERIFIED"
+            marker[2]="WD_RECEIPT_VERIFIED"
+            marker[3]="WD_IMAGE_LIFECYCLE_DONE"
+        }
+        { sub(/\r$/, "") }
+        /WD_DRIVER=/ {
+            if (driver || step || $0 !~ /(^|login: )WD_DRIVER=(overlayfs|overlay2|vfs)$/) exit 1
+            driver=$0
+            sub(/^.*WD_DRIVER=/,"",driver)
+        }
+        /^WD_/ && !/^WD_DRIVER=/ {
+            if (!driver || step >= 3 || $0 != marker[step+1]) { bad=1; exit 1 }
+            step++
+        }
+        /reboot: Power down$/ { if (step==3) stopped=1 }
+        END {
+            if (bad || step != 3 || !stopped) exit 1
+            print "WD_DRIVER=" driver
+            for (i=1; i<=3; i++) print marker[i]
+        }' "$1"
+}
+
+# Bash reads the whole function before starting the guest.
+run_vm() {
+if [[ $# == 2 && $1 == --verify-log ]]; then
+    verify_log "$2"
+    return
+fi
 if (( $# != 3 )); then
     echo "Usage: $0 UBUNTU_AMD64_QCOW2 VERIFIED_PACKAGE_DIRECTORY QA_DIRECTORY" >&2
     exit 2
@@ -98,7 +129,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-for marker in WD_TAG_VERIFIED WD_RECEIPT_VERIFIED WD_IMAGE_LIFECYCLE_DONE; do
-    grep -axq "$marker"$'\r' guest.log || grep -axq "$marker" guest.log
-    echo "$marker"
-done
+verify_log guest.log
+}
+run_vm "$@"
