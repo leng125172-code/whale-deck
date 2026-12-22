@@ -110,6 +110,12 @@ bash whaledeck-install.sh --check-storage \
 | `release.tar` | 2,767,206,400 | `3672ecb3cdf29de7894997a8f9cac2c0b602442ec2d73b75fb7accf5a1395b72` |
 | `whaledeck-install.sh` | 268,693 | `81f8aa37e96809fbff6f202f47719e575cea39c1bc2c4c93b424b77ce556811d` |
 
+### 在线首装耗时
+
+首次运行时，虚拟机用 2,068 秒导入 `containers.tar`，在第 5 步达到测试脚本的 3,000 秒时限。宿主机还有空闲内存，但当时两个 NUMA 节点均缺少连续的 2 MiB 空闲块。
+
+第二次从干净磁盘启动，只在测试进程及其子进程中关闭透明大页。安装包、8 个虚拟 CPU、16 GiB 内存、160 GiB 磁盘和时限不变。同一份 `containers.tar` 用了 215 秒，采购单生成器镜像用了 8 秒。两次宿主机负载不同，不能据此推算其他机器的安装时间。安装器不修改宿主机的透明大页设置。
+
 ## 92b91277 安装包
 
 重新打开备份窗口后，可以查看自己提交的[试恢复记录](qa/APPLICATION_ISOLATED_RESTORE.md#2026-12-21-关闭窗口后查看试恢复结果)。登录代理返回 5xx 时，网关会记录[状态码和耗时](qa/IDENTITY_PROXY_FAILURES.md)。
