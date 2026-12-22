@@ -46,10 +46,37 @@ load_file_backup_paths() {
   readonly approved_file_backup_root
 }
 
+# As for file history, storage attestation requires read-only openat2 calls
+# that the Agent's inherited RestrictSUIDSGID filter rejects.
+application_backup_read() {
+  local limit=120
+  local -a extra=()
+  case "$1" in
+    --environment|capacity|plan|verify-plan|cleanup-plan) ;;
+    verify) limit=1800 ;;
+    export-stream)
+      # Only the per-application lock lives here. Archives stay read-only.
+      extra+=(--property=ReadWritePaths=/var/lib/whaledeck-application-backup)
+      limit=1800 ;;
+    *) exit 2 ;;
+  esac
+  exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
+    --property=User=root --property=Group=root --property=UMask=0077 \
+    --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes \
+    --property=PrivateDevices=yes --property=NoNewPrivileges=yes \
+    --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectControlGroups=yes \
+    --property=RestrictNamespaces=yes --property=RestrictAddressFamilies=AF_UNIX \
+    --property="RuntimeMaxSec=$limit" --property=TimeoutStopSec=5 --property=KillMode=control-group \
+    --property=Restart=no --property=TasksMax=64 --property=MemoryMax=256M --property=CPUQuota=100% \
+    --property=LimitCORE=0 --property=LimitNOFILE=256 --property=CapabilityBoundingSet=CAP_DAC_READ_SEARCH \
+    --property=BindsTo=whaledeck-agent.service --property=After=whaledeck-agent.service \
+    "${extra[@]}" /usr/bin/python3 -IB /usr/local/libexec/whaledeck-application-backup.py "$@"
+}
+
 load_application_backup_paths() {
   local entries key value count=0
   unset approved_application_backup_root
-  entries=$(/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-application-backup.py --environment) || exit 2
+  entries=$(application_backup_read --environment) || exit 2
   while IFS=$'\t' read -r key value; do
     [[ $key == WHALEDECK_APPLICATION_BACKUP_ROOT && -z ${approved_application_backup_root:-} ]] || exit 2
     approved_application_backup_root=$value
@@ -1358,22 +1385,22 @@ case "$action" in
     ;;
   backup-target-capacity)
     [[ $# -eq 1 ]] || exit 2
-    exec /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py capacity
+    application_backup_read capacity
     ;;
   application-backup-plan|application-backup-verify-plan)
     [[ $# -ge 3 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || exit 2
     if [[ "$action" == application-backup-plan ]]; then
       [[ $# -eq 4 && "$4" =~ ^[0-9]+$ && "$4" -ge 51 && "$4" -le 99 ]] || exit 2
       [[ "$3" == live || "$3" == quiesced ]] || exit 2
-      exec /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py plan "$2" "$3" "$4"
+      application_backup_read plan "$2" "$3" "$4"
     fi
     [[ $# -eq 3 && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
-    exec /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py verify-plan "$2" "$3"
+    application_backup_read verify-plan "$2" "$3"
     ;;
   application-backup-cleanup-plan)
     [[ $# -eq 4 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || exit 2
     [[ "$3" =~ ^[0-9]+$ && "$3" -ge 1 && "$3" -le 3650 && "$4" =~ ^[0-9]+$ && "$4" -ge 1 && "$4" -le 365 ]] || exit 2
-    exec /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py cleanup-plan "$2" "$3" "$4"
+    application_backup_read cleanup-plan "$2" "$3" "$4"
     ;;
   application-backup-run|application-backup-cleanup-run)
     [[ $# -eq 6 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
@@ -1402,7 +1429,7 @@ case "$action" in
   application-backup-export)
     [[ $# -eq 5 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ && "$3" =~ ^[a-f0-9]{32}$ &&
        "$4" =~ ^[a-f0-9]{64}$ && "$5" =~ ^[1-9][0-9]{0,11}$ && "$5" -le 107374182400 ]] || exit 2
-    exec /usr/bin/python3 -IB /usr/local/libexec/whaledeck-application-backup.py export-stream "$2" "$3" "$4" "$5"
+    application_backup_read export-stream "$2" "$3" "$4" "$5"
     ;;
   application-backup-status)
     [[ $# -eq 3 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ && "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
@@ -1414,7 +1441,7 @@ case "$action" in
     ;;
   application-backup-verify)
     [[ $# -eq 4 && "$2" =~ ^[a-z0-9][a-z0-9-]{0,62}$ && "$3" =~ ^[a-f0-9]{32}$ && "$4" =~ ^[a-f0-9]{64}$ ]] || exit 2
-    exec /usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py verify "$2" "$3" "$4"
+    application_backup_read verify "$2" "$3" "$4"
     ;;
   database-backup)
     [[ $# -eq 7 ]] || exit 2

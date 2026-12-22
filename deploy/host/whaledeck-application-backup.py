@@ -877,9 +877,21 @@ def main():
             dispatch()
 
 
-if __name__ == '__main__':
+def cli():
     try:
         main()
-    except (BackupError, OSError, ValueError, TypeError, KeyError, tarfile.TarError, subprocess.TimeoutExpired):
+    except (BackupError, OSError, ValueError, TypeError, KeyError, tarfile.TarError, subprocess.TimeoutExpired) as error:
+        # The Agent discards helper stderr. Keep the reason local, without CLI
+        # arguments, Docker output, exception text or archive contents.
+        if sys.argv[1:2] == ['plan']:
+            try:
+                import syslog
+                syslog.syslog(syslog.LOG_WARNING, 'APPLICATION_BACKUP_PLAN ' + failure_location(error))
+            except (ImportError, OSError, RuntimeError):
+                pass
         print('Application backup failed; consult operation status.', file=sys.stderr)
         raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    cli()

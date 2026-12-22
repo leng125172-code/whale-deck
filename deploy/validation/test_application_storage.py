@@ -22,6 +22,40 @@ A = load('whaledeck-application-backup.py')
 F, B, S = fixture.F, fixture.B, fixture.STORAGE
 
 
+class BackupPreviewDiagnostics(unittest.TestCase):
+    def test_failed_plan_logs_only_category_and_helper_lines(self):
+        for error, category in [(A.BackupError('private'), 'PRECONDITION'),
+                                (PermissionError('private'), 'PERMISSION'),
+                                (A.subprocess.TimeoutExpired('private', 30), 'TIMEOUT')]:
+            with self.subTest(category=category), patch.object(sys, 'argv', ['helper', 'plan', 'private']), \
+                    patch.object(A, 'main', side_effect=error), patch('syslog.syslog') as journal, \
+                    patch.object(sys, 'stderr', io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as stopped:
+                    A.cli()
+                self.assertEqual(1, stopped.exception.code)
+                journal.assert_called_once()
+                self.assertRegex(journal.call_args.args[1],
+                    rf'^APPLICATION_BACKUP_PLAN APPLICATION_BACKUP_DIAGNOSTIC {category} [0-9]+(,[0-9]+){{0,5}}$')
+                self.assertEqual('Application backup failed; consult operation status.\n', stderr.getvalue())
+
+    def test_journal_failure_does_not_change_exit_status_or_expose_errors(self):
+        with patch.object(sys, 'argv', ['helper', 'plan']), patch.object(A, 'main', side_effect=ValueError('private')), \
+                patch('syslog.syslog', side_effect=OSError('private')), patch.object(sys, 'stderr', io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit) as stopped:
+                A.cli()
+            self.assertEqual(1, stopped.exception.code)
+            self.assertNotIn('private', stderr.getvalue())
+
+    def test_success_and_other_commands_do_not_emit_preview_diagnostics(self):
+        with patch('syslog.syslog') as journal, patch.object(sys, 'stderr', io.StringIO()):
+            with patch.object(sys, 'argv', ['helper', 'plan']), patch.object(A, 'main'):
+                A.cli()
+            with patch.object(sys, 'argv', ['helper', 'capacity']), patch.object(A, 'main', side_effect=ValueError()):
+                with self.assertRaises(SystemExit):
+                    A.cli()
+            journal.assert_not_called()
+
+
 @unittest.skipUnless(os.geteuid() == 0, 'requires real Root metadata and file ownership')
 class ApplicationStorageTests(unittest.TestCase):
     def setUp(self):

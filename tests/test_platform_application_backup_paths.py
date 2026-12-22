@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 class ApplicationBackupPathsTests(unittest.TestCase):
     def setUp(self):
         text = (ROOT / 'deploy/host/whaledeck-privileged').read_text()
+        self.reader = text[text.index('application_backup_read() {'):text.index('load_application_backup_paths() {')]
+        self.actions = text[text.index('  backup-target-capacity)'):text.index('  application-backup-run|')]
+        for action in ('application-backup-export', 'application-backup-verify'):
+            self.actions += '  ' + action + ')' + text.split('  ' + action + ')', 1)[1].split('\n    ;;', 1)[0] + '\n    ;;\n'
         self.loader = text.split('load_application_backup_paths() {', 1)[1].split('\n}\n', 1)[0]
         self.block = text.split('  application-backup-run|application-backup-cleanup-run)\n', 1)[1].split('\n    ;;', 1)[0]
         self.temporary = tempfile.TemporaryDirectory(prefix='wd-app-profile-'); self.addCleanup(self.temporary.cleanup)
@@ -26,7 +30,7 @@ class ApplicationBackupPathsTests(unittest.TestCase):
     def execute(self, action, *arguments, root='/srv/native/persistent/whaledeck/application-backups', reply=None, code=0):
         cli = ('import os,sys; from pathlib import Path; Path(os.environ["PROFILE_MARKER"]).touch(); '
                'print(os.environ["PROFILE_REPLY"],end=""); sys.exit(int(os.environ["PROFILE_CODE"]))')
-        loader = self.loader.replace('/usr/bin/python3 -B -I /usr/local/libexec/whaledeck-application-backup.py --environment',
+        loader = self.loader.replace('application_backup_read --environment',
             '"$PROFILE_PYTHON" -c ' + shlex.quote(cli))
         block = self.block.replace('exec /usr/bin/systemd-run',
             'exec "$PROFILE_PYTHON" -c ' + shlex.quote('import json,sys; print(json.dumps(sys.argv[1:]))'))
@@ -52,6 +56,37 @@ class ApplicationBackupPathsTests(unittest.TestCase):
                         self.assertIn('--property=' + value, argv)
                     self.assertIn('--property=ExecStopPost=/usr/bin/python3 /usr/local/libexec/whaledeck-application-backup.py recover-job ' + 'a' * 32, argv)
                     self.assertNotIn('/unapproved/inherited', result.stdout); self.assertNotIn('/unapproved/request', result.stdout)
+
+    def test_reader_uses_fixed_command_and_only_export_can_write_lock_state(self):
+        reader = self.reader.replace('exec /usr/bin/systemd-run',
+            'exec "$PROFILE_PYTHON" -c ' + shlex.quote('import json,sys; print(json.dumps(sys.argv[1:]))'))
+        script = 'set -Eeuo pipefail\n' + reader + '\naction=$1\ncase "$action" in\n' + self.actions + 'esac'
+        job, digest = 'a' * 32, 'b' * 64
+        for action, verb, args in [
+                ('backup-target-capacity', 'capacity', []),
+                ('application-backup-plan', 'plan', ['demo', 'quiesced', '90']),
+                ('application-backup-cleanup-plan', 'cleanup-plan', ['demo', '14', '1']),
+                ('application-backup-verify-plan', 'verify-plan', ['demo', job]),
+                ('application-backup-verify', 'verify', ['demo', job, digest]),
+                ('application-backup-export', 'export-stream', ['demo', job, digest, '123'])]:
+            with self.subTest(action=action):
+                def run(*values):
+                    return subprocess.run(['bash', '-c', script, 'test', action, *values],
+                        capture_output=True, text=True, env={'PROFILE_PYTHON': sys.executable})
+                result = run(*args)
+                self.assertEqual(0, result.returncode, result.stderr)
+                argv = json.loads(result.stdout)
+                self.assertEqual(['/usr/bin/python3', '-IB', '/usr/local/libexec/whaledeck-application-backup.py',
+                                  verb, *args], argv[argv.index('/usr/bin/python3'):])
+                for flag in ('--wait', '--pipe', '--quiet', '--collect', '--property=ProtectSystem=strict',
+                             '--property=NoNewPrivileges=yes', '--property=RestrictAddressFamilies=AF_UNIX',
+                             '--property=CapabilityBoundingSet=CAP_DAC_READ_SEARCH'):
+                    self.assertIn(flag, argv)
+                writes = [arg for arg in argv if arg.startswith('--property=ReadWritePaths=')]
+                self.assertEqual(['--property=ReadWritePaths=/var/lib/whaledeck-application-backup']
+                                 if verb == 'export-stream' else [], writes)
+                invalid = run(*args, '--extra')
+                self.assertEqual((2, ''), (invalid.returncode, invalid.stdout))
 
     def test_invalid_actions_parameters_and_argument_counts_do_not_read_registry_or_start_service(self):
         for arguments in [['../demo', 'a' * 32, 'live', 'b' * 64, '90'], ['demo', 'A' * 32, 'live', 'b' * 64, '90'],
