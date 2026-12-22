@@ -15,11 +15,18 @@ import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 import DockerStorageUsage from '@/components/DockerStorageUsage.vue'
 import ImageUpdateDialog from '@/components/ImageUpdateDialog.vue'
+import LocalImageDetails from '@/components/LocalImageDetails.vue'
 import ImageTagDialog from '@/components/ImageTagDialog.vue'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
 
 const route = useRoute()
+const wide = ref(window.innerWidth > 760)
+function syncWidth() {
+  wide.value = window.innerWidth > 760
+}
+onMounted(() => window.addEventListener('resize', syncWidth))
+onBeforeUnmount(() => window.removeEventListener('resize', syncWidth))
 const loading = ref(false)
 const error = ref('')
 const traceId = ref('')
@@ -27,6 +34,7 @@ const resources = ref<ManagedResource[]>([])
 const pullDialogVisible = ref(false)
 const networkDialogVisible = ref(false)
 const imageReference = ref('')
+const inspecting = ref<ManagedResource | null>(null)
 const checking = ref<ManagedResource | null>(null)
 const pushing = ref<ManagedResource | null>(null)
 const tagging = ref<ManagedResource | null>(null)
@@ -65,6 +73,7 @@ let generation = 0
 let controller: AbortController | undefined
 function clearPrivateData() {
   generation++
+  inspecting.value = null
   checking.value = null
   pushing.value = null
   tagging.value = null
@@ -359,7 +368,14 @@ watch(
         "
       />
       <el-table v-else :data="visibleResources" row-key="id">
-        <el-table-column prop="name" label="名称" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="name" label="名称" min-width="220" show-overflow-tooltip>
+          <template #default="scope">
+            <el-button v-if="isImages" link type="primary" @click="inspecting = scope.row"
+              >镜像详情</el-button
+            >
+            {{ scope.row.name }}
+          </template>
+        </el-table-column>
         <el-table-column prop="type" label="类型" min-width="150" />
         <el-table-column prop="state" label="状态" min-width="120"
           ><template #default="scope"
@@ -377,8 +393,11 @@ watch(
               {{ scope.row.attributes.containerCount || '0' }} 个引用 ·
               {{ formatBytes(scope.row.attributes.sizeBytes, '容量未知') }}
               <small v-if="scope.row.attributes.tags" class="resource-detail-time">{{
-                scope.row.attributes.tags.split(',').join('、')
+                scope.row.attributes.tags.split(',').slice(0, 3).join('、')
               }}</small>
+              <small v-if="scope.row.attributes.tags?.split(',').length > 3"
+                >更多标签见镜像详情。</small
+              >
               <small v-if="scope.row.attributes.createdAtUtc" class="resource-detail-time">
                 · {{ new Date(scope.row.attributes.createdAtUtc).toLocaleDateString() }}
               </small>
@@ -404,7 +423,7 @@ watch(
           v-if="isSystemd || isImages || isNetworks || isVolumes"
           label="操作"
           :min-width="isImages ? 320 : 210"
-          fixed="right"
+          :fixed="wide ? 'right' : false"
         >
           <template #default="scope">
             <el-button
@@ -416,7 +435,7 @@ watch(
               >添加标签</el-button
             >
             <el-button
-              v-if="isImages"
+              v-if="isImages && scope.row.attributes.moreTags !== 'true'"
               text
               type="primary"
               :disabled="scope.row.isProtected || !scope.row.attributes.tags"
@@ -424,7 +443,7 @@ watch(
               >推送</el-button
             >
             <el-button
-              v-if="isImages"
+              v-if="isImages && scope.row.attributes.moreTags !== 'true'"
               text
               type="primary"
               :disabled="!scope.row.attributes.tags"
@@ -506,6 +525,14 @@ watch(
         >
       </template>
     </el-dialog>
+    <LocalImageDetails
+      v-if="isImages && inspecting"
+      :key="inspecting.id"
+      :image="inspecting"
+      @close="inspecting = null"
+      @push="pushing = $event"
+      @check="checking = $event"
+    />
     <ImageUpdateDialog v-if="isImages && checking" :image="checking" @close="checking = null" />
     <ImageTagDialog v-if="isImages && pushing" push :image="pushing" @close="pushing = null" />
     <ImageTagDialog v-if="isImages && tagging" :image="tagging" @close="tagging = null" />

@@ -37,14 +37,37 @@ public sealed class HostDirectoryGatewayTests
             });
             builder.Services.AddSingleton(new HostGrpcService(new(), null!, new(), null!));
             var checkDocker = Environment.GetEnvironmentVariable("WHALEDECK_TEST_DOCKER_USAGE") == "1";
-            if (checkDocker)
-                builder.Services.AddSingleton(new DockerGrpcService(new(), new(), null!, null!, null!, new(), null!));
+            var checkImages = Environment.GetEnvironmentVariable("WHALEDECK_TEST_DOCKER_DETAILS") == "1";
+            builder.Configuration["Agent:ResourceRegistryFile"] = Path.Join(folder.FullName, "registry.json");
+            builder.Configuration["Agent:OperationDirectory"] = Path.Join(folder.FullName, "operations");
+            builder.Configuration["Agent:PlanDirectory"] = Path.Join(folder.FullName, "plans");
+            builder.Configuration["Agent:MaintenanceStatusPath"] = Path.Join(folder.FullName, "maintenance/status.json");
+            var registry = new ResourceRegistry(builder.Configuration);
+            using var docker = checkDocker || checkImages ? new DockerEngine(registry, new(builder.Configuration), new(builder.Configuration)) : null;
+            if (docker != null)
+                builder.Services.AddSingleton(new DockerGrpcService(new(), new(), docker, null!, registry, new(), null!));
             await using var app = builder.Build();
             app.UseMiddleware<PeerCredentialGuard>();
             app.MapGrpcService<HostGrpcService>();
-            if (checkDocker) app.MapGrpcService<DockerGrpcService>();
+            if (docker != null) app.MapGrpcService<DockerGrpcService>();
             await app.StartAsync();
             using var gateway = new AgentGateway(app.Configuration);
+            if (checkImages)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(135));
+                var containers = await gateway.ListContainersAsync(true, deadline.Token);
+                var installed = await gateway.ListResourcesAsync("images", deadline.Token);
+                var used = installed.First(row => containers.Any(item => item.ImageId == row.Version));
+                var details = await gateway.GetLocalImageDetailsAsync(used.Id, deadline.Token);
+                await LocalImageDetailsHttp.CheckAsync(gateway, details, deadline.Token);
+                Assert.Equal(used.Version, details.ImageId);
+                Assert.NotEmpty(details.Architecture);
+                Assert.NotEmpty(details.OperatingSystem);
+                Assert.Equal(containers.Where(item => item.ImageId == used.Version).Select(item => item.Id).Order(StringComparer.Ordinal),
+                    details.Containers.Select(item => item.Id));
+                Assert.All(used.Attributes["tags"].Split(',', StringSplitOptions.RemoveEmptyEntries), tag => Assert.Contains(tag, details.Tags));
+                Assert.All(used.Attributes["digests"].Split(',', StringSplitOptions.RemoveEmptyEntries), digest => Assert.Contains(digest, details.RepoDigests));
+            }
             if (checkDocker)
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(135));

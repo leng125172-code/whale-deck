@@ -399,6 +399,22 @@ message ApplicationConfigurationMount {
   bool read_only = 4;
 }
 
+message LocalImageDetails {
+  string image_id = 1;
+  string operating_system = 2;
+  string architecture = 3;
+  repeated string tags = 4;
+  repeated string repo_digests = 5;
+  repeated ImageContainerReference containers = 6;
+}
+
+message ImageContainerReference {
+  string id = 1;
+  string name = 2;
+  string state = 3;
+  bool protected_resource = 4;
+}
+
 message ResourceSnapshot {
   string resource_id = 1;
   string display_name = 2;
@@ -997,6 +1013,7 @@ service DockerService {
   rpc ChangeContainerState(ChangeContainerStateRequest) returns (OperationHandle);
   rpc GetBuildCacheUsage(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc GetStorageUsage(google.protobuf.Empty) returns (ResourceCollectionResponse);
+  rpc GetLocalImageDetails(ResourceReference) returns (LocalImageDetails);
   rpc ListImages(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListNetworks(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListVolumes(google.protobuf.Empty) returns (ResourceCollectionResponse);

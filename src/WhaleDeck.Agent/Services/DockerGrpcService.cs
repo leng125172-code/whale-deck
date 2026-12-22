@@ -246,6 +246,9 @@ public sealed class DockerGrpcService(
             request.Context?.IdempotencyKey ?? string.Empty,
             context.CancellationToken);
 
+    public override Task<LocalImageDetails> GetLocalImageDetails(ResourceReference request, ServerCallContext context) =>
+        docker.ReadLocalImageAsync(request.ResourceId, context.CancellationToken);
+
     public override async Task<ResourceCollectionResponse> ListImages(Empty request, ServerCallContext context)
     {
         var response = new ResourceCollectionResponse();
@@ -268,7 +271,9 @@ public sealed class DockerGrpcService(
             };
             snapshot.Attributes["sizeBytes"] = image.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
             snapshot.Attributes["containerCount"] = Math.Max(image.Containers, counts.GetValueOrDefault(image.ID)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            snapshot.Attributes["tags"] = string.Join(',', (image.RepoTags ?? []).Where(item => item != "<none>:<none>").Take(20));
+            var tags = (image.RepoTags ?? []).Where(item => item != "<none>:<none>").Take(21).ToArray();
+            snapshot.Attributes["tags"] = string.Join(',', tags.Take(20));
+            if (tags.Length > 20) snapshot.Attributes["moreTags"] = "true";
             snapshot.Attributes["digests"] = string.Join(',', (image.RepoDigests ?? []).Take(20));
             snapshot.Attributes["createdAtUtc"] = image.Created != default
                 ? image.Created.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture)
