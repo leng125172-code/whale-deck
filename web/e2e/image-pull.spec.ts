@@ -9,6 +9,7 @@ for (const width of [320, 1440]) {
     )
     const id = '42b86986-7b50-45e5-a146-e29cde76197a'
     const image = 'docker.io/library/nginx:alpine'
+    const imageId = 'sha256:' + 'a'.repeat(64)
     const requests: unknown[] = []
     let release!: () => void
     const pending = new Promise<void>((resolve) => {
@@ -18,6 +19,21 @@ for (const width of [320, 1440]) {
       const request = route.request()
       const url = request.url()
       if (url.endsWith('/images')) return route.fulfill({ json: [] })
+      if (new URL(url).pathname.endsWith('/jobs')) return route.fulfill({ json: [] })
+      if (url.endsWith('/jobs/' + id))
+        return route.fulfill({
+          json: {
+            id,
+            jobType: 'containers.pull',
+            createdAtUtc: new Date().toISOString(),
+            state: 'Succeeded',
+            phase: 'Succeeded',
+            progressPercent: 100,
+            resultJson: JSON.stringify({ target: image, imageId }),
+          },
+        })
+      if (url.endsWith('/jobs/' + id + '/events'))
+        return route.fulfill({ contentType: 'text/event-stream', body: '' })
       if (url.endsWith('/containers/pull')) {
         requests.push(request.postDataJSON())
         await pending
@@ -43,6 +59,12 @@ for (const width of [320, 1440]) {
       'href',
       '/jobs?jobId=' + id,
     )
+    await page.getByRole('link', { name: '查看任务详情' }).click()
+    await expect(page.getByText('已拉取 ' + image)).toBeVisible()
+    await expect(page.getByText(imageId, { exact: true })).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBeTruthy()
     expect(requests).toEqual([expect.objectContaining({ parameters: { image } })])
   })
 }

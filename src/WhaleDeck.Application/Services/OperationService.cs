@@ -164,7 +164,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             RegexOptions.NonBacktracking);
 
     public static bool IsImageWrite(string jobType) =>
-        jobType is "containers.image-tag" or "containers.image-push" or "containers.image-build";
+        jobType is "containers.pull" or "containers.image-tag" or "containers.image-push" or "containers.image-build";
 
     public static string? ImageWriteResult(string jobType, string state, string requestJson, string? resultJson)
     {
@@ -175,12 +175,23 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             using var response = JsonDocument.Parse(resultJson);
             var result = response.RootElement;
             var input = request.RootElement;
-            if (result.ValueKind != JsonValueKind.Object || result.EnumerateObject().Count() != (jobType == "containers.image-tag" ? 2 : 3) ||
+            if (result.ValueKind != JsonValueKind.Object || result.EnumerateObject().Count() != (jobType is "containers.image-tag" or "containers.pull" ? 2 : 3) ||
                 result.GetProperty("imageId").GetString() is not { } id ||
                 result.GetProperty("target").GetString() is not { Length: > 0 and <= 255 } target ||
-                input.GetProperty("resourceId").GetString() is not { } resource ||
-                input.GetProperty("parameters").GetProperty("target").GetString() != target ||
-                !ValidImageTarget(target, jobType == "containers.image-push") || !IsDigest(id)) return null;
+                !IsDigest(id)) return null;
+            var parameters = input.GetProperty("parameters");
+            if (jobType == "containers.pull")
+            {
+                if (input.GetProperty("resourceId").ValueKind != JsonValueKind.Null ||
+                    parameters.GetProperty("image").GetString() != target ||
+                    target.Contains("..", StringComparison.Ordinal) ||
+                    !Regex.IsMatch(target, @"\A[a-z0-9][a-z0-9._/-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?\z",
+                        RegexOptions.NonBacktracking)) return null;
+                return JsonSerializer.Serialize(new { imageId = id, target });
+            }
+            if (input.GetProperty("resourceId").GetString() is not { } resource ||
+                parameters.GetProperty("target").GetString() != target ||
+                !ValidImageTarget(target, jobType == "containers.image-push")) return null;
             if (jobType == "containers.image-tag")
                 return resource == "image:" + id ? JsonSerializer.Serialize(new { imageId = id, target }) : null;
             if (jobType == "containers.image-build")

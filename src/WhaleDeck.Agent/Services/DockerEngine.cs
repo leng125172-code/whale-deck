@@ -353,7 +353,9 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
                     operation.ResultJson = await AddImageTagAsync(resourceId, parameters, cancellationToken);
                     break;
                 case "pull":
-                    await PullImageAsync(Required(parameters, "image"), cancellationToken);
+                    var reference = Required(parameters, "image");
+                    var pulledId = await PullImageAsync(reference, cancellationToken);
+                    operation.ResultJson = JsonSerializer.Serialize(new { imageId = pulledId, target = reference });
                     break;
                 case "create":
                     await CreateManagedContainerAsync(parameters, cancellationToken);
@@ -455,7 +457,7 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         }
     }
 
-    private async Task PullImageAsync(string image, CancellationToken cancellationToken)
+    private async Task<string> PullImageAsync(string image, CancellationToken cancellationToken)
     {
         ValidateImage(image);
         var (name, tag) = SplitImage(image);
@@ -467,6 +469,7 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         var local = await _client.Images.InspectImageAsync(image, cancellationToken);
         if (!Regex.IsMatch(local.ID ?? string.Empty, @"\Asha256:[a-f0-9]{64}\z", RegexOptions.CultureInvariant))
             throw new InvalidOperationException("The pulled image has no valid local ID.");
+        return local.ID!;
     }
 
     private async Task CreateManagedContainerAsync(IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)

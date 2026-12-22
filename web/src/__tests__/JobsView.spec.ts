@@ -78,22 +78,23 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
 })
 
-for (const action of ['build', 'push', 'tag']) {
+for (const action of ['build', 'push', 'tag', 'pull']) {
   const build = action === 'build'
+  const pull = action === 'pull'
   const tag = action === 'tag'
   it.each(['ok', 'extra', 'failed'])(
     'shows only confirmed ' + action + ' details (%s)',
     async (scenario) => {
       const digest = (build ? '' : 'sha256:') + 'd'.repeat(64)
-      const target = 'ghcr.io/team/app:V1'
+      const target = pull ? 'postgres@sha256:' + 'b'.repeat(64) : 'ghcr.io/team/app:V1'
       const row = {
         ...source,
-        jobType: 'containers.image-' + action,
+        jobType: pull ? 'containers.pull' : 'containers.image-' + action,
         state: scenario === 'failed' ? 'Failed' : 'Succeeded',
         errorCode: null,
         resultJson: JSON.stringify({
           target,
-          [build ? 'contextSha256' : 'digest']: tag ? undefined : digest,
+          [build ? 'contextSha256' : 'digest']: tag || pull ? undefined : digest,
           imageId: 'sha256:' + 'a'.repeat(64),
           other: scenario === 'extra' ? 'hidden-data' : undefined,
         }),
@@ -106,7 +107,8 @@ for (const action of ['build', 'push', 'tag']) {
       await flushPromises()
       await wrapper.get('.el-table__body tr').trigger('click')
       await flushPromises()
-      expect(wrapper.text().includes(digest)).toBe(!tag && scenario === 'ok')
+      expect(wrapper.text().includes(digest)).toBe(!tag && !pull && scenario === 'ok')
+      expect(wrapper.text().includes('已拉取')).toBe(pull && scenario === 'ok')
       expect(wrapper.text().includes('已添加本地标签')).toBe(tag && scenario === 'ok')
       expect(wrapper.text().includes(target)).toBe(scenario === 'ok')
       expect(wrapper.text()).not.toContain('hidden-data')
@@ -114,7 +116,13 @@ for (const action of ['build', 'push', 'tag']) {
         wrapper
           .text()
           .includes(
-            tag ? '无法确认标签是否已添加' : build ? '无法确认构建结果' : '无法确认推送结果',
+            pull
+              ? '无法确认拉取结果'
+              : tag
+                ? '无法确认标签是否已添加'
+                : build
+                  ? '无法确认构建结果'
+                  : '无法确认推送结果',
           ),
       ).toBe(scenario !== 'ok')
     },

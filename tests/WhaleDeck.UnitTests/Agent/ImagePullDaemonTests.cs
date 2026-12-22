@@ -77,6 +77,10 @@ public sealed class ImagePullDaemonTests
             Assert.Equal(scenario is "missing" or "invalid" or "success" ? 1 : 0, inspections);
             Assert.Equal(scenario == "success" ? OperationState.Succeeded : OperationState.Failed, first.State);
             Assert.Equal(scenario == "success" ? "" : "IMAGE_PULL_NOT_CONFIRMED", first.ErrorCode);
+            Assert.Equal(first.ResultJson, replay.ResultJson);
+            Assert.Equal(scenario == "success"
+                ? JsonSerializer.Serialize(new { imageId = "sha256:" + new string('a', 64), target = "postgres:17" })
+                : "", first.ResultJson);
             Assert.DoesNotContain("private", first.ToString());
         }
         finally { directory.Delete(true); }

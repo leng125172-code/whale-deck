@@ -829,6 +829,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                     job.JobType switch
                     {
                         "containers.image-build" => "IMAGE_BUILD_RECEIPT_INVALID",
+                        "containers.pull" => "IMAGE_PULL_RECEIPT_INVALID",
                         "containers.image-tag" => "IMAGE_TAG_RECEIPT_INVALID",
                         _ => "IMAGE_PUSH_RECEIPT_INVALID"
                     }, cancellationToken);

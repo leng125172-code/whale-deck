@@ -259,6 +259,26 @@ public sealed class OperationServiceTests
             command with { Confirmed = true, PlanHash = new string('b', 64) }, default));
     }
 
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("postgres:17")]
+    [InlineData("ghcr.io/team/app:V1")]
+    [InlineData("docker.io/library/postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void PullReceiptMatchesRequestedReferenceAndLocalId(string target)
+    {
+        var imageId = "sha256:" + new string('b', 64);
+        string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
+        string? Read(string image, string result, string? resourceId = null) =>
+            OperationService.ImageWriteResult("containers.pull", "Succeeded",
+                Json(new { resourceId, parameters = new { image } }), result);
+        var receipt = Json(new { imageId, target });
+        Assert.Equal(receipt, Read(target, receipt));
+        Assert.Null(Read(target, receipt, "image:" + imageId));
+        Assert.Null(Read(target + "2", receipt));
+        Assert.Null(Read(target, Json(new { imageId, target, extra = "private" })));
+        Assert.Null(Read("user:secret@example.org/app", Json(new { imageId, target = "user:secret@example.org/app" })));
+    }
+
     [Fact]
     public void LocalTagReceiptMustMatchBothFieldsWithoutRegistryDigest()
     {

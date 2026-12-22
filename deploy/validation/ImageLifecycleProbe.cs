@@ -153,11 +153,13 @@ if (args is ["--pull"])
             null, "pull-" + reference.Split(':')[1], "once", token);
     var pulled = await Pull(target);
     var repeated = await Pull(target);
+    var actual = (await engine.InspectImageAsync(target, false, token)).ID;
     if (pulled.State != OperationState.Succeeded || repeated.OperationId != pulled.OperationId ||
-        repeated.State != pulled.State || (await engine.InspectImageAsync(target, false, token)).ID == staleId)
+        repeated.State != pulled.State || actual == staleId || repeated.ResultJson != pulled.ResultJson ||
+        pulled.ResultJson != JsonSerializer.Serialize(new { imageId = actual, target }))
         throw new InvalidOperationException("Registry pull or replay failed: " + pulled.ErrorCode);
     var missing = await Pull(stale);
-    if (missing.State != OperationState.Failed || missing.ErrorCode != "IMAGE_PULL_NOT_CONFIRMED" ||
+    if (missing.State != OperationState.Failed || missing.ResultJson != "" || missing.ErrorCode != "IMAGE_PULL_NOT_CONFIRMED" ||
         (await engine.InspectImageAsync(stale, false, token)).ID != staleId)
         throw new InvalidOperationException("Missing remote tag was not distinguished from a local image.");
     return;

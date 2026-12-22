@@ -38,10 +38,11 @@ function phaseLabel(jobType: string, phase: string) {
 const imageWrite = computed(() => {
   const job = selected.value
   const build = job?.jobType === 'containers.image-build'
+  const pull = job?.jobType === 'containers.pull'
   const tag = job?.jobType === 'containers.image-tag'
   if (
     !job ||
-    (!build && !tag && job.jobType !== 'containers.image-push') ||
+    (!build && !tag && !pull && job.jobType !== 'containers.image-push') ||
     job.state !== 'Succeeded' ||
     !job.resultJson
   )
@@ -50,21 +51,28 @@ const imageWrite = computed(() => {
     const value = JSON.parse(job.resultJson)
     const validDigest = (s: unknown) => typeof s === 'string' && /^sha256:[a-f0-9]{64}$/.test(s)
     if (
-      Object.keys(value).length !== (tag ? 2 : 3) ||
+      Object.keys(value).length !== (tag || pull ? 2 : 3) ||
       !validDigest(value.imageId) ||
       (!tag &&
+        !pull &&
         !(build
           ? typeof value.contextSha256 === 'string' && /^[a-f0-9]{64}$/.test(value.contextSha256)
           : validDigest(value.digest))) ||
       typeof value.target !== 'string' ||
-      !/^[a-z0-9./:_-]+:[\w.-]+$/.test(value.target)
+      (pull
+        ? value.target.length > 255 ||
+          value.target.includes('..') ||
+          !/^[a-z0-9][a-z0-9._/-]*(?::[\w][\w.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/.test(
+            value.target,
+          )
+        : !/^[a-z0-9./:_-]+:[\w.-]+$/.test(value.target))
     )
       return null
     return {
       build,
-      tag,
+      label: pull ? '已拉取' : tag ? '已添加本地标签' : build ? '已构建' : '已推送',
       target: value.target,
-      digest: build ? value.contextSha256 : value.digest,
+      digest: pull || tag ? null : build ? value.contextSha256 : value.digest,
       imageId: value.imageId,
     }
   } catch {
@@ -571,16 +579,23 @@ onBeforeUnmount(() => {
             >
             <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
             <div v-else-if="imageWrite" class="image-receipt">
-              <p>
-                {{ imageWrite.tag ? '已添加本地标签' : imageWrite.build ? '已构建' : '已推送' }}
-                {{ imageWrite.target }}
-              </p>
-              <template v-if="!imageWrite.tag">
+              <p>{{ imageWrite.label }} {{ imageWrite.target }}</p>
+              <template v-if="imageWrite.digest">
                 <p>{{ imageWrite.build ? '构建包 SHA-256' : '仓库摘要' }}</p>
                 <code>{{ imageWrite.digest }}</code>
               </template>
               <p>本地镜像</p>
               <code>{{ imageWrite.imageId }}</code>
+            </div>
+            <span v-else-if="selected.errorCode === 'IMAGE_PULL_NOT_CONFIRMED'">
+              未能确认镜像已拉取。请检查镜像名称、标签和仓库连接后重试。本地同名镜像可能仍是旧版本。
+            </span>
+            <div v-else-if="selected.jobType === 'containers.pull'">
+              <p v-if="selected.state === 'Canceled'">已取消拉取，请刷新镜像列表。</p>
+              <p v-else-if="['Succeeded', 'Failed'].includes(selected.state)">
+                无法确认拉取结果。请核对任务记录和本地镜像 ID，列表中可能仍是旧镜像。
+              </p>
+              <p v-else>等待 Docker 确认拉取结果。</p>
             </div>
             <div v-else-if="selected.jobType === 'containers.image-tag'">
               <p v-if="selected.errorCode === 'IMAGE_TAG_IN_USE'">标签已被使用，请换一个版本号。</p>
@@ -631,9 +646,6 @@ onBeforeUnmount(() => {
               "
             >
               无法确认推送结果。请先到仓库核对标签和摘要，再检查本地镜像和推送权限。
-            </span>
-            <span v-else-if="selected.errorCode === 'IMAGE_PULL_NOT_CONFIRMED'">
-              未能确认镜像已拉取。请检查镜像名称、标签和仓库连接后重试。本地同名镜像可能仍是旧版本。
             </span>
             <div v-else-if="selected.jobType === 'containers.prune'" class="image-receipt">
               <template v-if="removedImages">
