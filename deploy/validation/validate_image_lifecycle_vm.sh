@@ -26,11 +26,18 @@ verify_log() {
             if (build>=2 && !copied) { bad=1; exit 1 }
             if (step != 2 || failed++ || built) { bad=1; exit 1 }
         }
-        build==3 && $0=="Running step 2/2 observed." {
+        build==4 && $0=="Active RUN canceled and replay verified." {
+            if (step != 2 || !failed || running || canceled++) { bad=1; exit 1 }
+        }
+        build==4 && $0=="Canceled build cleanup verified." {
+            if (!canceled || running || cleaned++) { bad=1; exit 1 }
+        }
+        build>=3 && $0=="Running step 2/2 observed." {
+            if (build==4 && !cleaned) { bad=1; exit 1 }
             if (step != 2 || !failed || built || running++) { bad=1; exit 1 }
         }
         build && $0=="Build receipt and existing tag verified." {
-            if (build==3 && !running) { bad=1; exit 1 }
+            if (build>=3 && !running) { bad=1; exit 1 }
             if (step != 2 || !failed || built++) { bad=1; exit 1 }
         }
         legacy==3 && $0=="Registry manifest digest verified." {
@@ -70,6 +77,10 @@ finish_guest() {
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-build-cancel-push-log ]]; then
+    verify_log "$2" 3 4
+    return
+fi
 if [[ $# == 2 && $1 == --verify-build-progress-push-log ]]; then
     verify_log "$2" 3 3
     return
@@ -219,6 +230,22 @@ runcmd:
     ldd /usr/bin/sleep | awk '{for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' | while read -r lib; do
       cp -L --parents "$lib" /root/cache-test/rootfs
     done
+    printf '%s\n' 'FROM scratch' 'COPY rootfs /' 'RUN ["/usr/bin/sleep", "91"]' >/root/cache-test/Dockerfile
+    tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile rootfs
+    build_probe --cancel-build
+    for attempt in $(seq 1 15); do
+      if pgrep -f '^/usr/bin/sleep 91$|^/usr/bin/docker buildx build ' >/dev/null || pgrep -x docker-buildx >/dev/null; then
+        sleep 1
+      else
+        break
+      fi
+    done
+    pgrep -f '^/usr/bin/sleep 91$|^/usr/bin/docker buildx build ' >/dev/null && exit 1 || test "$?" -eq 1
+    pgrep -x docker-buildx >/dev/null && exit 1 || test "$?" -eq 1
+    test -z "$(find /tmp -maxdepth 1 -name 'wd-build-*' -print -quit)"
+    docker image ls --filter reference=localtest:cache -q >/root/post-cancel-images
+    test ! -s /root/post-cancel-images
+    echo 'Canceled build cleanup verified.'
     printf '%s\n' 'FROM scratch' 'COPY rootfs /' 'RUN ["/usr/bin/sleep", "6"]' >/root/cache-test/Dockerfile
     tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile rootfs
     build_probe --build
@@ -276,6 +303,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,product=wd-disposable-image-qa,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-if [[ -n $registry ]]; then finish_guest 3 3; else finish_guest 0 3; fi
+if [[ -n $registry ]]; then finish_guest 3 4; else finish_guest 0 4; fi
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_vm "$@"; fi

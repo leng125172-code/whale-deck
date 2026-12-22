@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestJobCancellation } from '@/services/jobCancellation'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError, apiRequest, apiUrl } from '@/services/apiClient'
@@ -359,7 +360,7 @@ async function cancel() {
     )
     if (current !== epoch || !authorized() || !canCancel.value || job.value?.id !== id) return
     busy.value = true
-    await apiRequest(`jobs/${id}/cancel`, { method: 'POST', body: '{}' })
+    await requestJobCancellation(id)
     if (current === epoch) {
       ElMessage.info('已请求取消，正在等待任务收尾。')
       await poll()

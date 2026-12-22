@@ -52,6 +52,16 @@ class ImageLifecycleLogTests(unittest.TestCase):
             self.assertEqual(verify([*pushed[:3], copied, build[0], running, build[1], *pushed[3:]], mode), 0)
             for steps in [build, [running, *build], [*build, running], [build[0], running, running, build[1]]]:
                 self.assertNotEqual(verify([*pushed[:3], copied, *steps, *pushed[3:]], mode), 0)
+            mode = "--verify-build-cancel-push-log"
+            canceled = "Active RUN canceled and replay verified."
+            cleaned = "Canceled build cleanup verified."
+            start = [*pushed[:3], copied, build[0]]
+            end = [running, build[1], *pushed[3:]]
+            self.assertEqual(verify([*start, canceled, cleaned, *end], mode), 0)
+            for markers in [[], [canceled], [cleaned], [cleaned, canceled],
+                            [canceled, canceled, cleaned], [canceled, cleaned, cleaned]]:
+                self.assertNotEqual(verify([*start, *markers, *end], mode), 0)
+            self.assertNotEqual(verify([*start, canceled, running, cleaned, *end[1:]], mode), 0)
             legacy = [line for line in lines if line != "WD_CACHE_VERIFIED"]
             self.assertEqual(verify(legacy, "--verify-legacy-log"), 0)
             self.assertNotEqual(verify(lines, "--verify-legacy-log"), 0)

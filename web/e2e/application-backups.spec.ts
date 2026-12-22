@@ -143,7 +143,7 @@ test('confirmed archive and cancellation keep the original job', async ({ page }
   )
   await page.route(`**/api/v1/jobs/${id}/cancel`, (route) => {
     state = 'Canceled'
-    return route.fulfill({ status: 204 })
+    return route.fulfill({ status: 202, body: '' })
   })
   const dialog = await open(page)
   await dialog.getByRole('button', { name: '立即备份', exact: true }).click()

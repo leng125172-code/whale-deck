@@ -9,7 +9,7 @@ using Microsoft.Extensions.Configuration;
 using WhaleDeck.Agent.Services;
 using WhaleDeck.Contracts.Agent.V1;
 
-var building = args is ["--build" or "--failed-build", _];
+var building = args is ["--build" or "--failed-build" or "--cancel-build", _];
 if (File.ReadAllText("/sys/class/dmi/id/product_name").Trim() != "wd-disposable-image-qa" ||
     (!building && File.ReadAllText("/sys/class/dmi/id/product_serial").Trim() != "wd-disposable-image-qa") ||
     (building && (!File.ReadAllLines("/proc/self/status").Any(line => line.StartsWith("Uid:\t65534\t65534\t", StringComparison.Ordinal)) ||
@@ -37,7 +37,7 @@ if (args is ["--cache", var expected] && int.TryParse(expected, out var count) &
 var folder = Directory.CreateTempSubdirectory("wd-image-qa-");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
-    ["Agent:ImageBuilds:demo"] = args is ["--build" or "--failed-build", var hash] ? hash : null,
+    ["Agent:ImageBuilds:demo"] = args is ["--build" or "--failed-build" or "--cancel-build", var hash] ? hash : null,
     ["Agent:ImagePush:0:Repository"] = "127.0.0.1:5000/library/wd-guest-fixture",
     ["Agent:PlanDirectory"] = Path.Combine(folder.FullName, "plans"),
     ["Agent:OperationDirectory"] = Path.Combine(folder.FullName, "operations"),
@@ -46,7 +46,7 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
 var store = new OperationStore(config);
 var coordinator = new OperationCoordinator(store, Microsoft.Extensions.Logging.Abstractions.NullLogger<OperationCoordinator>.Instance);
 using var engine = new DockerEngine(new ResourceRegistry(config), store, new PlanStore(config), config, coordinator);
-if (args is ["--build" or "--failed-build", var checksum])
+if (args is ["--build" or "--failed-build" or "--cancel-build", var checksum])
 {
     const string tagName = "localtest:cache";
     var resource = "build:demo:" + checksum;
@@ -61,12 +61,41 @@ if (args is ["--build" or "--failed-build", var checksum])
     if (built.State != OperationState.Queued || (await Build()).OperationId != built.OperationId)
         throw new InvalidOperationException("Build acknowledgement was not stable.");
     var observedRun = false;
+    var cancel = args[0] == "--cancel-build";
+    var canceledAt = new System.Diagnostics.Stopwatch();
+    var rpc = new OperationGrpcService(store, coordinator);
+    var request = new OperationRequest { OperationId = built.OperationId };
     while (built.State is OperationState.Queued or OperationState.Running)
     {
         await System.Threading.Tasks.Task.Delay(100, deadline.Token);
         built = store.Get(built.OperationId) ?? throw new InvalidOperationException("Missing build operation.");
         if (built.State == OperationState.Running && built.Phase == "BuildStep:RUN:2/2")
+        {
             observedRun = true;
+            if (cancel && !canceledAt.IsRunning)
+            {
+                using var sleep = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/pgrep")
+                {
+                    UseShellExecute = false, RedirectStandardOutput = true,
+                    ArgumentList = { "-f", "^/usr/bin/sleep 91$" }
+                }) ?? throw new InvalidOperationException("Cannot inspect the guest build step.");
+                await sleep.WaitForExitAsync(deadline.Token);
+                if (sleep.ExitCode == 1) continue;
+                if (sleep.ExitCode != 0) throw new InvalidOperationException("Guest process check failed.");
+                canceledAt.Start();
+                await rpc.CancelOperation(request, null!);
+            }
+        }
+    }
+    if (cancel)
+    {
+        if (!observedRun || !canceledAt.IsRunning || canceledAt.Elapsed > TimeSpan.FromSeconds(30) ||
+            built.State != OperationState.Canceled || built.ErrorCode.Length != 0 || built.ResultJson.Length != 0 ||
+            !(await Build()).Equals(built) || !(await rpc.CancelOperation(request, null!)).Equals(built) ||
+            !built.Equals(new OperationStore(config).Get(built.OperationId)))
+            throw new InvalidOperationException("Canceled build did not retain its terminal state.");
+        Console.WriteLine("Active RUN canceled and replay verified.");
+        return;
     }
     if (args[0] == "--failed-build")
     {

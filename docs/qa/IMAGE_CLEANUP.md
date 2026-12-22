@@ -66,19 +66,22 @@ Environment="Agent__ImageBuilds__demo=替换为摘要"
 
 点击“取消任务”后，面板显示“正在取消”。主机确认前不要重新提交。若镜像已经生成并且标签核对成功，任务仍会显示成功。看到“已取消”后，刷新镜像列表再决定是否重试。
 
-### 12 月 22 日，普通用户构建测试
+### 12 月 22 日的构建测试
 
-Ubuntu 26.04 无网卡虚拟机中，普通用户在 NoNewPrivs=1 下通过 Docker 套接字构建。缺少 COPY 源文件时任务失败，没有成功回执。补齐 256 KiB 文件后，重复提交返回同一任务，已有标签不能覆盖。随后核对了缓存、本机仓库推送摘要和拉回的文件。虚拟机正常关机，临时盘已删除。
+Ubuntu 26.04 无网卡虚拟机里，普通用户在 `NoNewPrivs=1` 下直接调用 Agent。下面四轮测试都用本机 Docker 和临时仓库，关机后删除了系统盘和 ISO。每一轮都包含前一轮的检查。
 
-第二次测试核对了缺失文件时的失败步骤。Agent 返回 `BuildStep:COPY:1/1`，用同一任务标识再次查询，步骤相同。单独用 PostgreSQL 17 测试 Worker，确认进度百分比不变时仍写入步骤，迟到的成功消息不会覆盖失败记录。第三次测试在复制文件后执行了 6 秒没有输出的命令。构建完成前已读到 `BuildStep:RUN:2/2`，随后验证了镜像 ID、标签、推送摘要和拉回的文件。这三次虚拟机测试都直接调用 Agent，没有通过面板提交。
+| 新增检查 | 串口日志 SHA-256 | 复核参数 |
+| --- | --- | --- |
+| 缺文件时失败，补齐 256 KiB 文件后构建成功。重复提交返回同一任务，已有标签不能覆盖。核对缓存、推送摘要和拉回的文件。 | `e0231fcb642d48e2beeb22715c4ea013855a27f9f2b6497e0fbab49b19ab6b8b` | `--verify-build-push-log` |
+| 缺文件时返回 `BuildStep:COPY:1/1`，重查结果相同。 | `d2610863e35b7989d70d31aa5c98da8cf9e4f7152906c0cfc1666cecf1ef6d57` | `--verify-build-step-push-log` |
+| 命令持续 6 秒没有输出，结束前已读到 `BuildStep:RUN:2/2`。 | `f25937867da0cc900e024b19cae830778b54299c8861c125627bf173813d5123` | `--verify-build-progress-push-log` |
+| 确认 91 秒的命令正在运行后请求取消。30 秒内返回已取消，重复提交、再次取消和重新读取磁盘记录的结果一致。检查命令、Buildx 进程、临时目录和目标标签均无残留。 | `d19d5dbfbd301d936808f7f7bb2fd5c19076eb40f63155731d8182f9fbf5549a` | `--verify-build-cancel-push-log` |
 
-| 串口日志 SHA-256 | 复核参数 |
-| --- | --- |
-| `e0231fcb642d48e2beeb22715c4ea013855a27f9f2b6497e0fbab49b19ab6b8b` | `--verify-build-push-log` |
-| `d2610863e35b7989d70d31aa5c98da8cf9e4f7152906c0cfc1666cecf1ef6d57` | `--verify-build-step-push-log` |
-| `f25937867da0cc900e024b19cae830778b54299c8861c125627bf173813d5123` | `--verify-build-progress-push-log` |
+复核第四次记录用 `bash deploy/validation/validate_image_lifecycle_vm.sh --verify-build-cancel-push-log guest.log`。旧日志缺少运行中取消的证据，不能通过这项检查。
 
-复核第三次记录用 `bash deploy/validation/validate_image_lifecycle_vm.sh --verify-build-progress-push-log guest.log`。前两次没有记录运行中的步骤，不能通过这项检查。安装包 `30d6e83d` 没有构建功能，`571c79aa` 支持构建，但没有步骤编号。
+PostgreSQL 17 测试确认，进度百分比不变时 Worker 仍写入步骤，重复取消只生成一条消息。取消请求发出后，主机返回成功、失败或已取消，任务都保留对应结果。
+
+Chrome 在 320 和 1440 像素宽度下使用本地测试接口复现了取消后页面不刷新的问题。后端返回空的 HTTP 202，原页面仍解析 JSON。修复后，任务页和应用备份页都能继续查询状态。安装包 `571c79aa` 尚未包含这些修改。
 
 ### 在安装后的面板上复测
 

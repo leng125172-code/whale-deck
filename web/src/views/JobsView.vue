@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { requestJobCancellation } from '@/services/jobCancellation'
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -133,6 +134,7 @@ const recursiveAclNotice = computed(
 const recycleNotice = computed(
   () => !!selected.value && selected.value.jobType.startsWith('containers.files.recycle'),
 )
+const cancelPending = ref(false)
 const canCancel = computed(
   () =>
     selected.value &&
@@ -338,22 +340,35 @@ watch(drawerVisible, (visible) => {
 })
 
 async function cancelJob() {
-  if (!selected.value || !canCancel.value) return
+  if (!selected.value || !canCancel.value || cancelPending.value) return
   const id = selected.value.id
   const version = openVersion
-  await ElMessageBox.confirm(`取消任务 ${id}？主机可能需要一些时间清理临时文件。`, '取消任务', {
-    type: 'warning',
-  })
-  if (
-    version !== openVersion ||
-    !drawerVisible.value ||
-    selected.value?.id !== id ||
-    !canCancel.value
-  )
-    return
-  await apiRequest<void>(`jobs/${id}/cancel`, { method: 'POST' })
-  ElMessage.success('已提交取消请求')
-  await load()
+  cancelPending.value = true
+  try {
+    await ElMessageBox.confirm('主机可能需要一些时间清理临时文件。', '取消任务', {
+      type: 'warning',
+      confirmButtonText: '请求取消',
+      cancelButtonText: '继续执行',
+    })
+    if (
+      version !== openVersion ||
+      !drawerVisible.value ||
+      selected.value?.id !== id ||
+      !canCancel.value
+    )
+      return
+    try {
+      await requestJobCancellation(id)
+      ElMessage.success('已提交取消请求')
+    } catch {
+      ElMessage.warning('未能确认取消请求，请核对最新任务状态。')
+    }
+    await load().catch(() => ElMessage.warning('任务状态刷新失败，请稍后重试。'))
+  } catch (reason) {
+    if (reason !== 'cancel' && reason !== 'close') throw reason
+  } finally {
+    cancelPending.value = false
+  }
 }
 
 async function openRetry() {
@@ -785,7 +800,12 @@ onBeforeUnmount(() => {
       </template>
       <template #footer
         ><el-button v-if="canRetry" type="primary" @click="openRetry">重新预检并重试</el-button
-        ><el-button v-if="canCancel" type="danger" plain @click="cancelJob"
+        ><el-button
+          v-if="canCancel"
+          type="danger"
+          plain
+          :disabled="cancelPending"
+          @click="cancelJob"
           >取消任务</el-button
         ></template
       >
