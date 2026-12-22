@@ -231,6 +231,7 @@ python3 -IB deploy/validation/prepare_purchase_restore_media.py ./restore-qa-med
 
 ```bash
 WHALEDECK_RUN_PURCHASE_RESTORE=1 python3 -IB -m unittest discover -s tests -p test_purchase_restore_native.py -v
+python3 -IB -m unittest discover -s deploy/validation -p test_verify_downloaded_purchase.py
 node deploy/validation/test_installed_purchase_download.mjs
 (
   cd web &&
@@ -238,6 +239,8 @@ node deploy/validation/test_installed_purchase_download.mjs
     pnpm exec playwright test e2e/purchase-download.spec.mjs
 )
 ```
+
+12 月 22 日，Chrome 下载测试通过。测试在启动验证容器前遍历恢复目录，按普通文件的实际长度求和，并核对文件数和命名卷数。只排除恢复工具在根目录写入的 `verified.json`。卷内的同名文件和空文件也计入文件数。发现额外的卷、符号链接、硬链接，或有一项与试恢复记录不符，测试都会失败。这里比较的是解压后的数据量，压缩包大小另行核对。
 
 上面的浏览器测试模拟了面板 API 和来宾状态，不能确认已安装系统上的身份认证和下载权限。实际安装演练由 `installed_portable_application_persistence.mjs` 在重建采购单容器后调用 `installed_purchase_download.mjs`。运行时保留这两个文件和 `verify_downloaded_purchase.py` 的相对位置，恢复程序放在相邻的 `../applications/restore_isolated.py`。新建备份、下载、恢复、核对订单和原容器、清理临时文件全部成功后，才写入 `purchase-download-receipt.json`。
 

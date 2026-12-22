@@ -43,6 +43,25 @@ with app.ThreadingHTTPServer(('127.0.0.1', 0), app.Handler) as server:
 '''
 
 
+def restored_counts(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('Invalid restoration directory')
+    files = size = 0
+    for entry in root.rglob('*'):
+        info = entry.lstat()
+        if stat.S_ISDIR(info.st_mode):
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError('Unexpected restored file type')
+        if entry != root / 'verified.json':
+            files += 1
+            size += info.st_size
+    volumes = tuple((root / 'volumes').iterdir())
+    if len(volumes) != 1 or not volumes[0].is_dir() or volumes[0].name != 'whaledeck-app-' + SLUG + '-data':
+        raise ValueError('Unexpected purchase volume')
+    return dict(files=files, bytes=size, namedVolumes=len(volumes))
+
+
 def verify(bundle, job, checksum, identity, expected):
     if (os.geteuid() == 0 or not re.fullmatch('[a-f0-9]{32}', job)
             or not all(re.fullmatch('[a-f0-9]{64}', value) for value in (checksum, expected))
@@ -70,7 +89,11 @@ def verify(bundle, job, checksum, identity, expected):
     if (any(result[k] != plan[k] for k in ('backupId', 'checksum', 'files', 'bytes', 'namedVolumes', 'sourceConsistency'))
             or result['liveDataReplaced'] or result['applicationStarted']):
         raise ValueError('Purchase restore did not match preflight')
-    volume = folder / result['directory'] / 'volumes' / ('whaledeck-app-' + SLUG + '-data')
+    root = folder / result['directory']
+    counts = restored_counts(root)
+    if any(result[key] != value for key, value in counts.items()):
+        raise ValueError('Restored files differ from the archive inventory')
+    volume = root / 'volumes' / ('whaledeck-app-' + SLUG + '-data')
     if not (volume / 'purchase.sqlite3').is_file():
         raise ValueError('Purchase database missing')
     cmd = ['docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
@@ -83,7 +106,7 @@ def verify(bundle, job, checksum, identity, expected):
     observed = subprocess.run(cmd, capture_output=True, timeout=90, check=True).stdout.decode().strip()
     if observed != expected:
         raise ValueError('Restored purchase record differs')
-    return dict(files=result['files'], directBundle=True, sqliteIntegrity=True, orderMatched=True, workbookMatched=True)
+    return dict(**counts, directBundle=True, sqliteIntegrity=True, orderMatched=True, workbookMatched=True)
 
 
 if __name__ == '__main__':

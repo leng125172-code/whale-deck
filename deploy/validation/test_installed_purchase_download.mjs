@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { checkTrialReceipt, purchaseBackup, purchasePost } from './installed_purchase_download.mjs'
+import { checkRestoreInventory, checkTrialReceipt, purchaseBackup, purchasePost } from './installed_purchase_download.mjs'
 
 const jobId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 const record = {
@@ -78,5 +78,14 @@ test('backup preflight, missing requests and missing responses are distinct', as
       click: /click failed/,
     }[stage])
     assert.equal(page.listenerCount('request'), 0)
+  }
+})
+
+test('download must restore the same files, byte count and volumes as the panel trial', () => {
+  const trial = { files: 5, bytes: 123456, namedVolumes: 1 }
+  checkRestoreInventory(trial, { ...trial })
+  for (const key of Object.keys(trial)) {
+    for (const value of [undefined, String(trial[key]), trial[key] + 1])
+      assert.throws(() => checkRestoreInventory(trial, { ...trial, [key]: value }))
   }
 })

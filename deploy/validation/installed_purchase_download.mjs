@@ -28,6 +28,13 @@ export function purchaseBackup(records, jobId) {
   return record
 }
 
+export function checkRestoreInventory(trial, restored) {
+  for (const key of ['files', 'bytes', 'namedVolumes']) {
+    assert.ok(Number.isSafeInteger(restored[key]) && restored[key] > 0, 'Missing restore count: ' + key)
+    assert.equal(restored[key], trial[key], 'Downloaded archive differs from trial: ' + key)
+  }
+}
+
 export function checkTrialReceipt(record, trialId, task) {
   assert.match(trialId, uuid)
   assert.notEqual(trialId, record.jobId)
@@ -189,7 +196,7 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
     const result = await run('python3', ['-IB', script, bundle, job, record.checksum,
       String(before.listId), before.listPayloadSha256], { timeout: 360000, maxBuffer: 4096 })
     const restored = JSON.parse(result.stdout)
-    assert.equal(trial.files, restored.files)
+    checkRestoreInventory(trial, restored)
     assert.ok(restored.directBundle && restored.orderMatched && restored.sqliteIntegrity && restored.workbookMatched)
     const after = JSON.parse(guest('purchase-business'))
     assert.equal(after.containerId, before.containerId)

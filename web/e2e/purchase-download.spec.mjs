@@ -147,6 +147,13 @@ test('Chrome saves a real purchase archive and a separate container reads the or
     })
     expect(receipt.trial.trialId).toBe(trialId)
     expect(receipt.trialHistoryReopened).toBe(true)
+    expect(receipt.bytes).toBeGreaterThan(0)
+    expect(receipt.namedVolumes).toBe(1)
+    expect(receipt.trial).toMatchObject({
+      bytes: receipt.bytes,
+      files: receipt.files,
+      namedVolumes: receipt.namedVolumes,
+    })
     expect(receipt.directBundle).toBe(true)
     expect(receipt.orderMatched).toBe(true)
     expect((await readdir(lab)).sort()).toEqual([
