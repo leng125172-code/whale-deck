@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      - name: Check ACME failure report redaction
+        run: python3 -IB -m unittest discover -s deploy/validation -p test_report_acme_failure.py
       - name: Build the production components and integration tests
         run: dotnet build tests/WhaleDeck.IntegrationTests -c Release
       - name: Verify the pinned Pebble release and prepare container images
@@ -43,6 +45,9 @@ jobs:
           pg=$(docker image inspect --format '{{.Id}}' "$PG")
           python3 -B deploy/validation/validate_website_acme_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --postgres-image "$pg" --output-parent "$lab"
           python3 -B deploy/validation/validate_website_http01_native.py --pebble "$lab/pebble" --sdk-image "$sdk" --postgres-image "$pg" --output-parent "$lab"
+      - name: Report failed ACME test locations without printing private logs
+        if: failure()
+        run: python3 -IB deploy/validation/report_acme_failure.py "$RUNNER_TEMP/acme"
       - name: Require successful isolated tests and unchanged sources
         run: |
           python3 - <<'PY'
