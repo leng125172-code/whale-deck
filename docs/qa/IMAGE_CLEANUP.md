@@ -277,3 +277,18 @@ LoadCredential=wd-registry-team:/etc/whaledeck/registry-team.json
 独立 PostgreSQL 17 测试核对了任务和审计记录。标签、镜像 ID 或摘要有误，以及多出字段时，Worker 都拒绝成功回执。迟到的结果没有覆盖已结束的任务。320 和 1440 像素下的四项浏览器测试使用模拟接口。外部仓库认证和安装后从面板推送尚未实测。
 
 推送认证另用本地模拟 Docker 接口测试。测试进程只读取临时目录里随机生成的凭据，核对了仓库地址、账号和令牌。凭据文件不存在、指向其他仓库或是符号链接时，均未发起推送。此项没有访问外部仓库。
+
+### 从已安装的面板推送到虚拟机内的仓库
+
+在一次性虚拟机里给已安装的系统盘加临时写入层，设置 `-smbios type=1,serial=wd-push-image-qa`。使用与无网卡测试相同的 docker-registry 2.8.3 软件包，命名为 `registry.deb`，和 `installed_image_push.py` 一起放到只读测试介质。脚本会核对软件包摘要，在本机回环地址启动空仓库，导入只含 `proof.txt` 的镜像。不要传入业务镜像、账号或外部仓库。
+
+1. 在访客机里以 root 运行 `python3 -IB installed_image_push.py --install`。只给验收脚本开放固定的 `image-probe` 命令，执行同一脚本的 `--probe`。
+2. 管理员登录后调用 `installed_image_push.mjs` 的 `verifyInstalledImagePush({ page, read, expect, lab, guest })`。预览前后仓库里都不能有目标标签。确认后只提交一次任务。
+3. 检查 `installed-image-push.json`。脚本从仓库读取清单和文件层，核对摘要、文件内容、任务详情及两条审计记录。默认从“查看任务详情”进入任务页。复测旧版 `1684ad57` 时使用 `legacyJobLink: true`，核对提交提示里的任务 ID 后直接进入任务页，记录为 `taskShortcut: false`。
+4. 关机后删除临时写入层、测试介质和临时密钥。回环仓库不使用凭据，这项测试不覆盖外部仓库登录。
+
+### 12 月 22 日，面板推送复测
+
+在 `1684ad57` 在线安装的临时写入层里，管理员从浏览器推送一次。预览前后仓库均无目标标签。独立读取的清单 SHA-256 为 `17e0f0363f6c2743493b1674f23f42d6fadbf46826cd21caabc9645cb4e6f1b0`，与任务页和回执一致。镜像层里只有预期的测试文件，内容一致。审计记录为 `Accepted`、`Succeeded`。旧版通过任务 ID 打开详情，没有测试新版快捷入口。
+
+浏览器退出后，测试代理还有一条连接未关闭。通过验收脚本的固定结束命令关机，串口记录一次清理成功。外层脚本退出码为 0，写入层、临时介质、仓库软件包副本和测试私钥均已删除。
