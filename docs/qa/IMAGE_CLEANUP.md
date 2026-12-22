@@ -96,3 +96,19 @@ bash deploy/validation/validate_image_lifecycle_vm.sh --verify-legacy-log "$RUN_
 第二轮在构建前检查空缓存，Agent 未能返回零条。另开一台干净的虚拟机，Docker CLI 显示 `Build Cache 0`，接口返回 `"BuildCacheUsage": {}`。主机页和镜像页现在都识别这种空对象。整个字段缺失且没有旧版数组时，仍然报告无法统计。
 
 第三轮使用 Ubuntu 26.04、OverlayFS 和随包 Docker，在没有网卡的虚拟机中先验证空缓存，再构建含 256 KiB 随机文件的镜像。Agent 返回的条数与 Docker CLI 一致，四档闲置条数和容量均为零。标签、删除回执和重放检查通过，测试机停止 Docker、卸载测试盘并关机，宿主脚本退出码为 0。日志 SHA-256 为 `17762aeaff438d656b42ce609e8106e162d30486314455cb80cde69731a029f0`。单独编译测试程序时有 Google.Protobuf 程序集版本警告 CS1701，Agent 构建无警告。
+
+### 12 月 22 日，从虚拟机内的仓库拉取镜像
+
+给脚本传入第四个参数即可加测拉取。使用 Ubuntu 26.04 amd64 的 `docker-registry` 包，版本为 `2.8.3+ds1-2build1`。脚本核对包的 SHA-256，解包到测试目录。宿主机不需要安装或启动仓库服务。
+
+```bash
+bash deploy/validation/validate_image_lifecycle_vm.sh \
+  "$UBUNTU_QCOW2" "$RELEASE_ROOT/payload/packages" "$QA_DIR" "$REGISTRY_DEB"
+bash deploy/validation/validate_image_lifecycle_vm.sh --verify-pull-log "$RUN_DIR/guest.log"
+```
+
+无网卡虚拟机里的 Docker CLI 将测试镜像推送到回环地址上的临时仓库，再移除本地测试标签。Agent 从该仓库拉回镜像，重复请求返回原操作 ID。通过 Docker CLI 从拉回的镜像中复制出 256 KiB 测试文件，与原文件逐字节比对一致。
+
+另一个标签只存在于本地。拉取该标签时，Agent 返回 `IMAGE_PULL_NOT_CONFIRMED`，原镜像 ID 不变。测试覆盖了 Agent 拉取，未验证面板推送或外部仓库认证。
+
+本次五条标记齐全，虚拟机已关机，宿主脚本退出码为 0。串口日志 SHA-256 为 `af892f26a35e48e5e6b6cb5a612b866cef3c09f2ab3231cb6d45ab1fc31aef46`。

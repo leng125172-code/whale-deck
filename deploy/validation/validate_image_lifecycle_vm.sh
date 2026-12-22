@@ -7,8 +7,9 @@ verify_log() {
         BEGIN {
             marker[1]="WD_TAG_VERIFIED"
             marker[2]="WD_RECEIPT_VERIFIED"
-            last=legacy ? 3 : 4
+            last=legacy==1 ? 3 : (legacy==2 ? 5 : 4)
             marker[3]="WD_CACHE_VERIFIED"
+            marker[4]="WD_PULL_VERIFIED"
             marker[last]="WD_IMAGE_LIFECYCLE_DONE"
         }
         { sub(/\r$/, "") }
@@ -32,6 +33,10 @@ verify_log() {
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-pull-log ]]; then
+    verify_log "$2" 2
+    return
+fi
 if [[ $# == 2 && $1 == --verify-legacy-log ]]; then
     verify_log "$2" 1
     return
@@ -40,13 +45,18 @@ if [[ $# == 2 && $1 == --verify-log ]]; then
     verify_log "$2"
     return
 fi
-if (( $# != 3 )); then
-    echo "Usage: $0 UBUNTU_AMD64_QCOW2 VERIFIED_PACKAGE_DIRECTORY QA_DIRECTORY" >&2
+if (( $# != 3 && $# != 4 )); then
+    echo "Usage: $0 UBUNTU_AMD64_QCOW2 VERIFIED_PACKAGE_DIRECTORY QA_DIRECTORY [DOCKER_REGISTRY_DEB]" >&2
     exit 2
 fi
 base=$(realpath -e "$1")
 packages=$(realpath -e "$2")
 work=$(realpath -e "$3")
+registry=
+if (( $# == 4 )); then
+    registry=$(realpath -e "$4")
+    [[ $(sha256sum <"$registry" | cut -d' ' -f1) == 7668b4f4c0858691b45992cac2eaf95d62584c151e225a035ee11b7f05b49706 ]] || exit 2
+fi
 repo=$(realpath "$(dirname "$0")/../..")
 test -r /dev/kvm && test -w /dev/kvm || exit 2
 [[ $base != *,* && $work != *,* ]] || exit 2
@@ -71,6 +81,10 @@ dotnet "$sdk/$version/Roslyn/bincore/csc.dll" -nologo -nullable:enable -t:exe -o
 for pkg in docker-ce docker-ce-cli docker-buildx-plugin containerd.io; do
     dpkg-deb -x "$packages/${pkg}_amd64.deb" docker
 done
+if [[ -n $registry ]]; then
+    dpkg-deb -x "$registry" ../registry
+    cp ../registry/usr/bin/docker-registry docker/usr/bin/
+fi
 find agent sdk docker/usr/bin docker/usr/libexec/docker/cli-plugins -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 printf 'instance-id: %s\nlocal-hostname: wd-images\n' "$(basename "$d")" >meta-data
 printf 'version: 2\nethernets: {}\n' >network-config
@@ -95,7 +109,15 @@ runcmd:
       mkdir -p /etc/docker
       echo '{"features":{"containerd-snapshotter":false},"storage-driver":"vfs"}' >/etc/docker/daemon.json
     fi
-    dockerd --iptables=false --ip6tables=false --bridge=none --ip-forward=false --ip-masq=false >/root/docker.log 2>&1 &
+    mirror=
+    if test -x docker/usr/bin/docker-registry; then
+      printf '%s\n' 'version: 0.1' 'storage:' '  filesystem:' '    rootdirectory: /root/qa-registry' 'http:' '  addr: 127.0.0.1:5000' >/root/registry.yml
+      docker-registry serve /root/registry.yml >/root/registry.log 2>&1 &
+      registry_pid=$!
+      curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5000/v2/ >/dev/null
+      mirror=--registry-mirror=http://127.0.0.1:5000
+    fi
+    dockerd $mirror --iptables=false --ip6tables=false --bridge=none --ip-forward=false --ip-masq=false >/root/docker.log 2>&1 &
     daemon=$!
     for i in $(seq 1 90); do if docker info >/dev/null 2>&1; then break; fi; sleep 1; done
     docker info --format 'WD_DRIVER={{.Driver}}' || { tail -20 /root/docker.log; exit 1; }
@@ -127,6 +149,23 @@ runcmd:
     count=$(awk '/^Build Cache / {print $3}' /root/usage)
     test "$count" -gt 0
     sdk/dotnet exec --runtimeconfig agent/WhaleDeck.Agent.runtimeconfig.json --depsfile agent/WhaleDeck.Agent.deps.json agent/check.dll --cache "$count"
+    if test -n "$mirror"; then
+      fixture=127.0.0.1:5000/library/wd-guest-fixture:verified
+      docker tag localtest:cache "$fixture"
+      docker push "$fixture"
+      docker image rm "$fixture" localtest:cache
+      if docker image inspect wd-guest-fixture:verified >/dev/null 2>&1; then exit 1; fi
+      docker tag "$tagged" wd-guest-fixture:missing
+      sdk/dotnet exec --runtimeconfig agent/WhaleDeck.Agent.runtimeconfig.json --depsfile agent/WhaleDeck.Agent.deps.json agent/check.dll --pull
+      docker image inspect wd-guest-fixture:verified >/dev/null
+      docker create --name pulled --network none wd-guest-fixture:verified /bin/false
+      docker cp pulled:/payload /root/downloaded
+      cmp /root/cache-test/payload /root/downloaded
+      test "$(docker image inspect --format '{{.Id}}' wd-guest-fixture:missing)" = "$tagged"
+      kill -TERM "$registry_pid"
+      wait "$registry_pid" || test "$?" -eq 143
+      echo WD_PULL_VERIFIED
+    fi
     cd /
     kill -TERM "$daemon"
     wait "$daemon"
@@ -153,6 +192,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-verify_log guest.log
+if [[ -n $registry ]]; then verify_log guest.log 2; else verify_log guest.log; fi
 }
 run_vm "$@"

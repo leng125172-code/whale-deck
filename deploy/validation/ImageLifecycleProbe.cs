@@ -30,10 +30,6 @@ if (args is ["--cache", var expected] && int.TryParse(expected, out var count) &
     if (count > 0) Console.WriteLine("WD_CACHE_VERIFIED");
     return;
 }
-if (args.Length != 4 || args.Distinct().Count() != 4 ||
-    args.Any(id => !Regex.IsMatch(id, @"\Asha256:[0-9a-f]{64}\z")))
-    throw new InvalidOperationException("Requires four distinct image IDs.");
-
 var folder = Directory.CreateTempSubdirectory("wd-image-qa-");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
@@ -42,6 +38,32 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
     ["Agent:MaintenanceStatusPath"] = Path.Combine(folder.FullName, "maintenance/status.json")
 }).Build();
 using var engine = new DockerEngine(new ResourceRegistry(config), new OperationStore(config), new PlanStore(config));
+if (args is ["--pull"])
+{
+    const string target = "wd-guest-fixture:verified";
+    const string stale = "wd-guest-fixture:missing";
+    using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(120));
+    var token = deadline.Token;
+    var staleId = (await engine.InspectImageAsync(stale, false, token)).ID;
+    async System.Threading.Tasks.Task<OperationHandle> Pull(string reference) =>
+        await engine.RunActionAsync("", "pull", new Dictionary<string, string> { ["image"] = reference },
+            null, "pull-" + reference.Split(':')[1], "once", token);
+    var pulled = await Pull(target);
+    var repeated = await Pull(target);
+    if (pulled.State != OperationState.Succeeded || repeated.OperationId != pulled.OperationId ||
+        repeated.State != pulled.State || (await engine.InspectImageAsync(target, false, token)).ID == staleId)
+        throw new InvalidOperationException("Registry pull or replay failed: " + pulled.ErrorCode);
+    var missing = await Pull(stale);
+    if (missing.State != OperationState.Failed || missing.ErrorCode != "IMAGE_PULL_NOT_CONFIRMED" ||
+        (await engine.InspectImageAsync(stale, false, token)).ID != staleId)
+        throw new InvalidOperationException("Missing remote tag was not distinguished from a local image.");
+    return;
+}
+
+if (args.Length != 4 || args.Distinct().Count() != 4 ||
+    args.Any(id => !Regex.IsMatch(id, @"\Asha256:[0-9a-f]{64}\z")))
+    throw new InvalidOperationException("Requires four distinct image IDs.");
+
 var images = await engine.ListImagesAsync(default);
 if (!images.Select(image => image.ID).Order().SequenceEqual(args.Order()))
     throw new InvalidOperationException("Unexpected initial inventory.");

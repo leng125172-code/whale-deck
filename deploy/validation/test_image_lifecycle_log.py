@@ -22,6 +22,12 @@ class ImageLifecycleLogTests(unittest.TestCase):
             for prefix, valid in [("\033[0m\033[?25h", True), ("noise ", False), ("\033[1A", False)]:
                 tagged = [*lines[:3], prefix + lines[3], *lines[4:]]
                 self.assertEqual(verify(tagged) == 0, valid)
+            pull = [*lines[:4], "WD_PULL_VERIFIED", *lines[4:]]
+            self.assertEqual(verify(pull, "--verify-pull-log"), 0)
+            self.assertNotEqual(verify(pull), 0)
+            self.assertNotEqual(verify(lines, "--verify-pull-log"), 0)
+            self.assertNotEqual(verify([*pull[:4], pull[4], *pull[4:]], "--verify-pull-log"), 0)
+            self.assertNotEqual(verify([*pull[:3], pull[4], pull[3], *pull[5:]], "--verify-pull-log"), 0)
             legacy = [line for line in lines if line != "WD_CACHE_VERIFIED"]
             self.assertEqual(verify(legacy, "--verify-legacy-log"), 0)
             self.assertNotEqual(verify(lines, "--verify-legacy-log"), 0)
