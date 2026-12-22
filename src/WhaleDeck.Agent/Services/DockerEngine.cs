@@ -29,15 +29,18 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
     private readonly PlanStore _plans;
 
     public DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, IConfiguration? configuration = null)
-        : this(registry, operations, plans, new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient(), configuration) { }
+        : this(registry, operations, plans, new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient(), configuration,
+            Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY")) { }
 
-    internal DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, DockerClient client, IConfiguration? configuration = null)
+    internal DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, DockerClient client,
+        IConfiguration? configuration = null, string? credentialDirectory = null)
     {
         _registry = registry;
         _operations = operations;
         _plans = plans;
         _client = client;
         _pushConfiguration = configuration;
+        _credentialDirectory = credentialDirectory;
     }
 
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken) =>

@@ -26,6 +26,9 @@ public sealed class ImagePushTests
     [InlineData("error")]
     [InlineData("incomplete")]
     [InlineData("no-credential")]
+    [InlineData("authenticated")]
+    [InlineData("wrong-repository")]
+    [InlineData("symlink")]
     public async Task PushOnlyToExplicitUnchangedTag(string scenario)
     {
         if (!OperatingSystem.IsLinux()) return;
@@ -51,7 +54,17 @@ public sealed class ImagePushTests
             builder.WebHost.ConfigureKestrel(server => server.ListenUnixSocket(At("socket")));
             await using var daemon = builder.Build();
             var planned = false;
-            var name = scenario == "no-credential" ? "ghcr.io/team/app:release" : reference;
+            var external = scenario is "no-credential" or "authenticated" or "wrong-repository" or "symlink";
+            var name = external ? "ghcr.io/team/app:release" : reference;
+            var fixture = Guid.NewGuid().ToString("N");
+            if (external && scenario != "no-credential")
+            {
+                var path = At("wd-registry-test");
+                var repository = scenario == "wrong-repository" ? "ghcr.io/team/other" : "ghcr.io/team/app";
+                await File.WriteAllTextAsync(At("fixture"), JsonSerializer.Serialize(new { repository, username = "fixture", password = fixture }));
+                if (scenario == "symlink") File.CreateSymbolicLink(path, At("fixture"));
+                else File.Move(At("fixture"), path);
+            }
             var writes = 0;
             daemon.Run(async context =>
             {
@@ -67,9 +80,22 @@ public sealed class ImagePushTests
                         : Array.Empty<object>();
                 else if (request.Method == "GET" && path == "/images/" + name + "/json")
                     response = new { Id = planned && scenario == "stale" ? "different" : Id };
-                else if (request.Method == "POST" && path == "/images/" + repo + "/push" && request.Query["tag"] == "release")
+                else if (request.Method == "POST" && path == "/images/" + (external ? "ghcr.io/team/app" : repo) + "/push" && request.Query["tag"] == "release")
                 {
                     writes++;
+                    if (external)
+                    {
+                        var encoded = request.Headers["X-Registry-Auth"].ToString().Replace('-', '+').Replace('_', '/');
+                        using var auth = JsonDocument.Parse(Convert.FromBase64String(encoded.PadRight((encoded.Length + 3) / 4 * 4, '=')));
+                        var data = auth.RootElement;
+                        if (data.GetProperty("username").GetString() != "fixture" ||
+                            data.GetProperty("serveraddress").GetString() != "ghcr.io" ||
+                            data.GetProperty("password").GetString() != fixture)
+                        {
+                            context.Response.StatusCode = 403;
+                            return;
+                        }
+                    }
                     context.Response.ContentType = "application/json";
                     if (scenario == "error") await context.Response.WriteAsync("{\"error\":\"private\"}\n");
                     var status = scenario == "incomplete" ? "Pushing" : $"release: digest: {digest} size: 400";
@@ -82,7 +108,7 @@ public sealed class ImagePushTests
             });
             await daemon.StartAsync();
             using var client = new DockerClientConfiguration(new Uri("unix://" + At("socket")));
-            using var engine = new DockerEngine(new ResourceRegistry(config), new OperationStore(config), new PlanStore(config), client.CreateClient(), config);
+            using var engine = new DockerEngine(new ResourceRegistry(config), new OperationStore(config), new PlanStore(config), client.CreateClient(), config, directory.FullName);
             var options = Options(name);
             var source = "image:" + Id;
             foreach (var invalid in new[] { "ghcr.io/team/unlisted:v1", "app:latest", "127.0.0.1:5000/team/app", "docker.io/team/app:v1" })
@@ -94,11 +120,14 @@ public sealed class ImagePushTests
             if (scenario == "changed") options["target"] = repo + ":other";
             Task<OperationHandle> Execute() => engine.RunActionAsync(source, "image-push", options, plan.PlanHash, "job", "key", default);
             var operation = await Execute();
-            Assert.Equal(scenario == "success" ? "" : "IMAGE_PUSH_NOT_CONFIRMED", operation.ErrorCode);
+            var succeeds = scenario is "success" or "authenticated";
+            Assert.DoesNotContain(fixture, plan.ToString());
+            Assert.DoesNotContain(fixture, operation.ToString());
+            Assert.Equal(succeeds ? "" : "IMAGE_PUSH_NOT_CONFIRMED", operation.ErrorCode);
             Assert.DoesNotContain("private", operation.ToString());
-            if (scenario == "success") Assert.Contains(digest, operation.ResultJson);
-            Assert.Equal(scenario == "success" ? OperationState.Succeeded : OperationState.Failed, (await Execute()).State);
-            Assert.Equal(scenario is "success" or "error" or "incomplete" ? 1 : 0, writes);
+            if (succeeds) Assert.Contains(digest, operation.ResultJson);
+            Assert.Equal(succeeds ? OperationState.Succeeded : OperationState.Failed, (await Execute()).State);
+            Assert.Equal(succeeds || scenario is "error" or "incomplete" ? 1 : 0, writes);
         }
         finally { directory.Delete(true); }
     }

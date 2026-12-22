@@ -6,6 +6,7 @@ namespace WhaleDeck.Agent.Services;
 
 public sealed partial class DockerEngine
 {
+    private readonly string? _credentialDirectory;
     private readonly IConfiguration? _pushConfiguration;
 
     private sealed record PushTarget(LocalImageTag Image, string Host, string? Credential);
@@ -42,10 +43,10 @@ public sealed partial class DockerEngine
         return new(parsed, parts[0], credential);
     }
 
-    private static async Task<AuthConfig> PushAuthAsync(PushTarget target, CancellationToken token)
+    private async Task<AuthConfig> PushAuthAsync(PushTarget target, CancellationToken token)
     {
         if (target.Credential is null) return new AuthConfig();
-        var directory = Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY");
+        var directory = _credentialDirectory;
         if (string.IsNullOrEmpty(directory) || !Path.IsPathFullyQualified(directory))
             throw new InvalidOperationException("Registry credential unavailable.");
         var file = new FileInfo(Path.Combine(directory, target.Credential));
