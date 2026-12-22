@@ -531,6 +531,12 @@ jobs:
           # packageManager pin. Do not fetch an unpinned manager before the
           # bounded, web-directory install step below.
           package-manager-cache: false
+      - name: Check purchase backup history and restored file counts
+        working-directory: deploy/validation
+        run: |
+          node --input-type=module -e "import './installed_portable_application_persistence.mjs'; import './installed_portable_application_recovery.mjs'"
+          node --test test_installed_purchase_download.mjs
+          python3 -B -m unittest -v test_verify_downloaded_purchase
       - run: corepack enable
       - name: Install pinned frontend dependencies with bounded download retry
         run: bash ../deploy/ci/install-frontend-dependencies.sh
