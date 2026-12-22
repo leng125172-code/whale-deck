@@ -246,6 +246,9 @@ public sealed class DockerGrpcService(
             request.Context?.IdempotencyKey ?? string.Empty,
             context.CancellationToken);
 
+    public override Task<ResourceCollectionResponse> ListImageBuilds(Empty request, ServerCallContext context) =>
+        Task.FromResult(docker.BuildRecipes());
+
     public override Task<LocalImageDetails> GetLocalImageDetails(ResourceReference request, ServerCallContext context) =>
         docker.ReadLocalImageAsync(request.ResourceId, context.CancellationToken);
 
@@ -359,6 +362,10 @@ public sealed class DockerGrpcService(
         catch (DockerEngine.TagSourceException)
         {
             throw new RpcException(new Status(StatusCode.PermissionDenied, "IMAGE_TAG_SOURCE_UNAVAILABLE"));
+        }
+        catch (Exception error) when (request.Action == "image-build" && error is InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "IMAGE_BUILD_INVALID"));
         }
         catch (InvalidOperationException) when (request.Action == "image-push")
         {

@@ -142,6 +142,11 @@ public sealed class ManagementController(
     public async Task<IActionResult> BuildCache(CancellationToken cancellationToken) =>
         Ok(await agent.ListResourcesAsync("build-cache-usage", cancellationToken));
 
+    [HttpGet("images/builds")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ImageBuilds(CancellationToken cancellationToken) =>
+        Ok(await agent.ListResourcesAsync("image-builds", cancellationToken));
+
     [HttpGet("images/details")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> LocalImageDetails([FromQuery] string resourceId, CancellationToken cancellationToken) =>

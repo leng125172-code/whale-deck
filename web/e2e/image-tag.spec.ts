@@ -146,3 +146,73 @@ for (const width of [320, 1440]) {
     ])
   })
 }
+
+for (const width of [320, 1440]) {
+  test('构建本地镜像 ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 })
+    await page.addInitScript(() =>
+      sessionStorage.setItem('whaledeck-preview-authenticated', 'true'),
+    )
+    const hash = 'a'.repeat(64)
+    const id = 'build:demo:' + hash
+    const target = 'team/demo:v1'
+    const jobs: unknown[] = []
+    let configured = false
+    await page.route('**/api/v1/**', (route) => {
+      const req = route.request()
+      const url = req.url()
+      if (url.endsWith('/images')) return route.fulfill({ json: [] })
+      if (url.endsWith('/images/builds'))
+        return route.fulfill({
+          json: configured ? [{ id, name: 'demo', version: hash, attributes: {} }] : [],
+        })
+      if (url.endsWith('/containers/image-build/plan')) {
+        const input = req.postDataJSON()
+        if (input.parameters.target === 'demo:used')
+          return route.fulfill({ status: 409, json: { code: 'AGENT_PRECONDITION_FAILED' } })
+        expect(input).toEqual({ resourceId: id, parameters: { target } })
+        return route.fulfill({
+          json: {
+            planHash: 'build-approved',
+            expiresAtUtc: new Date(Date.now() + 60000).toISOString(),
+            changes: ['构建 ' + target + ' ' + hash],
+            warnings: ['请核对构建包'],
+          },
+        })
+      }
+      if (url.endsWith('/containers/image-build')) {
+        jobs.push(req.postDataJSON())
+        return route.fulfill({ json: { id: 'build-job' } })
+      }
+      return route.fulfill({ json: configurationResponse(url) })
+    })
+    await page.goto('/docker/images')
+    const open = page.getByRole('button', { name: '构建镜像', exact: true })
+    await open.click()
+    const dialog = page.getByRole('dialog', { name: '构建镜像' })
+    await expect(dialog.getByText(/没有可用的构建包/)).toBeVisible()
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    configured = true
+    await open.click()
+    const field = dialog.getByPlaceholder('例如 team/site:1.0')
+    await field.fill('demo:used')
+    await dialog.getByText('检查构建包').click()
+    await expect(dialog.getByText(/本地已有这个标签/)).toBeVisible()
+    await field.fill(target)
+    await dialog.getByText('检查构建包').click()
+    await expect(dialog.getByText('请核对构建包')).toBeVisible()
+    await expect(field).toBeDisabled()
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+    expect(jobs).toHaveLength(0)
+    await dialog.getByText('确认构建').click()
+    await expect(page.getByText(/已提交构建任务/)).toBeVisible()
+    expect(jobs).toEqual([
+      expect.objectContaining({
+        resourceId: id,
+        parameters: { target },
+        confirmed: true,
+        planHash: 'build-approved',
+      }),
+    ])
+  })
+}

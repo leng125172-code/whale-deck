@@ -1014,6 +1014,7 @@ service DockerService {
   rpc GetBuildCacheUsage(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc GetStorageUsage(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc GetLocalImageDetails(ResourceReference) returns (LocalImageDetails);
+  rpc ListImageBuilds(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListImages(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListNetworks(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListVolumes(google.protobuf.Empty) returns (ResourceCollectionResponse);

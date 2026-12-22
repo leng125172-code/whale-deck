@@ -7,13 +7,13 @@ namespace WhaleDeck.Agent.Services;
 public sealed partial class DockerEngine
 {
     private readonly string? _credentialDirectory;
-    private readonly IConfiguration? _pushConfiguration;
+    private readonly IConfiguration? _imageConfiguration;
 
     private sealed record PushTarget(LocalImageTag Image, string Host, string? Credential);
 
     private async Task<PushTarget> CheckPushAsync(string resourceId, IReadOnlyDictionary<string, string> parameters, CancellationToken token)
     {
-        if (_pushConfiguration is null || parameters.Count != 1 || !parameters.TryGetValue("target", out var name) ||
+        if (_imageConfiguration is null || parameters.Count != 1 || !parameters.TryGetValue("target", out var name) ||
             string.IsNullOrEmpty(name) || name.Length > 255)
             throw new InvalidOperationException("A configured repository and an explicit tag are required.");
 
@@ -28,7 +28,7 @@ public sealed partial class DockerEngine
             : ParseImageTag(resourceId, parameters);
         if (parsed.Reference != name || parsed.Tag != tag)
             throw new InvalidOperationException("Invalid registry tag.");
-        var matches = _pushConfiguration.GetSection("Agent:ImagePush").GetChildren()
+        var matches = _imageConfiguration.GetSection("Agent:ImagePush").GetChildren()
             .Where(section => section["Repository"] == repo).Take(2).ToArray();
         if (matches.Length != 1) throw new InvalidOperationException("Repository is not enabled for push.");
         var credential = matches[0]["Credential"];

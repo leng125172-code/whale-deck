@@ -230,6 +230,7 @@ public sealed partial class AgentGateway : IAgentGateway, IManagementQuery, IHos
             "databases" => Map(await _resources.ListDatabaseInstancesAsync(new Empty(), Headers("/whaledeck.agent.v1.ManagedResourceService/ListDatabaseInstances"), cancellationToken: cancellationToken)),
             "systemd" => Map(await _resources.ListSystemdUnitsAsync(new Empty(), Headers("/whaledeck.agent.v1.ManagedResourceService/ListSystemdUnits"), cancellationToken: cancellationToken)),
             "compose-projects" or "applications" => Map(await _resources.ListComposeProjectsAsync(new Empty(), Headers("/whaledeck.agent.v1.ManagedResourceService/ListComposeProjects"), cancellationToken: cancellationToken)),
+            "image-builds" => Map(await _docker.ListImageBuildsAsync(new Empty(), Headers("/whaledeck.agent.v1.DockerService/ListImageBuilds"), cancellationToken: cancellationToken)),
             "images" => Map(await _docker.ListImagesAsync(new Empty(), Headers("/whaledeck.agent.v1.DockerService/ListImages"), cancellationToken: cancellationToken)),
             "networks" => Map(await _docker.ListNetworksAsync(new Empty(), Headers("/whaledeck.agent.v1.DockerService/ListNetworks"), cancellationToken: cancellationToken)),
             "volumes" => Map(await _docker.ListVolumesAsync(new Empty(), Headers("/whaledeck.agent.v1.DockerService/ListVolumes"), cancellationToken: cancellationToken)),

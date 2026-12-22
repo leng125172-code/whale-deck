@@ -23,9 +23,15 @@ const route = inject(routeLocationKey, null)
 const jobs = ref<Job[]>([])
 const loading = ref(false)
 const selected = ref<Job | null>(null)
-const pushedImage = computed(() => {
+const imageWrite = computed(() => {
   const job = selected.value
-  if (job?.jobType !== 'containers.image-push' || job.state !== 'Succeeded' || !job.resultJson)
+  const build = job?.jobType === 'containers.image-build'
+  if (
+    !job ||
+    (!build && job.jobType !== 'containers.image-push') ||
+    job.state !== 'Succeeded' ||
+    !job.resultJson
+  )
     return null
   try {
     const value = JSON.parse(job.resultJson)
@@ -33,12 +39,19 @@ const pushedImage = computed(() => {
     if (
       Object.keys(value).length !== 3 ||
       !validDigest(value.imageId) ||
-      !validDigest(value.digest) ||
+      !(build
+        ? typeof value.contextSha256 === 'string' && /^[a-f0-9]{64}$/.test(value.contextSha256)
+        : validDigest(value.digest)) ||
       typeof value.target !== 'string' ||
       !/^[a-z0-9./:_-]+:[\w.-]+$/.test(value.target)
     )
       return null
-    return { target: value.target, digest: value.digest, imageId: value.imageId }
+    return {
+      build,
+      target: value.target,
+      digest: build ? value.contextSha256 : value.digest,
+      imageId: value.imageId,
+    }
   } catch {
     return null
   }
@@ -523,12 +536,29 @@ onBeforeUnmount(() => {
               >下载扫描报告</el-link
             >
             <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
-            <div v-else-if="pushedImage" class="image-receipt">
-              <p>已推送 {{ pushedImage.target }}</p>
-              <p>仓库摘要</p>
-              <code>{{ pushedImage.digest }}</code>
+            <div v-else-if="imageWrite" class="image-receipt">
+              <p>{{ imageWrite.build ? '已构建' : '已推送' }} {{ imageWrite.target }}</p>
+              <p>{{ imageWrite.build ? '构建包 SHA-256' : '仓库摘要' }}</p>
+              <code>{{ imageWrite.digest }}</code>
               <p>本地镜像</p>
-              <code>{{ pushedImage.imageId }}</code>
+              <code>{{ imageWrite.imageId }}</code>
+            </div>
+            <div v-else-if="selected.jobType === 'containers.image-build'">
+              <p v-if="selected.errorCode === 'IMAGE_TAG_IN_USE'">
+                标签已被占用，请刷新镜像列表后换一个版本号。
+              </p>
+              <p v-else-if="selected.errorCode === 'IMAGE_BUILD_PLAN_REJECTED'">
+                构建前检查未通过，请核对构建包和计划有效期。
+              </p>
+              <p v-else-if="selected.errorCode === 'IMAGE_BUILD_FAILED'">
+                构建失败，请检查 Dockerfile、构建包内容和 Buildx 服务。
+              </p>
+              <p v-else-if="['Succeeded', 'Failed', 'Canceled'].includes(selected.state)">
+                无法确认构建结果，请先刷新镜像列表再重试。
+              </p>
+              <p v-else-if="selected.phase === 'Building'">正在构建镜像。</p>
+              <p v-else-if="selected.phase === 'VerifyingImage'">正在核对镜像 ID 和标签。</p>
+              <p v-else>等待构建。</p>
             </div>
             <span
               v-else-if="

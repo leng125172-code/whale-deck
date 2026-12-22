@@ -24,13 +24,18 @@ public sealed partial class DockerEngine
             parameters.Count != 1 || !parameters.TryGetValue("target", out var target) ||
             string.IsNullOrWhiteSpace(target) || target.Length > 255)
             throw new InvalidOperationException("An image ID and one explicit target tag are required.");
+        return ParseTargetTag(resourceId["image:".Length..], target);
+    }
+
+    private static LocalImageTag ParseTargetTag(string id, string target)
+    {
         ValidateImage(target);
         var (repo, tag) = SplitImage(target);
         if (target != $"{repo}:{tag}" || !Regex.IsMatch(tag, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z") ||
             repo.Split('/').Any(part => IsProtectedDockerResourceName(part) ||
                 !Regex.IsMatch(part, @"\A[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*\z", RegexOptions.NonBacktracking)))
             throw new InvalidOperationException("Invalid or reserved local image tag.");
-        return new(resourceId["image:".Length..], repo, tag);
+        return new(id, repo, tag);
     }
 
     internal static bool TagProtected(ImagesListResponse source) =>
@@ -49,9 +54,15 @@ public sealed partial class DockerEngine
         if (source is null || TagProtected(source) ||
             (await ListContainersAsync(true, token)).Any(container => container.ImageID == target.Id && ProtectedImageUser(container)))
             throw new TagSourceException();
+        await RequireUnusedTagAsync(target.Reference, token);
+        return target;
+    }
+
+    private async Task RequireUnusedTagAsync(string reference, CancellationToken token)
+    {
         // Docker resolves aliases such as docker.io/library/alpine and alpine.
-        try { await _client.Images.InspectImageAsync(target.Reference, token); }
-        catch (DockerApiException error) when (error.StatusCode == HttpStatusCode.NotFound) { return target; }
+        try { await _client.Images.InspectImageAsync(reference, token); }
+        catch (DockerApiException error) when (error.StatusCode == HttpStatusCode.NotFound) { return; }
         throw new TagInUseException();
     }
 

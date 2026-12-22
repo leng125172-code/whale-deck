@@ -50,6 +50,13 @@ public sealed class OperationCoordinator(OperationStore store, ILogger<Operation
                 operation.Phase = "Canceled";
                 operation.ErrorCode = string.Empty;
             }
+            catch (DockerEngine.BuildFailure failure)
+            {
+                operation.State = OperationState.Failed;
+                operation.Phase = "Failed";
+                operation.ErrorCode = failure.Message;
+                LogFailure(logger, operation.OperationId, operation.ErrorCode, null);
+            }
             catch (RecordedOperationFailureException exception)
             {
                 operation.ResultJson = exception.ResultJson;

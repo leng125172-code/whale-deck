@@ -55,7 +55,7 @@ public sealed class NativeImageCleanupTests
         }
     }
     [NativePostgresFact]
-    public async Task PushReceiptMustMatchTheRequestedTagAndImage()
+    public async Task ImageReceiptMustMatchTheRequestedTagAndSource()
     {
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_TEST_CONNECTION"));
         if (connection.Database is null || !Regex.IsMatch(connection.Database, @"\Awdv_images_[a-f0-9]{16}\z"))
@@ -65,12 +65,13 @@ public sealed class NativeImageCleanupTests
         var image = "sha256:" + new string('a', 64);
         const string target = "ghcr.io/team/app:v1";
         var digest = "sha256:" + new string('d', 64);
+        foreach (var build in new[] { false, true })
         foreach (var scenario in new[] { "success", "tag", "image", "invalid", "extra", "failure" })
         {
             var job = new OperationJob
             {
-                JobType = "containers.image-push", ActorSubject = "fixture", State = "Running",
-                RequestJson = JsonSerializer.Serialize(new { resourceId = "image:" + image, parameters = new { target } }),
+                JobType = build ? "containers.image-build" : "containers.image-push", ActorSubject = "fixture", State = "Running",
+                RequestJson = JsonSerializer.Serialize(new { resourceId = build ? "build:demo:" + digest[7..] : "image:" + image, parameters = new { target } }),
                 AgentOperationId = Guid.NewGuid(), IdempotencyKey = Guid.NewGuid().ToString("N")
             };
             db.Add(job);
@@ -78,13 +79,27 @@ public sealed class NativeImageCleanupTests
             var receipt = new Dictionary<string, string>
             {
                 ["target"] = scenario == "tag" ? target + "2" : target,
-                ["imageId"] = scenario == "image" ? digest : image,
-                ["digest"] = scenario == "invalid" ? "bad" : digest
+                ["imageId"] = scenario == "image" ? (build ? "invalid" : digest) : image,
+                [build ? "contextSha256" : "digest"] = scenario == "invalid" ? image[7..] : build ? digest[7..] : digest
             };
             if (scenario == "extra") receipt.Add("extra", "private");
             var state = scenario == "failure" ? "Failed" : "Succeeded";
+            var failed = build ? "IMAGE_BUILD_FAILED" : "IMAGE_PUSH_NOT_CONFIRMED";
+            var invalid = build ? "IMAGE_BUILD_RECEIPT_INVALID" : "IMAGE_PUSH_RECEIPT_INVALID";
             var operation = new AgentOperationDto(job.AgentOperationId.Value.ToString("D"), state, state, 100,
-                scenario == "failure" ? "IMAGE_PUSH_NOT_CONFIRMED" : null, JsonSerializer.Serialize(receipt));
+                scenario == "failure" ? failed : null, JsonSerializer.Serialize(receipt));
+            if (build)
+            {
+                await Worker.Worker.ApplyAgentState(db, job, operation with
+                {
+                    State = "Running", Phase = "Building", ProgressPercent = 30, ErrorCode = null, ResultJson = null
+                }, default);
+                await db.SaveChangesAsync();
+                Assert.Equal("Building", job.Phase);
+                Assert.Equal<short?>(30, job.ProgressPercent);
+                Assert.Null(job.ResultJson);
+                Assert.False(await db.AuditEvents.AnyAsync(row => row.JobId == job.Id));
+            }
             await Worker.Worker.ApplyAgentState(db, job, operation, default);
             await Worker.Worker.ApplyAgentState(db, job, operation with { State = "Succeeded", ResultJson = "{}" }, default);
             await db.SaveChangesAsync();
@@ -95,13 +110,13 @@ public sealed class NativeImageCleanupTests
             Assert.Equal(stored.State, audit.Result);
             if (scenario == "success")
             {
-                Assert.Contains(digest, stored.ResultJson);
+                Assert.Contains(build ? digest[7..] : digest, stored.ResultJson);
                 Assert.Contains(target, audit.DetailJson);
             }
             else
             {
                 Assert.Null(stored.ResultJson);
-                Assert.Equal(scenario == "failure" ? "IMAGE_PUSH_NOT_CONFIRMED" : "IMAGE_PUSH_RECEIPT_INVALID", stored.ErrorCode);
+                Assert.Equal(scenario == "failure" ? failed : invalid, stored.ErrorCode);
                 Assert.Equal("{}", audit.DetailJson);
             }
         }

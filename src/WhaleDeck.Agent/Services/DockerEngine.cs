@@ -27,10 +27,12 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
     private readonly ResourceRegistry _registry;
     private readonly OperationStore _operations;
     private readonly PlanStore _plans;
+    private readonly OperationCoordinator? _buildCoordinator;
 
-    public DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, IConfiguration? configuration = null)
+    public DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, IConfiguration? configuration = null,
+        OperationCoordinator? coordinator = null)
         : this(registry, operations, plans, new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient(), configuration,
-            Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY")) { }
+            Environment.GetEnvironmentVariable("CREDENTIALS_DIRECTORY")) => _buildCoordinator = coordinator;
 
     internal DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, DockerClient client,
         IConfiguration? configuration = null, string? credentialDirectory = null)
@@ -39,7 +41,7 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         _operations = operations;
         _plans = plans;
         _client = client;
-        _pushConfiguration = configuration;
+        _imageConfiguration = configuration;
         _credentialDirectory = credentialDirectory;
     }
 
@@ -187,6 +189,12 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         {
             updatePlan = await ValidateContainerRebuildAsync(resourceId, cancellationToken);
         }
+        else if (action == "image-build")
+        {
+            var build = await CheckBuildAsync(resourceId, parameters, cancellationToken);
+            dockerResourceChange = $"用 {build.Name} 构建本地镜像 {build.Target}，构建包 SHA-256 为 {build.Hash}。";
+            dockerResourceWarning = "构建会执行包内的 Dockerfile。不会推送镜像，也不会替换运行中的容器。";
+        }
         else if (action == "image-push")
         {
             var push = await CheckPushAsync(resourceId, parameters, cancellationToken);
@@ -312,6 +320,13 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
             : $"{jobId}:{idempotencyKey}:Docker:{action}:{resourceId}";
         var operation = _operations.GetOrCreate(operationKey, $"Docker{action}", out var created);
         if (!created) return operation;
+        if (action == "image-build")
+        {
+            var coordinator = _buildCoordinator ?? throw new InvalidOperationException("Build coordinator unavailable.");
+            var options = new Dictionary<string, string>(parameters, StringComparer.Ordinal);
+            return coordinator.Start(operation, "IMAGE_BUILD_FAILED",
+                token => ExecuteBuildAsync(resourceId, options, planHash, operation, token), completionWinsCancellation: true);
+        }
         operation.State = OperationState.Running;
         operation.Phase = "Validating";
         operation.ProgressPercent = 10;

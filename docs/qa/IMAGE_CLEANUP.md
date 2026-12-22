@@ -25,6 +25,40 @@ WHALEDECK_TEST_DOCKER_DETAILS=1 dotnet test tests/WhaleDeck.IntegrationTests \
 
 模拟 Docker 接口另测了 26 个标签、22 个摘要、镜像被移除和 ID 不匹配。320 像素下，固定操作列曾挡住详情入口。改为窄屏随表格滚动后，320 和 1440 像素均可从详情选择第 21 个标签。浏览器使用测试接口。
 
+## 从主机上的构建包生成镜像
+
+默认没有可用的构建包。管理员先检查 Dockerfile 和全部文件，再登记 tar 包的 SHA-256。只登记可信代码。构建时 RUN 指令不能联网，但 Docker 仍可能从仓库读取基础镜像。离线测试可用下面的例子。
+
+在空目录中以 root 身份运行以下命令。主机需安装 Docker Buildx 和支持构建的 Agent。
+
+```sh
+printf 'FROM scratch\nCOPY payload /payload\n' > Dockerfile
+printf 'demo\n' > payload
+tar -cf demo.tar Dockerfile payload
+install -d -o root -g whaledeck -m 0750 /etc/whaledeck/image-builds
+install -o root -g whaledeck -m 0640 demo.tar /etc/whaledeck/image-builds/demo.tar
+sha256sum /etc/whaledeck/image-builds/demo.tar
+```
+
+在 `/etc/systemd/system/whaledeck-agent.service.d/image-build.conf` 写入以下两行，把占位文字换成上一步输出的 64 位小写摘要。
+
+```ini
+[Service]
+Environment="Agent__ImageBuilds__demo=替换为摘要"
+```
+
+执行 `systemctl daemon-reload` 和 `systemctl restart whaledeck-agent.service`。在镜像页点“构建镜像”，选择 `demo`，填入未占用的标签，例如 `demo:v1`。确认摘要后提交。任务详情会显示镜像 ID、标签和构建包摘要。
+
+- tar 包最大 128 MiB，最多 10000 个条目。根目录须有 Dockerfile，最大 64 KiB。不要放入链接、凭据、.env 或 .git 目录。
+- 基础镜像使用 scratch 或固定 SHA-256。预览和执行都会核对构建包。换包后要更新配置，重启 Agent，再生成计划。
+- Buildx 最长运行 15 分钟。失败或取消后，Docker 可能保留缓存或无标签镜像。先刷新列表再决定是否删除。构建期间避免从其他终端修改同名标签。
+
+### 12 月 22 日，普通用户构建测试
+
+Ubuntu 26.04 无网卡虚拟机中，普通用户在 NoNewPrivs=1 下通过 Docker 套接字构建。缺少 COPY 源文件时任务失败，没有成功回执。补齐 256 KiB 文件后，重复提交返回同一任务，已有标签不能覆盖。随后核对了缓存、本机仓库推送摘要和拉回的文件。虚拟机正常关机，临时盘已删除。
+
+用 `deploy/validation/validate_image_lifecycle_vm.sh --verify-build-push-log guest.log` 复核串口记录。日志 SHA-256 为 `e0231fcb642d48e2beeb22715c4ea013855a27f9f2b6497e0fbab49b19ab6b8b`。这次直接调用 Agent，未通过安装后的面板提交。安装包 `30d6e83d` 不含此功能。
+
 ## 查看构建缓存
 
 管理员在「镜像」页点「查看占用」，可以按 3、7、30 或 90 天查看闲置缓存。切换天数沿用同一次统计。Docker 没有记录上次使用时间时，按创建时间算。

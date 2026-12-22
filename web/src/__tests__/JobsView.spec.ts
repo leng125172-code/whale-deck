@@ -78,34 +78,41 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
 })
 
-it.each(['ok', 'extra', 'failed'])('shows only confirmed push details (%s)', async (scenario) => {
-  const digest = 'sha256:' + 'd'.repeat(64)
-  const target = 'ghcr.io/team/app:V1'
-  const row = {
-    ...source,
-    jobType: 'containers.image-push',
-    state: scenario === 'failed' ? 'Failed' : 'Succeeded',
-    errorCode: null,
-    resultJson: JSON.stringify({
-      target,
-      digest,
-      imageId: 'sha256:' + 'a'.repeat(64),
-      other: scenario === 'extra' ? 'hidden-data' : undefined,
-    }),
-  }
-  request.mockImplementation(async (path: string) =>
-    path.endsWith('/events') ? [] : path === 'jobs?take=100' ? [row] : row,
+for (const build of [false, true]) {
+  it.each(['ok', 'extra', 'failed'])(
+    'shows only confirmed ' + (build ? 'build' : 'push') + ' details (%s)',
+    async (scenario) => {
+      const digest = (build ? '' : 'sha256:') + 'd'.repeat(64)
+      const target = 'ghcr.io/team/app:V1'
+      const row = {
+        ...source,
+        jobType: build ? 'containers.image-build' : 'containers.image-push',
+        state: scenario === 'failed' ? 'Failed' : 'Succeeded',
+        errorCode: null,
+        resultJson: JSON.stringify({
+          target,
+          [build ? 'contextSha256' : 'digest']: digest,
+          imageId: 'sha256:' + 'a'.repeat(64),
+          other: scenario === 'extra' ? 'hidden-data' : undefined,
+        }),
+      }
+      request.mockImplementation(async (path: string) =>
+        path.endsWith('/events') ? [] : path === 'jobs?take=100' ? [row] : row,
+      )
+      const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+      wrappers.push(wrapper)
+      await flushPromises()
+      await wrapper.get('.el-table__body tr').trigger('click')
+      await flushPromises()
+      expect(wrapper.text().includes(digest)).toBe(scenario === 'ok')
+      expect(wrapper.text().includes(target)).toBe(scenario === 'ok')
+      expect(wrapper.text()).not.toContain('hidden-data')
+      expect(wrapper.text().includes(build ? '无法确认构建结果' : '无法确认推送结果')).toBe(
+        scenario !== 'ok',
+      )
+    },
   )
-  const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
-  wrappers.push(wrapper)
-  await flushPromises()
-  await wrapper.get('.el-table__body tr').trigger('click')
-  await flushPromises()
-  expect(wrapper.text().includes(digest)).toBe(scenario === 'ok')
-  expect(wrapper.text().includes(target)).toBe(scenario === 'ok')
-  expect(wrapper.text()).not.toContain('hidden-data')
-  expect(wrapper.text().includes('无法确认推送结果')).toBe(scenario !== 'ok')
-})
+}
 
 it('warns that a local tag may be stale after an unconfirmed pull', async () => {
   const row = {

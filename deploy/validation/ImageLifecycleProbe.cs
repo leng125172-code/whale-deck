@@ -9,7 +9,11 @@ using Microsoft.Extensions.Configuration;
 using WhaleDeck.Agent.Services;
 using WhaleDeck.Contracts.Agent.V1;
 
-if (File.ReadAllText("/sys/class/dmi/id/product_serial").Trim() != "wd-disposable-image-qa" ||
+var building = args is ["--build" or "--failed-build", _];
+if (File.ReadAllText("/sys/class/dmi/id/product_name").Trim() != "wd-disposable-image-qa" ||
+    (!building && File.ReadAllText("/sys/class/dmi/id/product_serial").Trim() != "wd-disposable-image-qa") ||
+    (building && (!File.ReadAllLines("/proc/self/status").Any(line => line.StartsWith("Uid:\t65534\t65534\t", StringComparison.Ordinal)) ||
+                  !File.ReadAllLines("/proc/self/status").Contains("NoNewPrivs:\t1"))) ||
     !Directory.GetDirectories("/sys/class/net").SequenceEqual(new[] { "/sys/class/net/lo" }))
     throw new InvalidOperationException("Requires isolated image QA guest.");
 
@@ -33,12 +37,52 @@ if (args is ["--cache", var expected] && int.TryParse(expected, out var count) &
 var folder = Directory.CreateTempSubdirectory("wd-image-qa-");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
+    ["Agent:ImageBuilds:demo"] = args is ["--build" or "--failed-build", var hash] ? hash : null,
     ["Agent:ImagePush:0:Repository"] = "127.0.0.1:5000/library/wd-guest-fixture",
     ["Agent:PlanDirectory"] = Path.Combine(folder.FullName, "plans"),
     ["Agent:OperationDirectory"] = Path.Combine(folder.FullName, "operations"),
     ["Agent:MaintenanceStatusPath"] = Path.Combine(folder.FullName, "maintenance/status.json")
 }).Build();
-using var engine = new DockerEngine(new ResourceRegistry(config), new OperationStore(config), new PlanStore(config), config);
+var store = new OperationStore(config);
+var coordinator = new OperationCoordinator(store, Microsoft.Extensions.Logging.Abstractions.NullLogger<OperationCoordinator>.Instance);
+using var engine = new DockerEngine(new ResourceRegistry(config), store, new PlanStore(config), config, coordinator);
+if (args is ["--build" or "--failed-build", var checksum])
+{
+    const string tagName = "localtest:cache";
+    var resource = "build:demo:" + checksum;
+    using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(180));
+    var buildOptions = new Dictionary<string, string> { ["target"] = tagName };
+    var preview = await engine.PlanAsync(resource, "image-build", buildOptions, deadline.Token);
+    if (!preview.Changes.Single().Contains(checksum, StringComparison.Ordinal))
+        throw new InvalidOperationException("Build preview does not bind archive digest.");
+    System.Threading.Tasks.Task<OperationHandle> Build() =>
+        engine.RunActionAsync(resource, "image-build", buildOptions, preview.PlanHash, "build", "once", deadline.Token);
+    var built = await Build();
+    if (built.State != OperationState.Queued || (await Build()).OperationId != built.OperationId)
+        throw new InvalidOperationException("Build acknowledgement was not stable.");
+    while (built.State is OperationState.Queued or OperationState.Running)
+    {
+        await System.Threading.Tasks.Task.Delay(100, deadline.Token);
+        built = store.Get(built.OperationId) ?? throw new InvalidOperationException("Missing build operation.");
+    }
+    if (args[0] == "--failed-build")
+    {
+        if (built.State != OperationState.Failed || built.ErrorCode != "IMAGE_BUILD_FAILED" || built.ResultJson.Length != 0)
+            throw new InvalidOperationException("Unexpected failed build state: " + built.ErrorCode);
+        Console.WriteLine("Build failure verified.");
+        return;
+    }
+    if (built.State != OperationState.Succeeded || (await Build()).OperationId != built.OperationId)
+        throw new InvalidOperationException("Build failed: " + built.ErrorCode);
+    using var proof = JsonDocument.Parse(built.ResultJson);
+    if (proof.RootElement.GetProperty("imageId").GetString() != (await engine.InspectImageAsync(tagName, false, deadline.Token)).ID ||
+        proof.RootElement.GetProperty("contextSha256").GetString() != checksum ||
+        proof.RootElement.GetProperty("target").GetString() != tagName)
+        throw new InvalidOperationException("Build receipt mismatch.");
+    try { await engine.PlanAsync(resource, "image-build", buildOptions, deadline.Token); }
+    catch (InvalidOperationException) { Console.WriteLine("Build receipt and existing tag verified."); return; }
+    throw new InvalidOperationException("Existing build tag accepted.");
+}
 if (args is ["--push"])
 {
     const string reference = "127.0.0.1:5000/library/wd-guest-fixture:verified";

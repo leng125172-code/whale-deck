@@ -777,7 +777,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         AgentOperationDto operation,
         CancellationToken cancellationToken)
     {
-        if (job.JobType is "applications.verify-backup" or "containers.prune" or "containers.image-push" or ApplicationRestoreTrial.JobType && job.State is "Succeeded" or "Failed" or "Canceled")
+        if (job.JobType is "applications.verify-backup" or "containers.prune" or "containers.image-push" or "containers.image-build" or ApplicationRestoreTrial.JobType && job.State is "Succeeded" or "Failed" or "Canceled")
             return Task.CompletedTask;
         var transition = AgentOperationStateMapper.Map(operation);
         if (job.JobType == ApplicationRestoreTrial.JobType)
@@ -795,11 +795,12 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
                 job.ResultJson = operation.ResultJson;
             }
         }
-        else if (job.JobType == "containers.image-push")
+        else if (job.JobType is "containers.image-push" or "containers.image-build")
         {
-            job.ResultJson = OperationService.ImagePushResult(transition.State, job.RequestJson, operation.ResultJson);
+            job.ResultJson = OperationService.ImageWriteResult(job.JobType, transition.State, job.RequestJson, operation.ResultJson);
             if (transition.State == "Succeeded" && job.ResultJson is null)
-                return Complete(db, job, "Failed", "Failed", "IMAGE_PUSH_RECEIPT_INVALID", cancellationToken);
+                return Complete(db, job, "Failed", "Failed",
+                    job.JobType == "containers.image-build" ? "IMAGE_BUILD_RECEIPT_INVALID" : "IMAGE_PUSH_RECEIPT_INVALID", cancellationToken);
         }
         else if (job.JobType == "containers.prune")
         {
@@ -864,12 +865,12 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         job.Version++;
         var sequence = await db.OperationJobEvents.Where(item => item.JobId == job.Id).MaxAsync(item => (long?)item.Sequence, cancellationToken) ?? 0;
         db.OperationJobEvents.Add(new OperationJobEvent { JobId = job.Id, Sequence = sequence + 1, State = state, Phase = phase, ProgressPercent = job.ProgressPercent, MessageCode = $"JOB_{state.ToUpperInvariant()}" });
-        if (job.JobType == "containers.image-push" && job.CompletedAtUtc is not null)
+        if (job.JobType is "containers.image-push" or "containers.image-build" && job.CompletedAtUtc is not null)
             db.AuditEvents.Add(new AuditEvent
             {
                 ActorSubject = job.ActorSubject, Action = job.JobType, TargetType = "images",
                 TargetId = job.Id.ToString("D"), Result = state, JobId = job.Id, TraceId = "worker",
-                DetailJson = OperationService.ImagePushResult(state, job.RequestJson, job.ResultJson) ?? "{}"
+                DetailJson = OperationService.ImageWriteResult(job.JobType, state, job.RequestJson, job.ResultJson) ?? "{}"
             });
         if (job.JobType == "containers.prune" && job.CompletedAtUtc is not null)
             db.AuditEvents.Add(new AuditEvent

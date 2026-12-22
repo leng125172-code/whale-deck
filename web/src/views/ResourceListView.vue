@@ -15,6 +15,7 @@ import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 import DockerStorageUsage from '@/components/DockerStorageUsage.vue'
 import ImageUpdateDialog from '@/components/ImageUpdateDialog.vue'
+import ImageBuildDialog from '@/components/ImageBuildDialog.vue'
 import LocalImageDetails from '@/components/LocalImageDetails.vue'
 import ImageTagDialog from '@/components/ImageTagDialog.vue'
 import { authSession } from '@/services/authSession'
@@ -31,6 +32,7 @@ const loading = ref(false)
 const error = ref('')
 const traceId = ref('')
 const resources = ref<ManagedResource[]>([])
+const buildDialogVisible = ref(false)
 const pullDialogVisible = ref(false)
 const networkDialogVisible = ref(false)
 const imageReference = ref('')
@@ -81,6 +83,7 @@ function clearPrivateData() {
   controller?.abort()
   resources.value = []
   loading.value = false
+  buildDialogVisible.value = false
   pullDialogVisible.value = false
   networkDialogVisible.value = false
   imageReference.value = ''
@@ -323,6 +326,7 @@ watch(
         <el-button type="primary" @click="pullDialogVisible = true"
           ><el-icon><Download /></el-icon>拉取镜像</el-button
         >
+        <el-button @click="buildDialogVisible = true">构建镜像</el-button>
         <el-button :loading="actionRunning === 'prune'" @click="pruneImages"
           ><el-icon><Delete /></el-icon>清理悬空镜像</el-button
         >
@@ -525,6 +529,7 @@ watch(
         >
       </template>
     </el-dialog>
+    <ImageBuildDialog v-if="isImages && buildDialogVisible" @close="buildDialogVisible = false" />
     <LocalImageDetails
       v-if="isImages && inspecting"
       :key="inspecting.id"

@@ -36,6 +36,12 @@ class ImageLifecycleLogTests(unittest.TestCase):
                 duplicate = [*pushed[:index], manifest, *pushed[index:]]
                 self.assertNotEqual(verify(duplicate, "--verify-push-log"), 0)
             self.assertNotEqual(verify([*pull[:5], manifest, *pull[5:]], "--verify-push-log"), 0)
+            build = ["Build failure verified.", "Build receipt and existing tag verified."]
+            for mode, base in [("--verify-build-log", lines), ("--verify-build-push-log", pushed)]:
+                self.assertEqual(verify([*base[:3], *build, *base[3:]], mode), 0)
+                for bad in [[], build[:1], build[1:], build[::-1], build * 2]:
+                    self.assertNotEqual(verify([*base[:3], *bad, *base[3:]], mode), 0)
+                self.assertNotEqual(verify([*base[:4], *build, *base[4:]], mode), 0)
             legacy = [line for line in lines if line != "WD_CACHE_VERIFIED"]
             self.assertEqual(verify(legacy, "--verify-legacy-log"), 0)
             self.assertNotEqual(verify(lines, "--verify-legacy-log"), 0)

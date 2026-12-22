@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 verify_log() {
-    LC_ALL=C awk -v legacy="${2:-0}" '
+    LC_ALL=C awk -v legacy="${2:-0}" -v build="${3:-0}" '
         BEGIN {
             marker[1]="WD_TAG_VERIFIED"
             marker[2]="WD_RECEIPT_VERIFIED"
@@ -19,6 +19,12 @@ verify_log() {
             driver=$0
             sub(/^.*WD_DRIVER=/,"",driver)
         }
+        build && $0=="Build failure verified." {
+            if (step != 2 || failed++ || built) { bad=1; exit 1 }
+        }
+        build && $0=="Build receipt and existing tag verified." {
+            if (step != 2 || !failed || built++) { bad=1; exit 1 }
+        }
         legacy==3 && $0=="Registry manifest digest verified." {
             if (step != 3 || pushed++) { bad=1; exit 1 }
         }
@@ -28,7 +34,7 @@ verify_log() {
         }
         /reboot: Power down$/ { if (step==last) stopped=1 }
         END {
-            if ((legacy==3 && !pushed) || bad || step != last || !stopped) exit 1
+            if ((build && !built) || (legacy==3 && !pushed) || bad || step != last || !stopped) exit 1
             print "WD_DRIVER=" driver
             for (i=1; i<=last; i++) print marker[i]
         }' "$1"
@@ -38,7 +44,7 @@ verify_log() {
 cleanup_passed_guest() {
     [[ ${PWD##*/} =~ ^image-lifecycle\.[a-zA-Z0-9]{8}$ && -O . && ! -L media && -d media ]] || return 1
     [[ $(stat -c %a .) == 700 && -f guest.log && ! -L guest.log ]] || return 1
-    verify_log guest.log "${1:-0}" || return 1
+    verify_log guest.log "${1:-0}" "${2:-0}" || return 1
     grep -Fxq "instance-id: ${PWD##*/}" media/meta-data || return 1
     for item in seed.iso root.qcow2 media/sdk media/docker registry; do
         [[ ! -L $item ]] || return 1
@@ -50,6 +56,14 @@ cleanup_passed_guest() {
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-build-log ]]; then
+    verify_log "$2" 0 1
+    return
+fi
+if [[ $# == 2 && $1 == --verify-build-push-log ]]; then
+    verify_log "$2" 3 1
+    return
+fi
 if [[ $# == 2 && $1 == --verify-push-log ]]; then
     verify_log "$2" 3
     return
@@ -164,7 +178,21 @@ runcmd:
     echo 'FROM scratch' >/root/cache-test/Dockerfile
     echo 'COPY payload /payload' >>/root/cache-test/Dockerfile
     dd if=/dev/urandom of=/root/cache-test/payload bs=1024 count=256 status=none
-    docker buildx build --progress=plain --network none --load --provenance=false -t localtest:cache /root/cache-test
+    mkdir -p /etc/whaledeck/image-builds /usr/libexec/docker/cli-plugins
+    ln -s /mnt/qa/docker/usr/bin/docker /usr/bin/docker
+    ln -s /mnt/qa/docker/usr/libexec/docker/cli-plugins/docker-buildx /usr/libexec/docker/cli-plugins/docker-buildx
+    groupadd wd-build-test
+    chgrp wd-build-test /var/run/docker.sock
+    build_probe() {
+      checksum=$(sha256sum /etc/whaledeck/image-builds/demo.tar | cut -d' ' -f1)
+      setpriv --reuid=nobody --regid=wd-build-test --clear-groups --no-new-privs env HOME=/tmp sdk/dotnet exec --runtimeconfig agent/WhaleDeck.Agent.runtimeconfig.json --depsfile agent/WhaleDeck.Agent.deps.json agent/check.dll "$1" "$checksum"
+    }
+    tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile
+    build_probe --failed-build
+    if docker image inspect localtest:cache >/dev/null 2>&1; then exit 1; fi
+    tar -C /root/cache-test -cf /etc/whaledeck/image-builds/demo.tar Dockerfile payload
+    build_probe --build
+    test -z "$(find /tmp -maxdepth 1 -name 'wd-build-*' -print -quit)"
     docker image inspect localtest:cache >/dev/null
     docker system df --format '{{.Type}} {{.TotalCount}}' >/root/usage
     count=$(awk '/^Build Cache / {print $3}' /root/usage)
@@ -196,6 +224,8 @@ runcmd:
     umount /mnt/qa
     echo WD_IMAGE_LIFECYCLE_DONE
 END
+chmod -R a+rX agent sdk docker
+chmod a+rx .
 genisoimage -quiet -output ../seed.iso -volid cidata -joliet -rock .
 isoinfo -R -i ../seed.iso -f > ../iso-files
 awk '{print "/" $2}' SHA256SUMS > ../expected-files
@@ -214,8 +244,8 @@ firmware=()
 if [[ -n ${QEMU_DATA_DIR:-} ]]; then firmware=(-L "$QEMU_DATA_DIR" -bios "${QEMU_BIOS:?}"); fi
 timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu host -m 3072 -smp 2 \
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
-    -smbios type=1,serial=wd-disposable-image-qa \
+    -smbios type=1,product=wd-disposable-image-qa,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-if [[ -n $registry ]]; then cleanup_passed_guest 3; else cleanup_passed_guest; fi
+if [[ -n $registry ]]; then cleanup_passed_guest 3 1; else cleanup_passed_guest 0 1; fi
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_vm "$@"; fi
