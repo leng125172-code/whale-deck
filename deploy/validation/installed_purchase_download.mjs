@@ -51,16 +51,41 @@ export function checkTrialReceipt(record, trialId, task) {
   return { trialId, files: result.files, bytes: result.bytes, namedVolumes: result.namedVolumes }
 }
 
+// Subscribe before clicking. Handle both promises immediately, including when the dialog never opens.
+export async function purchasePost(page, button, action, status) {
+  const path = '/api/v1/applications/' + action
+  let sent = false
+  const matches = request => request.method() === 'POST' && new URL(request.url()).pathname === path
+  const observed = request => { if (matches(request)) sent = true }
+  page.on('request', observed)
+  try {
+    const [response] = await Promise.all([
+      page.waitForResponse(row => matches(row.request())),
+      button.click(),
+    ])
+    if (response.status() !== status) {
+      const failure = await response.json().catch(() => null)
+      const code = typeof failure?.code === 'string' && /^[A-Z][A-Z0-9_]{1,79}$/.test(failure.code)
+        ? failure.code : 'UNKNOWN'
+      throw new Error(action + ' HTTP ' + response.status() + ' ' + code)
+    }
+    return response
+  } catch (error) {
+    if (error.name === 'TimeoutError')
+      throw new Error(action + (sent ? ' request sent, response timed out' : ' request not observed'))
+    throw error
+  } finally {
+    page.off('request', observed)
+  }
+}
+
 async function verifyPanelTrial({ page, read, expect, dialog, entry, record }) {
   await entry.getByRole('button', { name: '试恢复', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: '确认试恢复', exact: true })
   const backupId = record.jobId.replaceAll('-', '')
   await expect(confirmation).toContainText(backupId)
-  const submitted = page.waitForResponse(r => r.request().method() === 'POST' &&
-    new URL(r.url()).pathname === '/api/v1/applications/rehearse-restore')
-  await confirmation.getByRole('button', { name: '确认提交', exact: true }).click()
-  const response = await submitted
-  assert.equal(response.status(), 202)
+  const response = await purchasePost(page, confirmation.getByRole('button', { name: '确认提交', exact: true }),
+    'rehearse-restore', 202)
   const body = response.request().postDataJSON()
   assert.equal(body.resourceId, resource)
   assert.equal(body.confirmed, true)
@@ -98,13 +123,21 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
   await row.getByRole('button', { name: '备份', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '应用备份', exact: true })
   await expect(dialog.locator('.backup-resource')).toHaveText(slug)
-  await dialog.getByRole('button', { name: '立即备份', exact: true }).click()
-  const queued = page.waitForResponse(r => r.request().method() === 'POST' &&
-    new URL(r.url()).pathname === '/api/v1/applications/backup')
-  await page.locator('.el-message-box').getByRole('button', { name: '确认提交' }).click()
-  const response = await queued
-  assert.equal(response.status(), 202)
-  assert.equal(response.request().postDataJSON().parameters.consistency, 'quiesced')
+  const planned = await purchasePost(page, dialog.getByRole('button', { name: '立即备份', exact: true }),
+    'backup/plan', 200)
+  const plan = await planned.json()
+  assert.ok(typeof plan.planHash === 'string' && plan.planHash.length > 0)
+  assert.equal(planned.request().postDataJSON().resourceId, resource)
+  assert.deepEqual(planned.request().postDataJSON().parameters, { consistency: 'quiesced' })
+  const confirmation = page.getByRole('dialog', { name: '确认应用备份', exact: true })
+  await expect(confirmation).toBeVisible()
+  const response = await purchasePost(page, confirmation.getByRole('button', { name: '确认提交', exact: true }),
+    'backup', 202)
+  const input = response.request().postDataJSON()
+  assert.equal(input.resourceId, resource)
+  assert.equal(input.confirmed, true)
+  assert.ok(input.planHash === plan.planHash)
+  assert.deepEqual(input.parameters, { consistency: 'quiesced' })
   const { id } = await response.json()
   assert.match(id, uuid)
   let state

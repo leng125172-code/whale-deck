@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkTrialReceipt, purchaseBackup } from './installed_purchase_download.mjs'
+import { EventEmitter } from 'node:events'
+import { checkTrialReceipt, purchaseBackup, purchasePost } from './installed_purchase_download.mjs'
 
 const jobId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 const record = {
@@ -47,4 +48,35 @@ test('trial belongs to the selected archive and reports cleanup without starting
     { liveDataReplaced: true }, { applicationStarted: true }]) assert.throws(() => check(patch))
   for (const changes of [{ id: jobId }, { state: 'Canceled' }, { jobType: 'applications.verify-backup' }])
     assert.throws(() => check({}, changes))
+})
+
+test('backup preflight, missing requests and missing responses are distinct', async () => {
+  for (const stage of ['success', 'rejected', 'absent', 'timeout', 'click']) {
+    const page = new EventEmitter()
+    const request = { method: () => 'POST', url: () => 'http://fixture.invalid/api/v1/applications/backup/plan' }
+    let observed = false
+    page.waitForResponse = async match => {
+      observed = true
+      assert.equal(match({ request: () => request }), true)
+      assert.equal(match({ request: () => ({...request, method: () => 'GET'}) }), false)
+      await new Promise(resolve => setImmediate(resolve))
+      if (['absent', 'timeout', 'click'].includes(stage))
+        throw Object.assign(new Error('private'), { name: 'TimeoutError' })
+      return { status: () => stage === 'success' ? 200 : 409, json: async () => ({ code: 'PLAN_REJECTED', detail: 'private' }) }
+    }
+    const button = { click: async () => {
+      assert.ok(observed)
+      if (stage === 'click') throw new Error('click failed')
+      if (stage !== 'absent') page.emit('request', request)
+    } }
+    const result = purchasePost(page, button, 'backup/plan', 200)
+    if (stage === 'success') assert.equal((await result).status(), 200)
+    else await assert.rejects(result, {
+      rejected: /^Error: backup\/plan HTTP 409 PLAN_REJECTED$/,
+      absent: /request not observed/,
+      timeout: /request sent, response timed out/,
+      click: /click failed/,
+    }[stage])
+    assert.equal(page.listenerCount('request'), 0)
+  }
 })
