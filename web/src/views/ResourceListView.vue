@@ -19,6 +19,7 @@ import ImageBuildDialog from '@/components/ImageBuildDialog.vue'
 import LocalImageDetails from '@/components/LocalImageDetails.vue'
 import ImageTagDialog from '@/components/ImageTagDialog.vue'
 import { authSession } from '@/services/authSession'
+import { validDirectoryId } from '@/services/containerDirectories'
 import { formatBytes } from '@/services/displayUnits'
 
 const route = useRoute()
@@ -33,7 +34,22 @@ const error = ref('')
 const traceId = ref('')
 const resources = ref<ManagedResource[]>([])
 const buildDialogVisible = ref(false)
+const imageJob = ref<{ id: string; message: string } | null>(null)
+function showImageJob(id: string, message: string) {
+  if (!isImages.value) return
+  if (!validDirectoryId(id)) {
+    imageJob.value = null
+    ElMessage.warning('未收到有效的任务编号，请先查看任务记录。')
+    return
+  }
+  imageJob.value = { id, message }
+}
+function buildSubmitted(id: string, target: string) {
+  showImageJob(id, '已提交构建任务 · ' + target)
+}
 const pullDialogVisible = ref(false)
+const pendingPull = ref<symbol>()
+const pulling = computed(() => pendingPull.value !== undefined)
 const networkDialogVisible = ref(false)
 const imageReference = ref('')
 const inspecting = ref<ManagedResource | null>(null)
@@ -75,6 +91,7 @@ let generation = 0
 let controller: AbortController | undefined
 function clearPrivateData() {
   generation++
+  imageJob.value = null
   inspecting.value = null
   checking.value = null
   pushing.value = null
@@ -85,6 +102,7 @@ function clearPrivateData() {
   loading.value = false
   buildDialogVisible.value = false
   pullDialogVisible.value = false
+  pendingPull.value = undefined
   networkDialogVisible.value = false
   imageReference.value = ''
   networkForm.value = { name: '', internal: false, attachable: true }
@@ -133,19 +151,25 @@ async function load() {
 }
 
 async function pullImage() {
+  if (pulling.value || !pullDialogVisible.value || !isImages.value) return
   const image = imageReference.value.trim()
   if (!image) {
     ElMessage.warning('请输入 OCI 镜像名称和标签。')
     return
   }
-  actionRunning.value = 'pull'
+  const current = Symbol()
+  pendingPull.value = current
   try {
     const job = await enqueueOperation('containers', 'pull', null, { image }, false)
+    if (current !== pendingPull.value) return
     pullDialogVisible.value = false
     imageReference.value = ''
-    ElMessage.success(`镜像拉取任务已提交：${job.id}`)
+    showImageJob(job.id, '已提交拉取任务 · ' + image)
+  } catch (reason) {
+    if (current === pendingPull.value)
+      ElMessage.error(reason instanceof Error ? reason.message : '提交失败，请先查看任务记录。')
   } finally {
-    actionRunning.value = ''
+    if (current === pendingPull.value) pendingPull.value = undefined
   }
 }
 
@@ -193,7 +217,7 @@ async function confirmCleanup() {
       true,
       plan.planHash,
     )
-    if (current === generation) ElMessage.success(`清理任务已提交：${job.id}`)
+    if (current === generation) showImageJob(job.id, '清理任务已提交')
   } catch (reason) {
     if (current === generation)
       ElMessage.error(reason instanceof Error ? reason.message : '提交失败，请先查看任务记录。')
@@ -323,7 +347,7 @@ watch(
         ><el-icon><RefreshRight /></el-icon>刷新</el-button
       >
       <div v-if="isImages" class="heading-actions">
-        <el-button type="primary" @click="pullDialogVisible = true"
+        <el-button type="primary" :loading="pulling" @click="pullDialogVisible = true"
           ><el-icon><Download /></el-icon>拉取镜像</el-button
         >
         <el-button @click="buildDialogVisible = true">构建镜像</el-button>
@@ -345,6 +369,11 @@ watch(
       show-icon
       :closable="false"
     />
+    <div v-if="isImages && imageJob" class="image-job" role="status">
+      <span>{{ imageJob.message }}</span>
+      <router-link :to="{ name: 'jobs', query: { jobId: imageJob.id } }">查看任务详情</router-link>
+      <el-button text size="small" @click="imageJob = null">收起</el-button>
+    </div>
     <DockerStorageUsage
       v-if="isImages && !error && authSession.user.value?.isAdministrator"
       :key="authSession.user.value.subject"
@@ -529,7 +558,11 @@ watch(
         >
       </template>
     </el-dialog>
-    <ImageBuildDialog v-if="isImages && buildDialogVisible" @close="buildDialogVisible = false" />
+    <ImageBuildDialog
+      v-if="isImages && buildDialogVisible"
+      @submitted="buildSubmitted"
+      @close="buildDialogVisible = false"
+    />
     <LocalImageDetails
       v-if="isImages && inspecting"
       :key="inspecting.id"
@@ -548,15 +581,13 @@ watch(
             v-model="imageReference"
             placeholder="例如：docker.io/library/nginx:1.27-alpine"
             autocomplete="off"
-            @keyup.enter="pullImage"
+            :disabled="pulling"
           />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="pullDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="actionRunning === 'pull'" @click="pullImage"
-          >提交拉取</el-button
-        >
+        <el-button @click="pullDialogVisible = false">{{ pulling ? '关闭' : '取消' }}</el-button>
+        <el-button type="primary" :loading="pulling" @click="pullImage">提交拉取</el-button>
       </template>
     </el-dialog>
     <el-dialog v-model="networkDialogVisible" title="创建自定义网络" width="min(520px, 92vw)">
@@ -586,6 +617,24 @@ watch(
 </template>
 
 <style scoped>
+.image-job {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-light);
+  font-size: var(--el-font-size-base);
+}
+.image-job span {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.image-job a {
+  color: var(--el-color-primary);
+}
+
 .cleanup-ids {
   max-height: 35vh;
   overflow: auto;

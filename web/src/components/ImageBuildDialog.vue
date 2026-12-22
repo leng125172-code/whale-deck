@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; submitted: [id: string, target: string] }>()
 const recipes = ref<ManagedResource[]>([])
 const recipeId = ref('')
 const selected = computed(() => recipes.value.find((item) => item.id === recipeId.value))
@@ -60,7 +59,7 @@ async function submit() {
       plan.planHash,
     )
     if (!controller.signal.aborted) {
-      ElMessage.success('已提交构建任务 ' + job.id)
+      emit('submitted', job.id, params.target)
       emit('close')
     }
   } catch (reason) {

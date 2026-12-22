@@ -60,7 +60,9 @@ sha256sum /etc/whaledeck/image-builds/demo.tar
 Environment="Agent__ImageBuilds__demo=替换为摘要"
 ```
 
-执行 `systemctl daemon-reload` 和 `systemctl restart whaledeck-agent.service`。在镜像页点“构建镜像”，选择 `demo`，填入未占用的标签，例如 `demo:v1`。确认摘要后提交。任务详情会显示镜像 ID、标签和构建包摘要。
+执行 `systemctl daemon-reload` 和 `systemctl restart whaledeck-agent.service`。在镜像页点“构建镜像”，选择 `demo`，填入未占用的标签，例如 `demo:v1`。确认摘要后提交，点“查看任务详情”跟踪构建进度或请求取消。成功后可以看到镜像 ID、标签和构建包摘要。
+
+镜像页只显示最近一次提交的构建、拉取或清理任务。点“收起”不会取消任务，之前的任务仍可在任务列表查看。
 
 - tar 包最大 128 MiB，最多 10000 个条目。根目录须有 Dockerfile，最大 64 KiB。不要放入链接、凭据、.env 或 .git 目录。
 - 基础镜像使用 scratch 或固定 SHA-256。预览和执行都会核对构建包。换包后要更新配置，重启 Agent，再生成计划。

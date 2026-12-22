@@ -156,12 +156,27 @@ for (const width of [320, 1440]) {
     const hash = 'a'.repeat(64)
     const id = 'build:demo:' + hash
     const target = 'team/demo:v1'
+    const jobId = '93bf9e40-93fa-477c-87ac-7060cd743cd4'
     const jobs: unknown[] = []
     let configured = false
     await page.route('**/api/v1/**', (route) => {
       const req = route.request()
       const url = req.url()
       if (url.endsWith('/images')) return route.fulfill({ json: [] })
+      if (url.endsWith('/jobs')) return route.fulfill({ json: [] })
+      if (url.endsWith('/jobs/' + jobId))
+        return route.fulfill({
+          json: {
+            id: jobId,
+            jobType: 'containers.image-build',
+            createdAtUtc: new Date().toISOString(),
+            state: 'Running',
+            phase: 'BuildStep:RUN:2/2',
+            progressPercent: 30,
+          },
+        })
+      if (url.endsWith('/jobs/' + jobId + '/events'))
+        return route.fulfill({ contentType: 'text/event-stream', body: '' })
       if (url.endsWith('/images/builds'))
         return route.fulfill({
           json: configured ? [{ id, name: 'demo', version: hash, attributes: {} }] : [],
@@ -182,7 +197,7 @@ for (const width of [320, 1440]) {
       }
       if (url.endsWith('/containers/image-build')) {
         jobs.push(req.postDataJSON())
-        return route.fulfill({ json: { id: 'build-job' } })
+        return route.fulfill({ json: { id: jobId } })
       }
       return route.fulfill({ json: configurationResponse(url) })
     })
@@ -205,7 +220,11 @@ for (const width of [320, 1440]) {
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
     expect(jobs).toHaveLength(0)
     await dialog.getByText('确认构建').click()
-    await expect(page.getByText(/已提交构建任务/)).toBeVisible()
+    await expect(page.getByText('已提交构建任务 · ' + target)).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByRole('link', { name: '查看任务详情' }).click()
+    await expect(page).toHaveURL(new RegExp('/jobs\\?jobId=' + jobId + '$'))
+    await expect(page.locator('.el-drawer').getByText('当前阶段第 2/2 步 · RUN')).toBeVisible()
     expect(jobs).toEqual([
       expect.objectContaining({
         resourceId: id,

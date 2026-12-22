@@ -36,7 +36,7 @@ for (const scenario of ['confirm', 'desktop', 'expired', 'empty', 'invalid', 'du
       }
       if (url.endsWith('/containers/prune')) {
         jobs.push(request.postDataJSON())
-        return route.fulfill({ json: { id: 'job1' } })
+        return route.fulfill({ json: { id: 'bcdf0940-e3b0-4754-8f17-fbb37f129721' } })
       }
       return route.fulfill({ json: configurationResponse(url) })
     })
@@ -63,7 +63,16 @@ for (const scenario of ['confirm', 'desktop', 'expired', 'empty', 'invalid', 'du
       await confirm.click()
       if (scenario === 'expired')
         await expect(page.getByText('清单已过期，请重新检查。')).toBeVisible()
-      else await expect(page.getByText(/清理任务已提交/)).toBeVisible()
+      else {
+        await expect(page.getByText(/清理任务已提交/)).toBeVisible()
+        const link = page.getByRole('link', { name: '查看任务详情' })
+        await expect(link).toHaveAttribute(
+          'href',
+          '/jobs?jobId=bcdf0940-e3b0-4754-8f17-fbb37f129721',
+        )
+        await page.locator('.image-job').getByText('收起').click()
+        await expect(link).toHaveCount(0)
+      }
     }
     expect(previews[0]).toEqual(options)
     expect(jobs).toEqual(

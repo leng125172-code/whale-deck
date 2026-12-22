@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+import { configurationResponse } from './fixtures/configuration.mjs'
+
+for (const width of [320, 1440]) {
+  test('拉取镜像按回车只提交一次并显示任务入口 ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 840 })
+    await page.addInitScript(() =>
+      sessionStorage.setItem('whaledeck-preview-authenticated', 'true'),
+    )
+    const id = '42b86986-7b50-45e5-a146-e29cde76197a'
+    const image = 'docker.io/library/nginx:alpine'
+    const requests: unknown[] = []
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/api/v1/**', async (route) => {
+      const request = route.request()
+      const url = request.url()
+      if (url.endsWith('/images')) return route.fulfill({ json: [] })
+      if (url.endsWith('/containers/pull')) {
+        requests.push(request.postDataJSON())
+        await pending
+        return route.fulfill({ json: { id }, status: 202 })
+      }
+      return route.fulfill({ json: configurationResponse(url) })
+    })
+    await page.goto('/docker/images')
+    await page.getByRole('button', { name: '拉取镜像', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '拉取 OCI 镜像' })
+    const input = dialog.getByRole('textbox')
+    try {
+      await input.fill(image)
+      await input.press('Enter')
+      await expect.poll(() => requests.length).toBeGreaterThan(0)
+      await dialog.evaluate((el) => el.querySelector('form')!.requestSubmit())
+    } finally {
+      release()
+    }
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('已提交拉取任务 · ' + image)).toBeVisible()
+    await expect(page.getByRole('link', { name: '查看任务详情' })).toHaveAttribute(
+      'href',
+      '/jobs?jobId=' + id,
+    )
+    expect(requests).toEqual([expect.objectContaining({ parameters: { image } })])
+  })
+}
