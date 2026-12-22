@@ -41,9 +41,9 @@ def main():
     def collect(arguments):
         raw = subprocess.check_output(arguments, cwd=SHARD.WEB, env=environment, timeout=120)
         return test_ids(json.loads(raw))
-    base = SHARD.command('1', True)
-    original = [value for value in base if not value.startswith('--shard=')]
-    full = collect(original)
+    # Discover independently of the shard manifest so a missing file cannot shrink both sides.
+    full = collect(['node', str(SHARD.WEB/'node_modules/@playwright/test/cli.js'), 'test',
+                    '--forbid-only', '--reporter=json', '--list'])
     baseline_path = PATH.with_name('frontend-layout-baseline.json')
     baseline_raw = baseline_path.read_bytes()
     if hashlib.sha256(baseline_raw).hexdigest() != 'ac12a305920037fa6a18a12a27afce684c2706affc1e5c7280abeb06389db407':

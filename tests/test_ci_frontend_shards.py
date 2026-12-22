@@ -32,23 +32,26 @@ class ShardCoverageTests(unittest.TestCase):
         self.assertEqual('28062da454fd579d6860391a88816dab0bfca143', baseline['sourceRevision'])
         original = [name for command in baseline['commands'] for name in re.findall(r'e2e/[a-z0-9.-]+\.spec\.ts', command)]
         self.assertEqual(41, len(original))
-        values = RUNNER.suites()
+        values = RUNNER.durations()
         self.assertEqual(len(values), len(set(values)))
         self.assertTrue(set(original) <= set(values))
 
     def test_manifest_rejects_paths_duplicates_missing_files_wrong_shapes_and_flags(self):
         valid = json.loads(RUNNER.MANIFEST.read_bytes())
-        cases = [[], {**valid, 'schemaVersion':True}, {**valid, 'shards':True}, {**valid, 'shards':5}, {**valid, 'suites':[]},
-                 {**valid, 'suites':['../e2e/files.spec.ts']}, {**valid, 'suites':['--list']},
-                 {**valid, 'suites':['e2e/missing-unreviewed.spec.ts']}, {**valid, 'suites':[valid['suites'][0]]*2},
-                 {**valid, 'extra':'untrusted'}]
+        first = next(iter(valid['durationMs']))
+        cases = [[], {**valid, 'schemaVersion':True}, {**valid, 'shards':True}, {**valid, 'shards':5},
+                 {**valid, 'durationMs':{}}, {**valid, 'durationMs':[]}, {**valid, 'extra':'untrusted'}]
+        for name in ('../e2e/files.spec.ts', '--list', 'e2e/missing-unreviewed.spec.ts'):
+            cases.append({**valid, 'durationMs': {name: 100}})
+        for duration in (0, -1, True, 1.5, '100', None):
+            cases.append({**valid, 'durationMs': {**valid['durationMs'], first: duration}})
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'manifest.json'
             for value in cases:
                 path.write_text(json.dumps(value))
-                with self.subTest(value=value), self.assertRaises(ValueError): RUNNER.suites(path)
-            path.write_text('{"schemaVersion":2,"schemaVersion":1,"shards":6,"suites":[]}')
-            with self.assertRaises(ValueError): RUNNER.suites(path)
+                with self.subTest(value=value), self.assertRaises(ValueError): RUNNER.durations(path)
+            path.write_text('{"schemaVersion":2,"schemaVersion":1,"shards":6,"durationMs":{}}')
+            with self.assertRaises(ValueError): RUNNER.durations(path)
 
     def test_six_shards_require_disjoint_complete_test_ids(self):
         full = set(range(12)); parts = [set(range(n,12,6)) for n in range(6)]
@@ -61,16 +64,20 @@ class ShardCoverageTests(unittest.TestCase):
             root = Path(directory); (root/'e2e').mkdir()
             (root/'e2e/first.spec.ts').write_text('')
             manifest = root/'suites.json'
-            value = {'schemaVersion':1, 'shards':6, 'suites':['e2e/first.spec.ts']}
+            value = {'schemaVersion':2, 'shards':6, 'durationMs':{'e2e/first.spec.ts': 10}}
             manifest.write_text(json.dumps(value))
             with patch.object(RUNNER, 'WEB', root):
-                self.assertEqual(value['suites'], RUNNER.suites(manifest))
-                (root/'e2e/second.spec.ts').write_text('')
-                with self.assertRaisesRegex(ValueError, 'every browser test file'):
-                    RUNNER.suites(manifest)
-                value['suites'].append('e2e/second.spec.ts')
+                self.assertEqual(value['durationMs'], RUNNER.durations(manifest))
+                manifest.write_text(json.dumps(value).replace('10}', '10, "e2e/first.spec.ts": 10}'))
+                with self.assertRaisesRegex(ValueError, 'Duplicate'):
+                    RUNNER.durations(manifest)
                 manifest.write_text(json.dumps(value))
-                self.assertEqual(value['suites'], RUNNER.suites(manifest))
+                (root/'e2e/second.spec.mjs').write_text('')
+                with self.assertRaisesRegex(ValueError, 'every browser test file'):
+                    RUNNER.durations(manifest)
+                value['durationMs']['e2e/second.spec.mjs'] = 20
+                manifest.write_text(json.dumps(value))
+                self.assertEqual(value['durationMs'], RUNNER.durations(manifest))
 
     def test_report_collection_includes_nested_parameterized_projects_and_rejects_empty_or_duplicates(self):
         spec = {'id':'case','tests':[{'projectId':'a'},{'projectId':'b'}]}
@@ -80,16 +87,27 @@ class ShardCoverageTests(unittest.TestCase):
             with self.assertRaises(ValueError): VERIFY.test_ids(value)
 
 class ShardProcessTests(unittest.TestCase):
-    def test_each_command_preserves_all_files_and_blocks_only_tests(self):
+    def test_largest_first_with_stable_ties_and_no_empty_shards(self):
+        times = dict(zip('abcdefgh', [10, 9, 8, 7, 6, 5, 2, 2]))
+        expected = [['a'], ['b'], ['c'], ['d'], ['e', 'h'], ['f', 'g']]
+        self.assertEqual(expected, RUNNER.groups(times))
+        self.assertEqual(expected, RUNNER.groups(dict(reversed(times.items()))))
+        with self.assertRaises(ValueError):
+            RUNNER.groups({'a': 10})
+
+    def test_six_commands_cover_all_files_once_and_block_only_tests(self):
+        files = []
         for index in range(1,7):
             command = RUNNER.command(str(index))
             self.assertEqual(['node',str(RUNNER.WEB/'node_modules/@playwright/test/cli.js'),'test'], command[:3])
-            self.assertEqual([re.escape(v)+'$' for v in RUNNER.suites()], command[3:-3])
-            self.assertIn('--shard='+str(index)+'/6',command)
+            self.assertTrue(command[3:-2])
+            files.extend(command[3:-2])
+            self.assertEqual(command[:-1] + ['--reporter=json','--list'], RUNNER.command(str(index),True))
             self.assertIn('--forbid-only',command)
             self.assertIn('--reporter=line',command)
             self.assertNotIn('--list',command)
             self.assertIn('--list',RUNNER.command(str(index),True))
+        self.assertCountEqual([re.escape(v)+'$' for v in RUNNER.durations()], files)
         for index in ('0','7','01','1/6','1 --grep unsafe',1,True):
             with self.subTest(index=index), self.assertRaises(ValueError): RUNNER.command(index)
 

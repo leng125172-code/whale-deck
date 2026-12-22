@@ -161,5 +161,5 @@ if __name__ == '__main__':
         sys.exit('A new private test directory is required')
     with contextlib.ExitStack() as stack:
         _, job, result, original = portable_bundle(work, stack.callback)
-        print(json.dumps(dict(job=job, checksum=result['checksum'], listId=original['identity'],
+        print(json.dumps(dict(job=job, checksum=result['checksum'], sizeBytes=result['sizeBytes'], listId=original['identity'],
                               listPayloadSha256=original['record'])))

@@ -38,13 +38,16 @@ test('Chrome saves a real purchase archive and a separate container reads the or
       relativePath: slug + '/' + data.job + '.tar.gz',
       expiresAtUtc: null,
       errorCode: null,
-      sizeBytes: 1024,
+      sizeBytes: data.sizeBytes,
     }
     let submitted = false
+    const trialId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    let trial
+    const jobStatus = (key) => (key === 'jobs/' + trialId ? trial : job)
     await page.addInitScript(() =>
       sessionStorage.setItem('whaledeck-preview-authenticated', 'true'),
     )
-    await page.route('**/api/v1/**', (route) => {
+    await page.route('**/api/v1/**', async (route) => {
       const url = route.request().url()
       const key = new URL(url).pathname.slice('/api/v1/'.length)
       if (key === 'applications')
@@ -66,6 +69,52 @@ test('Chrome saves a real purchase archive and a separate container reads the or
         submitted = true
         return route.fulfill({ status: 202, json: job })
       }
+      if (key === 'applications/rehearse-restore/plan')
+        return route.fulfill({
+          json: { planHash: 'c'.repeat(64), changes: ['试恢复 ' + data.job], warnings: [] },
+        })
+      if (key === 'applications/rehearse-restore') {
+        expect(trial).toBeUndefined()
+        const restored = JSON.parse(
+          execFileSync(
+            'python3',
+            [
+              '-IB',
+              '../deploy/applications/restore_isolated.py',
+              '--from-bundle',
+              join(lab, data.job + '.tar'),
+              slug,
+              data.job,
+              data.checksum,
+            ],
+            { encoding: 'utf8', timeout: 30000 },
+          ),
+        )
+        expect(restored.directory).toMatch(/^isolated-[a-z0-9_]+$/)
+        await rm(join(lab, restored.directory), { recursive: true })
+        trial = {
+          id: trialId,
+          jobType: 'applications.rehearse-restore',
+          state: 'Succeeded',
+          errorCode: null,
+          resultJson: JSON.stringify({
+            recordId: record.id,
+            backupId: restored.backupId,
+            checksum: restored.checksum,
+            archiveBytes: record.sizeBytes,
+            files: restored.files,
+            bytes: restored.bytes,
+            namedVolumes: restored.namedVolumes,
+            temporaryFilesRemoved: true,
+            applicationStarted: restored.applicationStarted,
+            liveDataReplaced: restored.liveDataReplaced,
+          }),
+        }
+        record.latestTrial = trial
+        return route.fulfill({ status: 202, json: trial })
+      }
+      if (key === 'jobs/' + trialId || key === 'jobs/' + id)
+        return route.fulfill({ json: jobStatus(key) })
       if (key === 'backups/records') return route.fulfill({ json: submitted ? [record] : [] })
       if (key === 'backups/records/' + record.id + '/download')
         return route.fulfill({
@@ -82,7 +131,7 @@ test('Chrome saves a real purchase archive and a separate container reads the or
       lab,
       read: async (_, url) => ({
         status: 200,
-        data: url.startsWith('/api/v1/jobs/') ? job : [record],
+        data: url.startsWith('/api/v1/jobs/') ? jobStatus(url.slice('/api/v1/'.length)) : [record],
       }),
       guest: () =>
         JSON.stringify({
@@ -96,6 +145,8 @@ test('Chrome saves a real purchase archive and a separate container reads the or
           xlsxContainsSavedTitle: true,
         }),
     })
+    expect(receipt.trial.trialId).toBe(trialId)
+    expect(receipt.trialHistoryReopened).toBe(true)
     expect(receipt.directBundle).toBe(true)
     expect(receipt.orderMatched).toBe(true)
     expect((await readdir(lab)).sort()).toEqual([

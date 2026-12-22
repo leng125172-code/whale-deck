@@ -21,24 +21,49 @@ def unique(items):
     return value
 
 
-def suites(path=MANIFEST):
+TEST_FILE = re.compile(r'e2e/[a-z0-9][a-z0-9.-]*\.(?:spec|test)\.[cm]?[jt]sx?')
+
+
+def durations(path=MANIFEST):
     value = json.loads(path.read_bytes(), object_pairs_hook=unique)
-    if type(value) is not dict or set(value) != {'schemaVersion', 'shards', 'suites'} or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1 or type(value['shards']) is not int or value['shards'] != 6:
+    if (type(value) is not dict or set(value) != {'schemaVersion', 'shards', 'durationMs'}
+            or type(value['schemaVersion']) is not int or value['schemaVersion'] != 2
+            or type(value['shards']) is not int or value['shards'] != 6):
         raise ValueError('Invalid frontend suite manifest')
-    values = value['suites']
-    if type(values) is not list or not values or any(type(v) is not str or not re.fullmatch(r'e2e/[a-z0-9][a-z0-9.-]*\.spec\.ts', v) or not (WEB/v).is_file() for v in values) or len(values) != len(set(values)):
-        raise ValueError('Invalid, duplicated or missing frontend test file')
-    actual = {str(item.relative_to(WEB)) for item in (WEB/'e2e').rglob('*.spec.ts') if item.is_file()}
-    if set(values) != actual:
+    times = value['durationMs']
+    if type(times) is not dict or not times:
+        raise ValueError('Missing frontend test durations')
+    for name, duration in times.items():
+        if not TEST_FILE.fullmatch(name) or not (WEB/name).is_file():
+            raise ValueError('Invalid or missing frontend test file')
+        if type(duration) is not int or duration <= 0:
+            raise ValueError('Expected positive integer milliseconds')
+    actual = {item.relative_to(WEB).as_posix() for item in (WEB/'e2e').rglob('*')
+              if item.is_file() and re.search(r'\.(?:spec|test)\.[cm]?[jt]sx?$', item.name)}
+    if set(times) != actual:
         raise ValueError('Frontend manifest must cover every browser test file')
-    return values
+    return times
+
+
+def groups(times):
+    if len(times) < 6:
+        raise ValueError('Six nonempty frontend shards are required')
+    shards = [[] for _ in range(6)]
+    totals = [0] * 6
+    # Use filename and shard number to break ties identically on every runner.
+    for name in sorted(times, key=lambda file: (-times[file], file)):
+        index = totals.index(min(totals))
+        shards[index].append(name)
+        totals[index] += times[name]
+    return shards
 
 
 def command(index, listing=False):
     if type(index) is not str or not re.fullmatch('[1-6]', index) or type(listing) is not bool:
         raise ValueError('A single shard index from 1 to 6 is required')
+    files = groups(durations())[int(index) - 1]
     return ['node', str(WEB/'node_modules/@playwright/test/cli.js'), 'test',
-            *(re.escape(v)+'$' for v in suites()), '--shard='+index+'/6', '--forbid-only',
+            *(re.escape(v)+'$' for v in files), '--forbid-only',
             '--reporter='+('json' if listing else 'line'), *(['--list'] if listing else [])]
 
 
