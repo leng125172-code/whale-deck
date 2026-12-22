@@ -38,9 +38,10 @@ function phaseLabel(jobType: string, phase: string) {
 const imageWrite = computed(() => {
   const job = selected.value
   const build = job?.jobType === 'containers.image-build'
+  const tag = job?.jobType === 'containers.image-tag'
   if (
     !job ||
-    (!build && job.jobType !== 'containers.image-push') ||
+    (!build && !tag && job.jobType !== 'containers.image-push') ||
     job.state !== 'Succeeded' ||
     !job.resultJson
   )
@@ -49,17 +50,19 @@ const imageWrite = computed(() => {
     const value = JSON.parse(job.resultJson)
     const validDigest = (s: unknown) => typeof s === 'string' && /^sha256:[a-f0-9]{64}$/.test(s)
     if (
-      Object.keys(value).length !== 3 ||
+      Object.keys(value).length !== (tag ? 2 : 3) ||
       !validDigest(value.imageId) ||
-      !(build
-        ? typeof value.contextSha256 === 'string' && /^[a-f0-9]{64}$/.test(value.contextSha256)
-        : validDigest(value.digest)) ||
+      (!tag &&
+        !(build
+          ? typeof value.contextSha256 === 'string' && /^[a-f0-9]{64}$/.test(value.contextSha256)
+          : validDigest(value.digest))) ||
       typeof value.target !== 'string' ||
       !/^[a-z0-9./:_-]+:[\w.-]+$/.test(value.target)
     )
       return null
     return {
       build,
+      tag,
       target: value.target,
       digest: build ? value.contextSha256 : value.digest,
       imageId: value.imageId,
@@ -568,11 +571,26 @@ onBeforeUnmount(() => {
             >
             <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
             <div v-else-if="imageWrite" class="image-receipt">
-              <p>{{ imageWrite.build ? '已构建' : '已推送' }} {{ imageWrite.target }}</p>
-              <p>{{ imageWrite.build ? '构建包 SHA-256' : '仓库摘要' }}</p>
-              <code>{{ imageWrite.digest }}</code>
+              <p>
+                {{ imageWrite.tag ? '已添加本地标签' : imageWrite.build ? '已构建' : '已推送' }}
+                {{ imageWrite.target }}
+              </p>
+              <template v-if="!imageWrite.tag">
+                <p>{{ imageWrite.build ? '构建包 SHA-256' : '仓库摘要' }}</p>
+                <code>{{ imageWrite.digest }}</code>
+              </template>
               <p>本地镜像</p>
               <code>{{ imageWrite.imageId }}</code>
+            </div>
+            <div v-else-if="selected.jobType === 'containers.image-tag'">
+              <p v-if="selected.errorCode === 'IMAGE_TAG_IN_USE'">标签已被使用，请换一个版本号。</p>
+              <p v-else-if="selected.errorCode === 'IMAGE_TAG_SOURCE_UNAVAILABLE'">
+                源镜像已移除或受保护，请刷新镜像列表。
+              </p>
+              <p v-else-if="['Succeeded', 'Failed', 'Canceled'].includes(selected.state)">
+                无法确认标签是否已添加。请先刷新镜像列表，核对标签和镜像 ID。
+              </p>
+              <p v-else>正在添加本地标签。</p>
             </div>
             <div v-else-if="selected.jobType === 'containers.image-build'">
               <p v-if="selected.state === 'CancelRequested'">已请求停止构建，正在等待主机确认。</p>

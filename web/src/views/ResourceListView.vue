@@ -572,8 +572,19 @@ watch(
       @check="checking = $event"
     />
     <ImageUpdateDialog v-if="isImages && checking" :image="checking" @close="checking = null" />
-    <ImageTagDialog v-if="isImages && pushing" push :image="pushing" @close="pushing = null" />
-    <ImageTagDialog v-if="isImages && tagging" :image="tagging" @close="tagging = null" />
+    <ImageTagDialog
+      v-if="isImages && pushing"
+      push
+      :image="pushing"
+      @submitted="showImageJob"
+      @close="pushing = null"
+    />
+    <ImageTagDialog
+      v-if="isImages && tagging"
+      :image="tagging"
+      @submitted="showImageJob"
+      @close="tagging = null"
+    />
     <el-dialog v-model="pullDialogVisible" title="拉取 OCI 镜像" width="min(520px, 92vw)">
       <el-form label-position="top" @submit.prevent="pullImage">
         <el-form-item label="镜像名称">

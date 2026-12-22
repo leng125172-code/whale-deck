@@ -78,20 +78,22 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
 })
 
-for (const build of [false, true]) {
+for (const action of ['build', 'push', 'tag']) {
+  const build = action === 'build'
+  const tag = action === 'tag'
   it.each(['ok', 'extra', 'failed'])(
-    'shows only confirmed ' + (build ? 'build' : 'push') + ' details (%s)',
+    'shows only confirmed ' + action + ' details (%s)',
     async (scenario) => {
       const digest = (build ? '' : 'sha256:') + 'd'.repeat(64)
       const target = 'ghcr.io/team/app:V1'
       const row = {
         ...source,
-        jobType: build ? 'containers.image-build' : 'containers.image-push',
+        jobType: 'containers.image-' + action,
         state: scenario === 'failed' ? 'Failed' : 'Succeeded',
         errorCode: null,
         resultJson: JSON.stringify({
           target,
-          [build ? 'contextSha256' : 'digest']: digest,
+          [build ? 'contextSha256' : 'digest']: tag ? undefined : digest,
           imageId: 'sha256:' + 'a'.repeat(64),
           other: scenario === 'extra' ? 'hidden-data' : undefined,
         }),
@@ -104,12 +106,17 @@ for (const build of [false, true]) {
       await flushPromises()
       await wrapper.get('.el-table__body tr').trigger('click')
       await flushPromises()
-      expect(wrapper.text().includes(digest)).toBe(scenario === 'ok')
+      expect(wrapper.text().includes(digest)).toBe(!tag && scenario === 'ok')
+      expect(wrapper.text().includes('已添加本地标签')).toBe(tag && scenario === 'ok')
       expect(wrapper.text().includes(target)).toBe(scenario === 'ok')
       expect(wrapper.text()).not.toContain('hidden-data')
-      expect(wrapper.text().includes(build ? '无法确认构建结果' : '无法确认推送结果')).toBe(
-        scenario !== 'ok',
-      )
+      expect(
+        wrapper
+          .text()
+          .includes(
+            tag ? '无法确认标签是否已添加' : build ? '无法确认构建结果' : '无法确认推送结果',
+          ),
+      ).toBe(scenario !== 'ok')
     },
   )
 }

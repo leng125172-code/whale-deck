@@ -65,7 +65,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             }) };
         }
         RejectSensitiveParameters(command.RequestJson);
-        if (command.Action is "image-push" or "image-build")
+        if (command.Action is "image-tag" or "image-push" or "image-build")
         {
             using var doc = JsonDocument.Parse(command.RequestJson);
             var data = doc.RootElement;
@@ -76,7 +76,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
                 !data.TryGetProperty("parameters", out var options) || options.ValueKind != JsonValueKind.Object ||
                 options.EnumerateObject().Count() != 1 || !options.TryGetProperty("target", out var target) ||
                 target.ValueKind != JsonValueKind.String || target.GetString() is not { Length: > 0 and <= 255 } name ||
-                !ValidImageTarget(name, command.Action == "image-build"))
+                !ValidImageTarget(name, command.Action == "image-push"))
                 throw new ArgumentException("An explicit repository tag and a matching plan are required.");
         }
         if (command.Action == ApplicationRestoreTrial.Action)
@@ -157,11 +157,14 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
 
     private const string BuildResourcePattern = @"\Abuild:[a-z0-9][a-z0-9-]{0,47}:[a-f0-9]{64}\z";
 
-    private static bool ValidImageTarget(string name, bool build) =>
-        Regex.IsMatch(name, build
+    private static bool ValidImageTarget(string name, bool push) =>
+        Regex.IsMatch(name, !push
             ? @"\A[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z"
             : @"\A[a-z0-9.:-]+/[a-z0-9._/-]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z",
             RegexOptions.NonBacktracking);
+
+    public static bool IsImageWrite(string jobType) =>
+        jobType is "containers.image-tag" or "containers.image-push" or "containers.image-build";
 
     public static string? ImageWriteResult(string jobType, string state, string requestJson, string? resultJson)
     {
@@ -172,12 +175,14 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             using var response = JsonDocument.Parse(resultJson);
             var result = response.RootElement;
             var input = request.RootElement;
-            if (result.ValueKind != JsonValueKind.Object || result.EnumerateObject().Count() != 3 ||
+            if (result.ValueKind != JsonValueKind.Object || result.EnumerateObject().Count() != (jobType == "containers.image-tag" ? 2 : 3) ||
                 result.GetProperty("imageId").GetString() is not { } id ||
                 result.GetProperty("target").GetString() is not { Length: > 0 and <= 255 } target ||
                 input.GetProperty("resourceId").GetString() is not { } resource ||
                 input.GetProperty("parameters").GetProperty("target").GetString() != target ||
-                !ValidImageTarget(target, jobType == "containers.image-build") || !IsDigest(id)) return null;
+                !ValidImageTarget(target, jobType == "containers.image-push") || !IsDigest(id)) return null;
+            if (jobType == "containers.image-tag")
+                return resource == "image:" + id ? JsonSerializer.Serialize(new { imageId = id, target }) : null;
             if (jobType == "containers.image-build")
             {
                 if (!Regex.IsMatch(resource, BuildResourcePattern) ||
@@ -222,7 +227,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             ? "CancelRequested" : job.State;
 
     private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, VisibleState(job), job.Phase, job.ProgressPercent, job.ErrorCode,
-        job.CreatedAtUtc, job.CompletedAtUtc, job.JobType is "containers.image-push" or "containers.image-build" ? ImageWriteResult(job.JobType, job.State, job.RequestJson, job.ResultJson) :
+        job.CreatedAtUtc, job.CompletedAtUtc, IsImageWrite(job.JobType) ? ImageWriteResult(job.JobType, job.State, job.RequestJson, job.ResultJson) :
             job.JobType == "containers.prune" ? ImageCleanupResult(job.State, job.ResultJson) :
             ContainerRecycleArchiveRetirementJobResults.IsRetirement(job.JobType)
             ? ContainerRecycleArchiveRetirementJobResults.ForJob(job) : job.JobType is "containers.files.acl" or "containers.files.acl-plan"

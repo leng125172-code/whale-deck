@@ -40,7 +40,7 @@ for (const width of [320, 1440]) {
       }
       if (url.endsWith('/containers/image-tag')) {
         jobs.push(req.postDataJSON())
-        return route.fulfill({ json: { id: 'tag-job' } })
+        return route.fulfill({ json: { id: '93bf9e40-93fa-477c-87ac-7060cd743cd1' } })
       }
       return route.fulfill({ json: configurationResponse(url) })
     })
@@ -65,6 +65,10 @@ for (const width of [320, 1440]) {
     expect(jobs).toHaveLength(0)
     await dialog.getByText('确认添加').click()
     await expect(page.getByText(/已提交标签任务/)).toBeVisible()
+    await expect(page.getByRole('link', { name: '查看任务详情' })).toHaveAttribute(
+      'href',
+      /jobId=93bf9e40-93fa-477c-87ac-7060cd743cd1$/,
+    )
     expect(plans).toEqual(
       ['sample:v1', 'sample:v2'].map((target) => ({ resourceId, parameters: { target } })),
     )
@@ -115,7 +119,7 @@ for (const width of [320, 1440]) {
       }
       if (url.endsWith('/containers/image-push')) {
         jobs.push(req.postDataJSON())
-        return route.fulfill({ json: { id: 'push-job' } })
+        return route.fulfill({ json: { id: '93bf9e40-93fa-477c-87ac-7060cd743cd2' } })
       }
       return route.fulfill({ json: configurationResponse(url) })
     })
@@ -136,6 +140,10 @@ for (const width of [320, 1440]) {
     expect(jobs).toHaveLength(0)
     await dialog.getByText('确认推送').click()
     await expect(page.getByText(/已提交推送任务/)).toBeVisible()
+    await expect(page.getByRole('link', { name: '查看任务详情' })).toHaveAttribute(
+      'href',
+      /jobId=93bf9e40-93fa-477c-87ac-7060cd743cd2$/,
+    )
     expect(jobs).toEqual([
       expect.objectContaining({
         resourceId,

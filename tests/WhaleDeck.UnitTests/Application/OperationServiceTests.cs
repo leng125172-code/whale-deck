@@ -255,11 +255,29 @@ public sealed class OperationServiceTests
         var command = new OperationCommand("containers", "image-tag", "image:sha256:" + new string('a', 64), "key", "{}", null, false);
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync("subject", "trace", command, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync("subject", "trace", command with { Confirmed = true }, default));
-        var job = await service.EnqueueAsync("subject", "trace", command with { Confirmed = true, PlanHash = new string('b', 64) }, default);
-        Assert.Equal("containers.image-tag", job.JobType);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.EnqueueAsync("subject", "trace",
+            command with { Confirmed = true, PlanHash = new string('b', 64) }, default));
+    }
+
+    [Fact]
+    public void LocalTagReceiptMustMatchBothFieldsWithoutRegistryDigest()
+    {
+        var imageId = "sha256:" + new string('a', 64);
+        const string target = "sample:v2";
+        var request = System.Text.Json.JsonSerializer.Serialize(new { resourceId = "image:" + imageId, parameters = new { target } });
+        var receipt = System.Text.Json.JsonSerializer.Serialize(new { imageId, target });
+        string? Read(string? result) => OperationService.ImageWriteResult("containers.image-tag", "Succeeded", request, result);
+        Assert.Equal(receipt, Read(receipt));
+        Assert.Null(Read(null));
+        Assert.Null(Read("{}"));
+        Assert.Null(Read(receipt.Replace("sample:v2", "sample:v1")));
+        Assert.Null(Read(receipt.Replace(imageId, "sha256:" + new string('b', 64))));
+        Assert.Null(Read(receipt.Replace("{", "{\"target\":\"sample:v1\",")));
+        Assert.Null(OperationService.ImageWriteResult("containers.image-push", "Succeeded", request, receipt));
     }
 
     [Theory]
+    [InlineData("image-tag", "image:sha256:")]
     [InlineData("image-push", "image:sha256:")]
     [InlineData("image-build", "build:demo:")]
     public async Task ImageWriteRequiresConfirmationAndOnlyQueuesOneTarget(string action, string prefix)

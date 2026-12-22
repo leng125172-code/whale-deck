@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { ApiError } from '@/services/apiClient'
-import { ElMessage } from 'element-plus'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 
 const props = defineProps<{ image: ManagedResource; push?: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; submitted: [id: string, message: string] }>()
 const action = props.push ? 'image-push' : 'image-tag'
 const tags = (props.image.attributes.tags ?? '').split(',').filter(Boolean)
 const target = ref(props.push ? (tags[0] ?? '') : '')
@@ -24,6 +23,7 @@ function tagFailure(reason: unknown) {
         if (props.push) return '这个标签没有可用的推送配置。请核对 Agent 允许的仓库路径和凭据。'
         return '请检查仓库名和版本号。仓库名用小写，不能使用平台保留名称或未获准的镜像仓库。'
       case 'AGENT_PRECONDITION_FAILED':
+        if (props.push) return '推送条件已变化，请刷新镜像列表后重新检查。'
         return '这个标签已被使用，请换一个版本号。'
       case 'AGENT_OPERATION_FORBIDDEN':
         return '源镜像已移除或受保护，请刷新镜像列表。'
@@ -55,10 +55,10 @@ async function submit() {
       plan.planHash,
     )
     if (active) {
-      ElMessage.success(
-        props.push
-          ? `已提交推送任务 ${job.id}，可在任务记录中查看结果。`
-          : `已提交标签任务 ${job.id}。完成后刷新镜像列表。`,
+      emit(
+        'submitted',
+        job.id,
+        (props.push ? '已提交推送任务 · ' : '已提交标签任务 · ') + parameters.target,
       )
       emit('close')
     }
@@ -78,6 +78,8 @@ async function submit() {
     :title="push ? '推送镜像' : '添加本地标签'"
     width="min(560px, 92vw)"
     :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
     @close="emit('close')"
   >
     <div class="tag-summary">
@@ -108,7 +110,7 @@ async function submit() {
     </div>
     <template #footer>
       <el-button v-if="preview" :disabled="busy" @click="preview = null">修改</el-button>
-      <el-button v-else @click="emit('close')">取消</el-button>
+      <el-button v-else :disabled="busy" @click="emit('close')">取消</el-button>
       <el-button type="primary" :disabled="!target.trim()" :loading="busy" @click="submit">{{
         push ? (preview ? '确认推送' : '检查推送目标') : preview ? '确认添加' : '检查标签'
       }}</el-button>

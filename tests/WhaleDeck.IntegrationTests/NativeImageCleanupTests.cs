@@ -66,12 +66,14 @@ public sealed class NativeImageCleanupTests
         var image = "sha256:" + new string('a', 64);
         const string target = "ghcr.io/team/app:v1";
         var digest = "sha256:" + new string('d', 64);
-        foreach (var build in new[] { false, true })
+        foreach (var action in new[] { "image-build", "image-push", "image-tag" })
         foreach (var scenario in new[] { "success", "tag", "image", "invalid", "extra", "failure", "canceled" })
         {
+            var build = action == "image-build";
+            var tag = action == "image-tag";
             var job = new OperationJob
             {
-                JobType = build ? "containers.image-build" : "containers.image-push", ActorSubject = "fixture", State = "Running",
+                JobType = "containers." + action, ActorSubject = "fixture", State = "Running",
                 RequestJson = JsonSerializer.Serialize(new { resourceId = build ? "build:demo:" + digest[7..] : "image:" + image, parameters = new { target } }),
                 AgentOperationId = Guid.NewGuid(), IdempotencyKey = Guid.NewGuid().ToString("N")
             };
@@ -83,10 +85,11 @@ public sealed class NativeImageCleanupTests
                 ["imageId"] = scenario == "image" ? (build ? "invalid" : digest) : image,
                 [build ? "contextSha256" : "digest"] = scenario == "invalid" ? image[7..] : build ? digest[7..] : digest
             };
+            if (tag && scenario != "invalid") receipt.Remove("digest");
             if (scenario == "extra") receipt.Add("extra", "private");
             var state = scenario switch { "failure" => "Failed", "canceled" => "Canceled", _ => "Succeeded" };
-            var failed = build ? "IMAGE_BUILD_FAILED" : "IMAGE_PUSH_NOT_CONFIRMED";
-            var invalid = build ? "IMAGE_BUILD_RECEIPT_INVALID" : "IMAGE_PUSH_RECEIPT_INVALID";
+            var failed = build ? "IMAGE_BUILD_FAILED" : tag ? "IMAGE_TAG_NOT_CONFIRMED" : "IMAGE_PUSH_NOT_CONFIRMED";
+            var invalid = build ? "IMAGE_BUILD_RECEIPT_INVALID" : tag ? "IMAGE_TAG_RECEIPT_INVALID" : "IMAGE_PUSH_RECEIPT_INVALID";
             var phase = build && scenario == "failure" ? "BuildStep:COPY:2/4" : state;
             var operation = new AgentOperationDto(job.AgentOperationId.Value.ToString("D"), state, phase, 100,
                 scenario == "failure" ? failed : null, JsonSerializer.Serialize(receipt));
@@ -139,8 +142,13 @@ public sealed class NativeImageCleanupTests
             }
             if (scenario == "success")
             {
-                Assert.Contains(build ? digest[7..] : digest, stored.ResultJson);
-                Assert.Contains(target, audit.DetailJson);
+                var expected = JsonSerializer.SerializeToElement(receipt);
+                var visible = (await service.FindAsync(job.Id, default))!.ResultJson;
+                foreach (var json in new[] { stored.ResultJson, audit.DetailJson, visible })
+                {
+                    Assert.NotNull(json);
+                    Assert.True(JsonElement.DeepEquals(expected, JsonSerializer.Deserialize<JsonElement>(json)));
+                }
             }
             else
             {
