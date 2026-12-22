@@ -107,7 +107,16 @@ public sealed class AgentGrpcService(DockerEngine docker, IWebsitePublicationHos
             "database.registered", "backup.registered", "compose.registered", "compose.projects", "managed.plan",
             "systemd.registered", "config-repository.registered", "maintenance.registered"
         ]);
-        if (OperatingSystem.IsLinux() && sites?.CurrentHost is { } host && await host.IsReadyAsync(context.CancellationToken))
+        // File clients only need static protocol features. Probing the web
+        // runtime here would make file access depend on a separate service.
+        if (context is not null && context.RequestHeaders.GetValue("x-whaledeck-capability-scope") == "files")
+        {
+            for (var index = response.Capabilities.Count - 1; index >= 0; index--)
+                if (!response.Capabilities[index].StartsWith("files.", StringComparison.Ordinal))
+                    response.Capabilities.RemoveAt(index);
+            return response;
+        }
+        if (context is not null && OperatingSystem.IsLinux() && sites?.CurrentHost is { } host && await host.IsReadyAsync(context.CancellationToken))
         {
             response.ProtocolMinor = WebsitePublicationBinding.HttpsRedirectProtocolMinor;
             response.Capabilities.Add(WebsitePublicationBinding.HttpsRedirectCapability);

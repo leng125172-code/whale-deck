@@ -15,8 +15,11 @@ public sealed partial class AgentGateway : IFileGateway
     private const string FilesMethod = "/whaledeck.agent.v1.FileTransferService/";
     private async Task<FileTransferService.FileTransferServiceClient> Files(CancellationToken cancellationToken, bool requireHdd = false)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); timeout.CancelAfter(TimeSpan.FromSeconds(5));
-        var capabilities = await GetCapabilitiesAsync(timeout.Token);
+        // Older agents ignore this hint and return the complete set. Use a
+        // gRPC deadline so a slow agent is reported as unavailable (HTTP 503).
+        var capabilities = await _agent.GetCapabilitiesAsync(new Empty(),
+            new Metadata { { "x-whaledeck-capability-scope", "files" } },
+            deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: cancellationToken);
         if (capabilities.ProtocolMajor != 1 || !capabilities.Capabilities.Contains("files.staged-publication")) throw new RpcException(new(StatusCode.Unimplemented, "FILES_CAPABILITY_UNAVAILABLE"));
         if (requireHdd && !capabilities.Capabilities.Contains("files.hdd-versions")) throw new RpcException(new(StatusCode.Unimplemented, "FILES_HDD_CAPABILITY_UNAVAILABLE"));
         return new(_channel);
