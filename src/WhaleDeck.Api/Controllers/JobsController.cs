@@ -16,12 +16,12 @@ public sealed class JobsController(OperationService operations, JobRetryService 
     private static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web);
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] int take = 50, CancellationToken cancellationToken = default) =>
-        Ok(await operations.ListAsync(take, cancellationToken));
+        Ok(await operations.ListAsync(take, User.RequireSubject(), cancellationToken));
 
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken)
     {
-        var job = await operations.FindAsync(id, cancellationToken);
+        var job = await operations.FindAsync(id, User.RequireSubject(), cancellationToken);
         return job is null ? NotFound() : Ok(job);
     }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElCard } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {

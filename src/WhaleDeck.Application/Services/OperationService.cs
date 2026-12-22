@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Development;
 using WhaleDeck.Application.Models;
 using WhaleDeck.Application.Security;
 using WhaleDeck.Domain.Entities;
@@ -122,14 +123,30 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         return Map(await jobs.EnqueueAsync(job, outbox, audit, cancellationToken));
     }
 
-    public async Task<JobDto?> FindAsync(Guid id, CancellationToken cancellationToken)
+    public Task<JobDto?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        FindAsync(id, null, cancellationToken);
+
+    public async Task<JobDto?> FindAsync(Guid id, string? viewer, CancellationToken cancellationToken)
     {
         var job = await jobs.FindAsync(id, cancellationToken);
-        return job is null ? null : Map(job);
+        return job is null ? null : MapForViewer(job, viewer);
     }
 
-    public async Task<IReadOnlyCollection<JobDto>> ListAsync(int take, CancellationToken cancellationToken) =>
-        (await jobs.ListAsync(Math.Clamp(take, 1, 200), cancellationToken)).Select(Map).ToArray();
+    public Task<IReadOnlyCollection<JobDto>> ListAsync(int take, CancellationToken cancellationToken) =>
+        ListAsync(take, null, cancellationToken);
+
+    public async Task<IReadOnlyCollection<JobDto>> ListAsync(int take, string? viewer, CancellationToken cancellationToken) =>
+        (await jobs.ListAsync(Math.Clamp(take, 1, 200), cancellationToken)).Select(job => MapForViewer(job, viewer)).ToArray();
+
+    private static JobDto MapForViewer(OperationJob job, string? viewer)
+    {
+        var result = Map(job);
+        if (!string.IsNullOrWhiteSpace(viewer) && viewer == job.ActorSubject &&
+            job.ResourceId is Guid workspaceId && workspaceId != Guid.Empty &&
+            job.JobType is WorkspaceRuns.JobType or WorkspacePipelines.JobType or WorkspaceArchives.JobType or WorkspaceLifecycle.JobType)
+            return result with { WorkspaceId = workspaceId };
+        return result;
+    }
 
     public async Task<IReadOnlyCollection<JobEventDto>> EventsAsync(Guid id, long afterSequence, CancellationToken cancellationToken) =>
         (await jobs.ListEventsAsync(id, afterSequence, cancellationToken)).Select(item => new JobEventDto(item.Sequence, item.State, item.Phase, item.ProgressPercent, item.MessageCode, item.OccurredAtUtc)).ToArray();

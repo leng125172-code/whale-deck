@@ -343,6 +343,7 @@ export interface OverviewResponse {
 
 export interface Job {
   id: string
+  workspaceId?: string
   jobType: string
   state: string
   phase: string

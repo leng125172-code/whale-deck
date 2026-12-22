@@ -9,6 +9,36 @@ public sealed class OperationServiceTests
 {
     private static readonly System.Text.Json.JsonSerializerOptions ResultJson = new(System.Text.Json.JsonSerializerDefaults.Web);
     [Theory]
+    [InlineData("development.workspace.run", true)]
+    [InlineData("development.workspace.pipeline", true)]
+    [InlineData("development.workspace.archive", true)]
+    [InlineData("development.workspace.lifecycle", true)]
+    [InlineData("development.workspace.unknown", false)]
+    [InlineData("containers.restart", false)]
+    public async Task WorkspaceLinksUseOnlyTheOriginalActorsBoundResource(string jobType, bool linked)
+    {
+        var id = Guid.NewGuid();
+        var job = new OperationJob { Id = Guid.NewGuid(), ActorSubject = "owner", IdempotencyKey = "key",
+            JobType = jobType, ResourceId = id, RequestJson = """{"workspaceId":"ignored"}""" };
+        var service = new OperationService(new RecordingJobRepository { Job = job });
+        foreach (var viewer in new string?[] { "owner", "Owner", "", null })
+        {
+            Guid? expected = linked && viewer == "owner" ? id : null;
+            var detail = await service.FindAsync(job.Id, viewer, default);
+            var listed = Assert.Single(await service.ListAsync(10, viewer, default));
+            Assert.Equal(expected, detail!.WorkspaceId);
+            Assert.Equal(expected, listed.WorkspaceId);
+            var json = System.Text.Json.JsonSerializer.SerializeToElement(detail, ResultJson);
+            Assert.Equal(expected.HasValue, json.TryGetProperty("workspaceId", out _));
+        }
+        Assert.Null((await service.FindAsync(job.Id, default))!.WorkspaceId);
+        Assert.Null(Assert.Single(await service.ListAsync(10, default)).WorkspaceId);
+        var empty = new OperationJob { JobType = jobType, ResourceId = Guid.Empty, ActorSubject = "owner", IdempotencyKey = "empty" };
+        var missing = new OperationService(new RecordingJobRepository { Job = empty });
+        Assert.Null((await missing.FindAsync(empty.Id, "owner", default))!.WorkspaceId);
+    }
+
+    [Theory]
     [InlineData("backup")]
     [InlineData("verify-backup")]
     [InlineData("cleanup-backups")]

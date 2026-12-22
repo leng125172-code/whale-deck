@@ -54,8 +54,8 @@ const report = {
 const json = JSON.stringify(report)
 const reportUrl = `${workspacePath}/${id}/reports/${runId}`
 
-async function fixture(page: Page, developer = true) {
-  await installTerminalFixture(page, { administrator: false })
+async function fixture(page: Page, developer = true, administrator = false) {
+  await installTerminalFixture(page, { administrator })
   const state = {
     previewReady: false,
     previewOrigin: '',
@@ -1851,3 +1851,46 @@ for (const phase of ['Active', 'Retired']) {
     expect(state.archiveKeys).toHaveLength(0)
   })
 }
+
+for (const [kind, jobId, suffix] of [
+  ['run', runId, '/runs/' + runId],
+  ['pipeline', pipelineId, '/runs'],
+  ['lifecycle', id, '/environment'],
+  ['archive', archiveId, '/environment'],
+] as const)
+  test(`task center opens the original workspace for ${kind}`, async ({ page }) => {
+    const state = await fixture(page, true, true)
+    state.registered = state.allocated = state.queued = true
+    if (kind === 'archive') state.lifecycleState = 'Stopped'
+    const job = {
+      id: jobId,
+      workspaceId: id,
+      jobType: 'development.workspace.' + kind,
+      state: 'Running',
+      phase: 'Running',
+      progressPercent: 40,
+      createdAtUtc: '2026-11-09T12:59:00Z',
+    }
+    await page.route('**/api/v1/jobs**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/events')) return route.fulfill({ status: 204 })
+      return route.fulfill({ json: path.endsWith('/jobs') ? [job] : job })
+    })
+    await page.goto('/jobs')
+    await page.locator('.el-table__body tr').filter({ hasText: job.jobType }).first().click()
+    const panel = page.getByRole('dialog', { name: '任务详情' })
+    await panel.locator('a[href^="/development/workspaces/"]').click()
+    await expect(page).toHaveURL(new RegExp(workspacePath + '/' + id + suffix + '$'))
+    if (kind === 'run')
+      await expect(page.locator('code').filter({ hasText: runId }).first()).toBeVisible()
+    if (kind === 'pipeline') {
+      const editor = page.getByRole('region', { name: '开发流水线' })
+      await expect(editor).toBeVisible()
+      await expect(page.locator('.el-card__body').filter({ has: editor })).toHaveCount(1)
+    }
+    if (kind === 'lifecycle') await expect(page.locator('.workspace-lifecycle')).toBeVisible()
+    if (kind === 'archive')
+      await expect(page.getByRole('region', { name: '归档历史' })).toBeVisible()
+    expect(state.queueKeys).toHaveLength(0)
+    expect(state.pipelineKeys).toHaveLength(0)
+  })

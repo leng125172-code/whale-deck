@@ -214,7 +214,11 @@ public sealed record JobDto(
     string? ErrorCode,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? CompletedAtUtc,
-    string? ResultJson);
+    string? ResultJson)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? WorkspaceId { get; init; }
+}
 
 public sealed record JobEventDto(
     long Sequence,

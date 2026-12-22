@@ -474,6 +474,31 @@ describe('Job retry', () => {
 })
 
 describe('Task result empty states', () => {
+  const workspaceId = '5422dfc0-e1d0-43f3-adb8-baa762118605'
+  const runId = '005163e5-32c4-4340-b0c9-48321fe58126'
+  it.each([
+    ['run', workspaceId, runId, '/' + workspaceId + '/runs/' + runId],
+    ['pipeline', workspaceId, runId, '/' + workspaceId + '/runs'],
+    ['archive', workspaceId, runId, '/' + workspaceId + '/environment'],
+    ['lifecycle', workspaceId, runId, '/' + workspaceId + '/environment'],
+    ['run', workspaceId, '../other', '/' + workspaceId + '/runs'],
+    ['run', '00000000-0000-0000-0000-000000000000', runId, ''],
+    ['archive', '../other', runId, ''],
+  ])('routes %s for workspace %s and job %s', async (kind, id, jobId, suffix) => {
+    const job = { ...source, id: jobId, jobType: 'development.workspace.' + kind, workspaceId: id }
+    request.mockImplementation(async (path) =>
+      path === 'jobs?take=100' ? [{ ...job }] : { ...job },
+    )
+    const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    await wrapper.get('.el-table__body tr').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('a[href^="/development/workspaces"]').attributes('href')).toBe(
+      '/development/workspaces' + suffix,
+    )
+  })
+
   it.each(
     [
       ['lifecycle', '请在开发空间页面查看启停状态或重新授权继续'],

@@ -156,6 +156,28 @@ const workspaceNotices = new Map([
   ['development.workspace.archive', '请在开发空间的归档页面查看进度、取消归档或重新提交。'],
 ])
 const workspaceNotice = computed(() => workspaceNotices.get(selected.value?.jobType ?? ''))
+const workspaceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+function validWorkspaceKey(value?: string): value is string {
+  return (
+    typeof value === 'string' &&
+    workspaceIdPattern.test(value) &&
+    value !== '00000000-0000-0000-0000-000000000000'
+  )
+}
+const workspaceLink = computed(() => {
+  const job = selected.value
+  const root = '/development/workspaces'
+  if (!job || !validWorkspaceKey(job.workspaceId)) return { href: root, text: '打开开发空间' }
+  const path = root + '/' + job.workspaceId
+  if (job.jobType === 'development.workspace.run' && validWorkspaceKey(job.id))
+    return { href: path + '/runs/' + job.id, text: '查看本次运行' }
+  if (
+    job.jobType === 'development.workspace.pipeline' ||
+    job.jobType === 'development.workspace.run'
+  )
+    return { href: path + '/runs', text: '打开空间运行页' }
+  return { href: path + '/environment', text: '打开空间环境' }
+})
 const cancelPending = ref(false)
 const canCancel = computed(
   () =>
@@ -566,7 +588,7 @@ onBeforeUnmount(() => {
           :closable="false"
           show-icon
         >
-          <el-link href="/development/workspaces">打开开发空间</el-link>
+          <el-link :href="workspaceLink.href">{{ workspaceLink.text }}</el-link>
         </el-alert>
         <el-alert
           v-if="releaseScanFailure"
