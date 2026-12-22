@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DockerStorageUsage from '@/components/DockerStorageUsage.vue'
 import HostDirectoryUsage from '@/components/HostDirectoryUsage.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RefreshRight } from '@element-plus/icons-vue'
@@ -106,6 +107,7 @@ onMounted(load)
       <small v-if="volumes.length">使用率按已用和可用空间计算，不含系统保留空间。</small>
       <span v-else-if="!loading && !error">未发现已挂载的磁盘分区</span>
     </section>
+    <DockerStorageUsage v-if="!loading && !error" />
     <HostDirectoryUsage v-if="!loading && !error" />
     <section class="panel resource-section" v-loading="loading">
       <div class="section-heading">

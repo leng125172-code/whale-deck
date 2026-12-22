@@ -7,14 +7,16 @@ namespace WhaleDeck.IntegrationTests.Security;
 
 public sealed class HostProcessRouteTests
 {
-    [Fact]
-    public void DirectoryUsageIsAdministratorOnlyWithoutPathParametersOrCaching()
+    [Theory]
+    [InlineData(nameof(HostController.StorageDirectories), "storage-directories")]
+    [InlineData(nameof(HostController.DockerUsage), "docker-usage")]
+    public void UsageIsAdministratorOnlyWithoutPathParametersOrCaching(string method, string route)
     {
         var controller = typeof(HostController);
         Assert.Contains(controller.GetCustomAttributes<AuthorizeAttribute>(), item => item.Policy == "Administrator");
-        var scan = controller.GetMethod(nameof(HostController.StorageDirectories))!;
+        var scan = controller.GetMethod(method)!;
         Assert.Null(scan.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal("storage-directories", scan.GetCustomAttribute<HttpGetAttribute>()?.Template);
+        Assert.Equal(route, scan.GetCustomAttribute<HttpGetAttribute>()?.Template);
         Assert.True(scan.GetCustomAttribute<ResponseCacheAttribute>()?.NoStore);
         Assert.Equal(typeof(CancellationToken), Assert.Single(scan.GetParameters()).ParameterType);
     }

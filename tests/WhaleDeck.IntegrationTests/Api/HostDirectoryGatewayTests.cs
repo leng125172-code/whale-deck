@@ -36,11 +36,33 @@ public sealed class HostDirectoryGatewayTests
                 options.Interceptors.Add<AgentErrorInterceptor>();
             });
             builder.Services.AddSingleton(new HostGrpcService(new(), null!, new(), null!));
+            var checkDocker = Environment.GetEnvironmentVariable("WHALEDECK_TEST_DOCKER_USAGE") == "1";
+            if (checkDocker)
+                builder.Services.AddSingleton(new DockerGrpcService(new(), null!, null!, null!, new(), null!));
             await using var app = builder.Build();
             app.UseMiddleware<PeerCredentialGuard>();
             app.MapGrpcService<HostGrpcService>();
+            if (checkDocker) app.MapGrpcService<DockerGrpcService>();
             await app.StartAsync();
             using var gateway = new AgentGateway(app.Configuration);
+            if (checkDocker)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(135));
+                var usage = await gateway.ListResourcesAsync("host-docker-usage", deadline.Token);
+                while (usage.Any(row => row.State == "Running"))
+                {
+                    await Task.Delay(1000, deadline.Token);
+                    usage = await gateway.ListResourcesAsync("host-docker-usage", deadline.Token);
+                }
+                Assert.Collection(usage, row => Assert.Equal("images", row.Name), row => Assert.Equal("build-cache", row.Name));
+                Assert.All(usage, row =>
+                {
+                    Assert.True(row.IsProtected);
+                    Assert.Equal("Complete", row.State);
+                    Assert.True(row.Attributes.ContainsKey("sampledAt"));
+                    Assert.True(row.Attributes.ContainsKey("sizeBytes"));
+                });
+            }
             var rows = await gateway.ListResourcesAsync("host-storage-directories", default);
             Assert.InRange(rows.Count, 2, 18);
             Assert.Collection(rows.Where(row => row.Type == "StorageRoot"),

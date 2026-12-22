@@ -8,12 +8,16 @@ using WhaleDeck.Contracts.Agent.V1;
 namespace WhaleDeck.Agent.Services;
 
 public sealed class DockerGrpcService(
+    DockerStorageUsage storage,
     DockerEngine docker,
     DockerEventBuffer events,
     ResourceRegistry registry,
     BoundedProcessRunner processes,
     ContainerUsageStore usage) : DockerService.DockerServiceBase
 {
+    public override Task<ResourceCollectionResponse> GetStorageUsage(Empty request, ServerCallContext context) =>
+        storage.ReadAsync(context.CancellationToken);
+
     public override Task<ContainerUsageBatch> GetContainerUsage(Empty request, ServerCallContext context) =>
         Task.FromResult(usage.Snapshot());
 

@@ -25,6 +25,11 @@ public sealed class HostController(IAgentGateway agent, HostProcessService proce
     public async Task<IActionResult> NetworkInterfaces(CancellationToken cancellationToken) =>
         Ok(await agent.ListResourcesAsync("host-network-interfaces", cancellationToken));
 
+    [HttpGet("docker-usage")]
+    [ResponseCache(NoStore = true)]
+    public async Task<IActionResult> DockerUsage(CancellationToken cancellationToken) =>
+        Ok(await agent.ListResourcesAsync("host-docker-usage", cancellationToken));
+
     [HttpGet("storage-directories")]
     [ResponseCache(NoStore = true)]
     public async Task<IActionResult> StorageDirectories(CancellationToken cancellationToken) =>

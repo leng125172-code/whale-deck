@@ -984,6 +984,7 @@ service DockerService {
   rpc ListEvents(DockerEventsRequest) returns (DockerEventsResponse);
   rpc InspectContainer(ResourceReference) returns (ContainerInspectResponse);
   rpc ChangeContainerState(ChangeContainerStateRequest) returns (OperationHandle);
+  rpc GetStorageUsage(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListImages(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListNetworks(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListVolumes(google.protobuf.Empty) returns (ResourceCollectionResponse);

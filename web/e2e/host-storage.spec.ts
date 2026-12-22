@@ -9,9 +9,38 @@ for (const width of [320, 1440]) {
     )
     let denied = false
     let scans = 0
+    let dockerCalls = 0
     await page.route('**/api/v1/**', (route) => {
       const url = route.request().url()
       if (url.endsWith('/host/network-interfaces')) return route.fulfill({ json: [] })
+      if (url.endsWith('/host/docker-usage')) {
+        dockerCalls++
+        if (dockerCalls === 1) return route.fulfill({ json: [{ state: 'Running' }] })
+        if (dockerCalls > 2)
+          return route.fulfill({ json: [{ state: 'Unavailable', name: 'summary' }] })
+        return route.fulfill({
+          json: [
+            {
+              id: 'images',
+              name: 'images',
+              state: 'Complete',
+              attributes: {
+                sizeBytes: '1073741824',
+                count: '8',
+                activeCount: '2',
+                reclaimableBytes: '1024',
+                sampledAt: '2026-01-01T00:00:00Z',
+              },
+            },
+            {
+              id: 'cache',
+              name: 'build-cache',
+              state: 'Complete',
+              attributes: { sizeBytes: '1073741824', count: '42', sharedBytes: '1048576' },
+            },
+          ],
+        })
+      }
       if (url.endsWith('/host/storage-directories')) {
         scans++
         if (scans > 1) return route.fulfill({ status: 503, json: { title: '暂时无法检查' } })
@@ -105,6 +134,24 @@ for (const width of [320, 1440]) {
     await scan.getByRole('button').click()
     await expect(scan.locator('.el-alert')).toBeVisible()
     await expect(scan).not.toContainText('512 B')
+    const docker = page.getByRole('region', { name: 'Docker 空间' })
+    await expect(docker).toBeVisible()
+    expect(dockerCalls).toBe(0)
+    await docker.getByRole('button').click()
+    await expect(docker).toContainText('其中共享 1.0 MiB', { timeout: 12000 })
+    await expect(docker).toContainText('使用中 2 项')
+    await expect(docker).toContainText('预计可回收 —')
+    await expect(docker).not.toContainText('2.0 GiB')
+    expect(
+      await docker.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth + 1 &&
+          el.getBoundingClientRect().right <= window.innerWidth + 1,
+      ),
+    ).toBe(true)
+    await docker.getByRole('button').click()
+    await expect(docker.locator('.el-alert')).toBeVisible()
+    await expect(docker).not.toContainText('1.0 GiB')
     denied = true
     await page.locator('.host-resources-page .page-heading button').click()
     await expect(panel.locator('.volume')).toHaveCount(0)
