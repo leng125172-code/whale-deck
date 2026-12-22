@@ -14,10 +14,14 @@ namespace WhaleDeck.Worker;
 
 public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> logger) : BackgroundService
 {
-    private static readonly Action<ILogger, Exception?> LogCycleFailure = LoggerMessage.Define(
+    private static readonly Action<ILogger, string, string, Exception?> LogCycleFailure = LoggerMessage.Define<string, string>(
         LogLevel.Error,
         new EventId(1001, "WorkerCycleFailed"),
-        "Worker cycle failed with diagnostic code WORKER_CYCLE_FAILED");
+        "WORKER_CYCLE_FAILED at {Stage} ({FailureType})");
+    private static readonly Action<ILogger, string, Exception?> LogSlowCycle = LoggerMessage.Define<string>(
+        LogLevel.Warning,
+        new EventId(1005, "WorkerCycleSlow"),
+        "WORKER_CYCLE_SLOW: no heartbeat after 45 seconds, current stage {Stage}");
     private static readonly Action<ILogger, Guid, int, Exception?> LogOutboxRetry = LoggerMessage.Define<Guid, int>(
         LogLevel.Warning,
         new EventId(1002, "OutboxDispatchRetry"),
@@ -37,16 +41,22 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         var nextFailureLog = DateTimeOffset.MinValue;
         do
         {
+            var cycle = new WorkerCycle();
             try
             {
-                await RunCycle(stoppingToken);
-                WorkerHeartbeat.Report();
+                await cycle.ObserveAsync(async () =>
+                {
+                    await RunCycle(cycle, stoppingToken);
+                    cycle.Stage = "ReportHeartbeat";
+                    WorkerHeartbeat.Report();
+                }, stage => LogSlowCycle(logger, stage, null));
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
                 if (DateTimeOffset.UtcNow >= nextFailureLog)
                 {
-                    LogCycleFailure(logger, exception);
+                    var failure = exception is RpcException rpc ? $"Rpc.{rpc.StatusCode}" : exception.GetType().Name;
+                    LogCycleFailure(logger, cycle.Stage, failure, null);
                     nextFailureLog = DateTimeOffset.UtcNow.AddMinutes(1);
                 }
             }
@@ -54,7 +64,7 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task RunCycle(CancellationToken cancellationToken)
+    private async Task RunCycle(WorkerCycle cycle, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -68,29 +78,39 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         var now = DateTimeOffset.UtcNow;
         if (_nextMetricPartitionMaintenance <= now)
         {
+            cycle.Stage = "MaintainMetricPartitions";
             if (await MetricPartitions.MaintainAsync(db, now, cancellationToken) < 0) return;
             _nextMetricPartitionMaintenance = now.AddHours(1);
         }
-        await SyncManagedResources(db, agent, cancellationToken);
-        await CollectContainerMetrics(db, agent, cancellationToken);
-        await SyncDockerEvents(db, agent, cancellationToken);
+        await SyncManagedResources(db, agent, cycle, cancellationToken);
+        await CollectContainerMetrics(db, agent, cycle, cancellationToken);
+        await SyncDockerEvents(db, agent, cycle, cancellationToken);
+        cycle.Stage = "DispatchScheduledTasks";
         await DispatchScheduledTasks(db, agent, cancellationToken);
+        cycle.Stage = "DispatchBackupPolicies";
         await DispatchBackupPolicies(db, cancellationToken);
+        cycle.Stage = "DispatchOutbox";
         await DispatchOutbox(db, agent, releaseScans, secrets, identityDirectory, identity, leases, _workerInstanceId, logger, cancellationToken);
+        cycle.Stage = "ReconcileAgentOperations";
         await ReconcileAgentOperations(db, agent, releaseScans, leases, _workerInstanceId, cancellationToken);
+        cycle.Stage = "ApplyRollups";
         await ApplyRollups(db, cancellationToken);
+        cycle.Stage = "BackupCapacityAlerts";
         await BackupCapacityAlerts.EvaluateAsync(db, agent, cancellationToken);
 
         if (_nextRetentionSweep <= DateTimeOffset.UtcNow)
         {
+            cycle.Stage = "ApplyRetention";
             await ApplyRetention(db, cancellationToken);
             _nextRetentionSweep = DateTimeOffset.UtcNow.AddHours(1);
         }
+        cycle.Stage = "DisposeScope";
     }
 
-    private static async Task CollectContainerMetrics(PlatformDbContext db, IAgentGateway agent, CancellationToken cancellationToken)
+    private static async Task CollectContainerMetrics(PlatformDbContext db, IAgentGateway agent, WorkerCycle cycle, CancellationToken cancellationToken)
     {
-        var snapshot = await agent.GetContainerUsageAsync(cancellationToken);
+        var snapshot = await cycle.ReadAsync("ReadContainerUsage", agent.GetContainerUsageAsync, cancellationToken);
+        cycle.Stage = "SaveContainerMetrics";
         if (snapshot.IsStale || snapshot.Items.Count == 0) return;
         var externalIds = snapshot.Items.Select(item => item.ContainerId).ToArray();
         var resources = await db.ManagedResources.Where(item => item.ResourceType == "Container" && externalIds.Contains(item.ExternalId))
@@ -103,15 +123,16 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static async Task SyncManagedResources(PlatformDbContext db, IAgentGateway agent, CancellationToken cancellationToken)
+    internal static async Task SyncManagedResources(PlatformDbContext db, IAgentGateway agent, WorkerCycle cycle, CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
-        var discovered = (await agent.ListResourcesAsync("overview", cancellationToken))
-            .Concat(await agent.ListResourcesAsync("databases", cancellationToken))
-            .Concat(await agent.ListResourcesAsync("applications", cancellationToken))
-            .Concat(await agent.ListResourcesAsync("systemd", cancellationToken))
+        var discovered = (await cycle.ReadAsync("ReadContainers", token => agent.ListResourcesAsync("overview", token), cancellationToken))
+            .Concat(await cycle.ReadAsync("ReadDatabases", token => agent.ListResourcesAsync("databases", token), cancellationToken))
+            .Concat(await cycle.ReadAsync("ReadApplications", token => agent.ListResourcesAsync("applications", token), cancellationToken))
+            .Concat(await cycle.ReadAsync("ReadSystemdUnits", token => agent.ListResourcesAsync("systemd", token), cancellationToken))
             .DistinctBy(item => (item.Type, item.Id))
             .ToArray();
+        cycle.Stage = "SaveManagedResources";
         var resources = new Dictionary<(string Type, string Id), ManagedResource>();
         foreach (var item in discovered)
         {
@@ -203,9 +224,12 @@ public sealed class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> lo
     private static async Task SyncDockerEvents(
         PlatformDbContext db,
         IAgentGateway agent,
+        WorkerCycle cycle,
         CancellationToken cancellationToken)
     {
-        var events = await agent.ListDockerEventsAsync(DateTimeOffset.UtcNow.AddHours(-6), 1_000, cancellationToken);
+        var events = await cycle.ReadAsync("ReadDockerEvents",
+            token => agent.ListDockerEventsAsync(DateTimeOffset.UtcNow.AddHours(-6), 1_000, token), cancellationToken);
+        cycle.Stage = "SaveDockerEvents";
         if (events.Count == 0) return;
         var fingerprints = events.Select(item => item.Fingerprint).ToArray();
         var existing = (await db.DockerEvents.AsNoTracking()

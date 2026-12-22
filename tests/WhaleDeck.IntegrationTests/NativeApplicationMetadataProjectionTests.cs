@@ -90,12 +90,39 @@ public sealed class NativeApplicationMetadataProjectionTests
         } })
     };
 
+    [NativePostgresFact]
+    public async Task LastReadTimeoutLeavesThePreviousDiscoveryIntact()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("WHALEDECK_NATIVE_TEST_CONNECTION"));
+        if (connection.Database is null || !Regex.IsMatch(connection.Database, "^wdv_appmeta_[a-f0-9]{16}$"))
+            throw new InvalidOperationException("Application metadata validation requires its isolated database namespace.");
+        await using var db = new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connection.ConnectionString).Options);
+        await db.Database.MigrateAsync();
+        var slug = "timeout-" + Guid.NewGuid().ToString("N");
+        await Sync(db, Resource(slug, "原始名称", new() { ["displayName"] = "原始名称" }));
+        db.ChangeTracker.Clear();
+        var gateway = DispatchProxy.Create<IAgentGateway, DiscoveryProxy>();
+        var proxy = (DiscoveryProxy)gateway;
+        proxy.Resource = Resource(slug, "更新名称", new() { ["displayName"] = "更新名称" });
+        proxy.StallLastRead = true;
+        var cycle = new WhaleDeck.Worker.WorkerCycle { AgentReadLimit = TimeSpan.FromMilliseconds(100) };
+        var timeout = await Assert.ThrowsAsync<TimeoutException>(() =>
+            WhaleDeck.Worker.Worker.SyncManagedResources(db, gateway, cycle, CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("Agent read timed out.", timeout.Message);
+        Assert.Equal("ReadSystemdUnits", cycle.Stage);
+        Assert.False(db.ChangeTracker.HasChanges());
+        Assert.Equal("原始名称", (await db.ApplicationInstallations.AsNoTracking().SingleAsync(x => x.CatalogAppId == slug)).DisplayName);
+        proxy.StallLastRead = false;
+        await WhaleDeck.Worker.Worker.SyncManagedResources(db, gateway, cycle, CancellationToken.None);
+        Assert.Equal("更新名称", (await db.ApplicationInstallations.AsNoTracking().SingleAsync(x => x.CatalogAppId == slug)).DisplayName);
+    }
+
     private static async Task Sync(PlatformDbContext db, ManagedResourceDto resource)
     {
         var gateway = DispatchProxy.Create<IAgentGateway, DiscoveryProxy>();
         ((DiscoveryProxy)gateway).Resource = resource;
-        var method = typeof(WhaleDeck.Worker.Worker).GetMethod("SyncManagedResources", BindingFlags.NonPublic | BindingFlags.Static)!;
-        await (Task)method.Invoke(null, [db, gateway, CancellationToken.None])!;
+        await WhaleDeck.Worker.Worker.SyncManagedResources(db, gateway, new WhaleDeck.Worker.WorkerCycle(), CancellationToken.None);
     }
 
     private static Task Project(PlatformDbContext db, OperationJob job, string state) =>
@@ -105,9 +132,21 @@ public sealed class NativeApplicationMetadataProjectionTests
     public class DiscoveryProxy : DispatchProxy
     {
         public ManagedResourceDto Resource { get; set; } = null!;
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name == nameof(IAgentGateway.ListResourcesAsync)
-                ? Task.FromResult<IReadOnlyCollection<ManagedResourceDto>>((string)args![0]! == "applications" ? [Resource] : [])
-                : throw new InvalidOperationException("Metadata discovery cannot issue Agent mutations.");
+        public bool StallLastRead { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name != nameof(IAgentGateway.ListResourcesAsync))
+                throw new InvalidOperationException("Metadata discovery cannot issue Agent mutations.");
+            var kind = (string)args![0]!;
+            if (StallLastRead && kind == "systemd") return WaitUntilCanceled((CancellationToken)args[1]!);
+            return Task.FromResult<IReadOnlyCollection<ManagedResourceDto>>(kind == "applications" ? [Resource] : []);
+        }
+
+        private static async Task<IReadOnlyCollection<ManagedResourceDto>> WaitUntilCanceled(CancellationToken token)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [];
+        }
     }
 }

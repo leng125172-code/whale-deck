@@ -8,7 +8,7 @@ if (WhaleDeck.Contracts.BuildIdentity.TryPrint(args, typeof(Program).Assembly)) 
 
 if (args.Contains("--health-check", StringComparer.Ordinal))
 {
-    return WorkerHeartbeat.IsFresh(TimeSpan.FromSeconds(45)) ? 0 : 1;
+    return WorkerHeartbeat.IsFresh(WorkerCycle.HeartbeatLimit) ? 0 : 1;
 }
 
 var builder = Host.CreateApplicationBuilder(args);
