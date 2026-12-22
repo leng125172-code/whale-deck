@@ -110,6 +110,14 @@ Chrome 在 320 和 1440 像素宽度下使用本地测试接口复现了取消�
 
 在安装验收的 Playwright 脚本里，以管理员登录后调用 `installed_image_build.mjs` 导出的 `verifyInstalledImageBuild({ page, read, expect, login, lab })`。脚本先检查匿名访问和普通账号的权限，再通过面板构建 `installedqa:proof`。核对任务、镜像详情、两条审计记录和重复标签拦截后，才写入 `installed-image-build.json`。关机后删除临时写入层。
 
+### 给刚构建的镜像添加本地标签
+
+要一起测构建和标签，在新的临时写入层里按上节准备构建包，调用 `installed_image_tag.mjs` 的 `verifyInstalledImageTag({ page, read, expect, login, lab })`。它会先运行构建测试，同一台虚拟机上只调用一次。
+
+脚本用构建任务返回的镜像 ID 选中表格行。确认前，镜像只能有 `installedqa:proof` 一个标签，且没有容器引用。确认后，从页面的“查看任务详情”打开任务，核对镜像 ID 和新标签 `installedqa:local`。Docker 必须同时保留两个标签。再检查一次同名标签应返回 409，整个过程只提交一次标签任务。
+
+构建记录和标签记录分别写入 `installed-image-build.json`、`installed-image-tag.json`。后者保存两次任务的 ID，便于复查。验收后关机，删除临时写入层。
+
 ### 从任务页取消构建
 
 另开一台临时虚拟机，使用相同的已安装系统盘和独立写入层，序列号设为 `wd-cancel-image-qa`。在虚拟机内运行 `python3 -IB deploy/validation/installed_image_cancellation.py --install`。脚本用本机的 sleep 和动态库打包，构建时无需联网拉取基础镜像。

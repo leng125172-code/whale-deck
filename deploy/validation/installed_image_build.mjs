@@ -105,5 +105,6 @@ export async function verifyInstalledImageBuild({ page, read, expect, login, lab
     await writeFile(lab + '/installed-image-build.json', JSON.stringify({
       ...receipt, anonymous: 401, peer: 403, existingTag: 409, submissions: posts.length,
     }, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    return receipt
   } finally { page.off('request', capture) }
 }
