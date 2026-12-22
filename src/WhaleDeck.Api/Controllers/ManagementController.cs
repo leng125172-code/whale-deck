@@ -137,6 +137,11 @@ public sealed class ManagementController(
 
     public sealed record ImageUpdateRequest(string ResourceId, string Reference);
 
+    [HttpGet("images/build-cache")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> BuildCache(CancellationToken cancellationToken) =>
+        Ok(await agent.ListResourcesAsync("build-cache-usage", cancellationToken));
+
     [HttpPost("images/check-update")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> CheckImageUpdate([FromBody] ImageUpdateRequest request, CancellationToken cancellationToken) =>

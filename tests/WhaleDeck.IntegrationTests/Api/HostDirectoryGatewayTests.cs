@@ -38,7 +38,7 @@ public sealed class HostDirectoryGatewayTests
             builder.Services.AddSingleton(new HostGrpcService(new(), null!, new(), null!));
             var checkDocker = Environment.GetEnvironmentVariable("WHALEDECK_TEST_DOCKER_USAGE") == "1";
             if (checkDocker)
-                builder.Services.AddSingleton(new DockerGrpcService(new(), null!, null!, null!, new(), null!));
+                builder.Services.AddSingleton(new DockerGrpcService(new(), new(), null!, null!, null!, new(), null!));
             await using var app = builder.Build();
             app.UseMiddleware<PeerCredentialGuard>();
             app.MapGrpcService<HostGrpcService>();
@@ -48,6 +48,19 @@ public sealed class HostDirectoryGatewayTests
             if (checkDocker)
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(135));
+                var cache = await gateway.ListResourcesAsync("build-cache-usage", deadline.Token);
+                while (cache.Any(row => row.State == "Running"))
+                {
+                    await Task.Delay(1000, deadline.Token);
+                    cache = await gateway.ListResourcesAsync("build-cache-usage", deadline.Token);
+                }
+                var cacheRow = Assert.Single(cache);
+                Assert.True(cacheRow.IsProtected);
+                Assert.Equal("Complete", cacheRow.State);
+                Assert.True(cacheRow.Attributes.ContainsKey("idle7Bytes"));
+                Assert.True(cacheRow.Attributes.ContainsKey("idle30Count"));
+                Assert.True(cacheRow.Attributes.ContainsKey("sampledAt"));
+                deadline.CancelAfter(TimeSpan.FromSeconds(135));
                 var usage = await gateway.ListResourcesAsync("host-docker-usage", deadline.Token);
                 while (usage.Any(row => row.State == "Running"))
                 {

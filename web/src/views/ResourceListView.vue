@@ -13,6 +13,7 @@ import { useRoute } from 'vue-router'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
+import DockerStorageUsage from '@/components/DockerStorageUsage.vue'
 import ImageUpdateDialog from '@/components/ImageUpdateDialog.vue'
 import ImageTagDialog from '@/components/ImageTagDialog.vue'
 import { authSession } from '@/services/authSession'
@@ -328,6 +329,11 @@ watch(
       :description="traceId ? `追踪号：${traceId}` : undefined"
       show-icon
       :closable="false"
+    />
+    <DockerStorageUsage
+      v-if="isImages && !error && authSession.user.value?.isAdministrator"
+      :key="authSession.user.value.subject"
+      cache-only
     />
     <div class="resource-filter">
       <el-input

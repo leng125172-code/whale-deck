@@ -67,6 +67,7 @@ if (OperatingSystem.IsLinux()) grpc.AddServiceOptions<WebsitePublicationGrpcServ
 });
 builder.Services.AddSingleton<CapabilityValidator>();
 builder.Services.AddSingleton<PeerCredentialPolicy>();
+builder.Services.AddSingleton<DockerBuildCache>();
 builder.Services.AddSingleton<DockerStorageUsage>();
 builder.Services.AddSingleton<DockerEngine>();
 builder.Services.AddSingleton<IContainerUsageSource>(services => services.GetRequiredService<DockerEngine>());
