@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { requestJobCancellation } from '@/services/jobCancellation'
+import {
+  acknowledgeCancellation,
+  mergeJobRead,
+  requestJobCancellation,
+  terminalStates,
+} from '@/services/jobCancellation'
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -115,7 +120,6 @@ const visibleEvents = computed(() =>
 let timer: number | undefined
 let unsubscribe: (() => void) | undefined
 let openVersion = 0
-const terminalStates = new Set(['Succeeded', 'Failed', 'Canceled', 'RolledBack'])
 const aclTask = computed(
   () =>
     !!selected.value &&
@@ -145,14 +149,19 @@ const recursiveAclNotice = computed(
 const recycleNotice = computed(
   () => !!selected.value && selected.value.jobType.startsWith('containers.files.recycle'),
 )
+const workspaceNotices = new Map([
+  ['development.workspace.lifecycle', '请在开发空间页面查看启停状态或重新授权继续。'],
+  ['development.workspace.run', '请在开发空间的运行记录中查看任务，或从空间内重新运行。'],
+  ['development.workspace.pipeline', '请在开发空间的流水线页面查看各步骤、取消或重新运行。'],
+  ['development.workspace.archive', '请在开发空间的归档页面查看进度、取消归档或重新提交。'],
+])
+const workspaceNotice = computed(() => workspaceNotices.get(selected.value?.jobType ?? ''))
 const cancelPending = ref(false)
 const canCancel = computed(
   () =>
     selected.value &&
     !selected.value.jobType.startsWith('websites.') &&
-    !['development.workspace.run', 'development.workspace.lifecycle'].includes(
-      selected.value.jobType,
-    ) &&
+    !workspaceNotice.value &&
     selected.value.state !== 'CancelRequested' &&
     !terminalStates.has(selected.value.state) &&
     !(
@@ -208,9 +217,7 @@ const canRetry = computed(
   () =>
     selected.value &&
     !selected.value.jobType.startsWith('websites.') &&
-    !['development.workspace.run', 'development.workspace.lifecycle'].includes(
-      selected.value.jobType,
-    ) &&
+    !workspaceNotice.value &&
     !byteUpload.value &&
     !aclTask.value &&
     !recursiveAclTask.value &&
@@ -286,12 +293,15 @@ async function load() {
   const selectedId = selected.value?.id
   const version = openVersion
   try {
-    jobs.value = await apiRequest<Job[]>('jobs?take=100')
+    const result = await apiRequest<Job[]>('jobs?take=100')
+    const previous = new Map(jobs.value.map((job) => [job.id, job]))
+    jobs.value = result.map((job) => mergeJobRead(previous.get(job.id), job))
     if (selectedId && selected.value?.id === selectedId && version === openVersion) {
       const detail =
         jobs.value.find((item) => item.id === selectedId) ??
         (await apiRequest<Job>(`jobs/${selectedId}`))
-      if (selected.value?.id === selectedId && version === openVersion) selected.value = detail
+      if (selected.value?.id === selectedId && version === openVersion)
+        selected.value = mergeJobRead(selected.value, detail)
     }
   } finally {
     loading.value = false
@@ -311,7 +321,10 @@ async function openJobById(id: string) {
   eventsTruncated.value = false
   const detail = await apiRequest<Job>(`jobs/${id}`)
   if (version !== openVersion) return
-  selected.value = detail
+  selected.value = mergeJobRead(
+    jobs.value.find((job) => job.id === id),
+    detail,
+  )
   drawerVisible.value = true
   unsubscribe = subscribeToJob(id, {
     progress(event) {
@@ -370,6 +383,10 @@ async function cancelJob() {
       return
     try {
       await requestJobCancellation(id)
+      const row = jobs.value.find((job) => job.id === id)
+      if (row) acknowledgeCancellation(row)
+      if (version === openVersion && selected.value?.id === id)
+        acknowledgeCancellation(selected.value)
       ElMessage.success('已提交取消请求')
     } catch {
       ElMessage.warning('未能确认取消请求，请核对最新任务状态。')
@@ -543,12 +560,14 @@ onBeforeUnmount(() => {
     <el-drawer v-model="drawerVisible" title="任务详情" size="min(560px, 94vw)" destroy-on-close>
       <template v-if="selected">
         <el-alert
-          v-if="selected.jobType === 'development.workspace.lifecycle'"
-          title="请在开发空间页面查看启停状态或重新授权继续，原任务记录在此保留。"
+          v-if="workspaceNotice"
+          :title="workspaceNotice"
           type="info"
           :closable="false"
           show-icon
-        />
+        >
+          <el-link href="/development/workspaces">打开开发空间</el-link>
+        </el-alert>
         <el-alert
           v-if="releaseScanFailure"
           :title="releaseScanFailure"

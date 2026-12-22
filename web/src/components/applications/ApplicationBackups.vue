@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { requestJobCancellation } from '@/services/jobCancellation'
+import {
+  acknowledgeCancellation,
+  mergeJobRead,
+  requestJobCancellation,
+  terminalStates,
+} from '@/services/jobCancellation'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError, apiRequest, apiUrl } from '@/services/apiClient'
@@ -23,8 +28,7 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const denied = ref(false)
-const terminal = new Set(['Succeeded', 'Failed', 'Canceled', 'RolledBack'])
-const pending = computed(() => !!job.value && !terminal.has(job.value.state))
+const pending = computed(() => !!job.value && !terminalStates.has(job.value.state))
 const slug = computed(() => props.resourceId.replace(/^application:/, ''))
 let epoch = 0
 let loadGeneration = 0
@@ -180,9 +184,9 @@ async function poll() {
     if (current !== epoch || job.value !== previous) return
     if (result.id !== id || (previous.jobType === trialType && result.jobType !== trialType))
       throw new Error('任务信息不匹配，请刷新后重试。')
-    job.value = result
+    job.value = mergeJobRead(previous, result)
     error.value = ''
-    if (terminal.has(result.state)) await load()
+    if (terminalStates.has(result.state)) await load()
     else schedule()
   } catch (reason) {
     if (current !== epoch || job.value !== previous) return
@@ -361,7 +365,8 @@ async function cancel() {
     if (current !== epoch || !authorized() || !canCancel.value || job.value?.id !== id) return
     busy.value = true
     await requestJobCancellation(id)
-    if (current === epoch) {
+    if (current === epoch && job.value?.id === id && pending.value) {
+      acknowledgeCancellation(job.value)
       ElMessage.info('已请求取消，正在等待任务收尾。')
       await poll()
     }

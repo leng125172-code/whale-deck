@@ -1,5 +1,6 @@
 using System.Text.Json;
 using WhaleDeck.Application.Abstractions;
+using WhaleDeck.Application.Development;
 using WhaleDeck.Application.Models;
 
 namespace WhaleDeck.Application.Services;
@@ -57,8 +58,14 @@ public sealed class JobRetryService(IJobRepository jobs, IAgentGateway agent, Op
         var source = await jobs.FindAsync(id, cancellationToken) ?? throw new KeyNotFoundException("Job was not found.");
         if (WhaleDeck.Application.Sites.WebsiteJobs.UsesWebsiteWorkflow(source.JobType))
             throw new InvalidOperationException("WEBSITE_PUBLICATION_DEDICATED_PLAN_REQUIRED");
-        if (source.JobType == WhaleDeck.Application.Development.WorkspaceRuns.JobType)
+        if (source.JobType == WorkspaceRuns.JobType)
             throw new InvalidOperationException("WORKSPACE_RUN_DEDICATED_ENQUEUE_REQUIRED");
+        if (source.JobType == WorkspaceLifecycle.JobType)
+            throw new InvalidOperationException("WORKSPACE_LIFECYCLE_BOUND_ACTION_REQUIRED");
+        if (source.JobType == WorkspacePipelines.JobType)
+            throw new InvalidOperationException("WORKSPACE_PIPELINE_DEDICATED_ENQUEUE_REQUIRED");
+        if (source.JobType == WorkspaceArchives.JobType)
+            throw new InvalidOperationException("WORKSPACE_ARCHIVE_DEDICATED_ENQUEUE_REQUIRED");
         if (ContainerRecycleArchiveRetirementJobResults.IsRetirement(source.JobType)) throw new InvalidOperationException("Archive retirement requires a new signed plan and explicit confirmation.");
         if (source.JobType is "containers.files.recycle-purge-plan" or "containers.files.recycle-purge") throw new InvalidOperationException("Container recycle purge requires a new source-bound plan and explicit confirmation; generic retry cannot repeat deletion.");
         if (source.JobType is "containers.files.recycle-restore-plan" or "containers.files.recycle-restore") throw new InvalidOperationException("Container recycle restoration requires a new source-bound plan and explicit confirmation; generic retry cannot repeat restoration.");

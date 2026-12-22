@@ -10,6 +10,28 @@ namespace WhaleDeck.UnitTests.Application;
 public sealed class JobRetryServiceTests
 {
     [Theory]
+    [InlineData("development.workspace.run", "WORKSPACE_RUN_DEDICATED_ENQUEUE_REQUIRED")]
+    [InlineData("development.workspace.lifecycle", "WORKSPACE_LIFECYCLE_BOUND_ACTION_REQUIRED")]
+    [InlineData("development.workspace.pipeline", "WORKSPACE_PIPELINE_DEDICATED_ENQUEUE_REQUIRED")]
+    [InlineData("development.workspace.archive", "WORKSPACE_ARCHIVE_DEDICATED_ENQUEUE_REQUIRED")]
+    public async Task WorkspaceJobsRequireTheirOwnWorkflow(string jobType, string code)
+    {
+        var repository = new Repository(CreateSource("Failed", jobType));
+        var service = Service(repository);
+        var id = repository.Source.Id;
+        var context = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetContextAsync(id, default));
+        var plan = await Assert.ThrowsAsync<InvalidOperationException>(() => service.PlanAsync(id, null, default));
+        var retry = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RetryAsync(id, "admin", "trace", "new-key", null, null, true, default));
+        Assert.Equal(code, context.Message);
+        Assert.Equal(code, plan.Message);
+        Assert.Equal(code, retry.Message);
+        Assert.Null(repository.Enqueued);
+        Assert.Null(repository.Outbox);
+        Assert.Null(repository.Audit);
+    }
+
+    [Theory]
     [InlineData("websites.publish")]
     [InlineData("websites.unpublish")]
     public async Task WebsitePublicationRequiresItsOwnApprovalAndCannotUseGenericRetry(string jobType)

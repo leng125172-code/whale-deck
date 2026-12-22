@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import JobsView from '@/views/JobsView.vue'
 import { result as restoreJobResult } from './fixtures/recursiveAclRestoreJobResult'
+import { acknowledgeCancellation, mergeJobRead } from '@/services/jobCancellation'
 import type { JobEvent } from '@/services/contracts'
 
 const { request, stage, subscribe } = vi.hoisted(() => ({
@@ -473,12 +474,21 @@ describe('Job retry', () => {
 })
 
 describe('Task result empty states', () => {
-  it.each(['Running', 'Failed'])(
-    'workspace lifecycle %s keeps its bound controls on the workspace page',
-    async (state) => {
+  it.each(
+    [
+      ['lifecycle', '请在开发空间页面查看启停状态或重新授权继续'],
+      ['run', '运行记录'],
+      ['pipeline', '流水线'],
+      ['archive', '归档'],
+    ].flatMap(([kind, notice]) =>
+      ['Running', 'Failed', 'Canceled', 'RolledBack'].map((state) => ({ kind, notice, state })),
+    ),
+  )(
+    'workspace $kind $state keeps its bound controls on the workspace page',
+    async ({ kind, notice, state }) => {
       const job = {
         ...source,
-        jobType: 'development.workspace.lifecycle',
+        jobType: 'development.workspace.' + kind,
         state,
         phase: 'HostConfirmation',
       }
@@ -490,7 +500,8 @@ describe('Task result empty states', () => {
       await flushPromises()
       await wrapper.get('.el-table__body tr').trigger('click')
       await flushPromises()
-      expect(wrapper.text()).toContain('请在开发空间页面查看启停状态或重新授权继续')
+      expect(wrapper.text()).toContain(notice)
+      expect(wrapper.get('a[href="/development/workspaces"]').text()).toBe('打开开发空间')
       expect(
         wrapper
           .findAll('button')
@@ -579,4 +590,33 @@ it('refreshes the original result after terminal SSE even when the task left the
   expect(wrapper.get('.job-result').text()).toBe(job.resultJson)
   expect(detailReads).toBe(2)
   expect(request.mock.calls.some(([, init]) => init?.method)).toBe(false)
+})
+
+describe('cancellation updates', () => {
+  it.each(['applications.rehearse-restore', 'containers.image-build'])(
+    '%s keeps the accepted request until an actual result arrives',
+    (jobType) => {
+      const job = { ...source, jobType, state: 'Waiting' }
+      acknowledgeCancellation(job)
+      expect(job.state).toBe('CancelRequested')
+      for (const state of ['Queued', 'Running', 'Waiting']) {
+        expect(mergeJobRead(job, { ...job, state })).toBe(job)
+      }
+      for (const state of ['Canceled', 'Failed', 'Succeeded', 'RolledBack']) {
+        const finished = { ...job, state }
+        expect(mergeJobRead(job, finished)).toBe(finished)
+        acknowledgeCancellation(finished)
+        expect(finished.state).toBe(state)
+        expect(mergeJobRead(finished, job)).toBe(finished)
+      }
+      const other = { ...job, state: 'Running', id: 'another-job' }
+      expect(mergeJobRead(job, other)).toBe(other)
+    },
+  )
+
+  it('does not assume a cancellation state for other operations', () => {
+    const job = { ...source, state: 'Running' }
+    acknowledgeCancellation(job)
+    expect(job.state).toBe('Running')
+  })
 })

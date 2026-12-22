@@ -684,3 +684,57 @@ for (const failure of ['RESTORE_TRIAL_HOST_RECORD_MISSING', 'AGENT_OPERATION_INT
     await page.clock.fastForward(6500)
     expect(polls).toBe(1)
   })
+
+for (const view of ['applications', 'jobs'])
+  test(`${view}: accepted trial cancellation survives failed and stale reads`, async ({ page }) => {
+    await page.clock.install()
+    const trial = {
+      id: 'af2105f1-346f-4e16-a888-c761f8264ac9',
+      jobType: 'applications.rehearse-restore',
+      state: 'Running',
+      phase: 'Running',
+      progressPercent: 20,
+      createdAtUtc: '2026-10-13T01:59:00Z',
+    }
+    let cancels = 0
+    let stale = false
+    let failed = false
+    await page.route('**/api/v1/backups/records**', (route) =>
+      route.fulfill({ json: [{ ...records[0], latestTrial: trial }] }),
+    )
+    await page.route('**/api/v1/jobs**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/events')) return route.fulfill({ status: 204 })
+      if (path.endsWith('/cancel')) {
+        cancels++
+        return route.fulfill({ status: 202, body: '' })
+      }
+      if (cancels && !failed) {
+        failed = true
+        return route.fulfill({ status: 503, json: { title: '暂时无法读取任务' } })
+      }
+      if (cancels) stale = true
+      return route.fulfill({ json: path.endsWith('/jobs') ? [trial] : trial })
+    })
+    const app = view === 'applications'
+    if (app) await open(page)
+    else {
+      await page.goto('/jobs')
+      await page.getByText('应用备份试恢复', { exact: true }).first().click()
+    }
+    const panel = app ? page.locator('.backup-job') : page.getByRole('dialog', { name: '任务详情' })
+    const button = panel.getByRole('button', { name: app ? '请求取消' : '取消任务' })
+    await button.click()
+    await page.locator('.el-message-box').getByRole('button', { name: '请求取消' }).click()
+    await expect.poll(() => failed).toBe(true)
+    await expect(panel).toContainText('正在取消试恢复', { timeout: 3000 })
+    await expect(button).toHaveCount(0)
+    await page.clock.fastForward(6500)
+    await expect.poll(() => stale).toBe(true)
+    await expect(panel).toContainText('正在取消试恢复')
+    await expect(button).toHaveCount(0)
+    trial.state = 'Canceled'
+    await page.clock.fastForward(6500)
+    await expect(panel).toContainText('试恢复已取消')
+    expect(cancels).toBe(1)
+  })
