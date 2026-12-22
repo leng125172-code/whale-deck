@@ -8,7 +8,7 @@ using WhaleDeck.Contracts.Applications;
 
 namespace WhaleDeck.Agent.Services;
 
-public sealed class DockerEngine : IDisposable, IContainerUsageSource
+public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
 {
     internal static string ImageCleanupDescription(long bytes) =>
         $"清理未使用的悬空镜像，预计最多回收 {DisplayUnits.Bytes(bytes)}";
@@ -183,6 +183,12 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         {
             updatePlan = await ValidateContainerRebuildAsync(resourceId, cancellationToken);
         }
+        else if (action == "image-tag")
+        {
+            var target = await CheckImageTagAsync(resourceId, parameters, cancellationToken);
+            dockerResourceChange = $"为镜像 {target.Id} 添加本地标签 {target.Reference}";
+            dockerResourceWarning = "保留原有标签，不会推送到镜像仓库。";
+        }
         else if (action == "prune")
         {
             cleanup = await ReadCleanupPlanAsync(parameters, cancellationToken);
@@ -301,14 +307,23 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         operation.ProgressPercent = 10;
         _operations.Save(operation);
 
+        var holdsImageLock = false;
         try
         {
+            if (action is "image-tag" or "prune" or "pull")
+            {
+                await _imageWrites.WaitAsync(cancellationToken);
+                holdsImageLock = true;
+            }
             var cleanup = action == "prune" ? await ReadCleanupPlanAsync(parameters, cancellationToken) : null;
-            if (action is "create" or "prune" or "update" or "rebuild" or "network-create" or "network-delete" or "volume-delete" or
+            if (action is "create" or "image-tag" or "prune" or "update" or "rebuild" or "network-create" or "network-delete" or "volume-delete" or
                 "batch-start" or "batch-stop" or "batch-restart" or "batch-delete")
                 _plans.VerifyAndConsume(planHash ?? string.Empty, resourceId, action, NormalizePlanParameters(parameters), cleanup?.Fingerprint);
             switch (action)
             {
+                case "image-tag":
+                    operation.ResultJson = await AddImageTagAsync(resourceId, parameters, cancellationToken);
+                    break;
                 case "pull":
                     await PullImageAsync(Required(parameters, "image"), cancellationToken);
                     break;
@@ -346,6 +361,17 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
             operation.Phase = "Completed";
             operation.ProgressPercent = 100;
         }
+        catch (Exception exception) when (action == "image-tag" && exception is not OperationCanceledException)
+        {
+            operation.State = OperationState.Failed;
+            operation.Phase = "Failed";
+            operation.ErrorCode = exception switch
+            {
+                TagInUseException => "IMAGE_TAG_IN_USE",
+                TagSourceException => "IMAGE_TAG_SOURCE_UNAVAILABLE",
+                _ => "IMAGE_TAG_NOT_CONFIRMED"
+            };
+        }
         catch (Exception exception) when (action == "prune" && exception is not OperationCanceledException)
         {
             // Return the failed handle so the Worker can persist any confirmed deletions.
@@ -370,6 +396,7 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         }
         finally
         {
+            if (holdsImageLock) _imageWrites.Release();
             _operations.Save(operation);
         }
         return operation;
@@ -921,7 +948,11 @@ public sealed class DockerEngine : IDisposable, IContainerUsageSource
         return operation;
     }
 
-    public void Dispose() => _client.Dispose();
+    public void Dispose()
+    {
+        _imageWrites.Dispose();
+        _client.Dispose();
+    }
 
     private async Task<BatchContainerPlan> ValidateBatchAsync(
         string action,

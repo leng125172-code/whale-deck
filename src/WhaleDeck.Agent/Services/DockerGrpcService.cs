@@ -240,8 +240,10 @@ public sealed class DockerGrpcService(
     {
         var response = new ResourceCollectionResponse();
         var images = await docker.ListImagesAsync(context.CancellationToken);
-        var counts = (await docker.ListContainersAsync(true, context.CancellationToken))
-            .GroupBy(container => container.ImageID, StringComparer.Ordinal)
+        var containers = await docker.ListContainersAsync(true, context.CancellationToken);
+        var protectedIds = containers.Where(docker.ProtectedImageUser).Select(container => container.ImageID)
+            .ToHashSet(StringComparer.Ordinal);
+        var counts = containers.GroupBy(container => container.ImageID, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         foreach (var image in images)
         {
@@ -250,7 +252,7 @@ public sealed class DockerGrpcService(
                 ResourceId = $"image:{image.ID}",
                 DisplayName = image.RepoTags?.FirstOrDefault() ?? image.ID,
                 ResourceType = "Image",
-                ProtectedResource = ImageCleanupPlan.Protected(image),
+                ProtectedResource = DockerEngine.TagProtected(image) || protectedIds.Contains(image.ID),
                 State = counts.ContainsKey(image.ID) || image.Containers > 0 ? "InUse" : "Unused",
                 Version = image.ID
             };
@@ -329,8 +331,25 @@ public sealed class DockerGrpcService(
         return response;
     }
 
-    public override Task<PlanResponse> PlanAction(RegisteredActionRequest request, ServerCallContext context) =>
-        docker.PlanAsync(request.Resource?.ResourceId ?? string.Empty, request.Action, request.Parameters, context.CancellationToken);
+    public override async Task<PlanResponse> PlanAction(RegisteredActionRequest request, ServerCallContext context)
+    {
+        try
+        {
+            return await docker.PlanAsync(request.Resource?.ResourceId ?? string.Empty, request.Action, request.Parameters, context.CancellationToken);
+        }
+        catch (DockerEngine.TagInUseException)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "IMAGE_TAG_IN_USE"));
+        }
+        catch (DockerEngine.TagSourceException)
+        {
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "IMAGE_TAG_SOURCE_UNAVAILABLE"));
+        }
+        catch (InvalidOperationException) when (request.Action == "image-tag")
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "IMAGE_TAG_INVALID"));
+        }
+    }
 
     public override Task<OperationHandle> RunAction(RegisteredActionRequest request, ServerCallContext context) =>
         docker.RunActionAsync(request.Resource?.ResourceId ?? string.Empty, request.Action, request.Parameters,

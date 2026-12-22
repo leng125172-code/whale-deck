@@ -248,6 +248,17 @@ public sealed class OperationServiceTests
         Assert.Null((await service.FindAsync(job.Id, default))!.ResultJson);
     }
 
+    [Fact]
+    public async Task AddingAnImageTagRequiresConfirmationAndPlan()
+    {
+        var service = new OperationService(new RecordingJobRepository());
+        var command = new OperationCommand("containers", "image-tag", "image:sha256:" + new string('a', 64), "key", "{}", null, false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync("subject", "trace", command, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync("subject", "trace", command with { Confirmed = true }, default));
+        var job = await service.EnqueueAsync("subject", "trace", command with { Confirmed = true, PlanHash = new string('b', 64) }, default);
+        Assert.Equal("containers.image-tag", job.JobType);
+    }
+
     private sealed class RecordingJobRepository : IJobRepository
     {
         public OperationJob? Job { get; set; }

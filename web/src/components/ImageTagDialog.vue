@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
+import { ApiError } from '@/services/apiClient'
+import { ElMessage } from 'element-plus'
+import type { ManagedResource } from '@/services/contracts'
+import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
+
+const props = defineProps<{ image: ManagedResource }>()
+const emit = defineEmits<{ close: [] }>()
+const target = ref('')
+const preview = ref<OperationPlan | null>(null)
+const error = ref('')
+const busy = ref(false)
+let active = true
+onBeforeUnmount(() => {
+  active = false
+})
+function tagFailure(reason: unknown) {
+  if (reason instanceof ApiError) {
+    switch (reason.problem.code) {
+      case 'AGENT_INVALID_ARGUMENT':
+        return '请检查仓库名和版本号。仓库名用小写，不能使用平台保留名称或未获准的镜像仓库。'
+      case 'AGENT_PRECONDITION_FAILED':
+        return '这个标签已被使用，请换一个版本号。'
+      case 'AGENT_OPERATION_FORBIDDEN':
+        return '源镜像已移除或受保护，请刷新镜像列表。'
+    }
+  }
+  return reason instanceof Error ? reason.message : '添加标签失败，请查看任务记录。'
+}
+async function submit() {
+  if (busy.value || props.image.isProtected) return
+  const parameters = { target: target.value.trim() }
+  if (!parameters.target) return
+  busy.value = true
+  error.value = ''
+  try {
+    const plan = preview.value
+    if (!plan) {
+      const response = await planOperation('containers', 'image-tag', props.image.id, parameters)
+      if (!response.planHash || !response.changes.length) throw new Error('未收到完整的标签预览。')
+      if (active) preview.value = response
+      return
+    }
+    if (!(Date.parse(plan.expiresAtUtc) > Date.now())) throw new Error('预览已过期，请重新检查。')
+    const job = await enqueueOperation(
+      'containers',
+      'image-tag',
+      props.image.id,
+      parameters,
+      true,
+      plan.planHash,
+    )
+    if (active) {
+      ElMessage.success(`已提交标签任务 ${job.id}。完成后刷新镜像列表。`)
+      emit('close')
+    }
+  } catch (reason) {
+    if (active) {
+      preview.value = null
+      error.value = tagFailure(reason)
+    }
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+<template>
+  <el-dialog
+    :model-value="true"
+    title="添加本地标签"
+    width="min(560px, 92vw)"
+    :close-on-click-modal="false"
+    @close="emit('close')"
+  >
+    <div class="tag-summary">
+      <p>{{ image.name }}</p>
+      <code>{{ image.version }}</code>
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="新标签">
+          <el-input
+            v-model="target"
+            :disabled="busy || !!preview"
+            maxlength="255"
+            placeholder="例如 team/app:1.2.0"
+          />
+        </el-form-item>
+      </el-form>
+      <template v-if="preview">
+        <p v-for="line in [...preview.changes, ...preview.warnings]" :key="line">{{ line }}</p>
+      </template>
+      <p v-else>输入仓库名和版本号。已使用的标签不能覆盖。</p>
+      <el-alert v-if="error" type="error" :closable="false" :title="error" />
+    </div>
+    <template #footer>
+      <el-button v-if="preview" :disabled="busy" @click="preview = null">修改</el-button>
+      <el-button v-else @click="emit('close')">取消</el-button>
+      <el-button type="primary" :disabled="!target.trim()" :loading="busy" @click="submit">{{
+        preview ? '确认添加' : '检查标签'
+      }}</el-button>
+    </template>
+  </el-dialog>
+</template>
+<style scoped>
+.tag-summary {
+  overflow-wrap: anywhere;
+}
+.tag-summary code {
+  display: block;
+  margin-bottom: 16px;
+}
+</style>

@@ -13,6 +13,7 @@ import { useRoute } from 'vue-router'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
+import ImageTagDialog from '@/components/ImageTagDialog.vue'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
 
@@ -24,6 +25,7 @@ const resources = ref<ManagedResource[]>([])
 const pullDialogVisible = ref(false)
 const networkDialogVisible = ref(false)
 const imageReference = ref('')
+const tagging = ref<ManagedResource | null>(null)
 const networkForm = ref({ name: '', internal: false, attachable: true })
 const actionRunning = ref('')
 const cleanup = ref<OperationPlan | null>(null)
@@ -59,6 +61,7 @@ let generation = 0
 let controller: AbortController | undefined
 function clearPrivateData() {
   generation++
+  tagging.value = null
   cleanup.value = null
   controller?.abort()
   resources.value = []
@@ -362,6 +365,9 @@ watch(
             <template v-if="isImages">
               {{ scope.row.attributes.containerCount || '0' }} 个引用 ·
               {{ formatBytes(scope.row.attributes.sizeBytes, '容量未知') }}
+              <small v-if="scope.row.attributes.tags" class="resource-detail-time">{{
+                scope.row.attributes.tags.split(',').join('、')
+              }}</small>
               <small v-if="scope.row.attributes.createdAtUtc" class="resource-detail-time">
                 · {{ new Date(scope.row.attributes.createdAtUtc).toLocaleDateString() }}
               </small>
@@ -390,6 +396,14 @@ watch(
           fixed="right"
         >
           <template #default="scope">
+            <el-button
+              v-if="isImages"
+              text
+              type="primary"
+              :disabled="scope.row.isProtected"
+              @click="tagging = scope.row"
+              >添加标签</el-button
+            >
             <router-link
               v-if="isImages || isNetworks || isVolumes"
               :to="{ path: '/containers', query: { resourceId: scope.row.id } }"
@@ -465,6 +479,7 @@ watch(
         >
       </template>
     </el-dialog>
+    <ImageTagDialog v-if="isImages && tagging" :image="tagging" @close="tagging = null" />
     <el-dialog v-model="pullDialogVisible" title="拉取 OCI 镜像" width="min(520px, 92vw)">
       <el-form label-position="top" @submit.prevent="pullImage">
         <el-form-item label="镜像名称">

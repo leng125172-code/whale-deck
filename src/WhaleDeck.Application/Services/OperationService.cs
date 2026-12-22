@@ -12,7 +12,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase)
         {
             ["containers"] = new(StringComparer.OrdinalIgnoreCase)
-                { "create", "start", "stop", "restart", "delete", "pull", "prune", "update", "rebuild", "batch-start", "batch-stop", "batch-restart", "batch-delete" },
+                { "create", "start", "stop", "restart", "delete", "pull", "image-tag", "prune", "update", "rebuild", "batch-start", "batch-stop", "batch-restart", "batch-delete" },
             ["docker"] = new(StringComparer.OrdinalIgnoreCase) { "validate-settings", "apply-settings", "network-create", "network-delete", "volume-delete" },
             ["databases"] = new(StringComparer.OrdinalIgnoreCase) { "create", "delete", "create-principal", "delete-principal", "disable-principal", "grant", "rotate", "terminate-connection" },
             // Active backups are canceled through the job cancellation API so
@@ -127,13 +127,13 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         jobs.RequestCancellationAsync(id, actorSubject, cancellationToken);
 
     private static bool RequiresConfirmation(OperationCommand command) => command.Area == "compose-projects" || command.Action is
-        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "stop" or "restart" or "delete" or "delete-principal" or "prune" or "apply-settings" or "uninstall" or
+        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "stop" or "restart" or "delete" or "delete-principal" or "image-tag" or "prune" or "apply-settings" or "uninstall" or
         "update" or "rebuild" or "reinstall" or "reboot" or "update-install" or "commit-push" or "apply-update" or "rollback" or
         "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
 
     internal static bool RequiresPlan(OperationCommand command) => command.Area == "compose-projects" || command.Action is
-        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "create" or "delete" or "delete-principal" or "prune" or "apply-settings" or "install" or "update" or "rebuild" or "reinstall" or "uninstall" or
+        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "create" or "delete" or "delete-principal" or "image-tag" or "prune" or "apply-settings" or "install" or "update" or "rebuild" or "reinstall" or "uninstall" or
         "update-install" or "reboot" or "commit-push" or "apply-update" or "rollback" or
         "network-create" or "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
