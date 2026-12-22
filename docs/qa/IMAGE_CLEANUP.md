@@ -59,6 +59,12 @@ Ubuntu 26.04 无网卡虚拟机中，普通用户在 NoNewPrivs=1 下通过 Dock
 
 用 `deploy/validation/validate_image_lifecycle_vm.sh --verify-build-push-log guest.log` 复核串口记录。日志 SHA-256 为 `e0231fcb642d48e2beeb22715c4ea013855a27f9f2b6497e0fbab49b19ab6b8b`。这次直接调用 Agent，未通过安装后的面板提交。安装包 `30d6e83d` 不含此功能。
 
+### 在安装后的面板上复测
+
+给一次性 KVM 虚拟机添加 `-smbios type=1,serial=wd-installed-image-qa`。从已安装的系统盘创建临时写入层，在访客机里以 root 运行 `python3 -IB deploy/validation/installed_image_build.py --install`。它会登记一个只含 Dockerfile 和测试文本的构建包，并重启 Agent。已有构建目录时会退出。
+
+在安装验收的 Playwright 脚本里，以管理员登录后调用 `installed_image_build.mjs` 导出的 `verifyInstalledImageBuild({ page, read, expect, login, lab })`。脚本先检查匿名访问和普通账号的权限，再通过面板构建 `installedqa:proof`。核对任务、镜像详情、两条审计记录和重复标签拦截后，才写入 `installed-image-build.json`。关机后删除临时写入层。
+
 ## 查看构建缓存
 
 管理员在「镜像」页点「查看占用」，可以按 3、7、30 或 90 天查看闲置缓存。切换天数沿用同一次统计。Docker 没有记录上次使用时间时，按创建时间算。
