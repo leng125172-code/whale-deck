@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import io
 import json
 import os
@@ -59,6 +60,48 @@ def validate_storage_usage(storage: list[dict], rows: list[dict]) -> None:
             raise RuntimeError("Invalid directory ranking")
 
 
+def validate_docker_usage(rows: list[dict]) -> bool:
+    if any(row.get("type") != "DockerUsage" or row.get("isProtected") is not True for row in rows):
+        raise RuntimeError("Unexpected Docker storage resource")
+    if len(rows) == 1 and rows[0]["name"] == "summary" and rows[0]["state"] == "Running":
+        if rows[0]["attributes"]:
+            raise RuntimeError("Unexpected data in pending Docker usage response")
+        return False
+    if len(rows) != 2 or {row["name"] for row in rows} != {"images", "build-cache"}:
+        raise RuntimeError("Incomplete Docker storage response")
+    timestamps = set()
+    for row in rows:
+        attrs = row["attributes"]
+        required = {"count", "sizeBytes", "sampledAt"}
+        optional = {"reclaimableBytes", "activeCount", "sharedBytes"}
+        if row["state"] != "Complete" or not required <= attrs.keys() <= required | optional:
+            raise RuntimeError("Invalid Docker usage fields")
+        timestamp = datetime.fromisoformat(attrs["sampledAt"])
+        if timestamp.tzinfo is None:
+            raise RuntimeError("Docker usage timestamp must include timezone")
+        timestamps.add(timestamp)
+        values = {key: int(value) for key, value in attrs.items() if key != "sampledAt"}
+        if min(values.values()) < 0 or values.get("activeCount", 0) > values["count"]:
+            raise RuntimeError("Invalid Docker usage counts")
+        if max(values.get("sharedBytes", 0), values.get("reclaimableBytes", 0)) > values["sizeBytes"]:
+            raise RuntimeError("Docker estimate exceeds reported size")
+    if len(timestamps) != 1:
+        raise RuntimeError("Mixed Docker usage snapshots")
+    return True
+
+
+def check_docker_usage(api: Api) -> None:
+    deadline = time.monotonic() + 135
+    while time.monotonic() < deadline:
+        response = request(api, "GET", "host/docker-usage")
+        if "no-store" not in response.headers.get("Cache-Control", "").lower():
+            raise RuntimeError("Docker usage response must disable HTTP caching")
+        if validate_docker_usage(response.json()):
+            return
+        time.sleep(2)
+    raise RuntimeError("Docker usage scan did not finish")
+
+
 def main() -> int:
     base_url = required_environment("WHALEDECK_URL").rstrip("/")
     session, _ = authenticate(
@@ -80,6 +123,7 @@ def main() -> int:
     if "no-store" not in directories.headers.get("Cache-Control", "").lower():
         raise RuntimeError("Directory scan must disable response caching")
     validate_storage_usage(storage, directories.json())
+    check_docker_usage(api)
 
     journal = request(api, "GET", "host/journal?take=20&sinceMinutes=1440").json()
     if not isinstance(journal, list):

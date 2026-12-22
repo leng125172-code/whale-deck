@@ -1,7 +1,8 @@
 import unittest
 from copy import deepcopy
 
-from validate_host import validate_storage_usage
+from validate_host import validate_storage_usage, validate_docker_usage, check_docker_usage
+from unittest.mock import Mock, patch
 
 
 class HostStorageUsageTests(unittest.TestCase):
@@ -35,3 +36,31 @@ class HostStorageUsageTests(unittest.TestCase):
         self.devices[0]["attributes"]["usagePercent"] = "83"
         with self.assertRaises(RuntimeError):
             validate_storage_usage(self.devices, self.rows)
+
+
+class DockerUsageTests(unittest.TestCase):
+    def setUp(self):
+        self.pending = [{"type": "DockerUsage", "isProtected": True, "name": "summary",
+                         "state": "Running", "attributes": {}}]
+        self.rows = [{"type": "DockerUsage", "isProtected": True, "name": name, "state": "Complete",
+                      "attributes": {"count": "2", "sizeBytes": "1024", "sampledAt": "2026-12-21T01:02:03.1234567+00:00"}}
+                     for name in ("images", "build-cache")]
+        self.rows[1]["attributes"].update(sharedBytes="512", reclaimableBytes="600")
+
+    def test_waits_for_single_snapshot_without_adding_estimates(self):
+        response = Mock(headers={"Cache-Control": "no-store"})
+        response.json.side_effect = [self.pending, self.rows]
+        with patch("validate_host.request", return_value=response) as request, patch("validate_host.time.sleep"):
+            check_docker_usage(Mock())
+            self.assertEqual(request.call_count, 2)
+
+    def test_rejects_partial_duplicate_stale_and_excess_data(self):
+        for invalid in (self.rows[:1], self.rows[:1] * 2, self.pending + self.rows):
+            with self.assertRaises(RuntimeError):
+                validate_docker_usage(invalid)
+        for key, value in (("sampledAt", "2026-12-21T01:03:03Z"), ("activeCount", "3"),
+                           ("sharedBytes", "1025"), ("count", "-1"), ("labels", {})):
+            rows = deepcopy(self.rows)
+            rows[0]["attributes"][key] = value
+            with self.assertRaises(RuntimeError):
+                validate_docker_usage(rows)
