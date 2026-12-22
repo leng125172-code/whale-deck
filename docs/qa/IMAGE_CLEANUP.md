@@ -300,3 +300,23 @@ LoadCredential=wd-registry-team:/etc/whaledeck/registry-team.json
 另用 PostgreSQL 核对任务、审计与查询结果。名称不符、ID 格式错误或回执多出字段时，Worker 记录 `IMAGE_PULL_RECEIPT_INVALID`，不展示回执内容。重复上报只保留一条终态审计。
 
 Chrome 在 320 和 1440 像素宽度下均能从镜像页打开任务，看到名称和完整 ID。浏览器用例使用模拟接口，尚未从安装后的面板验证整条拉取流程。
+
+### 在已安装的面板上复测拉取
+
+只在上述一次性推送虚拟机里运行。QEMU 使用 `restrict=on`，外部仓库不可达。将 `installed_image_pull.py` 和 `installed_image_push.py` 放在同一张只读测试盘。
+
+1. 运行推送脚本的 `--install` 后，执行 `python3 -IB installed_image_pull.py --prepare`。它检查虚拟机标识和已有的镜像源，在临时系统盘上为 Docker 设置回环镜像源，再重新加载配置。退出后删除写入层。
+2. 将固定命令 `pull-probe` 绑定到 `python3 -IB installed_image_pull.py --probe`。此命令只读，核对镜像 ID、仓库清单和镜像层内的文件。
+3. 推送测试通过后，在同一管理员会话中调用 `verifyInstalledImagePull({ page, read, expect, lab, guest })`。脚本先确认本地没有 `wd-guest-fixture:verified`，再从面板提交一次拉取，点击任务链接，比对 Docker、任务回执和两条审计记录。
+4. 检查 `installed-image-push.json` 和 `installed-image-pull.json`。两次操作应有不同的任务 ID，镜像 ID、清单摘要、镜像层摘要和文件 SHA-256 均应相同。
+
+以下命令只验证测试脚本。安装后的结果另记。
+
+```bash
+python3 -B -m unittest discover -s deploy/validation -p 'test_installed_image_pull.py'
+node --test deploy/validation/test_installed_image_pull.mjs
+```
+
+12 月 22 日，在 `1684ad57` 的已安装系统盘副本中验证了回环镜像源和真实面板拉取。管理员登录后推送一次，确认本地没有短名称标签，再点击“提交拉取”。接口返回 202，任务完成，Docker 查询的 ID 与推送前相同，仓库清单摘要未变。浏览器和 API 错误均为 0，访客机清理后正常关机。串口日志 SHA-256 为 `c1fbc2935e1addb40d92bf9ece82f809471e6830b74b5200dc9f9cc72734898c`。
+
+该版本没有新版拉取回执。上述诊断没有验证新版任务链接、回执和终态审计，须用包含 `87098c46` 的安装包复测。
