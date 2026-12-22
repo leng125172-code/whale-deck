@@ -78,6 +78,25 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
 })
 
+it('warns that a local tag may be stale after an unconfirmed pull', async () => {
+  const row = {
+    ...source,
+    jobType: 'containers.pull',
+    errorCode: 'IMAGE_PULL_NOT_CONFIRMED',
+    resultJson: 'hidden-data',
+  }
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/events') ? [] : path === 'jobs?take=100' ? [row] : row,
+  )
+  const wrapper = mount(JobsView, { global: { plugins: [ElementPlus], stubs } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  await wrapper.get('.el-table__body tr').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('本地同名镜像可能仍是旧版本')
+  expect(wrapper.text()).not.toContain('hidden-data')
+})
+
 describe('Image cleanup receipts', () => {
   it.each(['partial', 'invalid', 'rejected'])(
     'shows only confirmed deletions for %s',

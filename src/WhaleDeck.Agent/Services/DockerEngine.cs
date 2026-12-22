@@ -361,6 +361,12 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
             operation.Phase = "Completed";
             operation.ProgressPercent = 100;
         }
+        catch (Exception exception) when (action == "pull" && exception is not OperationCanceledException)
+        {
+            operation.State = OperationState.Failed;
+            operation.Phase = "Failed";
+            operation.ErrorCode = "IMAGE_PULL_NOT_CONFIRMED";
+        }
         catch (Exception exception) when (action == "image-tag" && exception is not OperationCanceledException)
         {
             operation.State = OperationState.Failed;
@@ -402,12 +408,31 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         return operation;
     }
 
+    // Progress<T> posts callbacks asynchronously. Read every daemon error before continuing.
+    private sealed class PullProgress : IProgress<JSONMessage>
+    {
+        public bool ReceivedStatus { get; private set; }
+        public bool Failed { get; private set; }
+
+        public void Report(JSONMessage value)
+        {
+            Failed |= value.Error is not null || !string.IsNullOrEmpty(value.ErrorMessage);
+            ReceivedStatus |= !string.IsNullOrWhiteSpace(value.Status);
+        }
+    }
+
     private async Task PullImageAsync(string image, CancellationToken cancellationToken)
     {
         ValidateImage(image);
         var (name, tag) = SplitImage(image);
+        var progress = new PullProgress();
         await _client.Images.CreateImageAsync(new ImagesCreateParameters { FromImage = name, Tag = tag },
-            new AuthConfig(), new Progress<JSONMessage>(), cancellationToken);
+            new AuthConfig(), progress, cancellationToken);
+        if (progress.Failed || !progress.ReceivedStatus)
+            throw new InvalidOperationException("Docker did not confirm the pull.");
+        var local = await _client.Images.InspectImageAsync(image, cancellationToken);
+        if (!Regex.IsMatch(local.ID ?? string.Empty, @"\Asha256:[a-f0-9]{64}\z", RegexOptions.CultureInvariant))
+            throw new InvalidOperationException("The pulled image has no valid local ID.");
     }
 
     private async Task CreateManagedContainerAsync(IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)

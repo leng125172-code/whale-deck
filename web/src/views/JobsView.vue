@@ -503,6 +503,9 @@ onBeforeUnmount(() => {
               >下载扫描报告</el-link
             >
             <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
+            <span v-else-if="selected.errorCode === 'IMAGE_PULL_NOT_CONFIRMED'">
+              未能确认镜像已拉取。请检查镜像名称、标签和仓库连接后重试。本地同名镜像可能仍是旧版本。
+            </span>
             <div v-else-if="selected.jobType === 'containers.prune'" class="image-receipt">
               <template v-if="removedImages">
                 <p>Docker 已确认删除 {{ removedImages.length }} 个镜像。</p>
