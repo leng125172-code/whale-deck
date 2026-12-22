@@ -71,7 +71,7 @@ class ImageLifecycleLogTests(unittest.TestCase):
             (root / "keep").touch()
 
             def cleanup():
-                return subprocess.run(["bash", "-c", 'source "$1"; cleanup_passed_guest',
+                return subprocess.run(["bash", "-c", 'source "$1"; finish_guest',
                                        "test", str(script)], cwd=guest, capture_output=True, timeout=5, check=False).returncode
 
             self.assertNotEqual(cleanup(), 0)
@@ -84,6 +84,18 @@ class ImageLifecycleLogTests(unittest.TestCase):
             self.assertTrue((guest / "seed.iso").exists())
             (guest / "registry").unlink()
             self.assertEqual(cleanup(), 0)
+            # A failed build can still power down cleanly. Preserve the failure
+            # and its log, but discard the disk only when shutdown is final.
+            disk = guest / "root.qcow2"
+            disk.touch()
+            log = guest / "guest.log"
+            log.write_text("failed build\nreboot: Power down\nbooting again\n")
+            self.assertNotEqual(cleanup(), 0)
+            self.assertTrue(disk.exists())
+            log.write_bytes(b"failed build\r\n[ 95.0] reboot: Power down\r\n")
+            self.assertNotEqual(cleanup(), 0)
+            self.assertFalse(disk.exists())
+            self.assertIn("failed build", log.read_text())
             for item in ("media/sdk", "media/docker", "root.qcow2", "seed.iso"):
                 self.assertFalse((guest / item).exists())
             for item in ("media/agent", "media/meta-data", "guest.log"):

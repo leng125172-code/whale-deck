@@ -94,7 +94,7 @@ bash deploy/validation/validate_image_lifecycle_vm.sh \
   "$UBUNTU_QCOW2" "$RELEASE_ROOT/payload/packages" "$QA_DIR"
 ```
 
-测试机关机后，脚本会核对 `guest.log` 里的存储驱动和四条结果。加测拉取时还需要 `WD_PULL_VERIFIED`。检查通过后，脚本删除本次生成的虚拟磁盘、启动光盘和解包的 SDK、Docker、仓库服务，保留 Agent、探针、校验文件、启动配置和串口日志。检查失败时保留测试目录，方便复查。
+测试机关机后，脚本会核对 `guest.log` 里的存储驱动和四条结果。加测拉取时还需要 `WD_PULL_VERIFIED`。QEMU 正常退出、串口最后一行确认关机后，脚本删除本次生成的虚拟磁盘、启动光盘和解包的 SDK、Docker、仓库服务。即使检查失败，也只保留 Agent、探针、校验文件、启动配置和串口日志，脚本仍返回失败。无法确认关机或目录归属时不删除。
 
 | 标记 | 核对内容 |
 | --- | --- |
