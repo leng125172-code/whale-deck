@@ -34,6 +34,7 @@ public interface IAgentGateway
     Task<IReadOnlyCollection<ManagedResourceDto>> ListResourcesAsync(string kind, CancellationToken cancellationToken);
     Task<ManagedResourceDto> GetConfigRepositoryStatusAsync(CancellationToken cancellationToken);
     Task<DockerSettingsDto> GetDockerSettingsAsync(CancellationToken cancellationToken);
+    Task<ImageUpdateDto> CheckImageUpdateAsync(string resourceId, string reference, CancellationToken cancellationToken);
     Task<ApplicationImageMetadataDto> InspectApplicationImageAsync(string image, bool pullIfMissing, CancellationToken cancellationToken);
     Task<ApplicationConfigurationDto> GetApplicationConfigurationAsync(string resourceId, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This Agent does not support application configuration.");

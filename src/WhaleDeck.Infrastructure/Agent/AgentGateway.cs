@@ -271,6 +271,14 @@ public sealed partial class AgentGateway : IAgentGateway, IManagementQuery, IHos
         return new DockerSettingsDto(response.SettingsJson, response.EditableKeys);
     }
 
+    public async Task<ImageUpdateDto> CheckImageUpdateAsync(string resourceId, string reference, CancellationToken cancellationToken)
+    {
+        var result = await _docker.CheckImageUpdateAsync(
+            new ImageUpdateRequest { ResourceId = resourceId, Reference = reference },
+            Headers("/whaledeck.agent.v1.DockerService/CheckImageUpdate"), cancellationToken: cancellationToken);
+        return new(result.Status, result.LocalDigests, result.RemoteDigest.Length == 0 ? null : result.RemoteDigest);
+    }
+
     public async Task<ApplicationImageMetadataDto> InspectApplicationImageAsync(string image, bool pullIfMissing, CancellationToken cancellationToken)
     {
         var response = await _docker.InspectImageAsync(

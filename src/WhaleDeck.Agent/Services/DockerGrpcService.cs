@@ -21,6 +21,12 @@ public sealed class DockerGrpcService(
     public override Task<ContainerUsageBatch> GetContainerUsage(Empty request, ServerCallContext context) =>
         Task.FromResult(usage.Snapshot());
 
+    public override async Task<ImageUpdateResponse> CheckImageUpdate(ImageUpdateRequest request, ServerCallContext context)
+    {
+        using var client = DockerStorageUsage.CreateDaemonClient(128 * 1024);
+        return await ImageUpdateCheck.ReadAsync(request, docker.InspectImageAsync, client, context.CancellationToken);
+    }
+
     public override async Task<ImageMetadataResponse> InspectImage(ImageMetadataRequest request, ServerCallContext context)
     {
         Docker.DotNet.Models.ImageInspectResponse metadata;

@@ -135,6 +135,13 @@ public sealed class ManagementController(
     public async Task<IActionResult> DockerSettings(CancellationToken cancellationToken) =>
         Ok(await agent.GetDockerSettingsAsync(cancellationToken));
 
+    public sealed record ImageUpdateRequest(string ResourceId, string Reference);
+
+    [HttpPost("images/check-update")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> CheckImageUpdate([FromBody] ImageUpdateRequest request, CancellationToken cancellationToken) =>
+        Ok(await agent.CheckImageUpdateAsync(request.ResourceId, request.Reference, cancellationToken));
+
     [HttpPost("applications/image-metadata")]
     public async Task<IActionResult> ApplicationImageMetadata([FromBody] ImageMetadataRequest request, CancellationToken cancellationToken) =>
         Ok(await agent.InspectApplicationImageAsync(request.Image, request.PullIfMissing, cancellationToken));

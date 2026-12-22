@@ -13,6 +13,7 @@ import { useRoute } from 'vue-router'
 import { ApiError, apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
+import ImageUpdateDialog from '@/components/ImageUpdateDialog.vue'
 import ImageTagDialog from '@/components/ImageTagDialog.vue'
 import { authSession } from '@/services/authSession'
 import { formatBytes } from '@/services/displayUnits'
@@ -25,6 +26,7 @@ const resources = ref<ManagedResource[]>([])
 const pullDialogVisible = ref(false)
 const networkDialogVisible = ref(false)
 const imageReference = ref('')
+const checking = ref<ManagedResource | null>(null)
 const tagging = ref<ManagedResource | null>(null)
 const networkForm = ref({ name: '', internal: false, attachable: true })
 const actionRunning = ref('')
@@ -61,6 +63,7 @@ let generation = 0
 let controller: AbortController | undefined
 function clearPrivateData() {
   generation++
+  checking.value = null
   tagging.value = null
   cleanup.value = null
   controller?.abort()
@@ -392,7 +395,7 @@ watch(
         <el-table-column
           v-if="isSystemd || isImages || isNetworks || isVolumes"
           label="操作"
-          min-width="210"
+          :min-width="isImages ? 275 : 210"
           fixed="right"
         >
           <template #default="scope">
@@ -403,6 +406,14 @@ watch(
               :disabled="scope.row.isProtected"
               @click="tagging = scope.row"
               >添加标签</el-button
+            >
+            <el-button
+              v-if="isImages"
+              text
+              type="primary"
+              :disabled="!scope.row.attributes.tags"
+              @click="checking = scope.row"
+              >检查更新</el-button
             >
             <router-link
               v-if="isImages || isNetworks || isVolumes"
@@ -479,6 +490,7 @@ watch(
         >
       </template>
     </el-dialog>
+    <ImageUpdateDialog v-if="isImages && checking" :image="checking" @close="checking = null" />
     <ImageTagDialog v-if="isImages && tagging" :image="tagging" @close="tagging = null" />
     <el-dialog v-model="pullDialogVisible" title="拉取 OCI 镜像" width="min(520px, 92vw)">
       <el-form label-position="top" @submit.prevent="pullImage">

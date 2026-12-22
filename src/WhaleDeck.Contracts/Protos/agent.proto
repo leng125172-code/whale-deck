@@ -288,6 +288,17 @@ message ContainerPortBinding {
   bool published = 4;
 }
 
+message ImageUpdateRequest {
+  string resource_id = 1;
+  string reference = 2;
+}
+
+message ImageUpdateResponse {
+  string status = 1;
+  repeated string local_digests = 2;
+  string remote_digest = 3;
+}
+
 message ImageMetadataRequest {
   RequestContext context = 1;
   string image = 2;
@@ -988,6 +999,7 @@ service DockerService {
   rpc ListImages(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListNetworks(google.protobuf.Empty) returns (ResourceCollectionResponse);
   rpc ListVolumes(google.protobuf.Empty) returns (ResourceCollectionResponse);
+  rpc CheckImageUpdate(ImageUpdateRequest) returns (ImageUpdateResponse);
   rpc InspectImage(ImageMetadataRequest) returns (ImageMetadataResponse);
   rpc PlanAction(RegisteredActionRequest) returns (PlanResponse);
   rpc RunAction(RegisteredActionRequest) returns (OperationHandle);

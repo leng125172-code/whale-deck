@@ -94,6 +94,8 @@ public sealed record ManagedResourceDto(
     bool IsProtected,
     IReadOnlyDictionary<string, string> Attributes);
 
+public sealed record ImageUpdateDto(string Status, IReadOnlyList<string> LocalDigests, string? RemoteDigest);
+
 public sealed record ApplicationImageMetadataDto(
     string Image,
     string ImageId,

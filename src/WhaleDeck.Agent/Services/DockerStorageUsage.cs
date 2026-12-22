@@ -50,10 +50,7 @@ public sealed class DockerStorageUsage
         finally { _completed = Environment.TickCount64; }
     }
 
-    internal static async Task<ResourceCollectionResponse> QueryAsync()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        using var client = new HttpClient(new SocketsHttpHandler
+    internal static HttpClient CreateDaemonClient(int limit) => new(new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseProxy = false, UseCookies = false,
             ConnectCallback = async (_, token) =>
@@ -66,7 +63,12 @@ public sealed class DockerStorageUsage
                 }
                 catch { socket.Dispose(); throw; }
             }
-        }) { MaxResponseContentBufferSize = 16 * 1024 * 1024, Timeout = Timeout.InfiniteTimeSpan };
+        }) { MaxResponseContentBufferSize = limit, Timeout = Timeout.InfiniteTimeSpan };
+
+    internal static async Task<ResourceCollectionResponse> QueryAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        using var client = CreateDaemonClient(16 * 1024 * 1024);
         using var response = await client.GetAsync("http://localhost/system/df?type=image&type=build-cache&verbose=false", timeout.Token);
         response.EnsureSuccessStatusCode();
         return Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token));
