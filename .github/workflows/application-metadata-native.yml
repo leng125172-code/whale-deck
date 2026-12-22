@@ -38,7 +38,7 @@ jobs:
           CREATE ROLE whaledeck LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
           CREATE DATABASE wdv_appmeta_0000000000000001 OWNER whaledeck;
           SQL
-      - name: Verify discovery and installation ordering against real PostgreSQL
+      - name: Verify discovery, timeout recovery and installation ordering against real PostgreSQL
         env:
           WHALEDECK_NATIVE_TEST_CONNECTION: Host=127.0.0.1;Port=15433;Database=wdv_appmeta_0000000000000001;Username=whaledeck
         run: >-
@@ -54,9 +54,13 @@ jobs:
           assert len(reports) == 1, 'Native application metadata evidence missing'
           root = ET.parse(reports[0]).getroot()
           counters = next(item for item in root.iter() if item.tag.endswith('Counters'))
-          assert counters.attrib['executed'] == counters.attrib['passed'] == counters.attrib['total'] == '1'
+          expected = {
+              'ApplicationMetadataSurvivesLegacyDiscoveryAndBothInstallationEventOrders',
+              'LastReadTimeoutLeavesThePreviousDiscoveryIntact',
+          }
+          assert counters.attrib['executed'] == counters.attrib['passed'] == counters.attrib['total'] == str(len(expected))
           assert counters.attrib.get('failed', '0') == counters.attrib.get('notExecuted', '0') == '0'
-          result = next(item for item in root.iter() if item.tag.endswith('UnitTestResult'))
-          assert result.attrib['outcome'] == 'Passed'
-          assert result.attrib['testName'].endswith('ApplicationMetadataSurvivesLegacyDiscoveryAndBothInstallationEventOrders')
+          results = root.findall('.//{*}UnitTestResult')
+          assert len(results) == len(expected) and all(item.attrib['outcome'] == 'Passed' for item in results)
+          assert {item.attrib['testName'].rsplit('.', 1)[-1] for item in results} == expected
           PY
