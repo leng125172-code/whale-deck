@@ -23,3 +23,26 @@
 Agent 按完整镜像 ID 操作，拒绝受保护的镜像、平台保留名称和未获准的仓库。目标标签已存在时，请换个名字。执行前会再检查一次，执行后会核对新标签指向的 ID。Docker 的检查和写入是两次调用，请避免同时在其他工具里改动同名标签。
 
 2026 年 12 月 22 日，使用隔离的 Docker 接口测试目标被占用、源镜像消失或转为受保护、确认后修改参数、返回错误 ID 和重复提交。Chrome 在 320 和 1440 像素宽度下通过重名提示、修改后重新预览、确认和提交检查。浏览器用例使用模拟 API，仍需在实际安装的实例中验证。
+
+## 在无网卡虚拟机里复测
+
+2026 年 12 月 22 日，Ubuntu 26.04.1 amd64 测试机使用 Docker 29.10.1。首次导入镜像时挂载 OverlayFS 失败，内核 7.0.0-44-generic 缺少 overlay 模块。第二次在独立测试机里使用 VFS，Agent 预览只列出一个 7 B 的镜像，删除回执中的 ID 与预览一致。用 Docker CLI 复查，目标已删除，带保留标记的镜像、已停止容器及其镜像、带标签的镜像和数据卷都还在。宿主机没有执行清理。
+
+这次运行只测了清理。7 B 是测试镜像大小，没有测量实际释放的磁盘空间。串口日志 SHA-256 为 `f79b8e4b5cd42ea5bfad2ca3e992ba9ff8504b82479fc36f6767687e0fb06ff0`。
+
+下面的脚本还会给镜像加第二个标签，验证重名时不能覆盖，并用同一个任务 ID 重放清理请求。需要 KVM、QEMU、genisoimage、isoinfo、dpkg-deb 和 .NET 10 SDK。先还原 Agent 的项目依赖，使用已校验的 Ubuntu Server 云镜像和同架构发布包中的 Docker 软件包。把测试目录放在有充足空间的数据盘上。
+
+```bash
+bash deploy/validation/validate_image_lifecycle_vm.sh \
+  "$UBUNTU_QCOW2" "$RELEASE_ROOT/payload/packages" "$QA_DIR"
+```
+
+测试机会关机，宿主机保留本次测试目录。检查 `guest.log` 中的存储驱动和三条结果。缺少任何一条，脚本都会报错退出。
+
+| 标记 | 核对内容 |
+| --- | --- |
+| `WD_TAG_VERIFIED` | 新标签指向源镜像，另一个镜像不能使用同名标签 |
+| `WD_RECEIPT_VERIFIED` | 删除清单、回执、重放结果和剩余镜像一致 |
+| `WD_IMAGE_LIFECYCLE_DONE` | Docker CLI 独立核对了两个标签、容器、镜像和卷 |
+
+脚本直接调用 Agent 的 Docker 操作。它不覆盖登录、浏览器提交、Worker 调度或生产主机的存储驱动。
