@@ -4,6 +4,7 @@ import errno
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import struct
@@ -33,6 +34,11 @@ control = load('whaledeck-development-runner-control.py')
 
 
 class RunnerTests(unittest.TestCase):
+    def test_agent_retains_every_approved_ide_image(self):
+        policy = Path(__file__).resolve().parents[2] / 'src/WhaleDeck.Agent/Services/ImageCleanupPlan.cs'
+        pins = re.findall(r'"(sha256:[a-f0-9]{64})"', policy.read_text(encoding='utf-8'))
+        self.assertCountEqual(ide.APPROVED_IMAGES, pins)
+
     def test_diagnostic_receipt_accepts_counters_and_allowlisted_codes_without_raw_output(self):
         diagnostic = runner.ExecutionDiagnostics()
         diagnostic.consume(b'qa-private-content error CS0103: permission denied')

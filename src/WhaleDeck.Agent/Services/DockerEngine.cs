@@ -815,7 +815,8 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         ImageCleanupPlan.Validate(parameters);
         var dangling = await _client.Images.ListImagesAsync(
             new ImagesListParameters { All = true, Filters = DanglingImageFilters() }, cancellationToken);
-        return ImageCleanupPlan.Select(dangling, await ListContainersAsync(true, cancellationToken));
+        var inventory = await ListImagesAsync(cancellationToken);
+        return ImageCleanupPlan.Select(dangling, inventory, await ListContainersAsync(true, cancellationToken));
     }
 
     private async Task RemovePlannedImagesAsync(ImageCleanupPlan plan,

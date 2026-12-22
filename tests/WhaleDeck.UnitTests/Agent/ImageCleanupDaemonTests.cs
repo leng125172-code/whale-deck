@@ -15,6 +15,7 @@ public sealed class ImageCleanupDaemonTests
     [Theory]
     [InlineData("replace", 0)]
     [InlineData("busy", 1)]
+    [InlineData("retagged", 1)]
     [InlineData("unconfirmed", 1)]
     [InlineData("success", 2)]
     public async Task DeleteOnlyConfirmedImages(string scenario, int attempts)
@@ -46,6 +47,9 @@ public sealed class ImageCleanupDaemonTests
                 if (request.Method == "GET" && path == "/images/json" &&
                     request.Query["filters"].ToString().Contains("dangling", StringComparison.Ordinal))
                     response = ids.Select(Id => new { Id, Size = 42, Containers = -1 });
+                else if (request.Method == "GET" && path == "/images/json" && !request.Query.ContainsKey("filters"))
+                    response = ids.Select(Id => new { Id, Size = 42, Containers = -1,
+                        RepoTags = scenario == "retagged" && deletes.Count > 0 ? ["team/site:latest"] : Array.Empty<string>() });
                 else if (request.Method == "GET" && path == "/containers/json" && request.Query["all"].ToString() is "1" or "true")
                     response = scenario == "busy" && deletes.Count > 0
                         ? new[] { new { ImageID = b, State = "exited" } } : Array.Empty<object>();
