@@ -89,6 +89,14 @@ Chrome 在 320 和 1440 像素宽度下使用本地测试接口复现了取消�
 
 在安装验收的 Playwright 脚本里，以管理员登录后调用 `installed_image_build.mjs` 导出的 `verifyInstalledImageBuild({ page, read, expect, login, lab })`。脚本先检查匿名访问和普通账号的权限，再通过面板构建 `installedqa:proof`。核对任务、镜像详情、两条审计记录和重复标签拦截后，才写入 `installed-image-build.json`。关机后删除临时写入层。
 
+### 从任务页取消构建
+
+另开一台临时虚拟机，使用相同的已安装系统盘和独立写入层，序列号设为 `wd-cancel-image-qa`。在虚拟机内运行 `python3 -IB deploy/validation/installed_image_cancellation.py --install`。脚本用本机的 sleep 和动态库打包，构建时无需联网拉取基础镜像。
+
+在验收脚本中调用 `verifyInstalledImageCancellation({ page, read, expect, login, lab, guest })`。只给访客机检查命令增加一个固定选项 `image-probe`，运行上述 Python 脚本的 `--probe`，返回 JSON 文本。它通过 Agent 主进程查看私有临时目录。
+
+脚本先在任务页选择「继续执行」，确认没有提交取消请求。等主机上确实有 sleep 和 Buildx 进程后，再点「请求取消」。刷新后任务应保持已取消，两个进程和构建临时目录都应消失，Agent 进程号保持不变，Docker 中没有 `cancelqa:proof`。审计记录和主机检查都通过后才写入 `installed-image-cancel.json`。
+
 ## 查看构建缓存
 
 管理员在「镜像」页点「查看占用」，可以按 3、7、30 或 90 天查看闲置缓存。切换天数沿用同一次统计。Docker 没有记录上次使用时间时，按创建时间算。
