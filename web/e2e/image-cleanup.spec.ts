@@ -9,6 +9,8 @@ for (const scenario of ['confirm', 'desktop', 'expired', 'empty', 'invalid', 'du
     )
     const id = 'sha256:' + 'a'.repeat(64)
     const options = { resourceId: null, parameters: { images: 'true', volumes: 'false' } }
+    const reasons =
+      '保留 4 个（内置应用需要 1 个，标记保留 1 个，容器引用 1 个，带标签或仓库摘要 1 个）。'
     const jobs: unknown[] = []
     const previews: unknown[] = []
     await page.route('**/api/v1/**', (route) => {
@@ -28,7 +30,7 @@ for (const scenario of ['confirm', 'desktop', 'expired', 'empty', 'invalid', 'du
               ...(scenario === 'empty' ? [] : [scenario === 'invalid' ? 'bad' : id]),
               ...(scenario === 'duplicate' ? [id] : []),
             ],
-            warnings: ['不会清理数据卷。'],
+            warnings: [reasons + '不清理数据卷和构建缓存，也不递归删除父镜像。'],
           },
         })
       }
@@ -43,6 +45,8 @@ for (const scenario of ['confirm', 'desktop', 'expired', 'empty', 'invalid', 'du
     const dialog = page.getByRole('dialog', { name: '清理悬空镜像' })
     const confirm = dialog.getByRole('button', { name: '确认清理' })
     await open.click()
+    if (!['invalid', 'duplicate'].includes(scenario))
+      await expect(dialog.getByText(reasons, { exact: false })).toBeVisible()
     if (scenario === 'invalid' || scenario === 'duplicate') {
       await expect(page.getByText('清理清单不完整，请重新检查。')).toBeVisible()
       await expect(dialog).toHaveCount(0)

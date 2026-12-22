@@ -40,6 +40,34 @@ public sealed class ImageCleanupTests
     }
 
     [Fact]
+    public void PreviewExplainsEachRetainedImageOnceAndHidesItsIdentity()
+    {
+        var bundled = new ImagesListResponse { ID = BundledApplications.Purchase.Image, Containers = 1 };
+        var marked = Image('a');
+        marked.Labels = new Dictionary<string, string> { ["io.whaledeck.keep"] = "true" };
+        marked.Containers = 2;
+        var named = Image('b');
+        named.RepoTags = ["private:tag"];
+        named.RepoDigests = ["private@" + Id('c')];
+        var plan = ImageCleanupPlan.Select([bundled, marked, named, Image('c'), Image('d')],
+            [new() { ImageID = Id('c'), State = "exited" }]);
+        Assert.Equal(4, plan.Retained);
+        Assert.Equal(Id('d'), Assert.Single(plan.Ids));
+        Assert.Equal("待清理 1 个。保留 4 个（内置应用需要 1 个，标记保留 1 个，容器引用 1 个，带标签或仓库摘要 1 个）。不清理数据卷和构建缓存，也不递归删除父镜像。",
+            plan.PreviewWarning());
+        Assert.DoesNotContain("保留", ImageCleanupPlan.Select([], []).PreviewWarning());
+    }
+
+    [Fact]
+    public void ContradictoryRowsCannotPutARetainedImageOnTheDeletionList()
+    {
+        var retained = Image('a');
+        retained.Containers = 1;
+        Assert.Throws<InvalidOperationException>(() => ImageCleanupPlan.Select([Image('a'), retained], []));
+        Assert.Throws<InvalidOperationException>(() => ImageCleanupPlan.Select([retained, Image('a')], []));
+    }
+
+    [Fact]
     public void ReplacingAnImageWithOneOfTheSameSizeInvalidatesConfirmation()
     {
         var planned = ImageCleanupPlan.Select([Image('b'), Image('a')], []);
@@ -61,7 +89,8 @@ public sealed class ImageCleanupTests
             using var engine = new DockerEngine(null!, null!, new PlanStore(config));
             var preview = await engine.PlanAsync("", "prune", Options(), default);
             Assert.NotEmpty(preview.PlanHash);
-            Assert.Single(preview.Warnings);
+            Assert.Contains("待清理", Assert.Single(preview.Warnings));
+            foreach (var app in BundledApplications.All) Assert.DoesNotContain(app.Image, preview.Changes);
             Assert.All(preview.Changes.Skip(1), item => Assert.Matches("^sha256:[0-9a-f]{64}$", item));
         }
         finally { folder.Delete(true); }

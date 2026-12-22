@@ -285,7 +285,7 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         {
             response.Changes.Clear();
             response.Changes.Add(ImageCleanupDescription(cleanup.UpperBound));
-            response.Warnings.Add($"悬空镜像中，待清理 {cleanup.Ids.Length} 个，保留 {cleanup.Retained} 个。不会清理数据卷和构建缓存，也不会递归删除父镜像。");
+            response.Warnings.Add(cleanup.PreviewWarning());
             response.Changes.AddRange(cleanup.Ids);
         }
         else if (batchPlan is not null)
