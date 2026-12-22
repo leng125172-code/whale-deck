@@ -30,6 +30,7 @@ public sealed class ForwarderFailureDiagnostics(RequestDelegate next, Serilog.IL
                 var cluster = route.Config.ClusterId switch
                 {
                     "gateway" => "Gateway",
+                    JobReadProxyConfiguration.ClusterId => "JobRead",
                     "authentik" => "Identity",
                     OidcCallbackProxyConfiguration.ClusterId or OidcPrepareProxyConfiguration.ClusterId
                         or OidcAuthorizationProxyConfiguration.ClusterId => "Oidc",
