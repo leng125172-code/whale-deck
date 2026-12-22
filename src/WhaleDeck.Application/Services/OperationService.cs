@@ -12,7 +12,7 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase)
         {
             ["containers"] = new(StringComparer.OrdinalIgnoreCase)
-                { "create", "start", "stop", "restart", "delete", "pull", "image-tag", "prune", "update", "rebuild", "batch-start", "batch-stop", "batch-restart", "batch-delete" },
+                { "create", "start", "stop", "restart", "delete", "pull", "image-tag", "image-push", "prune", "update", "rebuild", "batch-start", "batch-stop", "batch-restart", "batch-delete" },
             ["docker"] = new(StringComparer.OrdinalIgnoreCase) { "validate-settings", "apply-settings", "network-create", "network-delete", "volume-delete" },
             ["databases"] = new(StringComparer.OrdinalIgnoreCase) { "create", "delete", "create-principal", "delete-principal", "disable-principal", "grant", "rotate", "terminate-connection" },
             // Active backups are canceled through the job cancellation API so
@@ -64,6 +64,20 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
             }) };
         }
         RejectSensitiveParameters(command.RequestJson);
+        if (command.Action == "image-push")
+        {
+            using var doc = JsonDocument.Parse(command.RequestJson);
+            var data = doc.RootElement;
+            if (actorSubject.StartsWith("system:", StringComparison.Ordinal) ||
+                !data.TryGetProperty("resourceId", out var source) || source.GetString() != command.ResourceId ||
+                !System.Text.RegularExpressions.Regex.IsMatch(command.ResourceId ?? "", @"\Aimage:sha256:[a-f0-9]{64}\z") ||
+                !data.TryGetProperty("planHash", out var hash) || hash.GetString() != command.PlanHash ||
+                !data.TryGetProperty("parameters", out var options) || options.ValueKind != JsonValueKind.Object ||
+                options.EnumerateObject().Count() != 1 || !options.TryGetProperty("target", out var target) ||
+                target.ValueKind != JsonValueKind.String || target.GetString() is not { Length: > 0 and <= 255 } name ||
+                !System.Text.RegularExpressions.Regex.IsMatch(name, @"\A[a-z0-9.:-]+/[a-z0-9._/-]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z", System.Text.RegularExpressions.RegexOptions.NonBacktracking))
+                throw new ArgumentException("Image push requires one explicit repository tag and a matching plan.");
+        }
         if (command.Action == ApplicationRestoreTrial.Action)
         {
             using var doc = JsonDocument.Parse(command.RequestJson);
@@ -127,18 +141,42 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
         jobs.RequestCancellationAsync(id, actorSubject, cancellationToken);
 
     private static bool RequiresConfirmation(OperationCommand command) => command.Area == "compose-projects" || command.Action is
-        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "stop" or "restart" or "delete" or "delete-principal" or "image-tag" or "prune" or "apply-settings" or "uninstall" or
+        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "stop" or "restart" or "delete" or "delete-principal" or "image-tag" or "image-push" or "prune" or "apply-settings" or "uninstall" or
         "update" or "rebuild" or "reinstall" or "reboot" or "update-install" or "commit-push" or "apply-update" or "rollback" or
         "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
 
     internal static bool RequiresPlan(OperationCommand command) => command.Area == "compose-projects" || command.Action is
-        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "create" or "delete" or "delete-principal" or "image-tag" or "prune" or "apply-settings" or "install" or "update" or "rebuild" or "reinstall" or "uninstall" or
+        "backup" or "verify-backup" or "rehearse-restore" or "cleanup-backups" or "configure" or "create" or "delete" or "delete-principal" or "image-tag" or "image-push" or "prune" or "apply-settings" or "install" or "update" or "rebuild" or "reinstall" or "uninstall" or
         "update-install" or "reboot" or "commit-push" or "apply-update" or "rollback" or
         "network-create" or "network-delete" or "volume-delete" or
         "batch-start" or "batch-stop" or "batch-restart" or "batch-delete";
 
     private static readonly System.Buffers.SearchValues<char> ImageIdHex = System.Buffers.SearchValues.Create("0123456789abcdef");
+
+    public static string? ImagePushResult(string state, string requestJson, string? resultJson)
+    {
+        if (state != "Succeeded" || resultJson is not { Length: > 0 and <= 1024 }) return null;
+        try
+        {
+            using var request = JsonDocument.Parse(requestJson);
+            using var response = JsonDocument.Parse(resultJson);
+            var result = response.RootElement;
+            var input = request.RootElement;
+            if (result.ValueKind != JsonValueKind.Object || result.EnumerateObject().Count() != 3 ||
+                result.GetProperty("imageId").GetString() is not { } id ||
+                result.GetProperty("digest").GetString() is not { } digest ||
+                result.GetProperty("target").GetString() is not { Length: > 0 and <= 255 } target ||
+                input.GetProperty("resourceId").GetString() != "image:" + id ||
+                input.GetProperty("parameters").GetProperty("target").GetString() != target ||
+                !IsDigest(id) || !IsDigest(digest)) return null;
+            return JsonSerializer.Serialize(new { imageId = id, target, digest });
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException) { return null; }
+
+        static bool IsDigest(string value) => value.Length == 71 && value.StartsWith("sha256:", StringComparison.Ordinal) &&
+            !value.AsSpan(7).ContainsAnyExcept(ImageIdHex);
+    }
 
     public static string? ImageCleanupResult(string state, string? json)
     {
@@ -163,7 +201,8 @@ public sealed class OperationService(IJobRepository jobs, IApplicationBackupExpo
     }
 
     private static JobDto Map(OperationJob job) => new(job.Id, job.JobType, ApplicationRestoreTrial.VisibleState(job), job.Phase, job.ProgressPercent, job.ErrorCode,
-        job.CreatedAtUtc, job.CompletedAtUtc, job.JobType == "containers.prune" ? ImageCleanupResult(job.State, job.ResultJson) :
+        job.CreatedAtUtc, job.CompletedAtUtc, job.JobType == "containers.image-push" ? ImagePushResult(job.State, job.RequestJson, job.ResultJson) :
+            job.JobType == "containers.prune" ? ImageCleanupResult(job.State, job.ResultJson) :
             ContainerRecycleArchiveRetirementJobResults.IsRetirement(job.JobType)
             ? ContainerRecycleArchiveRetirementJobResults.ForJob(job) : job.JobType is "containers.files.acl" or "containers.files.acl-plan"
             ? ContainerAclJobResults.ForJob(job) : job.JobType is "containers.files.recursive-acl-restore" or "containers.files.recursive-acl-restore-plan"

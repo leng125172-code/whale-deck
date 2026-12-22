@@ -99,15 +99,15 @@ bash deploy/validation/validate_image_lifecycle_vm.sh --verify-legacy-log "$RUN_
 
 ### 12 月 22 日，从虚拟机内的仓库拉取镜像
 
-给脚本传入第四个参数即可加测拉取。使用 Ubuntu 26.04 amd64 的 `docker-registry` 包，版本为 `2.8.3+ds1-2build1`。脚本核对包的 SHA-256，解包到测试目录。宿主机不需要安装或启动仓库服务。
+给脚本传入第四个参数即可加测推送和拉取。使用 Ubuntu 26.04 amd64 的 `docker-registry` 包，版本为 `2.8.3+ds1-2build1`。脚本核对包的 SHA-256，解包到测试目录。宿主机不需要安装或启动仓库服务。
 
 ```bash
 bash deploy/validation/validate_image_lifecycle_vm.sh \
   "$UBUNTU_QCOW2" "$RELEASE_ROOT/payload/packages" "$QA_DIR" "$REGISTRY_DEB"
-bash deploy/validation/validate_image_lifecycle_vm.sh --verify-pull-log "$RUN_DIR/guest.log"
+bash deploy/validation/validate_image_lifecycle_vm.sh --verify-push-log "$RUN_DIR/guest.log"
 ```
 
-无网卡虚拟机里的 Docker CLI 将测试镜像推送到回环地址上的临时仓库，再移除本地测试标签。Agent 从该仓库拉回镜像，重复请求返回原操作 ID。通过 Docker CLI 从拉回的镜像中复制出 256 KiB 测试文件，与原文件逐字节比对一致。
+早期测试用虚拟机里的 Docker CLI 将测试镜像推送到回环地址上的临时仓库，再移除本地测试标签。Agent 从该仓库拉回镜像，重复请求返回原操作 ID。通过 Docker CLI 从拉回的镜像中复制出 256 KiB 测试文件，与原文件逐字节比对一致。
 
 另一个标签只存在于本地。拉取该标签时，Agent 返回 `IMAGE_PULL_NOT_CONFIRMED`，原镜像 ID 不变。测试覆盖了 Agent 拉取，未验证面板推送或外部仓库认证。
 
@@ -118,3 +118,26 @@ bash deploy/validation/validate_image_lifecycle_vm.sh --verify-pull-log "$RUN_DI
 无网卡虚拟机完成五项检查并关机，宿主脚本退出码为 0。已核对 `root.qcow2`、`seed.iso`、`media/sdk`、`media/docker` 和 `registry` 均已移除。目录剩余 15 MiB，保留的串口日志再次通过拉取检查。日志 SHA-256 为 `4dd391bada993f3be8ffcca3ed8bb9c5dd42b8c0af331b9ac77ca805f75814f3`。
 
 目录标识不一致、未见关机记录或清理目标为符号链接时，测试脚本拒绝清理。
+
+## 推送已有标签
+
+推送默认关闭。管理员先给 Agent 指定允许推送的完整仓库路径。以 `ghcr.io/team/app` 为例，在 `/etc/systemd/system/whaledeck-agent.service.d/image-push.conf` 写入以下配置。
+
+```ini
+[Service]
+Environment=Agent__ImagePush__0__Repository=ghcr.io/team/app
+Environment=Agent__ImagePush__0__Credential=wd-registry-team
+LoadCredential=wd-registry-team:/etc/whaledeck/registry-team.json
+```
+
+凭据文件只允许 root 读取，使用 JSON 对象，包含三个字符串字段。把 `repository` 设为相同的仓库路径，`username` 填仓库账号，`password` 填仅能推送该仓库的令牌。不要把文件放进源码或安装包。运行 `systemctl daemon-reload` 和 `systemctl restart whaledeck-agent.service` 使配置生效。增加仓库时依次使用下标 1、2，每条路径只配置一次。暂不支持向 Docker Hub 推送。
+
+在镜像列表里选已有标签，例如 `ghcr.io/team/app:v1`。如果还没有这个标签，先给镜像添加本地标签。核对镜像 ID 和目标后再确认。仓库会收到整个镜像，包括旧文件层。远端同名标签可能被覆盖。推送时请勿在别处改动标签。
+
+任务成功后可查看仓库摘要和本地镜像 ID。两者指向不同内容。若任务无法确认结果，先到仓库核对标签和摘要，再决定是否重试。
+
+### 12 月 22 日，核对推送摘要
+
+在无网卡虚拟机中，Agent 向明确配置的本机测试仓库推送已有标签。单独下载仓库清单，计算出的 SHA-256 和推送回执一致。随后移除本地标签并重新拉取，文件比对通过。串口日志 SHA-256 为 `6389b351ed88be756886455237439fe0db6f2578876025281fd339f654c0c305`。旧版仅拉取日志仍用 `--verify-pull-log` 检查。
+
+独立 PostgreSQL 17 测试核对了任务和审计记录。标签、镜像 ID 或摘要有误，以及多出字段时，Worker 都拒绝成功回执。迟到的结果没有覆盖已结束的任务。320 和 1440 像素下的四项浏览器测试使用模拟接口。外部仓库认证和安装后从面板推送尚未实测。

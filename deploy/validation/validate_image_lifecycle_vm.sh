@@ -7,7 +7,7 @@ verify_log() {
         BEGIN {
             marker[1]="WD_TAG_VERIFIED"
             marker[2]="WD_RECEIPT_VERIFIED"
-            last=legacy==1 ? 3 : (legacy==2 ? 5 : 4)
+            last=legacy==1 ? 3 : (legacy>=2 ? 5 : 4)
             marker[3]="WD_CACHE_VERIFIED"
             marker[4]="WD_PULL_VERIFIED"
             marker[last]="WD_IMAGE_LIFECYCLE_DONE"
@@ -19,13 +19,16 @@ verify_log() {
             driver=$0
             sub(/^.*WD_DRIVER=/,"",driver)
         }
+        legacy==3 && $0=="Registry manifest digest verified." {
+            if (step != 3 || pushed++) { bad=1; exit 1 }
+        }
         /^WD_/ && !/^WD_DRIVER=/ {
             if (!driver || step >= last || $0 != marker[step+1]) { bad=1; exit 1 }
             step++
         }
         /reboot: Power down$/ { if (step==last) stopped=1 }
         END {
-            if (bad || step != last || !stopped) exit 1
+            if ((legacy==3 && !pushed) || bad || step != last || !stopped) exit 1
             print "WD_DRIVER=" driver
             for (i=1; i<=last; i++) print marker[i]
         }' "$1"
@@ -47,6 +50,10 @@ cleanup_passed_guest() {
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-push-log ]]; then
+    verify_log "$2" 3
+    return
+fi
 if [[ $# == 2 && $1 == --verify-pull-log ]]; then
     verify_log "$2" 2
     return
@@ -166,7 +173,10 @@ runcmd:
     if test -n "$mirror"; then
       fixture=127.0.0.1:5000/library/wd-guest-fixture:verified
       docker tag localtest:cache "$fixture"
-      docker push "$fixture"
+      sdk/dotnet exec --runtimeconfig agent/WhaleDeck.Agent.runtimeconfig.json --depsfile agent/WhaleDeck.Agent.deps.json agent/check.dll --push
+      curl -fsS -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' http://127.0.0.1:5000/v2/library/wd-guest-fixture/manifests/verified -o /root/manifest
+      test "sha256:$(sha256sum /root/manifest | cut -d' ' -f1)" = "$(cat /root/confirmed-digest)"
+      echo 'Registry manifest digest verified.'
       docker image rm "$fixture" localtest:cache
       if docker image inspect wd-guest-fixture:verified >/dev/null 2>&1; then exit 1; fi
       docker tag "$tagged" wd-guest-fixture:missing
@@ -206,6 +216,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-if [[ -n $registry ]]; then cleanup_passed_guest 2; else cleanup_passed_guest; fi
+if [[ -n $registry ]]; then cleanup_passed_guest 3; else cleanup_passed_guest; fi
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_vm "$@"; fi

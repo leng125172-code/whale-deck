@@ -259,6 +259,25 @@ public sealed class OperationServiceTests
         Assert.Equal("containers.image-tag", job.JobType);
     }
 
+    [Fact]
+    public async Task ImagePushRequiresConfirmationAndOnlyQueuesOneTarget()
+    {
+        var service = new OperationService(new RecordingJobRepository());
+        var resourceId = "image:sha256:" + new string('a', 64);
+        var planHash = new string('b', 64);
+        const string target = "ghcr.io/team/sample:v2";
+        OperationCommand Command(object parameters) => new("containers", "image-push", resourceId, "key",
+            System.Text.Json.JsonSerializer.Serialize(new { resourceId, parameters, planHash }), planHash, true);
+        var command = Command(new { target });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync("subject", "trace", command with { Confirmed = false }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnqueueAsync("subject", "trace", command with { PlanHash = null }, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.EnqueueAsync("subject", "trace", Command(new { target, extra = "x" }), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.EnqueueAsync("subject", "trace", Command(new { target = "https://invalid" }), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.EnqueueAsync("system:task", "trace", command, default));
+        var job = await service.EnqueueAsync("subject", "trace", command, default);
+        Assert.Equal("containers.image-push", job.JobType);
+    }
+
     private sealed class RecordingJobRepository : IJobRepository
     {
         public OperationJob? Job { get; set; }

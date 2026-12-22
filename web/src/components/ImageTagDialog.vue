@@ -5,9 +5,11 @@ import { ElMessage } from 'element-plus'
 import type { ManagedResource } from '@/services/contracts'
 import { enqueueOperation, planOperation, type OperationPlan } from '@/services/operations'
 
-const props = defineProps<{ image: ManagedResource }>()
+const props = defineProps<{ image: ManagedResource; push?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
-const target = ref('')
+const action = props.push ? 'image-push' : 'image-tag'
+const tags = (props.image.attributes.tags ?? '').split(',').filter(Boolean)
+const target = ref(props.push ? (tags[0] ?? '') : '')
 const preview = ref<OperationPlan | null>(null)
 const error = ref('')
 const busy = ref(false)
@@ -19,6 +21,7 @@ function tagFailure(reason: unknown) {
   if (reason instanceof ApiError) {
     switch (reason.problem.code) {
       case 'AGENT_INVALID_ARGUMENT':
+        if (props.push) return '这个标签没有可用的推送配置。请核对 Agent 允许的仓库路径和凭据。'
         return '请检查仓库名和版本号。仓库名用小写，不能使用平台保留名称或未获准的镜像仓库。'
       case 'AGENT_PRECONDITION_FAILED':
         return '这个标签已被使用，请换一个版本号。'
@@ -37,7 +40,7 @@ async function submit() {
   try {
     const plan = preview.value
     if (!plan) {
-      const response = await planOperation('containers', 'image-tag', props.image.id, parameters)
+      const response = await planOperation('containers', action, props.image.id, parameters)
       if (!response.planHash || !response.changes.length) throw new Error('未收到完整的标签预览。')
       if (active) preview.value = response
       return
@@ -45,14 +48,18 @@ async function submit() {
     if (!(Date.parse(plan.expiresAtUtc) > Date.now())) throw new Error('预览已过期，请重新检查。')
     const job = await enqueueOperation(
       'containers',
-      'image-tag',
+      action,
       props.image.id,
       parameters,
       true,
       plan.planHash,
     )
     if (active) {
-      ElMessage.success(`已提交标签任务 ${job.id}。完成后刷新镜像列表。`)
+      ElMessage.success(
+        props.push
+          ? `已提交推送任务 ${job.id}，可在任务记录中查看结果。`
+          : `已提交标签任务 ${job.id}。完成后刷新镜像列表。`,
+      )
       emit('close')
     }
   } catch (reason) {
@@ -68,7 +75,7 @@ async function submit() {
 <template>
   <el-dialog
     :model-value="true"
-    title="添加本地标签"
+    :title="push ? '推送镜像' : '添加本地标签'"
     width="min(560px, 92vw)"
     :close-on-click-modal="false"
     @close="emit('close')"
@@ -77,7 +84,13 @@ async function submit() {
       <p>{{ image.name }}</p>
       <code>{{ image.version }}</code>
       <el-form label-position="top" @submit.prevent>
-        <el-form-item label="新标签">
+        <el-form-item v-if="push" label="仓库和标签">
+          <el-select v-model="target" :disabled="busy || !!preview" aria-label="仓库和标签">
+            <el-option v-for="tag in tags" :key="tag" :value="tag" :label="tag" />
+          </el-select>
+          <code>{{ target }}</code>
+        </el-form-item>
+        <el-form-item v-else label="新标签">
           <el-input
             v-model="target"
             :disabled="busy || !!preview"
@@ -89,6 +102,7 @@ async function submit() {
       <template v-if="preview">
         <p v-for="line in [...preview.changes, ...preview.warnings]" :key="line">{{ line }}</p>
       </template>
+      <p v-else-if="push">请选择已配置的目标仓库标签。推送会上传整个镜像，可能覆盖远端同名标签。</p>
       <p v-else>输入仓库名和版本号。已使用的标签不能覆盖。</p>
       <el-alert v-if="error" type="error" :closable="false" :title="error" />
     </div>
@@ -96,7 +110,7 @@ async function submit() {
       <el-button v-if="preview" :disabled="busy" @click="preview = null">修改</el-button>
       <el-button v-else @click="emit('close')">取消</el-button>
       <el-button type="primary" :disabled="!target.trim()" :loading="busy" @click="submit">{{
-        preview ? '确认添加' : '检查标签'
+        push ? (preview ? '确认推送' : '检查推送目标') : preview ? '确认添加' : '检查标签'
       }}</el-button>
     </template>
   </el-dialog>

@@ -33,11 +33,33 @@ if (args is ["--cache", var expected] && int.TryParse(expected, out var count) &
 var folder = Directory.CreateTempSubdirectory("wd-image-qa-");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
+    ["Agent:ImagePush:0:Repository"] = "127.0.0.1:5000/library/wd-guest-fixture",
     ["Agent:PlanDirectory"] = Path.Combine(folder.FullName, "plans"),
     ["Agent:OperationDirectory"] = Path.Combine(folder.FullName, "operations"),
     ["Agent:MaintenanceStatusPath"] = Path.Combine(folder.FullName, "maintenance/status.json")
 }).Build();
-using var engine = new DockerEngine(new ResourceRegistry(config), new OperationStore(config), new PlanStore(config));
+using var engine = new DockerEngine(new ResourceRegistry(config), new OperationStore(config), new PlanStore(config), config);
+if (args is ["--push"])
+{
+    const string reference = "127.0.0.1:5000/library/wd-guest-fixture:verified";
+    using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(120));
+    var id = (await engine.ListImagesAsync(deadline.Token)).Single(row => row.RepoTags?.Contains(reference) == true).ID;
+    var parameters = new Dictionary<string, string> { ["target"] = reference };
+    var pushPlan = await engine.PlanAsync("image:" + id, "image-push", parameters, deadline.Token);
+    if (!pushPlan.Changes.Single().Contains(reference, StringComparison.Ordinal))
+        throw new InvalidOperationException("Destination missing from preview.");
+    System.Threading.Tasks.Task<OperationHandle> Push() =>
+        engine.RunActionAsync("image:" + id, "image-push", parameters, pushPlan.PlanHash, "push", "once", deadline.Token);
+    var sent = await Push();
+    if (sent.State != OperationState.Succeeded || (await Push()).OperationId != sent.OperationId)
+        throw new InvalidOperationException("Registry push failed: " + sent.ErrorCode);
+    using var receipt = JsonDocument.Parse(sent.ResultJson);
+    var digest = receipt.RootElement.GetProperty("digest").GetString();
+    if (!Regex.IsMatch(digest ?? "", @"\Asha256:[a-f0-9]{64}\z"))
+        throw new InvalidOperationException("Missing manifest digest.");
+    File.WriteAllText("/root/confirmed-digest", digest);
+    return;
+}
 if (args is ["--pull"])
 {
     const string target = "wd-guest-fixture:verified";

@@ -28,6 +28,14 @@ class ImageLifecycleLogTests(unittest.TestCase):
             self.assertNotEqual(verify(lines, "--verify-pull-log"), 0)
             self.assertNotEqual(verify([*pull[:4], pull[4], *pull[4:]], "--verify-pull-log"), 0)
             self.assertNotEqual(verify([*pull[:3], pull[4], pull[3], *pull[5:]], "--verify-pull-log"), 0)
+            manifest = "Registry manifest digest verified."
+            pushed = [*pull[:4], manifest, *pull[4:]]
+            self.assertEqual(verify(pushed, "--verify-push-log"), 0)
+            self.assertNotEqual(verify(pull, "--verify-push-log"), 0)
+            for index in range(len(pushed) + 1):
+                duplicate = [*pushed[:index], manifest, *pushed[index:]]
+                self.assertNotEqual(verify(duplicate, "--verify-push-log"), 0)
+            self.assertNotEqual(verify([*pull[:5], manifest, *pull[5:]], "--verify-push-log"), 0)
             legacy = [line for line in lines if line != "WD_CACHE_VERIFIED"]
             self.assertEqual(verify(legacy, "--verify-legacy-log"), 0)
             self.assertNotEqual(verify(lines, "--verify-legacy-log"), 0)

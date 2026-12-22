@@ -28,15 +28,16 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
     private readonly OperationStore _operations;
     private readonly PlanStore _plans;
 
-    public DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans)
-        : this(registry, operations, plans, new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient()) { }
+    public DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, IConfiguration? configuration = null)
+        : this(registry, operations, plans, new DockerClientConfiguration(new Uri("unix:///var/run/docker.sock")).CreateClient(), configuration) { }
 
-    internal DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, DockerClient client)
+    internal DockerEngine(ResourceRegistry registry, OperationStore operations, PlanStore plans, DockerClient client, IConfiguration? configuration = null)
     {
         _registry = registry;
         _operations = operations;
         _plans = plans;
         _client = client;
+        _pushConfiguration = configuration;
     }
 
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken) =>
@@ -183,6 +184,12 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         {
             updatePlan = await ValidateContainerRebuildAsync(resourceId, cancellationToken);
         }
+        else if (action == "image-push")
+        {
+            var push = await CheckPushAsync(resourceId, parameters, cancellationToken);
+            dockerResourceChange = $"将镜像 {push.Image.Id} 推送到 {push.Image.Reference}";
+            dockerResourceWarning = "远端同名标签可能被覆盖。仓库有权访问此镜像的所有文件层。";
+        }
         else if (action == "image-tag")
         {
             var target = await CheckImageTagAsync(resourceId, parameters, cancellationToken);
@@ -310,17 +317,20 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
         var holdsImageLock = false;
         try
         {
-            if (action is "image-tag" or "prune" or "pull")
+            if (action is "image-tag" or "image-push" or "prune" or "pull")
             {
                 await _imageWrites.WaitAsync(cancellationToken);
                 holdsImageLock = true;
             }
             var cleanup = action == "prune" ? await ReadCleanupPlanAsync(parameters, cancellationToken) : null;
-            if (action is "create" or "image-tag" or "prune" or "update" or "rebuild" or "network-create" or "network-delete" or "volume-delete" or
+            if (action is "create" or "image-tag" or "image-push" or "prune" or "update" or "rebuild" or "network-create" or "network-delete" or "volume-delete" or
                 "batch-start" or "batch-stop" or "batch-restart" or "batch-delete")
                 _plans.VerifyAndConsume(planHash ?? string.Empty, resourceId, action, NormalizePlanParameters(parameters), cleanup?.Fingerprint);
             switch (action)
             {
+                case "image-push":
+                    operation.ResultJson = await PushImageAsync(resourceId, parameters, cancellationToken);
+                    break;
                 case "image-tag":
                     operation.ResultJson = await AddImageTagAsync(resourceId, parameters, cancellationToken);
                     break;
@@ -360,6 +370,12 @@ public sealed partial class DockerEngine : IDisposable, IContainerUsageSource
             operation.State = OperationState.Succeeded;
             operation.Phase = "Completed";
             operation.ProgressPercent = 100;
+        }
+        catch (Exception exception) when (action == "image-push" && exception is not OperationCanceledException)
+        {
+            operation.State = OperationState.Failed;
+            operation.Phase = "Failed";
+            operation.ErrorCode = "IMAGE_PUSH_NOT_CONFIRMED";
         }
         catch (Exception exception) when (action == "pull" && exception is not OperationCanceledException)
         {

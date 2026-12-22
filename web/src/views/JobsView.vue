@@ -23,6 +23,26 @@ const route = inject(routeLocationKey, null)
 const jobs = ref<Job[]>([])
 const loading = ref(false)
 const selected = ref<Job | null>(null)
+const pushedImage = computed(() => {
+  const job = selected.value
+  if (job?.jobType !== 'containers.image-push' || job.state !== 'Succeeded' || !job.resultJson)
+    return null
+  try {
+    const value = JSON.parse(job.resultJson)
+    const validDigest = (s: unknown) => typeof s === 'string' && /^sha256:[a-f0-9]{64}$/.test(s)
+    if (
+      Object.keys(value).length !== 3 ||
+      !validDigest(value.imageId) ||
+      !validDigest(value.digest) ||
+      typeof value.target !== 'string' ||
+      !/^[a-z0-9./:_-]+:[\w.-]+$/.test(value.target)
+    )
+      return null
+    return { target: value.target, digest: value.digest, imageId: value.imageId }
+  } catch {
+    return null
+  }
+})
 const removedImages = computed<string[] | null>(() => {
   const job = selected.value
   if (
@@ -503,6 +523,21 @@ onBeforeUnmount(() => {
               >下载扫描报告</el-link
             >
             <span v-else-if="selected.jobType === trialType">{{ trialReport(selected) }}</span>
+            <div v-else-if="pushedImage" class="image-receipt">
+              <p>已推送 {{ pushedImage.target }}</p>
+              <p>仓库摘要</p>
+              <code>{{ pushedImage.digest }}</code>
+              <p>本地镜像</p>
+              <code>{{ pushedImage.imageId }}</code>
+            </div>
+            <span
+              v-else-if="
+                selected.jobType === 'containers.image-push' &&
+                ['Failed', 'Succeeded', 'Canceled'].includes(selected.state)
+              "
+            >
+              无法确认推送结果。请先到仓库核对标签和摘要，再检查本地镜像和推送权限。
+            </span>
             <span v-else-if="selected.errorCode === 'IMAGE_PULL_NOT_CONFIRMED'">
               未能确认镜像已拉取。请检查镜像名称、标签和仓库连接后重试。本地同名镜像可能仍是旧版本。
             </span>

@@ -355,6 +355,10 @@ public sealed class DockerGrpcService(
         {
             throw new RpcException(new Status(StatusCode.PermissionDenied, "IMAGE_TAG_SOURCE_UNAVAILABLE"));
         }
+        catch (InvalidOperationException) when (request.Action == "image-push")
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "IMAGE_PUSH_INVALID"));
+        }
         catch (InvalidOperationException) when (request.Action == "image-tag")
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "IMAGE_TAG_INVALID"));
