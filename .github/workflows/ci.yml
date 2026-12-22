@@ -427,6 +427,7 @@ jobs:
           CREATE ROLE whaledeck LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
           CREATE DATABASE wdv_dispatch_0000000000000001 OWNER whaledeck;
           CREATE DATABASE wdv_dispatch_0000000000000002 OWNER whaledeck;
+          CREATE DATABASE wdv_images_0000000000000001 OWNER whaledeck;
           SQL
       - name: Run actual migrations, SQL lifecycle and transactional audit
         env:
@@ -451,6 +452,27 @@ jobs:
           assert 'workspace-retirement-real-http-postgres-csrf-explicit-delete-fixed-task-lost-reply-live-revocation' in ''.join(tree.getroot().itertext()), 'Workspace retirement HTTP dispatcher boundaries were not executed'
           assert 'workspace-retirement-recovery-postgres-new-task-immutable-proof-cancel-fence-replay-lease-budget' in ''.join(tree.getroot().itertext()), 'Workspace retirement recovery ledger boundaries were not executed'
           assert 'workspace-retirement-recovery-real-http-postgres-csrf-current-admin-explicit-delete-history-lost-reply' in ''.join(tree.getroot().itertext()), 'Workspace retirement recovery HTTP boundaries were not executed'
+          PY
+
+      - name: Verify image requests and receipts in isolated PostgreSQL
+        env:
+          WHALEDECK_NATIVE_TEST_CONNECTION: Host=127.0.0.1;Port=15432;Database=wdv_images_0000000000000001;Username=whaledeck
+        run: |
+          dotnet test tests/WhaleDeck.IntegrationTests/WhaleDeck.IntegrationTests.csproj \
+            --configuration Release --no-build --logger "trx;LogFileName=native-images.trx" \
+            --filter FullyQualifiedName~NativeImageCleanupTests
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          report = ET.parse('tests/WhaleDeck.IntegrationTests/TestResults/native-images.trx')
+          expected = {
+              'ConfirmedIdsPersistInJobAndAuditDespiteLateResults',
+              'RejectedPullLeavesTheKeyAvailableForOneCorrectedRequest',
+              'ImageReceiptMustMatchTheRequestedTagAndSource',
+          }
+          results = report.findall('.//{*}UnitTestResult')
+          passed = {r.attrib['testName'].split('.')[-1] for r in results if r.attrib['outcome'] == 'Passed'}
+          if not expected <= passed or any(r.attrib['outcome'] != 'Passed' for r in results):
+              raise SystemExit('Missing, skipped or failed PostgreSQL image test')
           PY
 
   native-valkey:
