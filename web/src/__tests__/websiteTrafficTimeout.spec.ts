@@ -8,13 +8,21 @@ afterEach(() => {
 
 it('allows traffic reads to finish the agent budget but still honors cancellation and timeout', async () => {
   vi.useFakeTimers()
-  vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
-    new Promise<Response>((_, reject) => {
-      init.signal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-    }),
+  vi.stubGlobal(
+    'fetch',
+    (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      }),
   )
   const read = (signal: AbortSignal) =>
-    websites.traffic('test', 24, 404, { minDurationMs: 0, minBodyBytes: 0, order: 'slowest' }, signal)
+    websites.traffic(
+      'test',
+      24,
+      404,
+      { minDurationMs: 0, minBodyBytes: 0, order: 'slowest' },
+      signal,
+    )
   const controller = new AbortController()
   const request = read(controller.signal)
   controller.abort()

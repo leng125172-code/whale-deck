@@ -83,6 +83,12 @@
     "e2e/websites.spec.ts",
     "e2e/website-certificates.spec.ts",
     "e2e/website-tls.spec.ts",
-    "e2e/website-certificate-inspection.spec.ts"
+    "e2e/website-certificate-inspection.spec.ts",
+    "e2e/build-cache.spec.ts",
+    "e2e/host-storage.spec.ts",
+    "e2e/image-cleanup.spec.ts",
+    "e2e/image-tag.spec.ts",
+    "e2e/image-update.spec.ts",
+    "e2e/website-content-migration.spec.ts"
   ]
 }
