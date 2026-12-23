@@ -23,12 +23,28 @@ function clearExpiry() {
   expiry.value = null
   expiryError.value = false
 }
+async function readExpiry(signal: AbortSignal) {
+  try {
+    return await websiteCertificates.expiry(signal)
+  } catch (failure) {
+    const transient =
+      failure instanceof ApiError
+        ? [502, 503, 504].includes(failure.status) && !failure.hasRetryAfter
+        : failure instanceof TypeError ||
+          (failure instanceof DOMException && failure.name === 'AbortError')
+    if (signal.aborted || !transient) throw failure
+    await new Promise((resolve) => window.setTimeout(resolve, 500))
+    signal.throwIfAborted()
+    return websiteCertificates.expiry(signal)
+  }
+}
+
 async function checkExpiry() {
   clearExpiry()
   const request = new AbortController()
   expiryController = request
   try {
-    const result = await websiteCertificates.expiry(request.signal)
+    const result = await readExpiry(request.signal)
     if (request.signal.aborted) return
     if (
       !Array.isArray(result?.items) ||

@@ -514,3 +514,66 @@ test('ACME renewal requires consent, handles a lost reply and stops on the curre
     { ...base, enabled: false, revision: 1 },
   ])
 })
+
+for (const interruption of ['network', 'gateway', 'timeout'] as const)
+  test(`certificate expiry recovers from one ${interruption} failure without writing`, async ({
+    page,
+  }) => {
+    const backend = await fixture(page)
+    let reads = 0
+    await page.route('**/api/v1/websites/certificates/expiry', (route) => {
+      expect(route.request().method()).toBe('GET')
+      reads++
+      if (reads === 1 && interruption === 'timeout') return
+      if (reads === 1)
+        return interruption === 'network'
+          ? route.abort('connectionreset')
+          : route.fulfill({ status: 503 })
+      return route.fulfill({
+        json: {
+          checkedAtUtc: new Date().toISOString(),
+          items: [
+            {
+              certificateId: '33333333-3333-4333-8333-333333333333',
+              displayName: '临时网站',
+              version: 2,
+              stage: 'Week',
+              isCurrent: true,
+              publishedSites: [],
+              notAfterUtc: new Date(Date.now() + 86400000).toISOString(),
+            },
+          ],
+        },
+      })
+    })
+    await page.goto('/websites')
+    await expect(page.getByRole('region', { name: '证书到期提醒' })).toContainText(
+      '临时网站 · v2',
+      { timeout: 25000 },
+    )
+    expect(reads).toBe(2)
+    expect(backend.writes).toHaveLength(0)
+  })
+
+for (const status of [403, 502, 503, 504, 200])
+  test(`certificate expiry bounds retries for response ${status}`, async ({ page }) => {
+    await fixture(page)
+    let reads = 0
+    await page.route('**/api/v1/websites/certificates/expiry', (route) => {
+      reads++
+      return route.fulfill({
+        status,
+        headers:
+          status === 503
+            ? { 'Retry-After': '60' }
+            : status === 502
+              ? { 'Retry-After': new Date(Date.now() + 60000).toUTCString() }
+              : {},
+        json: {},
+      })
+    })
+    await page.goto('/websites')
+    if (status === 403) await expect(page.getByText(/登录或管理权限已失效/)).toBeVisible()
+    else await expect(page.getByText(/暂时无法查询证书到期时间/)).toBeVisible()
+    await expect.poll(() => reads).toBe(status === 504 ? 2 : 1)
+  })

@@ -15,6 +15,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly problem: ApiProblem,
     readonly retryAfterSeconds: number | null = null,
+    readonly hasRetryAfter = retryAfterSeconds !== null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -63,7 +64,13 @@ export async function toApiError(response: Response) {
         : `请求过于频繁，请 ${retryAfter} 秒后再试。`
       : problem.title || `请求失败 (${response.status})`
   // Do not automatically retry a write: the operation may already have been committed.
-  return new ApiError(message, response.status, problem, retryAfter)
+  return new ApiError(
+    message,
+    response.status,
+    problem,
+    retryAfter,
+    response.headers.has('Retry-After'),
+  )
 }
 
 export async function apiRequest<T>(
