@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Internal stopped-workspace capture into the bounded development HDD.
 
-No CLI, privilege grant, RPC, source deletion, quota release or general file
+No CLI, privilege grant, RPC, source deletion, source quota release or general file
 root. The future authorized workflow supplies a registered storage request.
 Only the provisioner's ready, fully reserved HDD image is accepted. Complete
 private tar content is inspected independently before a durable receipt exists.
@@ -586,6 +586,107 @@ class RestoreTask:
             self.engine.durable_json(directory, 'restore.json', request)
             return digest(self.d, request)
 
+    def _target(self, parent, scratch):
+        with self.d.opened(parent, '.restore-' + self.task_id, DIR) as current:
+            if (not os.path.samestat(os.fstat(current), os.fstat(scratch))
+                    or self.d.mount_id(scratch) != self.d.mount_id(parent)):
+                self.engine.reject('RESTORE_TARGET_INVALID')
+
+    def submit_managed(self, value, receipt_sha256, scratch):
+        """Reserve a project for the scheduler's empty .restore-<task> directory."""
+        self.require('submit')
+        if os.path.samestat(os.fstat(self.journal), os.fstat(scratch)):
+            self.engine.reject('RESTORE_TARGET_INVALID')
+        with (self.locked(self.journal) as directory, self.locked(scratch) as target,
+              self.engine._verified_payload(value, receipt_sha256) as (receipt, _, fd, archive)):
+            d = self.d
+            storage = value['storage']
+            root = storage['rootId']
+            with d.locked_root(root, exclusive=True) as (parent, config):
+                self._target(parent, target)
+                with os.scandir(target) as entries:
+                    if next(entries, None) is not None:
+                        self.engine.reject('RESTORE_TARGET_NOT_EMPTY')
+                proof = dict(schemaVersion=1, restoreTaskId=self.task_id, rootId=root,
+                             rootInode=os.fstat(parent).st_ino, configSha256=digest(d, config),
+                             receiptSha256=receipt_sha256, diskMiB=storage['diskMiB'])
+                try:
+                    previous = d.read_json(directory, 'restore.json', 8192)
+                except FileNotFoundError:
+                    previous = None
+                if previous is not None and ('claim' not in previous or 'released.json' in os.listdir(directory)):
+                    self.engine.reject('RESTORE_PHASE_CHANGED')
+                self.require('submit')
+                claim = d.restore_claim(parent, target, proof, config, prepare=previous is None)
+                project = claim['projectId']
+                if previous is None:
+                    d.quota.attach(target, project, storage['diskMiB'])
+                binding = self.engine._scratch_identity(value, receipt_sha256, target, project, fd)
+                expected = self.engine._restore_proof(receipt, receipt_sha256, archive, archive)
+                request = dict(schemaVersion=1, taskId=self.task_id, archive=value, receiptSha256=receipt_sha256,
+                               projectId=project, binding=binding, expected=expected, claim=claim)
+                self.require('submit')
+                d.recheck(parent, root, config)
+                self.engine.durable_json(directory, 'restore.json', request)
+                return digest(d, request)
+
+    @contextlib.contextmanager
+    def _claim(self, record, *, release=False):
+        claim = record.get('claim')
+        if claim is None:
+            if release:
+                self.engine.reject('RESTORE_CLAIM_MISSING')
+            yield None
+            return
+        root = claim['rootId']
+        with self.d.locked_root(root, exclusive=release) as (parent, config):
+            if (claim['configSha256'] != digest(self.d, config) or claim['rootInode'] != os.fstat(parent).st_ino
+                    or claim['restoreTaskId'] != self.task_id or claim['projectId'] != record['projectId']):
+                self.engine.reject('RESTORE_CLAIM_CHANGED')
+            yield parent
+
+    def release(self, request_sha256):
+        """After successful restore and separate cleanup, retire only this claim."""
+        self.require('release')
+        with self.locked(self.journal) as directory:
+            record = self.request(request_sha256)
+            if self.state(directory, request_sha256, record) != 'Succeeded':
+                self.engine.reject('RESTORE_PHASE_CHANGED')
+            with self._claim(record, release=True) as parent:
+                project = record['projectId']
+                name = f'.quota-{project}.json'
+                marker = dict(taskId=self.task_id, requestSha256=request_sha256, projectId=project)
+                try:
+                    self.d.read_json(directory, 'released.json', 1024, expected=marker, sync=True)
+                    released = True
+                except FileNotFoundError:
+                    released = False
+                try:
+                    current = self.d.read_json(parent, name, 4096)
+                except FileNotFoundError:
+                    current = None
+                if self.d.canonical(current) != self.d.canonical(record['claim']):
+                    if released:
+                        os.fsync(parent)
+                        return
+                    self.engine.reject('RESTORE_CLAIM_CHANGED')
+                try:
+                    os.stat('.restore-' + self.task_id, dir_fd=parent, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    self.engine.reject('RESTORE_TARGET_PRESENT')
+                self.require('release')
+                if not released:
+                    self.d.quota.release_empty(parent, project, record['claim']['diskMiB'])
+                    self.engine.durable_json(directory, 'released.json', marker)
+                else:
+                    self.d.quota.require_unused(parent, project)
+                    os.fsync(directory)
+                self.d.read_json(parent, name, 4096, expected=record['claim'])
+                os.unlink(name, dir_fd=parent)
+                os.fsync(parent)
+
     def request(self, request_sha256):
         record = self.d.read_json(self.journal, 'restore.json', 8192)
         if (record.get('taskId') != self.task_id or record.get('schemaVersion') != 1
@@ -646,7 +747,10 @@ class RestoreTask:
                     started = True
                 self.d.read_json(directory, 'started.json', 1024, expected=marker)
 
-            with self.locked(scratch) as target:
+            with self.locked(scratch) as target, self._claim(record) as parent:
+                if parent is not None:
+                    self._target(parent, target)
+                    self.d.read_json(parent, f".quota-{record['projectId']}.json", 4096, expected=record['claim'])
                 result = self.engine.resume_restore(record['archive'], record['receiptSha256'], target,
                     record['projectId'], record['binding'], revalidate=revalidate)
                 revalidate()

@@ -400,9 +400,15 @@ class WorkspaceStorage:
         return proof
 
     def quota_claim(self, parent, payload, proof, config, *, prepare):
+        return self._claim_project(parent, payload, proof, config, 'workspaceId', prepare)
+
+    def restore_claim(self, parent, payload, proof, config, *, prepare):
+        return self._claim_project(parent, payload, proof, config, 'restoreTaskId', prepare)
+
+    def _claim_project(self, parent, payload, proof, config, owner, prepare):
         first, last = config['projectIdStart'], config['projectIdEnd']
         count = last - first + 1
-        offset = int.from_bytes(hashlib.sha256(proof['workspaceId'].encode('ascii')).digest()[:8], 'big')
+        offset = int.from_bytes(hashlib.sha256(proof[owner].encode('ascii')).digest()[:8], 'big')
         candidates = [first + (offset + index) % count for index in range(32)]
         free = []
         owned = None
@@ -415,7 +421,7 @@ class WorkspaceStorage:
             except FileNotFoundError:
                 free.append((name, expected))
                 continue
-            if claim.get('workspaceId') == proof['workspaceId']:
+            if claim.get(owner) == proof[owner]:
                 if self.canonical(claim) != self.canonical(expected) or owned is not None:
                     self.reject('QUOTA_CLAIM_CONFLICT')
                 owned = name, expected

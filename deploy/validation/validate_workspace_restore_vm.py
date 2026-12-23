@@ -27,6 +27,8 @@ def check(args, root):
     seed = root / 'seed'
     seed.mkdir()
     (seed / 'meta-data').write_text('instance-id: restore-' + str(uid) + '\n')
+    # The guest has no NIC. Do not wait for DHCP on a nonexistent interface.
+    (seed / 'network-config').write_text('version: 2\nethernets: {}\n')
     (seed / 'user-data').write_text('''#!/bin/sh
 # Keep the proof stream separate from the boot console and serial-getty.
 exec >/dev/ttyS1 2>&1
@@ -77,6 +79,7 @@ python3 -Bu workspace_restore_guest.py
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
+        assert record['managedRelease'] is True
         assert record['taskStates'] == ['Pending', 'Interrupted', 'Succeeded']
         assert record['replayUnchanged'] is True and record['sameInode'] is True
         if args.partial_file:

@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import stat
 import struct
@@ -292,6 +293,119 @@ class ArchiveTests(unittest.TestCase):
                   patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
                   patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, args[3], 0))):
                 yield folder, output, (*args, binding), result
+
+    @contextlib.contextmanager
+    def managed_task(self, task_id=None):
+        command = self.command()
+        receipt = self.capture.capture(command)['receiptSha256']
+        task_id = task_id or str(uuid.uuid4())
+        path = self.root / ('.restore-' + task_id)
+        path.mkdir(mode=0o700)
+        with (tempfile.TemporaryDirectory(dir=self.mount) as journal,
+              self.engine.absolute(Path(journal)) as directory,
+              self.engine.absolute(path) as scratch,
+              patch.object(os, 'fstatvfs', fixture.real_fstatvfs)):
+            task = archives.RestoreTask(self.capture, task_id, directory, lambda *_: True)
+            yield task, (command, receipt, scratch), path
+
+    def test_managed_restore_reserves_separately_and_replays_after_attach_failure(self):
+        original, = self.quota.projects
+        # Deliberately collide with the workspace's first candidate.
+        with self.managed_task(self.request['workspaceId']) as (task, args, path):
+            self.quota.interrupt = True
+            with self.assertRaisesRegex(self.quota.QuotaError, 'ATTACH_FAILED'):
+                task.submit_managed(*args)
+            self.quota.interrupt = False
+            self.assertEqual(2, len(self.quota.projects))
+            key = task.submit_managed(*args)
+            self.assertEqual(key, task.submit_managed(*args))
+            project = task.request(key)['projectId']
+            self.assertNotEqual(original, project)
+            self.assertEqual(2, len(self.quota.projects))
+            with self.engine.attested_payload(self.request) as (_, bound):
+                self.assertEqual(original, bound['projectId'])
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.release(key)
+            claim = self.root / f'.quota-{project}.json'
+            claim.write_bytes(self.engine.canonical(dict(task.request(key)['claim'], payloadInode=1)))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'DIRECTORY_CONFLICT'):
+                task.run(key, args[2])
+            self.assertFalse(any(path.iterdir()))
+
+    def test_managed_restore_refuses_wrong_directory_busy_root_and_exhaustion(self):
+        with self.managed_task() as (task, args, path):
+            with tempfile.TemporaryDirectory(dir=self.mount) as other, self.engine.absolute(Path(other)) as target:
+                with self.assertRaisesRegex(fixture.files.Rejected, 'TARGET_INVALID'):
+                    task.submit_managed(*args[:2], target)
+            with self.engine.locked_root(self.root_id, exclusive=False):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'BUSY'):
+                    task.submit_managed(*args)
+            with patch.object(self.quota, 'require_unused', side_effect=self.quota.QuotaError('QUOTA_ID_IN_USE')):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'PROJECT_IDS_BUSY'):
+                    task.submit_managed(*args)
+            self.assertEqual(1, len(self.quota.projects))
+            self.assertFalse(any(path.iterdir()))
+
+    def test_managed_restore_checks_storage_and_authority_before_use(self):
+        with self.managed_task() as (task, args, path):
+            with patch.object(task, 'authorize', return_value=False):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                    task.submit_managed(*args)
+            self.assertEqual(1, len(self.quota.projects))
+            key = task.submit_managed(*args)
+            config = self.config.read_bytes()
+            changed = json.loads(config)
+            changed['roots'][self.root_id]['reserveMiB'] += 1
+            self.config.write_bytes(self.engine.canonical(changed))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_CLAIM_CHANGED'):
+                task.run(key, args[2])
+            self.config.write_bytes(config)
+            self.assertEqual('Pending', task.observe(key))
+            self.assertFalse(any(path.iterdir()))
+            self.assertEqual(key, task.submit_managed(*args))
+
+    def test_managed_restore_release_survives_interruption_and_never_releases_reused_id(self):
+        with self.managed_task() as (task, args, path):
+            key = task.submit_managed(*args)
+            project = task.request(key)['projectId']
+            claim = self.root / f'.quota-{project}.json'
+            flags = fixture.quota_module.PROJINHERIT
+            with (patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, project, 0))):
+                task.run(key, args[2])
+            with self.assertRaisesRegex(fixture.files.Rejected, 'TARGET_PRESENT'):
+                task.release(key)
+            shutil.rmtree(path)
+            with patch.object(task, 'authorize', return_value=False):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                    task.release(key)
+            original = claim.read_bytes()
+            claim.write_bytes(self.engine.canonical(dict(restoreTaskId=str(uuid.uuid4()), projectId=project)))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_CLAIM_CHANGED'):
+                task.release(key)
+            claim.write_bytes(original)
+            with (patch.object(self.quota, 'release_empty', create=True,
+                               side_effect=self.quota.QuotaError('QUOTA_STILL_REFERENCED')),
+                  self.assertRaisesRegex(self.quota.QuotaError, 'STILL_REFERENCED')):
+                task.release(key)
+            self.assertTrue(claim.exists())
+            def release(_, number, size):
+                self.assertEqual((project, 256), (number, size))
+                self.quota.projects.pop(number)
+            with (patch.object(self.quota, 'release_empty', create=True, side_effect=release) as cleanup,
+                  patch.object(os, 'unlink', side_effect=InterruptedError), self.assertRaises(InterruptedError)):
+                task.release(key)
+            cleanup.assert_called_once()
+            self.assertTrue(claim.exists())
+            task.release(key)
+            self.assertFalse(claim.exists())
+            claim.write_bytes(self.engine.canonical(dict(workspaceId=str(uuid.uuid4()), projectId=project)))
+            claim.chmod(0o600)
+            self.quota.projects[project] = (42, 512)
+            task.release(key)
+            self.assertTrue(claim.exists())
+            self.assertEqual((42, 512), self.quota.projects[project])
 
     @contextlib.contextmanager
     def restore_task(self):

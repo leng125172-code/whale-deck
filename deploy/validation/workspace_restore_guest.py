@@ -1,6 +1,7 @@
 """Guest only. Two disposable ext4 filesystems, no host block devices or network."""
 import errno
 import hashlib
+import re
 import shutil
 import sys
 import json
@@ -31,9 +32,8 @@ def exercise(runtime, backup, run):
     task_id = str(uuid.uuid5(uuid.UUID(run), 'restore-task'))
 
     def authorize(expected, action):
-        return expected == task_id and action in ('submit', 'observe', 'recover' if recovering else 'run')
-    pending = runtime / 'interrupted'
-    project = 1600000100
+        return expected == task_id and action in ('submit', 'observe', 'recover' if recovering else 'run', 'release')
+    project = None
     evidence = dict(boot=boot)
     for path, check in [(runtime, driver.require_nvme), (backup, driver.require_hdd)]:
         assert path.is_mount()
@@ -47,6 +47,7 @@ def exercise(runtime, backup, run):
     root = 'restore-test'
     storage.BASE = runtime / 'registered'
     storage.CONFIG = runtime / 'storage.json'
+    pending = storage.BASE / root / ('.restore-' + task_id)
     data = bytes(range(256)) * 4097
     timestamp = 1712345678123456789
     target = backup / 'mount'
@@ -56,7 +57,8 @@ def exercise(runtime, backup, run):
         raw = journal.read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sys.argv[1]
         state = json.loads(raw)
-        assert state['run'] == run and state['boot'] != boot and state['project'] == project
+        assert state['run'] == run and state['boot'] != boot and 1600000000 <= state['project'] <= 1600000031
+        project = state['project']
         command_data, result, before = state['command'], state['result'], state['before']
         request = command_data['storage']
         workspace = storage.BASE / root / str(uuid.UUID(request['workspaceId']))
@@ -123,9 +125,12 @@ def exercise(runtime, backup, run):
             pending.mkdir(mode=0o700)
             task_root.mkdir(mode=0o700)
             with driver.absolute(pending) as fd, driver.absolute(task_root) as task_dir:
-                quota.attach(fd, project, 256)
                 task = archives.RestoreTask(engine, task_id, task_dir, authorize)
-                request_sha = task.submit(command_data, receipt, fd, project)
+                request_sha = task.submit_managed(command_data, receipt, fd)
+                project = task.request(request_sha)['projectId']
+                assert 1600000000 <= project <= 1600000031
+                assert project == quota.read_attributes(fd)[3]
+                assert task.submit_managed(command_data, receipt, fd) == request_sha
                 assert task.observe(request_sha) == 'Pending'
                 save(journal, dict(run=run, boot=boot, command=command_data, result=result, taskSha256=request_sha,
                                    before=before, project=project, inode=os.fstat(fd).st_ino))
@@ -194,10 +199,16 @@ def exercise(runtime, backup, run):
                 evidence.update(journal=sys.argv[1], interruptedBytes=previous.st_size)
             assert shutil.rmtree.avoids_symlink_attacks
             shutil.rmtree(pending)
-            with driver.absolute(runtime) as mount:
-                quota.release_empty(mount, project, 256)
+            with driver.absolute(task_root) as task_dir, driver.absolute(runtime) as mount:
+                task = archives.RestoreTask(engine, task_id, task_dir, authorize)
+                task.release(request_sha)
+                task.release(request_sha)
                 quota.require_unused(mount, project)
+                assert not (pending.parent / f'.quota-{project}.json').exists()
+                evidence.update(managedRelease=True)
             assert engine.verify(command_data, receipt) == result
+        if project is None:
+            project = 1600000100
         try:
             for interrupt in (True, False):
                 with (tempfile.TemporaryDirectory(dir=runtime) as name, driver.absolute(Path(name)) as fd,
@@ -287,7 +298,8 @@ if __name__ == '__main__':
         main()
     except Exception as failure:
         import traceback
-        frame = traceback.extract_tb(failure.__traceback__)[-1]
-        print('WD_ERROR', type(failure).__name__, Path(frame.filename).name, frame.lineno,
-              getattr(failure, 'errno', None), flush=True)
+        frames = traceback.extract_tb(failure.__traceback__)[-8:]
+        code = str(failure) if re.fullmatch(r'(?:WORKSPACE_STORAGE|QUOTA)_[A-Z0-9_]{1,96}', str(failure)) else '-'
+        print('WD_ERROR', type(failure).__name__, getattr(failure, 'errno', None), code,
+              *(f'{Path(frame.filename).name}:{frame.lineno}' for frame in frames), flush=True)
         raise
