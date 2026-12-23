@@ -50,6 +50,8 @@ python3 -Bu workspace_restore_guest.py
         (probe / 'power-cut').touch()
         if args.partial_file:
             (probe / 'partial-file').touch()
+        if args.cleanup_cut:
+            (probe / 'cleanup-cut').touch()
     here = Path(__file__).resolve().parent
     for item in ['workspace_restore_guest.py', 'validate_development_archives_native.py']:
         shutil.copyfile(here / item, probe / item)
@@ -70,7 +72,8 @@ python3 -Bu workspace_restore_guest.py
     cut = None
     if args.power_cut:
         cut = boot(args, root, uid, 'cut')
-        print('Interrupted guest before restore acknowledgement', cut['boot'], flush=True)
+        point = 'during cancellation' if args.cleanup_cut else 'before restore acknowledgement'
+        print('Interrupted guest', point, cut['boot'], flush=True)
         script = seed / 'user-data'
         script.write_text(script.read_text().replace('guest.py', 'guest.py ' + cut['sha256']))
         (root / 'seed.iso').unlink()
@@ -80,6 +83,9 @@ python3 -Bu workspace_restore_guest.py
     assert record['cancelCleanupResumed'] is True
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
+    if args.cleanup_cut:
+        assert record['cleanupRestarted'] is True and record['unauthorizedCleanupDenied'] is True
+    elif cut:
         assert record['managedRelease'] is True
         assert record['taskStates'] == ['Pending', 'Interrupted', 'Succeeded']
         assert record['replayUnchanged'] is True and record['sameInode'] is True
@@ -152,10 +158,12 @@ if __name__ == '__main__':
     parser.add_argument('--qemu-img', default='qemu-img')
     parser.add_argument('--firmware', type=Path)
     parser.add_argument('--power-cut', action='store_true')
-    parser.add_argument('--partial-file', action='store_true')
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument('--partial-file', action='store_true')
+    phase.add_argument('--cleanup-cut', action='store_true', help='Power off after the first cancelled file is unlinked')
     options = parser.parse_args()
-    if options.partial_file and not options.power_cut:
-        parser.error('--partial-file requires --power-cut')
+    if (options.partial_file or options.cleanup_cut) and not options.power_cut:
+        parser.error('Interruption point requires --power-cut')
     with tempfile.TemporaryDirectory(prefix='wd-restore-') as name:
         proof = check(options, Path(name))
     assert not Path(name).exists()

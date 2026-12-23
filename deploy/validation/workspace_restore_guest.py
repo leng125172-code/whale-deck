@@ -22,6 +22,8 @@ def exercise(runtime, backup, run):
     driver = storage.WorkspaceStorage(files, quota=quota)
     cut = (modules / 'power-cut').exists()
     partial = (modules / 'partial-file').exists()
+    cleanup_cut = (modules / 'cleanup-cut').exists()
+    assert not (partial and cleanup_cut) and (cut or not (partial or cleanup_cut))
     cut_size = 65536 + 137
     recovering = len(sys.argv) == 2
     assert len(sys.argv) == 1 or (cut and recovering)
@@ -29,6 +31,13 @@ def exercise(runtime, backup, run):
     journal = runtime / 'interruption.json'
     task_root = runtime / 'restore-task'
     task_id = str(uuid.uuid5(uuid.UUID(run), 'restore-task'))
+
+    def stop_vm():
+        sha = hashlib.sha256(journal.read_bytes()).hexdigest()
+        os.sync()
+        print('WD_CUT_READY', run, boot, sha, 'END', flush=True)
+        os.kill(os.getpid(), signal.SIGSTOP)
+        raise AssertionError('Unexpected resume')
 
     def authorize(expected, action):
         return expected == task_id and action in ('submit', 'observe', 'recover' if recovering else 'run', 'cleanup', 'release')
@@ -120,7 +129,7 @@ def exercise(runtime, backup, run):
         retained = workspace.with_name('retained')
         if not recovering:
             workspace.rename(retained)
-        if cut and not recovering:
+        if cut and not recovering and not cleanup_cut:
             pending.mkdir(mode=0o700)
             task_root.mkdir(mode=0o700)
             with driver.absolute(pending) as fd, driver.absolute(task_root) as task_dir:
@@ -133,14 +142,6 @@ def exercise(runtime, backup, run):
                 assert task.observe(request_sha) == 'Pending'
                 save(journal, dict(run=run, boot=boot, command=command_data, result=result, taskSha256=request_sha,
                                    before=before, project=project, inode=os.fstat(fd).st_ino))
-                sha = hashlib.sha256(journal.read_bytes()).hexdigest()
-                os.sync()
-                def stop_vm():
-                    os.sync()
-                    print('WD_CUT_READY', run, boot, sha, 'END', flush=True)
-                    os.kill(os.getpid(), signal.SIGSTOP)
-                    raise AssertionError('Unexpected resume')
-
                 if partial:
                     write = os.write
                     def cut_write(output, block):
@@ -164,7 +165,7 @@ def exercise(runtime, backup, run):
                     codec.TreeArchive.inspect = halt
                 task.run(request_sha, fd)
                 raise AssertionError('Restore interruption missed')
-        if recovering:
+        if recovering and not cleanup_cut:
             with driver.absolute(pending) as fd:
                 binary = pending / 'work/测试.bin'
                 previous = binary.stat()
@@ -210,52 +211,81 @@ def exercise(runtime, backup, run):
         # cleanup after one unlink and reopen the journal before retrying.
         cancel_id = str(uuid.uuid5(uuid.UUID(run), 'cancel-copy'))
         cancel_path = storage.BASE / root / ('.restore-' + cancel_id)
-        cancel_path.mkdir(mode=0o700)
         cancel_journal = runtime / 'cancel-task'
-        cancel_journal.mkdir(mode=0o700)
         def allowed(expected, action):
             return expected == cancel_id and action in ('submit', 'run', 'cancel', 'observe', 'release')
-        with driver.absolute(cancel_journal) as log, driver.absolute(cancel_path) as scratch:
-            cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
-            token = cancel_task.submit_managed(command_data, receipt, scratch)
-            number = cancel_task.request(token)['projectId']
-            binary = cancel_path / 'work/测试.bin'
-            child = os.fork()
-            if child == 0:
-                write = os.write
-                def stop_write(output, block):
-                    if binary.exists() and os.path.samestat(binary.stat(), os.fstat(output)):
-                        assert write(output, block[:37]) == 37
-                        os.fsync(output)
+        binary = cancel_path / 'work/测试.bin'
+        remaining = cancel_path / 'work/.env'
+        if cleanup_cut and recovering:
+            token, number = state['taskSha256'], project
+            assert cancel_path.stat().st_ino == state['inode'] and not binary.exists()
+            assert remaining.stat().st_ino == state['retainedInode'] and remaining.read_bytes() == b'qa-only'
+            with driver.absolute(cancel_journal) as log, driver.absolute(cancel_path) as scratch:
+                quota.verify(scratch, number, 256)
+                observer = archives.RestoreTask(engine, cancel_id, log,
+                    lambda expected, action: expected == cancel_id and action == 'observe')
+                assert observer.observe(token) == 'Cleaning'
+                try:
+                    observer.cleanup(token, cancel=True)
+                except files.Rejected as exc:
+                    assert str(exc) == 'WORKSPACE_STORAGE_ARCHIVE_RESTORE_DENIED'
+                else:
+                    raise AssertionError('Cleanup ran without renewed authorization')
+                assert remaining.stat().st_ino == state['retainedInode'] and remaining.read_bytes() == b'qa-only'
+                evidence.update(journal=sys.argv[1], cleanupRestarted=True, unauthorizedCleanupDenied=True)
+        else:
+            cancel_path.mkdir(mode=0o700)
+            cancel_journal.mkdir(mode=0o700)
+            with driver.absolute(cancel_journal) as log, driver.absolute(cancel_path) as scratch:
+                cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
+                token = cancel_task.submit_managed(command_data, receipt, scratch)
+                number = cancel_task.request(token)['projectId']
+                child = os.fork()
+                if child == 0:
+                    write = os.write
+                    def stop_write(output, block):
+                        if binary.exists() and os.path.samestat(binary.stat(), os.fstat(output)):
+                            assert write(output, block[:37]) == 37
+                            os.fsync(output)
+                            os.kill(os.getpid(), signal.SIGKILL)
+                        return write(output, block)
+                    try:
+                        os.write = stop_write
+                        cancel_task.run(token, scratch)
+                    finally:
+                        os._exit(9)
+                assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
+                assert binary.read_bytes() == data[:37] and cancel_task.observe(token) == 'Interrupted'
+            with driver.absolute(cancel_journal) as log:
+                cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
+                if cleanup_cut:
+                    save(journal, dict(run=run, boot=boot, command=command_data, result=result,
+                                       before=before, taskSha256=token, project=number, inode=cancel_path.stat().st_ino,
+                                       retainedInode=remaining.stat().st_ino))
+                child = os.fork()
+                if child == 0:
+                    unlink = os.unlink
+                    def stop_unlink(leaf, *, dir_fd):
+                        assert os.path.samestat(binary.stat(), os.stat(leaf, dir_fd=dir_fd, follow_symlinks=False))
+                        unlink(leaf, dir_fd=dir_fd)
+                        os.fsync(dir_fd)
+                        if cleanup_cut:
+                            stop_vm()
                         os.kill(os.getpid(), signal.SIGKILL)
-                    return write(output, block)
-                try:
-                    os.write = stop_write
-                    cancel_task.run(token, scratch)
-                finally:
-                    os._exit(9)
-            assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
-            assert binary.read_bytes() == data[:37] and cancel_task.observe(token) == 'Interrupted'
-        with driver.absolute(cancel_journal) as log:
-            cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
-            child = os.fork()
-            if child == 0:
-                unlink = os.unlink
-                def stop_unlink(leaf, *, dir_fd):
-                    unlink(leaf, dir_fd=dir_fd)
-                    os.fsync(dir_fd)
-                    os.kill(os.getpid(), signal.SIGKILL)
-                try:
-                    os.unlink = stop_unlink
-                    cancel_task.cleanup(token, cancel=True)
-                finally:
-                    os._exit(9)
-            assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
-            assert not binary.exists() and cancel_task.observe(token) == 'Cleaning'
+                    try:
+                        os.unlink = stop_unlink
+                        cancel_task.cleanup(token, cancel=True)
+                    finally:
+                        os._exit(9)
+                assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
+                assert not binary.exists() and cancel_task.observe(token) == 'Cleaning'
+            assert not cleanup_cut
         with driver.absolute(cancel_journal) as log, driver.absolute(runtime) as mount:
             cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
             assert cancel_task.cleanup(token, cancel=True) == 'Cancelled'
             assert cancel_task.observe(token) == 'Cancelled' and not cancel_path.exists()
+            cancel_task.release(token)
+            assert cancel_task.cleanup(token, cancel=True) == 'Cancelled'
             cancel_task.release(token)
             quota.require_unused(mount, number)
             assert not (cancel_path.parent / f'.quota-{number}.json').exists()
