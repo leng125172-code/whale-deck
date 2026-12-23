@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { verifyPullReceipt } from './installed_image_pull.mjs'
+import { verifyPullReceipt, verifyDigestReceipt } from './installed_image_pull.mjs'
 
 function fixture() {
   const imageId = 'sha256:' + 'a'.repeat(64)
@@ -48,4 +48,23 @@ test('reject existing local tag, wrong content, changed source, failed job or un
     change(f)
     assert.throws(() => verifyPullReceipt(f.before, f.after, f.job, f.audit))
   }
+})
+
+test('digest pull requires a new job and image, unchanged original tag, and exact manifest', () => {
+  const original = { target: 'wd-guest-fixture:verified', jobId: '00000000-0000-4000-8000-000000000001',
+    imageId: 'sha256:' + 'd'.repeat(64), digest: 'sha256:' + 'e'.repeat(64) }
+  const { before, after, job, audit } = fixture()
+  before.originalId = after.originalId = original.imageId
+  before.target = after.target = 'wd-guest-fixture@' + before.remote.digest
+  job.resultJson = JSON.stringify({ imageId: after.imageId, target: before.target })
+  const check = (prev, start, end) => verifyDigestReceipt(prev, start, end, job, audit)
+  assert.equal(check(original, before, after).target, before.target)
+  for (const key of ['jobId', 'imageId', 'digest']) {
+    const value = { jobId: job.id, imageId: after.imageId, digest: before.remote.digest }[key]
+    assert.throws(() => check({ ...original, [key]: value }, before, after))
+  }
+  assert.throws(() => check(original, before, { ...after, originalId: after.imageId }))
+  assert.throws(() => check(original, { ...before, target: original.target }, after))
+  job.resultJson = JSON.stringify({ imageId: after.imageId, target: original.target })
+  assert.throws(() => check(original, before, after))
 })

@@ -30,7 +30,7 @@ import { tavernCharacterPath } from '@/services/tavernCharacters'
 import { tavernChatPath } from '@/services/tavernConversations'
 import { tavernWorldBookPath } from '@/services/tavernWorldBooks'
 import { aiProvidersPath } from '@/services/aiProviders'
-import { apiRequest } from '@/services/apiClient'
+import { ApiError, apiRequest } from '@/services/apiClient'
 import { developmentWorkspaces, workspacePath } from '@/services/developmentWorkspaces'
 import type { AlertEvent, GlobalSearchResult, Job } from '@/services/contracts'
 
@@ -61,9 +61,14 @@ watch(
     canDevelop.value = false
     if (!authSession.authenticated.value || !authSession.user.value?.subject) return
     const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    void developmentWorkspaces.catalog(controller.signal).then(
-      (catalog) => {
+    let retry: number | undefined
+    onCleanup(() => {
+      controller.abort()
+      if (retry !== undefined) window.clearTimeout(retry)
+    })
+    const loadCatalog = async (canRetry: boolean) => {
+      try {
+        const catalog = await developmentWorkspaces.catalog(controller.signal)
         if (
           !controller.signal.aborted &&
           Array.isArray(catalog?.runtimes) &&
@@ -71,9 +76,21 @@ watch(
           catalog.capacity
         )
           canDevelop.value = true
-      },
-      () => undefined,
-    )
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          !canRetry ||
+          !(error instanceof ApiError) ||
+          error.status !== 503
+        )
+          return
+        retry = window.setTimeout(
+          () => void loadCatalog(false),
+          (error.retryAfterSeconds ?? 2) * 1000,
+        )
+      }
+    }
+    void loadCatalog(true)
   },
   { immediate: true },
 )

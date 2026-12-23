@@ -9,7 +9,7 @@ import installed_image_pull as pull
 class PullFixtureTests(unittest.TestCase):
     def test_guest_check_precedes_docker_and_file_changes(self):
         with patch.dict(pull.fixture, require_guest=self.reject), patch.object(pull, 'docker') as docker:
-            for operation in (pull.prepare, pull.probe):
+            for operation in (pull.prepare, pull.probe, pull.prepare_change, pull.digest_probe):
                 with self.assertRaisesRegex(RuntimeError, 'not guest'):
                     operation()
             docker.assert_not_called()
@@ -26,6 +26,24 @@ class PullFixtureTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 pull.probe()
             run.assert_not_called()
+
+    def test_digest_probe_requires_original_tag_and_new_image_by_digest(self):
+        original, updated, digest = ['sha256:' + c * 64 for c in 'abc']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'image-id').write_text(original)
+            (root / 'updated-id').write_text(updated)
+            with patch.dict(pull.fixture, ROOT=root, require_guest=lambda: None, fetch=lambda _: b'fixture',
+                            verify_manifest=lambda _: {'digest': digest}), patch.object(
+                    pull, 'mirrors', return_value=[pull.MIRROR]), patch.object(pull, 'docker') as docker:
+                docker.side_effect = [original, '', original, updated, updated, updated, original, updated, original]
+                self.assertIsNone(pull.digest_probe()['imageId'])
+                self.assertEqual(pull.digest_probe()['imageId'], updated)
+                self.assertEqual(docker.call_args.args[-1], 'wd-guest-fixture@' + digest)
+                with self.assertRaisesRegex(RuntimeError, 'Original tag changed'):
+                    pull.digest_probe()
+                with self.assertRaisesRegex(RuntimeError, 'Pulled digest'):
+                    pull.digest_probe()
 
     def test_only_matching_local_tag_and_inspect_id_are_accepted(self):
         image = 'sha256:' + 'a' * 64

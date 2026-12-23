@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import ElementPlus from 'element-plus'
+import { ApiError } from '@/services/apiClient'
 import AppShell from '@/layouts/AppShell.vue'
 import type { CurrentUser } from '@/services/contracts'
 
@@ -150,5 +151,83 @@ describe('Notification shell scope', () => {
     user.value = null
     await flushPromises()
     expect(wrapper.find('button[aria-label="通知"] .el-badge__content').exists()).toBe(false)
+  })
+})
+
+describe('开发空间导航', () => {
+  const catalog = 'development/workspaces/catalog'
+  const valid = { runtimes: [], storageRootIds: [], capacity: {} }
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => vi.useRealTimers())
+
+  it('目录暂时不可用时按 Retry-After 重试，成功后显示入口', async () => {
+    const load = vi
+      .fn<() => Promise<typeof valid>>()
+      .mockRejectedValueOnce(new ApiError('busy', 503, {}, 4))
+      .mockResolvedValue(valid)
+    request.mockImplementation(async (path) => (path === catalog ? load() : []))
+    const wrapper = create()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('开发空间')
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(load).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('开发空间')
+  })
+
+  it.each([
+    [401, 1],
+    [403, 1],
+    [503, 2],
+  ])('目录返回 %i 时限制请求次数', async (status, count) => {
+    const load = vi
+      .fn<() => Promise<typeof valid>>()
+      .mockRejectedValue(new ApiError('error', status, {}))
+    request.mockImplementation(async (path) => (path === catalog ? load() : []))
+    const wrapper = create()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(load).toHaveBeenCalledTimes(count)
+    expect(wrapper.text()).not.toContain('开发空间')
+  })
+
+  it('换账号后忽略前一个用户迟到的重试结果', async () => {
+    let resolve!: (result: typeof valid) => void
+    const late = new Promise<typeof valid>((done) => {
+      resolve = done
+    })
+    const load = vi
+      .fn<() => Promise<typeof valid>>()
+      .mockRejectedValueOnce(new ApiError('busy', 503, {}))
+      .mockReturnValueOnce(late)
+      .mockRejectedValue(new ApiError('denied', 403, {}))
+    request.mockImplementation(async (path) => (path === catalog ? load() : []))
+    const wrapper = create()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(load).toHaveBeenCalledTimes(2)
+    user.value = { ...identity(false), subject: 'other' }
+    await flushPromises()
+    resolve(valid)
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).not.toContain('开发空间')
+  })
+
+  it('用户退出后取消等待中的重试', async () => {
+    const load = vi
+      .fn<() => Promise<typeof valid>>()
+      .mockRejectedValueOnce(new ApiError('busy', 503, {}))
+      .mockResolvedValue(valid)
+    request.mockImplementation(async (path) => (path === catalog ? load() : []))
+    const wrapper = create()
+    await flushPromises()
+    authenticated.value = false
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('开发空间')
   })
 })
