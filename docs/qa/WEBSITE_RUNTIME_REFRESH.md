@@ -2,6 +2,14 @@
 
 如果页面提示“网站运行环境暂不可用”，先点“刷新列表”。草稿保存成功后无需再建一个。运行环境恢复前可以查看草稿和历史任务，不能提交目录修改或发布。
 
+## 12 月 23 日在线复测时无法创建草稿
+
+`c7f9ac90` 的在线安装环境复测中，管理员登录后能查看列表，网站脚本和样式返回 200。四次读取运行环境均返回 503，分别耗时 658、388、328 和 272 毫秒。最后一次失败后，“创建静态网站”保持禁用。此次流程没有走到采购单恢复历史检查。
+
+关机后只读核对 API 日志，页面最后一次追踪号对应事件 1843，操作为 `Websites.Runtime.CapabilityCheck`，状态为 `Unimplemented`。[API 调用 Agent](../../src/WhaleDeck.Infrastructure/Agent/AgentGateway.WebsitePublication.cs) 时已收到能力列表，但协议版本或网站发布能力没有满足要求。请求还没有执行到 `GetBinding`。
+
+[Agent](../../src/WhaleDeck.Agent/Services/AgentGrpcService.cs) 只在网站服务已注册且就绪检查通过时声明网站发布能力。来宾内的容器和 Nginx 配置检查通过，仍需区分注册失败和后续就绪检查失败。保留页面禁止写入的行为。
+
 ## 首次安装没有生成网站回执
 
 12 月 21 日，`ac648665` 在两台无桌面虚拟机上都没通过首次安装。Agent 已启动，但验收脚本等了 60 秒仍找不到 `runtime-receipt.json`。两台关机后分别检查了系统盘，`runtime-intent.json` 都停在 `ContainerCreated`，网络和容器都有 ID。
