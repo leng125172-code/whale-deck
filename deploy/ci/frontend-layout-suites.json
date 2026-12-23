@@ -11,6 +11,7 @@
     "e2e/application-tags.spec.ts": 17386,
     "e2e/auth-deep-link.production.spec.ts": 22618,
     "e2e/backup-capacity.spec.ts": 44913,
+    "e2e/boot-recovery.spec.ts": 23200,
     "e2e/build-cache.spec.ts": 12265,
     "e2e/capture-cleanup.spec.ts": 49571,
     "e2e/container-acl-history.spec.ts": 83440,
