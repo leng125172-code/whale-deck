@@ -375,11 +375,37 @@ class DevelopmentArchives:
                     return dict(result, receiptSha256=digest(d, result))
 
     def verify(self, value, receipt_sha256):
-        """Re-read only HDD, including every content byte, without the source.
+        """Re-read the HDD without the source. The persisted receipt binds the capture."""
+        with self._verified_payload(value, receipt_sha256) as (receipt, _, _, _):
+            return receipt
 
-        The future workflow must bind receipt_sha256 to its persisted capture
-        result. A checksum alone is never authorization to remove NVMe data.
+    def rehearse_restore(self, value, receipt_sha256, scratch):
+        """Restore only into caller-owned, disposable, private staging on another FS.
+
+        The caller owns cleanup on success and failure. No workspace allocation,
+        publication, command execution or owner assignment from tar headers.
         """
+        with self._verified_payload(value, receipt_sha256) as (receipt, codec, fd, archive):
+            info = os.fstat(scratch)
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_gid != 0
+                    or stat.S_IMODE(info.st_mode) != 0o700 or info.st_dev == os.fstat(fd).st_dev
+                    or os.listxattr(scratch)):
+                self.reject('RESTORE_TARGET_INVALID')
+            space = os.fstatvfs(scratch)
+            required = archive['totalBytes'] + archive['entryCount'] * space.f_frsize
+            if (space.f_bavail * space.f_frsize < required + RESERVE_BYTES
+                    or space.f_favail < archive['entryCount']):
+                self.reject('RESTORE_CAPACITY_REQUIRED')
+            # The codec checks the empty target and rereads every restored file.
+            restored = codec.extract(fd, scratch, archive)
+            if restored != archive or digest(self.d, restored['entries']) != receipt['archiveIndexSha256']:
+                self.reject('RESTORE_CONTENT_INVALID')
+            return dict(operationId=receipt['operationId'], receiptSha256=receipt_sha256,
+                archiveSha256=receipt['archiveSha256'], archiveIndexSha256=receipt['archiveIndexSha256'],
+                entryCount=restored['entryCount'], totalBytes=restored['totalBytes'])
+
+    @contextlib.contextmanager
+    def _verified_payload(self, value, receipt_sha256):
         d = self.d
         if (not isinstance(value, dict) or set(value) != {'storage', 'expectedEpoch', 'operationId', 'planSha256'}
                 or not isinstance(receipt_sha256, str) or not re.fullmatch('[a-f0-9]{64}', receipt_sha256)
@@ -412,7 +438,9 @@ class DevelopmentArchives:
                     codec.regular(fd, private=True)
                     archive = codec.inspect(fd)
                     actual = self.summary(operation, facts, value['planSha256'], archive, fd)
-                    if d.canonical(actual) != d.canonical(receipt):
+                    if (d.canonical(actual) != d.canonical(receipt)
+                            or archive['entryCount'] != receipt['entryCount']
+                            or archive['totalBytes'] != receipt['totalBytes']):
                         self.reject('CONTENT_INVALID')
+                    yield dict(receipt, receiptSha256=receipt_sha256), codec, fd, archive
                 self.target.recheck(target, hdd)
-                return dict(receipt, receiptSha256=receipt_sha256)

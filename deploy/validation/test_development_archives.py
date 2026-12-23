@@ -239,6 +239,82 @@ class ArchiveTests(unittest.TestCase):
         with patch.object(self.engine, 'locked_root', side_effect=AssertionError('must not open source')):
             self.assertEqual(result, self.capture.verify(command, result['receiptSha256']))
 
+    def test_restore_without_source_rehashes_private_files_and_does_not_trust_tar_owners(self):
+        command = self.command(); result = self.capture.capture(command)
+        original = self.snapshot(); quotas = dict(self.quota.projects)
+        retained = self.root / 'retained-in-unit-fixture'
+        self.target.rename(retained)
+        with (tempfile.TemporaryDirectory() as folder, self.engine.absolute(Path(folder)) as fd,
+              patch.object(os, 'fstatvfs', fixture.real_fstatvfs)):
+            with patch.object(self.engine, 'locked_root', side_effect=AssertionError('must not open source')):
+                proof = self.capture.rehearse_restore(command, result['receiptSha256'], fd)
+            self.assertEqual({k: result[k] for k in ('operationId', 'receiptSha256', 'archiveSha256',
+                'archiveIndexSha256', 'entryCount', 'totalBytes')}, proof)
+            restored = Path(folder)
+            self.assertEqual(set(original), {str(p.relative_to(restored)) for p in [restored, *restored.rglob('*')]})
+            for name, (_, checksum) in original.items():
+                path = restored / name
+                if checksum:
+                    self.assertEqual(checksum, hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertEqual((0, 0), (path.stat().st_uid, path.stat().st_gid))
+                if name != '.':
+                    source = retained / 'data' / name
+                    self.assertEqual(stat.S_IMODE(source.stat().st_mode), stat.S_IMODE(path.stat().st_mode))
+                    self.assertEqual(source.stat().st_mtime_ns, path.stat().st_mtime_ns)
+            self.assertEqual(0o700, stat.S_IMODE(restored.stat().st_mode))
+        retained.rename(self.target)
+        self.assertEqual(original, self.snapshot()); self.assertEqual(quotas, self.quota.projects)
+        self.assertEqual(result, self.capture.verify(command, result['receiptSha256']))
+
+    def test_restore_refuses_bad_binding_same_disk_nonprivate_full_and_nonempty_targets(self):
+        command = self.command(); result = self.capture.capture(command)
+        receipt = result['receiptSha256']
+        with self.engine.absolute(self.hdd) as fd, self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_TARGET_INVALID'):
+            self.capture.rehearse_restore(command, receipt, fd)
+        with (tempfile.TemporaryDirectory() as folder, self.engine.absolute(Path(folder)) as fd,
+              patch.object(os, 'fstatvfs', fixture.real_fstatvfs)):
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RECEIPT_CHANGED'):
+                self.capture.rehearse_restore(command, '0' * 64, fd)
+            os.fchmod(fd, 0o755)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_TARGET_INVALID'):
+                self.capture.rehearse_restore(command, receipt, fd)
+            os.fchmod(fd, 0o700)
+            with patch.object(archives, 'RESERVE_BYTES', 2**80), self.assertRaisesRegex(
+                    fixture.files.Rejected, 'RESTORE_CAPACITY_REQUIRED'):
+                self.capture.rehearse_restore(command, receipt, fd)
+            self.assertFalse(os.listdir(fd))
+            sentinel = Path(folder) / 'keep'; sentinel.write_bytes(b'untouched')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'TARGET_NOT_EMPTY'):
+                self.capture.rehearse_restore(command, receipt, fd)
+            self.assertEqual(['keep'], os.listdir(fd)); self.assertEqual(b'untouched', sentinel.read_bytes())
+
+    def test_restore_rejects_damaged_output_and_a_changed_hdd_after_copy(self):
+        command = self.command(); result = self.capture.capture(command)
+        original = self.snapshot()
+        for fault in ('content', 'hdd'):
+            with (self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder,
+                  self.engine.absolute(Path(folder)) as fd, patch.object(os, 'fstatvfs', fixture.real_fstatvfs)):
+                inspect = codec.TreeArchive.inspect
+                def damage(engine, *args, **kwargs):
+                    value = inspect(engine, *args, **kwargs)
+                    if kwargs.get('write_file'):
+                        output = Path(folder) / '代码/二进制.bin'
+                        with output.open('r+b') as dest:
+                            dest.write(b'X')
+                        os.utime(output, ns=(1712345678123456789, 1712345678123456789))
+                    return value
+                if fault == 'content':
+                    with patch.object(codec.TreeArchive, 'inspect', damage), self.assertRaisesRegex(
+                            fixture.files.Rejected, 'FILES_ARCHIVE_CONTENT_INVALID'):
+                        self.capture.rehearse_restore(command, result['receiptSha256'], fd)
+                else:
+                    with patch.object(self.store, 'recheck', side_effect=fixture.files.Rejected('HDD_CHANGED')), self.assertRaisesRegex(
+                            fixture.files.Rejected, 'HDD_CHANGED'):
+                        self.capture.rehearse_restore(command, result['receiptSha256'], fd)
+                self.assertTrue((Path(folder) / '代码/二进制.bin').exists())
+            self.assertFalse(Path(folder).exists())
+        self.assertEqual(original, self.snapshot())
+
     def test_corrupt_archive_or_wrong_receipt_digest_is_rejected(self):
         command = self.command(); result = self.capture.capture(command)
         with self.assertRaisesRegex(fixture.files.Rejected, 'ARCHIVE_RECEIPT_CHANGED'):

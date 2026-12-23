@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import uuid
 from unittest.mock import patch
 
@@ -296,6 +297,23 @@ def main():
         original.rename(retained)
         try:
             assert captures[0]['result'] == engine.verify(captures[0]['request'], captures[0]['result']['receiptSha256'])
+            for item in captures:
+                receipt = item['result']
+                with tempfile.TemporaryDirectory(dir=runtime['target'], prefix='restore-') as name:
+                    scratch = Path(name)
+                    with driver.absolute(scratch) as fd:
+                        restored = engine.rehearse_restore(item['request'], receipt['receiptSha256'], fd)
+                    assert restored == {k: receipt[k] for k in ('operationId', 'receiptSha256', 'archiveSha256',
+                        'archiveIndexSha256', 'entryCount', 'totalBytes')}
+                    binary = scratch / 'work/真实源码.bin'
+                    assert binary.read_bytes() == data and (scratch / 'work/.env').read_bytes() == b'private-public-fixture-only'
+                    assert (scratch / 'work/empty').is_dir() and not any((scratch / 'work/empty').iterdir())
+                    restored_info = binary.stat()
+                    assert restored_info.st_uid == restored_info.st_gid == 0
+                    assert stat.S_IMODE(restored_info.st_mode) == 0o750 and restored_info.st_mtime_ns == 1712345678123456789
+                    assert not original.exists()
+                assert not scratch.exists()
+                item['restoreRehearsal'] = restored
             try: retirement_planner.plan(retirement_request)
             except files.Rejected: pass
             else: raise AssertionError('MISSING_SOURCE_ACCEPTED_FOR_RETIREMENT')
@@ -329,6 +347,7 @@ def main():
             changedImageAndUuidRefused=True, crossPhysicalKindRefused=True, extendedMetadataRefused=True,
             archiveRemountPreservesVerification=True,
             independentHddVerificationWithoutSource=True, sourceInodesBytesAndQuotaUnchanged=True,
+            privateRestoreRehearsalsWithoutSource=3, scratchDirectoriesRemoved=True,
             productionConfigurationUnchanged=True, productionWorkspaceMutations=0, sandboxedArchiveHelper=helper_proof,
             nativeReadOnlyRetirementPlan=retirement_proof, retirementPlanSurvivedRemount=True,
             retirementRequiresPresentSource=True,
