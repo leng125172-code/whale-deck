@@ -2000,3 +2000,89 @@ test('pipeline detail clears steps after access is revoked', async ({ page }) =>
   await expect(detail).toHaveCount(0)
   await expect(page.getByText('退出码 0')).toHaveCount(0)
 })
+
+test('lifecycle history pages by last operation and clears mismatched or revoked records', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  await page.setViewportSize({ width: 320, height: 840 })
+  const rows = Array.from({ length: 11 }, (_, index) => ({
+    operationId: runId.slice(0, -2) + String(index + 10),
+    action: index % 2 ? 'stop' : 'resume',
+    state: 'Succeeded',
+    createdAtUtc: '2026-12-22T08:00:00Z',
+    completedAtUtc: '2026-12-22T08:00:01Z',
+  }))
+  let mode = 'ok'
+  const queries: string[] = []
+  await page.route('**/lifecycle/history*', (route) => {
+    const url = new URL(route.request().url())
+    queries.push(url.search)
+    if (mode === 'revoked') return route.fulfill({ status: 403, json: {} })
+    if (mode === 'hidden') return route.fulfill({ status: 404, json: {} })
+    const first = !url.searchParams.has('before')
+    return route.fulfill({
+      json: {
+        workspaceId: mode === 'wrong' ? runId : id,
+        items: first ? rows.slice(0, 10) : rows.slice(10),
+        nextBefore: first ? rows[9]!.operationId : null,
+      },
+    })
+  })
+  await page.goto(`${workspacePath}/${id}/environment`)
+  const card = page.getByRole('region', { name: '启停记录' })
+  await card.getByText('查看启停记录').click()
+  await expect(card.getByRole('listitem')).toHaveCount(10)
+  await expect(card.getByRole('listitem').first()).toContainText('恢复 · 已完成')
+  await card.getByText('下一页').click()
+  await expect(card.getByRole('listitem')).toHaveCount(1)
+  await expect(card.getByText(rows[10]!.operationId)).toBeVisible()
+  expect(queries).toEqual(['?take=10', '?take=10&before=' + rows[9]!.operationId])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await card.getByText('上一页').click()
+  await expect(card.getByRole('listitem')).toHaveCount(10)
+  mode = 'wrong'
+  await card.getByText('刷新记录').click()
+  await expect(card.getByRole('alert')).toBeVisible()
+  await expect(card.getByRole('listitem')).toHaveCount(0)
+  await card.getByText('收起启停记录').click()
+  for (const failure of ['revoked', 'hidden']) {
+    mode = 'ok'
+    await card.getByText('查看启停记录').click()
+    await expect(card.getByRole('listitem')).toHaveCount(10)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const detailPath = api + '/' + id
+    await page.route(
+      detailPath,
+      async (route) => {
+        await held
+        await route.fallback()
+      },
+      { times: 1 },
+    )
+    const refreshing = page.waitForRequest(detailPath)
+    await page.getByRole('button', { name: '刷新状态', exact: true }).click()
+    const pending = await refreshing
+    const canceled = page.waitForEvent('requestfailed', (request) => request === pending)
+    try {
+      mode = failure
+      await card.getByText('下一页').click()
+      await expect(
+        page.getByText(failure === 'revoked' ? /权限已撤销/ : /当前账号不可见/),
+      ).toBeVisible()
+    } finally {
+      release()
+    }
+    await canceled
+    await expect(card).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: '开发空间详情' })).toHaveCount(0)
+    await page.getByRole('button', { name: '重新加载', exact: true }).click()
+  }
+  await page.route(api + '/' + id, (route) => route.fulfill({ status: 404, json: {} }))
+  await page.getByRole('button', { name: '刷新状态', exact: true }).click()
+  await expect(page.getByText(/当前账号不可见/)).toBeVisible()
+  await expect(card).toHaveCount(0)
+  expect(state.lifecycleKeys).toEqual([])
+})

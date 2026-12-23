@@ -19,6 +19,9 @@ public sealed record WorkspaceLifecyclePlan(Guid WorkspaceId, string Action, lon
 public sealed record WorkspaceLifecycleCommand(string Action, string PlanSha256);
 public sealed record WorkspaceLifecycleView(Guid OperationId, Guid WorkspaceId, string Action,
     string State, string Phase, string? Code, DateTimeOffset? CompletedAtUtc);
+public sealed record WorkspaceLifecycleEntry(Guid OperationId, string Action, string State,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset? CompletedAtUtc);
+public sealed record WorkspaceLifecycleHistory(Guid WorkspaceId, WorkspaceLifecycleEntry[] Items, Guid? NextBefore);
 public sealed record WorkspaceLifecycleClaim(WorkspaceLifecycleView View, WorkspaceDefinition Workspace,
     WorkspaceLifecyclePlan Plan, TerminalActor Actor, Guid Lease);
 public enum WorkspaceLifecycleFailure { Unsupported, Retryable, Integrity, Rejected }
@@ -39,6 +42,7 @@ public interface IWorkspaceLifecycleStore
     Task<WorkspaceLifecycleView?> ReplayAsync(TerminalActor actor, Guid workspaceId, Guid key, WorkspaceLifecycleCommand command, CancellationToken token);
     Task<WorkspaceLifecycleView> AdmitAsync(TerminalActor actor, WorkspaceDefinition workspace, Guid key,
         WorkspaceLifecycleCommand command, WorkspaceLifecyclePlan plan, CancellationToken token);
+    Task<WorkspaceLifecycleHistory> HistoryAsync(Guid workspaceId, Guid? before, int take, CancellationToken token);
     Task<WorkspaceLifecycleView?> CurrentAsync(Guid workspaceId, CancellationToken token);
     Task<WorkspaceLifecycleView?> GetAsync(Guid workspaceId, Guid operationId, CancellationToken token);
     Task<WorkspaceLifecycleView> ReauthorizeAsync(TerminalActor actor, Guid workspaceId, Guid operationId, CancellationToken token);
@@ -87,6 +91,13 @@ public sealed class WorkspaceLifecycle(WorkspaceReportAuthorization authorizatio
         var plan = await PlanAsync(actor, id, command.Action, token);
         if (plan.PlanSha256 != command.PlanSha256) throw new InvalidOperationException("WORKSPACE_LIFECYCLE_PLAN_CHANGED");
         return await store.AdmitAsync(actor, workspace, key, command, plan, token);
+    }
+
+    public async Task<WorkspaceLifecycleHistory> HistoryAsync(TerminalActor actor, Guid id, Guid? before, int take, CancellationToken token)
+    {
+        _ = await RequireAsync(actor, id, null, token);
+        if (take is < 1 or > 50 || before == Guid.Empty) throw new ArgumentException("WORKSPACE_LIFECYCLE_PAGE_INVALID");
+        return await store.HistoryAsync(id, before, take, token);
     }
 
     public async Task<WorkspaceLifecycleView?> CurrentAsync(TerminalActor actor, Guid id, CancellationToken token)

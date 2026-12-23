@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import WorkspaceLifecycleHistory from '@/components/WorkspaceLifecycleHistory.vue'
 import WorkspaceArchiveHistory from '@/components/WorkspaceArchiveHistory.vue'
 import { ElCard, ElCheckbox } from 'element-plus'
 import { createIdempotencyKey } from '@/services/apiClient'
@@ -16,7 +17,7 @@ const props = defineProps<{
   archivePending?: boolean
   retirementPending?: boolean
 }>()
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{ refresh: []; denied: [failure: unknown] }>()
 const plan = ref<LifecyclePlan | null>(null)
 const operation = ref<LifecycleOperation | null>(null)
 const confirmed = ref(false)
@@ -109,9 +110,10 @@ async function perform(action: (signal: AbortSignal) => Promise<void>) {
 }
 async function observe() {
   await perform(async (signal) => {
-    const result = operation.value
-      ? await api.lifecycleGet(props.workspace.id, operation.value.operationId, signal)
-      : await api.lifecycleCurrent(props.workspace.id, signal)
+    const result =
+      operation.value && !operation.value.completedAtUtc
+        ? await api.lifecycleGet(props.workspace.id, operation.value.operationId, signal)
+        : await api.lifecycleCurrent(props.workspace.id, signal)
     if (signal.aborted) return
     operation.value = result
     if (result?.completedAtUtc) emit('refresh')
@@ -232,6 +234,11 @@ function closePlan() {
         >重新授权继续</el-button
       >
     </template>
+    <WorkspaceLifecycleHistory
+      :key="workspace.id + ':' + workspace.lifecycleVersion + ':' + state"
+      :workspace-id="workspace.id"
+      @denied="emit('denied', $event)"
+    />
     <WorkspaceArchiveHistory
       v-if="state === 'Active' || state === 'Retired'"
       :key="workspace.id + state"

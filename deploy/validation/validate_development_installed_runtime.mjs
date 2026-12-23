@@ -288,6 +288,37 @@ try {
   }
   phase = 'actual-idle-lifecycle-preserves-code-and-quota'
   await installedLifecycle({ page, context, base, api, id, route, state, save, headers, poll, evidence })
+  phase = 'actual-lifecycle-history-after-reload'
+  const historyUrl = `${base}${api}/${id}/lifecycle/history`
+  const expected = [state.lifecycle.resume, state.lifecycle.stop]
+  let before = ''
+  for (const operation of expected) {
+    const response = await context.request.get(`${historyUrl}?take=1${before}`)
+    assert.equal(response.status(), 200)
+    const result = await response.json()
+    assert.equal(result.workspaceId, id)
+    assert.equal(result.items.length, 1)
+    const [entry] = result.items
+    assert.equal(entry.operationId, operation.operationId)
+    assert.equal(entry.action, operation.action)
+    assert.equal(entry.state, 'Succeeded')
+    assert.equal(entry.completedAtUtc, operation.completedAtUtc)
+    if (!before) assert.equal(result.nextBefore, entry.operationId)
+    before = `&before=${entry.operationId}`
+  }
+  await page.goto(`${base}${route}/${id}/environment`)
+  await page.reload()
+  const historyCard = page.getByRole('region', { name: '启停记录' })
+  await historyCard.getByRole('button', { name: '查看启停记录' }).click()
+  const historyRows = historyCard.getByRole('listitem')
+  for (const [index, operation] of expected.entries()) {
+    await expect(historyRows.nth(index)).toContainText(operation.operationId)
+    await expect(historyRows.nth(index)).toContainText(index ? '停用 · 已完成' : '恢复 · 已完成')
+  }
+  await historyCard.getByRole('button', { name: '收起启停记录' }).click()
+  await expect(historyRows).toHaveCount(0)
+  state.lifecycle.historyAfterReload = expected.map(operation => operation.operationId)
+  await save()
   phase = 'actual-administrator-manages-deleted-owner-workspaces'
   state.retainedLifecycle ??= {}
   for (const retainedId of input.retirementProbe ? [] : ['c23526c5-fc43-4944-9f27-75ac540f6df0', 'df31e4e1-8a7e-4ffe-9bef-246ce9b6f218']) {
@@ -317,6 +348,7 @@ try {
   assert.equal((await other.request.get(`${base}${api}/${id}`)).status(), 404)
   assert.equal((await other.request.get(`${base}${api}/${id}/runs/${state.runs[0].id}/report/json`)).status(), 403)
   assert.equal((await other.request.get(`${base}${api}/${id}/lifecycle/plan?action=stop`)).status(), 404)
+  assert.equal((await other.request.get(`${base}${api}/${id}/lifecycle/history?take=1&before=${state.lifecycle.stop.operationId}`)).status(), 404)
   assert.equal((await other.request.get(`${base}${api}/${id}/lifecycle/${state.lifecycle.stop.operationId}`)).status(), 404)
   if (input.retirementProbe) {
     assert.equal((await other.request.get(`${base}${api}/${id}/retirements`)).status(), 403)

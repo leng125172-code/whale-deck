@@ -106,6 +106,18 @@ export interface LifecycleOperation {
   code: string | null
   completedAtUtc: string | null
 }
+export interface LifecycleEntry {
+  operationId: string
+  action: 'stop' | 'resume'
+  state: 'Queued' | 'Running' | 'Succeeded'
+  createdAtUtc: string
+  completedAtUtc: string | null
+}
+interface LifecycleHistory {
+  workspaceId: string
+  items: LifecycleEntry[]
+  nextBefore: string | null
+}
 export interface RunInput {
   runtime: string
   task: string
@@ -301,6 +313,12 @@ export const developmentWorkspaces = {
     ),
   lifecyclePlan: (id: string, action: 'stop' | 'resume', signal: AbortSignal) =>
     apiRequest<LifecyclePlan>(`${scope(id)}/lifecycle/plan?action=${action}`, { signal }),
+  lifecycleHistory: (id: string, before: string | null, signal: AbortSignal) =>
+    apiRequest<LifecycleHistory>(
+      `${scope(id)}/lifecycle/history?take=10` +
+        (before ? '&before=' + encodeURIComponent(before) : ''),
+      { signal },
+    ),
   lifecycleCurrent: (id: string, signal: AbortSignal) =>
     apiRequest<LifecycleOperation | null>(`${scope(id)}/lifecycle`, { signal }),
   lifecycleGet: (id: string, operationId: string, signal: AbortSignal) =>

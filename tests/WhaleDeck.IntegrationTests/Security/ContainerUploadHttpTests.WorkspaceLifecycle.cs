@@ -101,6 +101,13 @@ public sealed partial class ContainerUploadHttpTests
             return;
         }
 
+        var historyPath = path + "/lifecycle/history";
+        Assert.Empty((await owner.GetFromJsonAsync<WorkspaceLifecycleHistory>(historyPath))!.Items);
+        using (var denied = await outsider.GetAsync(historyPath))
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        foreach (var query in new[] { "?take=0", "?take=51", "?before=invalid", $"?before={Guid.Empty:D}" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(historyPath + query)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(historyPath + $"?before={Guid.NewGuid():D}")).StatusCode);
         var runKey = Guid.NewGuid();
         var input = new WorkspaceRunInput("node", "test");
         using var queued = await Send(owner, HttpMethod.Post, path + "/runs", ownerCsrf, input, runKey);
@@ -141,6 +148,8 @@ public sealed partial class ContainerUploadHttpTests
         var stop = (await admin.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=stop"))!;
         using (var denied = await Send(admin, HttpMethod.Post, path + "/lifecycle", null, new WorkspaceLifecycleCommand("stop", stop.PlanSha256), Guid.NewGuid()))
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        // Keep the later 10s clock reversal outside the Git cancellation drain window.
+        clock.Advance(20);
         var stopKey = Guid.NewGuid();
         using var admitted = await Send(admin, HttpMethod.Post, path + "/lifecycle", adminCsrf,
             new WorkspaceLifecycleCommand("stop", stop.PlanSha256), stopKey);
@@ -207,6 +216,7 @@ public sealed partial class ContainerUploadHttpTests
         inspection.ChangeTracker.Clear();
 
         directory.OwnerDeleted = true;
+        clock.Advance(-10);
         var resume = (await recovery.GetFromJsonAsync<WorkspaceLifecyclePlan>(path + "/lifecycle/plan?action=resume"))!;
         using (var response = await Send(recovery, HttpMethod.Post, path + "/lifecycle", recoveryCsrf,
                    new WorkspaceLifecycleCommand("resume", resume.PlanSha256), Guid.NewGuid()))
@@ -215,6 +225,23 @@ public sealed partial class ContainerUploadHttpTests
         var active = (await recovery.GetFromJsonAsync<WorkspaceDefinition>(path))!;
         Assert.Equal("Active", active.LifecycleState);
         Assert.Equal(3, active.LifecycleVersion);
+        clock.Advance(10);
+        var latest = (await recovery.GetFromJsonAsync<WorkspaceLifecycleView>(path + "/lifecycle"))!;
+        Assert.Equal("resume", latest.Action);
+        var firstPage = (await recovery.GetFromJsonAsync<WorkspaceLifecycleHistory>(historyPath + "?take=1"))!;
+        Assert.Equal(registered.Id, firstPage.WorkspaceId);
+        var newest = Assert.Single(firstPage.Items);
+        Assert.Equal(latest.OperationId, newest.OperationId);
+        Assert.Equal(newest.OperationId, firstPage.NextBefore);
+        var older = (await recovery.GetFromJsonAsync<WorkspaceLifecycleHistory>(historyPath + $"?before={newest.OperationId:D}&take=1"))!;
+        var prior = Assert.Single(older.Items);
+        Assert.Null(older.NextBefore);
+        Assert.Equal(intent.OperationId, prior.OperationId);
+        Assert.Equal("stop", prior.Action);
+        Assert.True(prior.CreatedAtUtc > newest.CreatedAtUtc);
+        Assert.Equal("Succeeded", newest.State);
+        Assert.NotNull(newest.CompletedAtUtc);
+        Console.WriteLine("INBOX_PHASE=workspace-lifecycle-history-clock-reversal");
         Assert.Equal(baseline.OwnerSubject, active.OwnerSubject);
         Assert.Equal(baseline.EnvironmentSha256, active.EnvironmentSha256);
         Assert.Equal(baseline.Budget, active.Budget);

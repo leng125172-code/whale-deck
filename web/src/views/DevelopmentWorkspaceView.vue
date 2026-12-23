@@ -149,8 +149,7 @@ watch(
     pipelineId.value,
   ],
   (_, previous, onCleanup) => {
-    const controller = new AbortController()
-    lifetime = controller
+    lifetime = new AbortController()
     const timer = window.setInterval(() => {
       if (
         document.visibilityState === 'visible' &&
@@ -163,7 +162,7 @@ watch(
         void loadRuns(undefined, true)
     }, 3500)
     onCleanup(() => {
-      controller.abort()
+      lifetime.abort()
       window.clearInterval(timer)
     })
     if (!previous || previous[0] !== id.value || previous[3] !== authSession.user.value?.subject)
@@ -190,9 +189,17 @@ watch(
   { immediate: true },
 )
 
-function fail(failure: unknown, signal: AbortSignal) {
+function fail(failure: unknown, signal: AbortSignal, workspaceDenied = false) {
   if (signal.aborted) return
-  if (failure instanceof ApiError && [401, 403].includes(failure.status)) {
+  if (workspaceDenied || (failure instanceof ApiError && [401, 403].includes(failure.status))) {
+    // A slower in-flight refresh must not restore data after access was denied.
+    lifetime.abort()
+    lifetime = new AbortController()
+    loading.value = false
+    action.value = ''
+    localIdeDialog.value = false
+    clearLocalIdePairing()
+    checked.value = false
     denied.value = true
     workspace.value = null
     plan.value = null
@@ -207,8 +214,8 @@ function fail(failure: unknown, signal: AbortSignal) {
   error.value = workspaceError(failure)
 }
 
-function pipelineDenied(failure: unknown) {
-  fail(failure, lifetime.signal)
+function accessDenied(failure: unknown) {
+  fail(failure, lifetime.signal, true)
 }
 
 async function refresh() {
@@ -217,16 +224,18 @@ async function refresh() {
   denied.value = false
   loading.value = true
   error.value = ''
+  let workspaceLoaded = false
   try {
     const [, value] = await Promise.all([api.catalog(signal), api.get(id.value, signal)])
     if (signal.aborted) return
+    workspaceLoaded = true
     workspace.value = value
     if (!tasks.value.some((task) => task.key === selection.value))
       selection.value = tasks.value[0]?.key ?? ''
     if (showRuns.value && !pipelineId.value && owned.value)
       await Promise.all([fetchRuns(signal), fetchPreviews(signal)])
   } catch (failure) {
-    fail(failure, signal)
+    fail(failure, signal, !workspaceLoaded && failure instanceof ApiError && failure.status === 404)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -532,6 +541,7 @@ function cancel(run: WorkspaceRun) {
       </el-card>
 
       <WorkspaceLifecycle
+        @denied="accessDenied"
         v-if="
           !showRuns &&
           !showSources &&
@@ -672,7 +682,7 @@ function cancel(run: WorkspaceRun) {
         :pipeline-id="pipelineId"
         :enabled="false"
         :tasks="[]"
-        @denied="pipelineDenied"
+        @denied="accessDenied"
       />
       <template v-else-if="owned">
         <el-card v-if="!runId" shadow="never">
@@ -712,7 +722,7 @@ function cancel(run: WorkspaceRun) {
           :workspace-id="id"
           :enabled="enabled"
           :tasks="tasks.filter((task) => task.input.task !== 'ide')"
-          @denied="pipelineDenied"
+          @denied="accessDenied"
         />
 
         <el-card v-if="runId" v-loading="loading && !selected" shadow="never">

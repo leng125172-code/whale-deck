@@ -103,12 +103,33 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
         return View(row, job);
     }, token);
 
+    public async Task<WorkspaceLifecycleHistory> HistoryAsync(Guid workspaceId, Guid? before, int take, CancellationToken token)
+    {
+        // Admission increments the workspace version under the workspace lock, even if the clock moves back.
+        var intents = db.WorkspaceLifecycleIntents.AsNoTracking().Where(row => row.WorkspaceId == workspaceId);
+        if (before is Guid cursor)
+        {
+            var version = await intents.Where(row => row.Id == cursor)
+                .Select(row => (long?)row.ExpectedVersion).SingleOrDefaultAsync(token)
+                ?? throw new KeyNotFoundException("WORKSPACE_LIFECYCLE_NOT_FOUND");
+            intents = intents.Where(row => row.ExpectedVersion < version);
+        }
+        var entries = await (from row in intents
+                             join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
+                             where job.JobType == WorkspaceLifecycle.JobType
+                             orderby row.ExpectedVersion descending
+                             select new WorkspaceLifecycleEntry(row.Id, row.Action, job.State, job.CreatedAtUtc, row.FinishedAtUtc))
+            .Take(take + 1).ToArrayAsync(token);
+        return entries.Length > take ? new(workspaceId, entries[..take], entries[take - 1].OperationId)
+            : new(workspaceId, entries, null);
+    }
+
     public async Task<WorkspaceLifecycleView?> CurrentAsync(Guid workspaceId, CancellationToken token)
     {
         var pair = await (from row in db.WorkspaceLifecycleIntents.AsNoTracking()
                           join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
                           where row.WorkspaceId == workspaceId && job.JobType == WorkspaceLifecycle.JobType
-                          orderby job.CreatedAtUtc descending, job.Id descending
+                          orderby row.ExpectedVersion descending
                           select new { Row = row, Job = job }).FirstOrDefaultAsync(token);
         return pair is null ? null : View(pair.Row, pair.Job);
     }

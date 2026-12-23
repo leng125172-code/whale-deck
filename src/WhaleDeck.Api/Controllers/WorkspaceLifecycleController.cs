@@ -9,6 +9,11 @@ namespace WhaleDeck.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None), RequestSizeLimit(4096)]
 public sealed class WorkspaceLifecycleController(WorkspaceLifecycle lifecycle, TerminalCookieIdentity identity) : ControllerBase
 {
+    [HttpGet("history")]
+    public async Task<WorkspaceLifecycleHistory> History(Guid id, CancellationToken token, [FromQuery] Guid? before = null,
+        [FromQuery] int take = 10) =>
+        await lifecycle.HistoryAsync((await identity.ReadAsync(HttpContext)).Actor, id, before, take, token);
+
     [HttpGet("plan")]
     public async Task<WorkspaceLifecyclePlan> Plan(Guid id, [FromQuery] string action, CancellationToken token) =>
         await lifecycle.PlanAsync((await identity.ReadAsync(HttpContext)).Actor, id, action, token);
