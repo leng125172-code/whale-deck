@@ -281,6 +281,111 @@ class ArchiveTests(unittest.TestCase):
             self.capture.rehearse_restore(command, receipt, fd)
             yield Path(folder), args, binding, result
 
+    @contextlib.contextmanager
+    def partial_copy(self, size=65536 + 17):
+        with self.bound_copy() as (folder, args, binding, result):
+            output = folder / '代码/二进制.bin'
+            output.chmod(0o600)
+            os.truncate(output, size)
+            flags = fixture.quota_module.PROJINHERIT
+            with (patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, args[3], 0))):
+                yield folder, output, (*args, binding), result
+
+    def test_resume_appends_only_the_missing_bytes_even_after_another_interruption(self):
+        with self.partial_copy() as (folder, output, args, result):
+            original = self.file.read_bytes()
+            first = output.stat()
+            other = (folder / '.env').stat()
+            write = os.write
+            def stop(fd, block):
+                self.assertEqual(block, original[first.st_size:])
+                write(fd, block[:3])
+                raise InterruptedError()
+            with patch.object(os, 'write', stop), self.assertRaises(InterruptedError):
+                self.capture.resume_restore(*args)
+            self.assertEqual(output.read_bytes(), original[:first.st_size + 3])
+            proof = self.capture.resume_restore(*args)
+            self.assertEqual(result['archiveSha256'], proof['archiveSha256'])
+            self.assertEqual(output.read_bytes(), original)
+            self.assertTrue(os.path.samestat(first, output.stat()))
+            self.assertEqual(self.file.stat().st_mtime_ns, output.stat().st_mtime_ns)
+            self.assertEqual(0o751, stat.S_IMODE(output.stat().st_mode))
+            self.assertEqual(other.st_ctime_ns, (folder / '.env').stat().st_ctime_ns)
+            with patch.object(os, 'write', side_effect=AssertionError('must not rewrite files')):
+                self.assertEqual(proof, self.capture.resume_restore(*args))
+
+    def test_resume_finishes_directory_creation_only_in_original_order(self):
+        with self.partial_copy() as (folder, output, args, _):
+            output.unlink()
+            (folder / '.env').unlink()
+            (folder / 'empty').rmdir()
+            with self.assertRaisesRegex(fixture.files.Rejected, 'CONTENT_INVALID'):
+                self.capture.resume_restore(*args)
+            self.assertFalse((folder / 'empty').exists())
+            (folder / '代码').rmdir()
+            self.capture.resume_restore(*args)
+            self.assertTrue((folder / 'empty').is_dir())
+            self.assertEqual(output.read_bytes(), self.file.read_bytes())
+
+    def test_resume_rechecks_binding_after_reading_before_appending(self):
+        with self.partial_copy() as (_, output, args, _):
+            before = output.read_bytes()
+            with (patch.object(self.capture, '_scratch_identity', side_effect=[args[-1], '0' * 64]),
+                  self.assertRaisesRegex(fixture.files.Rejected, 'BINDING_CHANGED')):
+                self.capture.resume_restore(*args)
+            self.assertEqual(output.read_bytes(), before)
+
+    def test_resume_writes_missing_files_in_archive_order(self):
+        with self.partial_copy() as (folder, output, args, _):
+            output.unlink()
+            first = folder / '.env'
+            os.truncate(first, 4)
+            first.chmod(0o600)
+            self.capture.resume_restore(*args)
+            self.assertEqual(first.read_bytes(), b'private-fixture-value')
+            self.assertEqual(output.read_bytes(), self.file.read_bytes())
+
+    def test_resume_refuses_out_of_order_or_changed_prefix_without_writing(self):
+        with self.partial_copy() as (folder, output, args, _):
+            before = output.read_bytes()
+            output.write_bytes(before[:-1] + bytes([before[-1] ^ 1]))
+            damaged = output.read_bytes()
+            with self.assertRaisesRegex(fixture.files.Rejected, 'CONTENT_INVALID'):
+                self.capture.resume_restore(*args)
+            self.assertEqual(output.read_bytes(), damaged)
+            output.write_bytes(before)
+            (folder / '.env').unlink()
+            with self.assertRaisesRegex(fixture.files.Rejected, 'CONTENT_INVALID'):
+                self.capture.resume_restore(*args)
+            self.assertFalse((folder / '.env').exists())
+            self.assertEqual(output.read_bytes(), before)
+
+    def test_resume_refuses_wrong_project_binding_hardlink_extra_and_no_headroom(self):
+        with self.partial_copy(0) as (folder, output, args, _):
+            with self.assertRaisesRegex(fixture.files.Rejected, 'BINDING_CHANGED'):
+                self.capture.resume_restore(*args[:-1], '0' * 64)
+            for flags, project in [(self.quota.PROJINHERIT, 7), (0, args[3]),
+                                   (self.quota.PROJINHERIT | self.quota.REALTIME_FLAGS, args[3])]:
+                with (patch.object(self.quota, 'read_attributes', return_value=(flags, 0, 0, project, 0)),
+                      self.assertRaisesRegex(fixture.files.Rejected, 'PROJECT_CHANGED')):
+                    self.capture.resume_restore(*args)
+            with (patch.object(os, 'fstatvfs', return_value=SimpleNamespace(
+                    f_flag=0, f_bavail=0, f_frsize=4096, f_favail=100)),
+                  self.assertRaisesRegex(fixture.files.Rejected, 'CAPACITY_REQUIRED')):
+                self.capture.resume_restore(*args)
+            extra = folder / 'unexpected'
+            extra.symlink_to(self.file)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'CONTENT_INVALID'):
+                self.capture.resume_restore(*args)
+            self.assertTrue(extra.is_symlink())
+            extra.unlink()
+            os.link(output, self.mount / 'linked')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'TARGET_UNSAFE'):
+                self.capture.resume_restore(*args)
+            self.assertEqual(b'', output.read_bytes())
+
     def test_interrupted_inspection_accepts_pending_directory_metadata_without_finalizing(self):
         with self.bound_copy() as (folder, args, binding, result):
             code = folder / '代码'

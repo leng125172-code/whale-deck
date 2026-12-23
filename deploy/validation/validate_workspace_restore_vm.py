@@ -28,7 +28,8 @@ def check(args, root):
     seed.mkdir()
     (seed / 'meta-data').write_text('instance-id: restore-' + str(uid) + '\n')
     (seed / 'user-data').write_text('''#!/bin/sh
-exec >/dev/ttyS0 2>&1
+# Keep the proof stream separate from the boot console and serial-getty.
+exec >/dev/ttyS1 2>&1
 trap 'echo WD_EXIT $?; sync; sleep 2; poweroff -f' EXIT
 echo WD_STAGE mount
 set -eu
@@ -45,6 +46,8 @@ python3 -Bu workspace_restore_guest.py
     (probe / 'run-id').write_text(str(uid))
     if args.power_cut:
         (probe / 'power-cut').touch()
+        if args.partial_file:
+            (probe / 'partial-file').touch()
     here = Path(__file__).resolve().parent
     for item in ['workspace_restore_guest.py', 'validate_development_archives_native.py']:
         shutil.copyfile(here / item, probe / item)
@@ -74,7 +77,11 @@ python3 -Bu workspace_restore_guest.py
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
-        assert record['interruptedBytes'] > 0
+        if args.partial_file:
+            assert record['interruptedBytes'] == 65536 + 137 and record['sameInode'] is True
+            assert record['interruptedBytes'] + record['resumedBytes'] == 256 * 4097
+        else:
+            assert record['interruptedBytes'] == 256 * 4097
     assert digest(args.base) == args.sha256
     return dict(baseSha256=args.sha256, inputs=inputs, guest=record, powerCut=cut)
 
@@ -83,7 +90,8 @@ def boot(args, root, uid, mode):
     serial = root / (mode + '.log')
     run(args.qemu_img, 'create', '-q', '-f', 'qcow2', '-F', 'qcow2', '-b', args.base.resolve(), root / 'os.qcow2', '8G')
     cmd = [args.qemu, '-accel', 'kvm', '-cpu', 'host', '-smp', '2', '-m', '3072',
-           '-uuid', str(uid), '-display', 'none', '-vga', 'none', '-serial', f'file:{serial.name}', '-monitor', 'none',
+           '-uuid', str(uid), '-display', 'none', '-vga', 'none', '-serial', 'null',
+           '-serial', f'file:{serial.name}', '-monitor', 'none',
            '-nic', 'none', '-no-reboot', '-drive', 'file=os.qcow2,if=virtio,format=qcow2',
            '-drive', 'file=backup,if=virtio,format=raw', '-drive', 'file=runtime,if=none,id=rt,format=raw',
            '-device', 'nvme,drive=rt,serial=wdrestore', '-drive', 'file=seed.iso,media=cdrom,readonly=on,format=raw',
@@ -138,7 +146,10 @@ if __name__ == '__main__':
     parser.add_argument('--qemu-img', default='qemu-img')
     parser.add_argument('--firmware', type=Path)
     parser.add_argument('--power-cut', action='store_true')
+    parser.add_argument('--partial-file', action='store_true')
     options = parser.parse_args()
+    if options.partial_file and not options.power_cut:
+        parser.error('--partial-file requires --power-cut')
     with tempfile.TemporaryDirectory(prefix='wd-restore-') as name:
         proof = check(options, Path(name))
     assert not Path(name).exists()

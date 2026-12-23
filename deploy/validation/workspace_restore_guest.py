@@ -21,6 +21,8 @@ def exercise(runtime, backup, run):
         'file-tree', 'tree-archive', 'development-archives'))
     driver = storage.WorkspaceStorage(files, quota=quota)
     cut = (modules / 'power-cut').exists()
+    partial = (modules / 'partial-file').exists()
+    cut_size = 65536 + 137
     recovering = len(sys.argv) == 2
     assert len(sys.argv) == 1 or (cut and recovering)
     boot = str(uuid.UUID(Path('/proc/sys/kernel/random/boot_id').read_text().strip()))
@@ -121,31 +123,58 @@ def exercise(runtime, backup, run):
                                    before=before, project=project, inode=os.fstat(fd).st_ino))
                 sha = hashlib.sha256(journal.read_bytes()).hexdigest()
                 os.sync()
-                inspect = codec.TreeArchive.inspect
+                def stop_vm():
+                    os.sync()
+                    print('WD_CUT_READY', run, boot, sha, 'END', flush=True)
+                    os.kill(os.getpid(), signal.SIGSTOP)
+                    raise AssertionError('Unexpected resume')
 
-                def halt(self, *args, **kwargs):
-                    answer = inspect(self, *args, **kwargs)
-                    if kwargs.get('write_file'):
-                        os.sync()
-                        print('WD_CUT_READY', run, boot, sha, 'END', flush=True)
-                        os.kill(os.getpid(), signal.SIGSTOP)
-                        raise AssertionError('Unexpected resume')
-                    return answer
-
-                codec.TreeArchive.inspect = halt
+                if partial:
+                    write = os.write
+                    def cut_write(output, block):
+                        file = pending / 'work/测试.bin'
+                        if not file.exists() or not os.path.samestat(file.stat(), os.fstat(output)):
+                            return write(output, block)
+                        left = cut_size - os.fstat(output).st_size
+                        assert left > 0
+                        count = write(output, block[:left])
+                        if count == left:
+                            stop_vm()
+                        return count
+                    os.write = cut_write
+                else:
+                    inspect = codec.TreeArchive.inspect
+                    def halt(self, *args, **kwargs):
+                        answer = inspect(self, *args, **kwargs)
+                        if kwargs.get('write_file'):
+                            stop_vm()
+                        return answer
+                    codec.TreeArchive.inspect = halt
                 engine.rehearse_restore(command_data, receipt, fd, volume=volume)
                 raise AssertionError('Restore interruption missed')
         if recovering:
             with driver.absolute(pending) as fd:
-                interrupted = engine.inspect_interrupted_restore(command_data, receipt, fd, project, state['binding'])
-                assert interrupted == dict(operationId=command_data['operationId'], state='Interrupted',
-                                           entryCount=result['entryCount'], totalBytes=result['totalBytes'])
-                evidence.update(interrupted=interrupted)
+                binary = pending / 'work/测试.bin'
+                previous = binary.stat()
+                assert previous.st_size == (cut_size if partial else len(data))
+                assert binary.read_bytes() == data[:previous.st_size]
+                if partial:
+                    proof = engine.resume_restore(command_data, receipt, fd, project, state['binding'])
+                    assert proof == {k: result[k] for k in ('operationId', 'receiptSha256', 'archiveSha256',
+                                                            'archiveIndexSha256', 'entryCount', 'totalBytes')}
+                    assert os.path.samestat(previous, binary.stat())
+                    assert binary.stat().st_mtime_ns == timestamp and stat.S_IMODE(binary.stat().st_mode) == 0o750
+                    evidence.update(sameInode=True, resumedBytes=len(data) - previous.st_size)
+                else:
+                    interrupted = engine.inspect_interrupted_restore(command_data, receipt, fd, project, state['binding'])
+                    assert interrupted == dict(operationId=command_data['operationId'], state='Interrupted',
+                                               entryCount=result['entryCount'], totalBytes=result['totalBytes'])
+                    evidence.update(interrupted=interrupted)
                 assert os.fstat(fd).st_ino == state['inode']
                 quota.verify(fd, project, 256)
                 assert quota.read_quota(fd, project)[2] >= len(data)
                 assert (pending / 'work/测试.bin').read_bytes() == data
-                evidence.update(journal=sys.argv[1], interruptedBytes=len(data))
+                evidence.update(journal=sys.argv[1], interruptedBytes=previous.st_size)
             assert shutil.rmtree.avoids_symlink_attacks
             shutil.rmtree(pending)
             with driver.absolute(runtime) as mount:

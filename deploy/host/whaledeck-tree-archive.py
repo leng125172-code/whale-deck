@@ -3,7 +3,7 @@
 
 No CLI, RPC, selected host path, publication, source removal, or cleanup. The
 caller must authorize registered roots, persist intent, attest HDD storage and
-provide a new private output FD or a private empty staging directory. Extracted
+provide an empty private target or a bound staging tree for explicit resume. Extracted
 root ownership/mode stay root:0700 until a separate verified publication fence.
 Never use extractall: parse bounded headers and create only exclusive regular
 files/directories through the existing openat2 policy. Failure retains partial
@@ -345,6 +345,118 @@ class TreeArchive:
             parent = self.f.open_at(target, path or '.', os.O_RDONLY | os.O_DIRECTORY)
             try: os.mkdir(leaf, 0o700, dir_fd=parent); os.fsync(parent)
             finally: os.close(parent)
+        return self._materialize(archive, target, verified, archive_format, owner_uid, owner_gid, info, check)
+
+    def resume_private_copy(self, archive, target, verified, *, authorize, check_project):
+        """Resume only an exclusively held, root-owned development staging tree.
+
+        Directory creation must follow index order before file extraction.
+        Files must form a prefix in tar order with at most one unfinished tail.
+        Validate the existing tree before creating or appending anything.
+        """
+        check = self.guard()
+        info = os.fstat(target)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_gid
+                or stat.S_IMODE(info.st_mode) != 0o700 or os.listxattr(target)):
+            self.reject('FILES_ARCHIVE_TARGET_UNSAFE')
+        expected = {r['path']: r for r in verified['entries']}
+        directories = {}
+        pending_directories = []
+        files = {}
+        for row in verified['entries']:
+            check()
+            if row['kind'] != 'Directory': continue
+            path = row['path']
+            try:
+                folder = self.f.open_at(target, path or '.', os.O_RDONLY | os.O_DIRECTORY)
+            except FileNotFoundError:
+                pending_directories.append(path)
+                continue
+            try:
+                if pending_directories: self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+                before = os.fstat(folder)
+                if (before.st_uid or before.st_gid or os.listxattr(folder)
+                        or stat.S_IMODE(before.st_mode) not in (0o700, row['mode'])):
+                    self.reject('FILES_ARCHIVE_TARGET_UNSAFE')
+                check_project(folder)
+                directories[path] = self.f.version(before)
+                with os.scandir(folder) as children:
+                    for child in children:
+                        check()
+                        name = path + '/' + child.name if path else child.name
+                        wanted = expected.get(name)
+                        if not wanted: self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+                        child_info = child.stat(follow_symlinks=False)
+                        if wanted['kind'] == 'Directory':
+                            if not stat.S_ISDIR(child_info.st_mode): self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+                        else:
+                            if (not stat.S_ISREG(child_info.st_mode) or child_info.st_nlink != 1
+                                    or child_info.st_uid or child_info.st_gid):
+                                self.reject('FILES_ARCHIVE_TARGET_UNSAFE')
+                            files[name] = child_info
+            finally:
+                os.close(folder)
+
+        if pending_directories and files: self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+        missing = False
+        retained = 0
+        @contextlib.contextmanager
+        def compare(row):
+            nonlocal missing, retained
+            path = row['path']
+            if path not in files:
+                missing = True
+                yield None
+                return
+            if missing: self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+            prior = files[path]
+            partial = prior.st_size < row['sizeBytes']
+            if (prior.st_size > row['sizeBytes'] or stat.S_IMODE(prior.st_mode) != (0o600 if partial else row['mode'])
+                    or not partial and prior.st_mtime_ns != row['mtimeNs']):
+                self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+            missing = partial
+            fd = self.f.open_at(target, path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                if self.f.version(os.fstat(fd)) != self.f.version(prior) or os.listxattr(fd):
+                    self.reject('FILES_ARCHIVE_CHANGED')
+                check_project(fd)
+                offset = 0
+                def match(data):
+                    nonlocal offset
+                    count = min(len(data), prior.st_size - offset)
+                    if count and os.pread(fd, count, offset) != data[:count]:
+                        self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+                    offset += count
+                yield match
+                if offset != prior.st_size or self.f.version(os.fstat(fd)) != self.f.version(prior):
+                    self.reject('FILES_ARCHIVE_CHANGED')
+                retained += offset
+            finally:
+                os.close(fd)
+
+        if self.inspect(archive, check=check, write_file=compare) != verified:
+            self.reject('FILES_ARCHIVE_CHANGED')
+        authorize(verified['totalBytes'] - retained, len(expected) - len(directories) - len(files))
+        for path, version in directories.items():
+            check()
+            folder = self.f.open_at(target, path or '.', os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                if self.f.version(os.fstat(folder)) != version: self.reject('FILES_ARCHIVE_CHANGED')
+            finally:
+                os.close(folder)
+        for path in pending_directories:
+            check()
+            parent, _, leaf = path.rpartition('/')
+            folder = self.f.open_at(target, parent or '.', os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                check_project(folder)
+                os.mkdir(leaf, 0o700, dir_fd=folder)
+                os.fsync(folder)
+            finally:
+                os.close(folder)
+        return self._materialize(archive, target, verified, 'tar.gz', 0, 0, info, check, files)
+
+    def _materialize(self, archive, target, verified, archive_format, owner_uid, owner_gid, info, check, prior=None):
         engine = self; by_path = {row['path']:row for row in verified['entries']}
         @contextlib.contextmanager
         def write_file(row):
@@ -354,9 +466,23 @@ class TreeArchive:
             path, _, leaf = row['path'].rpartition('/')
             parent = engine.f.open_at(target, path or '.', os.O_RDONLY | os.O_DIRECTORY); output = None
             try:
-                output = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+                previous = prior.get(row['path']) if prior is not None else None
+                skip = 0
+                if previous is None:
+                    output = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+                else:
+                    skip = previous.st_size
+                    if skip == wanted['sizeBytes']:
+                        yield None
+                        return
+                    output = os.open(leaf, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                    if engine.f.version(os.fstat(output)) != engine.f.version(previous):
+                        engine.reject('FILES_ARCHIVE_CHANGED')
                 def write(data):
-                    view = memoryview(data)
+                    nonlocal skip
+                    consumed = min(len(data), skip)
+                    skip -= consumed
+                    view = memoryview(data)[consumed:]
                     while view:
                         check(); count = os.write(output, view)
                         if count <= 0: engine.reject('FILES_WRITE_FAILED')

@@ -422,6 +422,50 @@ class DevelopmentArchives:
             return dict(operationId=value['operationId'], state='Interrupted',
                         entryCount=archive['entryCount'], totalBytes=archive['totalBytes'])
 
+    def resume_restore(self, value, receipt_sha256, scratch, project, binding):
+        """Resume verified bytes in the same exclusive private project, never publish it."""
+        if type(binding) is not str or not re.fullmatch('[a-f0-9]{64}', binding):
+            self.reject('RESTORE_BINDING_INVALID')
+        with self._verified_payload(value, receipt_sha256) as (receipt, codec, fd, archive):
+            def require_binding():
+                if self._scratch_identity(value, receipt_sha256, scratch, project, fd) != binding:
+                    self.reject('RESTORE_BINDING_CHANGED')
+
+            def authorize(remaining, missing):
+                require_binding()
+                root = self.d.configuration(value['storage']['rootId'])
+                with self.d.absolute(Path(root['mountPoint'])) as volume:
+                    if self.d.attest_mount(volume, root) != self.d.mount_id(scratch):
+                        self.reject('RESTORE_VOLUME_MISMATCH')
+                    self._restore_capacity(scratch, volume, remaining, missing)
+
+            def check_project(descriptor):
+                quota = self.d.quota
+                flags, _, _, current, _ = quota.read_attributes(descriptor)
+                if (current != project or flags & quota.REALTIME_FLAGS
+                        or stat.S_ISDIR(os.fstat(descriptor).st_mode) and not flags & quota.PROJINHERIT):
+                    self.reject('RESTORE_PROJECT_CHANGED')
+
+            require_binding()
+            restored = codec.resume_private_copy(fd, scratch, archive, authorize=authorize, check_project=check_project)
+            require_binding()
+            return self._restore_proof(receipt, receipt_sha256, restored, archive)
+
+    def _restore_capacity(self, scratch, volume, remaining, missing):
+        for descriptor, reserve in ((scratch, 0), (volume, RESERVE_BYTES)):
+            space = os.fstatvfs(descriptor)
+            required = remaining + (missing + 1) * space.f_frsize
+            if (space.f_bavail * space.f_frsize < required + reserve
+                        or space.f_favail < missing):
+                self.reject('RESTORE_CAPACITY_REQUIRED')
+
+    def _restore_proof(self, receipt, receipt_sha256, restored, archive):
+        if restored != archive or digest(self.d, restored['entries']) != receipt['archiveIndexSha256']:
+            self.reject('RESTORE_CONTENT_INVALID')
+        return dict(operationId=receipt['operationId'], receiptSha256=receipt_sha256,
+            archiveSha256=receipt['archiveSha256'], archiveIndexSha256=receipt['archiveIndexSha256'],
+            entryCount=restored['entryCount'], totalBytes=restored['totalBytes'])
+
     def rehearse_restore(self, value, receipt_sha256, scratch, *, volume=None):
         """Restore only into caller-owned, disposable, private staging on another FS.
 
@@ -443,19 +487,10 @@ class DevelopmentArchives:
                 if (not mount or mount != self.d.mount_id(volume)
                         or info.st_dev != self.d.directory(volume).st_dev):
                     self.reject('RESTORE_VOLUME_MISMATCH')
-            for descriptor, reserve in ((scratch, 0), (volume, RESERVE_BYTES)):
-                space = os.fstatvfs(descriptor)
-                required = archive['totalBytes'] + archive['entryCount'] * space.f_frsize
-                if (space.f_bavail * space.f_frsize < required + reserve
-                        or space.f_favail < archive['entryCount']):
-                    self.reject('RESTORE_CAPACITY_REQUIRED')
+            self._restore_capacity(scratch, volume, archive['totalBytes'], archive['entryCount'])
             # The codec checks the empty target and rereads every restored file.
             restored = codec.extract(fd, scratch, archive)
-            if restored != archive or digest(self.d, restored['entries']) != receipt['archiveIndexSha256']:
-                self.reject('RESTORE_CONTENT_INVALID')
-            return dict(operationId=receipt['operationId'], receiptSha256=receipt_sha256,
-                archiveSha256=receipt['archiveSha256'], archiveIndexSha256=receipt['archiveIndexSha256'],
-                entryCount=restored['entryCount'], totalBytes=restored['totalBytes'])
+            return self._restore_proof(receipt, receipt_sha256, restored, archive)
 
     @contextlib.contextmanager
     def _verified_payload(self, value, receipt_sha256):
