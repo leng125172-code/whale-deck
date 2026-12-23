@@ -17,23 +17,45 @@ for (const slow of [false, true]) {
       release = resolve
     })
     let unavailable = true
-    await page.route(
-      /\/(src\/views\/WebsitesView\.vue|assets\/WebsitesView-[^/]+\.js)(\?.*)?$/,
-      async (route) => {
-        if (route.request().resourceType() !== 'script' || !unavailable) return route.continue()
-        if (!slow) return route.abort('failed')
-        await hold
-        await route.continue()
-      },
-    )
+    let interruptedScripts = 0
+    const moduleUrl = /\/(src\/views\/WebsitesView\.vue|assets\/WebsitesView-[^/]+\.js)(\?.*)?$/
+    await page.route(moduleUrl, async (route) => {
+      if (route.request().resourceType() !== 'script' || !unavailable) return route.continue()
+      interruptedScripts++
+      if (!slow) return route.abort('failed')
+      await hold
+      await route.continue()
+    })
     try {
       await page.goto('/websites', { waitUntil: 'commit' })
       const retry = page.getByRole('button', { name: '重新加载页面' })
       await expect(retry).toBeVisible({ timeout: 25000 })
       await expect(page.getByText(slow ? /可以继续等待/ : /页面加载失败/)).toBeVisible()
+      expect(interruptedScripts).toBeGreaterThan(0)
+      const loaded = page.waitForResponse(
+        (response) =>
+          moduleUrl.test(response.url()) &&
+          response.request().resourceType() === 'script' &&
+          response.ok(),
+        { timeout: 12000 },
+      )
       unavailable = false
-      if (slow) release()
-      else await retry.click()
+      if (slow) {
+        release()
+        await loaded
+      } else {
+        // The old document disappears before the replacement module is ready.
+        await Promise.all([
+          loaded,
+          page.waitForEvent('framenavigated', {
+            predicate: (frame) =>
+              frame === page.mainFrame() && new URL(frame.url()).pathname === '/websites',
+            timeout: 12000,
+          }),
+          retry.click(),
+        ])
+      }
+      await expect(page).toHaveURL(/\/websites$/)
       await expect(retry).toBeHidden()
       await expect(page.getByRole('button', { name: '创建静态网站', exact: true })).toBeVisible({
         timeout: 12000,
