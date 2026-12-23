@@ -62,6 +62,15 @@ class ImageLifecycleLogTests(unittest.TestCase):
                             [canceled, canceled, cleaned], [canceled, cleaned, cleaned]]:
                 self.assertNotEqual(verify([*start, *markers, *end], mode), 0)
             self.assertNotEqual(verify([*start, canceled, running, cleaned, *end[1:]], mode), 0)
+            mode = "--verify-digest-pull-log"
+            previous = [*start, canceled, cleaned, *end]
+            digest = "Digest pull and replay without a tag verified."
+            at = previous.index(manifest) + 1
+            self.assertNotEqual(verify(previous, mode), 0)
+            for index in range(len(previous) + 1):
+                candidate = [*previous[:index], digest, *previous[index:]]
+                self.assertEqual(verify(candidate, mode) == 0, index == at)
+            self.assertNotEqual(verify([*previous[:at], digest, digest, *previous[at:]], mode), 0)
             legacy = [line for line in lines if line != "WD_CACHE_VERIFIED"]
             self.assertEqual(verify(legacy, "--verify-legacy-log"), 0)
             self.assertNotEqual(verify(lines, "--verify-legacy-log"), 0)

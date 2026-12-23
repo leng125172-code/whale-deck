@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { apiRequest } from '@/services/apiClient'
 import type { ManagedResource } from '@/services/contracts'
 
-const props = defineProps<{ image: ManagedResource }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ image: ManagedResource; pulling: boolean }>()
+const emit = defineEmits<{ close: []; pull: [target: string] }>()
 const tags = (props.image.attributes.tags || '').split(',').filter(Boolean)
 const reference = ref(tags[0] || '')
 const busy = ref(false)
@@ -20,6 +20,14 @@ const messages = {
 }
 type Result = { status: keyof typeof messages; localDigests: string[]; remoteDigest: string | null }
 const result = ref<Result | null>(null)
+const pullTarget = computed(() => {
+  if (props.image.isProtected || result.value?.status !== 'Changed') return ''
+  const tag = reference.value
+  const separator = tag.lastIndexOf(':')
+  if (separator <= tag.lastIndexOf('/') || tag.includes('@')) return ''
+  const target = tag.slice(0, separator) + '@' + result.value.remoteDigest
+  return target.length <= 255 ? target : ''
+})
 async function check() {
   if (!reference.value || busy.value) return
   busy.value = true
@@ -33,7 +41,8 @@ async function check() {
     })
     if (!Object.keys(messages).includes(response.status)) throw new Error()
     if (response.status === 'Current' || response.status === 'Changed') {
-      const valid = (text: string) => /^sha256:[0-9a-f]{64}$/.test(text)
+      const valid = (text: unknown) =>
+        typeof text === 'string' && /^sha256:[0-9a-f]{64}$/.test(text)
       if (
         !response.remoteDigest ||
         !valid(response.remoteDigest) ||
@@ -76,6 +85,9 @@ async function check() {
         <code v-for="digest in result.localDigests" :key="digest">{{ digest }}</code>
         <p>仓库摘要</p>
         <code>{{ result.remoteDigest }}</code>
+        <el-button v-if="pullTarget" :disabled="pulling" @click="emit('pull', pullTarget)"
+          >按摘要拉取</el-button
+        >
       </template>
     </section>
     <template #footer>

@@ -52,6 +52,7 @@ const pendingPull = ref<symbol>()
 const pulling = computed(() => pendingPull.value !== undefined)
 const networkDialogVisible = ref(false)
 const imageReference = ref('')
+const pinnedPull = ref('')
 const inspecting = ref<ManagedResource | null>(null)
 const checking = ref<ManagedResource | null>(null)
 const pushing = ref<ManagedResource | null>(null)
@@ -150,9 +151,21 @@ async function load() {
   }
 }
 
+watch(pullDialogVisible, (visible) => {
+  if (!visible) pinnedPull.value = ''
+})
+
+function reviewPull(target: string) {
+  if (!checking.value || checking.value.isProtected || pulling.value || !isImages.value) return
+  checking.value = null
+  pinnedPull.value = target
+  pullDialogVisible.value = true
+}
+
 async function pullImage() {
   if (pulling.value || !pullDialogVisible.value || !isImages.value) return
-  const image = imageReference.value.trim()
+  const pinned = pinnedPull.value
+  const image = pinned || imageReference.value.trim()
   if (!image) {
     ElMessage.warning('请输入镜像名称，例如 nginx:alpine。')
     return
@@ -163,7 +176,7 @@ async function pullImage() {
     const job = await enqueueOperation('containers', 'pull', null, { image }, false)
     if (current !== pendingPull.value) return
     pullDialogVisible.value = false
-    imageReference.value = ''
+    if (!pinned) imageReference.value = ''
     showImageJob(job.id, '已提交拉取任务 · ' + image)
   } catch (reason) {
     if (current !== pendingPull.value) return
@@ -579,7 +592,13 @@ watch(
       @push="pushing = $event"
       @check="checking = $event"
     />
-    <ImageUpdateDialog v-if="isImages && checking" :image="checking" @close="checking = null" />
+    <ImageUpdateDialog
+      v-if="isImages && checking"
+      :image="checking"
+      :pulling="pulling"
+      @pull="reviewPull"
+      @close="checking = null"
+    />
     <ImageTagDialog
       v-if="isImages && pushing"
       push
@@ -594,7 +613,11 @@ watch(
       @close="tagging = null"
     />
     <el-dialog v-model="pullDialogVisible" title="拉取 OCI 镜像" width="min(520px, 92vw)">
-      <el-form label-position="top" @submit.prevent="pullImage">
+      <template v-if="pinnedPull">
+        <p>只下载以下摘要对应的镜像。现有标签和容器保持不变。</p>
+        <code style="overflow-wrap: anywhere">{{ pinnedPull }}</code>
+      </template>
+      <el-form v-else label-position="top" @submit.prevent="pullImage">
         <el-form-item label="镜像名称">
           <el-input
             v-model="imageReference"

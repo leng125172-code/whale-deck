@@ -21,9 +21,13 @@ public sealed class ImagePullDaemonTests
     [InlineData("missing")]
     [InlineData("invalid")]
     [InlineData("success")]
+    [InlineData("digest")]
     public async Task PullRequiresBothSuccessfulStreamAndLocalImage(string scenario)
     {
         if (!OperatingSystem.IsLinux()) return;
+        var pinned = scenario == "digest";
+        var success = scenario == "success" || pinned;
+        var reference = pinned ? "ghcr.io/team/app@sha256:" + new string('b', 64) : "postgres:17";
         var directory = Directory.CreateTempSubdirectory("wd-images-");
         try
         {
@@ -47,7 +51,8 @@ public sealed class ImagePullDaemonTests
                 var request = context.Request;
                 context.Response.ContentType = "application/json";
                 if (request.Method == "POST" && request.Path == "/images/create" &&
-                    request.Query["fromImage"] == "postgres" && request.Query["tag"] == "17")
+                    request.Query["fromImage"] == (pinned ? reference : "postgres") &&
+                    request.Query["tag"].ToString() == (pinned ? "" : "17"))
                 {
                     pulls++;
                     if (scenario == "empty") return;
@@ -57,7 +62,7 @@ public sealed class ImagePullDaemonTests
                     await context.Response.WriteAsync("{\"status\":\"Done\"}\n");
                     return;
                 }
-                if (request.Method == "GET" && Uri.UnescapeDataString(request.Path.ToString()) == "/images/postgres:17/json")
+                if (request.Method == "GET" && Uri.UnescapeDataString(request.Path.ToString()) == $"/images/{reference}/json")
                 {
                     inspections++;
                     if (scenario != "missing")
@@ -72,7 +77,7 @@ public sealed class ImagePullDaemonTests
             await daemon.StartAsync();
             using var clientConfig = new DockerClientConfiguration(new Uri("unix://" + At("socket")));
             using var engine = new DockerEngine(null!, new OperationStore(config), new PlanStore(config), clientConfig.CreateClient());
-            var options = new Dictionary<string, string> { ["image"] = "postgres:17" };
+            var options = new Dictionary<string, string> { ["image"] = reference };
             if (scenario == "extra") options["target"] = "private";
             if (scenario == "whitespace") options["image"] = " postgres:17";
             Task<OperationHandle> Execute() => engine.RunActionAsync("", "pull", options, null, "job", "key", default);
@@ -82,12 +87,12 @@ public sealed class ImagePullDaemonTests
             var rejected = scenario is "extra" or "whitespace";
             if (rejected) Assert.Equal(0, requests);
             Assert.Equal(rejected ? 0 : 1, pulls);
-            Assert.Equal(scenario is "missing" or "invalid" or "success" ? 1 : 0, inspections);
-            Assert.Equal(scenario == "success" ? OperationState.Succeeded : OperationState.Failed, first.State);
-            Assert.Equal(scenario == "success" ? "" : "IMAGE_PULL_NOT_CONFIRMED", first.ErrorCode);
+            Assert.Equal(scenario is "missing" or "invalid" or "success" or "digest" ? 1 : 0, inspections);
+            Assert.Equal(success ? OperationState.Succeeded : OperationState.Failed, first.State);
+            Assert.Equal(success ? "" : "IMAGE_PULL_NOT_CONFIRMED", first.ErrorCode);
             Assert.Equal(first.ResultJson, replay.ResultJson);
-            Assert.Equal(scenario == "success"
-                ? JsonSerializer.Serialize(new { imageId = "sha256:" + new string('a', 64), target = "postgres:17" })
+            Assert.Equal(success
+                ? JsonSerializer.Serialize(new { imageId = "sha256:" + new string('a', 64), target = reference })
                 : "", first.ResultJson);
             Assert.DoesNotContain("private", first.ToString());
         }

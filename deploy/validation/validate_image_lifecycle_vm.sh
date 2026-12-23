@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 verify_log() {
-    LC_ALL=C awk -v legacy="${2:-0}" -v build="${3:-0}" '
+    LC_ALL=C awk -v legacy="${2:-0}" -v build="${3:-0}" -v pinned="${4:-0}" '
         BEGIN {
             marker[1]="WD_TAG_VERIFIED"
             marker[2]="WD_RECEIPT_VERIFIED"
@@ -43,13 +43,16 @@ verify_log() {
         legacy==3 && $0=="Registry manifest digest verified." {
             if (step != 3 || pushed++) { bad=1; exit 1 }
         }
+        pinned && $0=="Digest pull and replay without a tag verified." {
+            if (step != 3 || !pushed || downloaded++) { bad=1; exit 1 }
+        }
         /^WD_/ && !/^WD_DRIVER=/ {
             if (!driver || step >= last || $0 != marker[step+1]) { bad=1; exit 1 }
             step++
         }
         /reboot: Power down$/ { if (step==last) stopped=1 }
         END {
-            if ((build && !built) || (legacy==3 && !pushed) || bad || step != last || !stopped) exit 1
+            if ((pinned && !downloaded) || (build && !built) || (legacy==3 && !pushed) || bad || step != last || !stopped) exit 1
             print "WD_DRIVER=" driver
             for (i=1; i<=last; i++) print marker[i]
         }' "$1"
@@ -62,7 +65,7 @@ finish_guest() {
     [[ $(stat -c %a .) == 700 && -f guest.log && ! -L guest.log ]] || return 1
     # A failed assertion does not require keeping a disposable disk. Never
     # turn the cleanup status into a successful test result.
-    verify_log guest.log "${1:-0}" "${2:-0}" || result=$?
+    verify_log guest.log "${1:-0}" "${2:-0}" "${3:-0}" || result=$?
     LC_ALL=C tail -n 1 guest.log | grep -Eq 'reboot: Power down[[:space:]]*$' || return 1
     [[ -f media/meta-data && ! -L media/meta-data ]] || return 1
     grep -Fxq "instance-id: ${PWD##*/}" media/meta-data || return 1
@@ -77,6 +80,10 @@ finish_guest() {
 
 # Bash reads the whole function before starting the guest.
 run_vm() {
+if [[ $# == 2 && $1 == --verify-digest-pull-log ]]; then
+    verify_log "$2" 3 4 1
+    return
+fi
 if [[ $# == 2 && $1 == --verify-build-cancel-push-log ]]; then
     verify_log "$2" 3 4
     return
@@ -303,6 +310,6 @@ timeout 1800 qemu-system-x86_64 -name wd-image-check -machine q35,accel=kvm -cpu
     -display none -vga none -nodefaults -no-reboot -nic none "${firmware[@]}" \
     -smbios type=1,product=wd-disposable-image-qa,serial=wd-disposable-image-qa \
     -drive file=root.qcow2,format=qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on,format=raw -serial file:guest.log
-if [[ -n $registry ]]; then finish_guest 3 4; else finish_guest 0 4; fi
+if [[ -n $registry ]]; then finish_guest 3 4 1; else finish_guest 0 4; fi
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_vm "$@"; fi

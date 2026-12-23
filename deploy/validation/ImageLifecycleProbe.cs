@@ -157,11 +157,21 @@ if (args is ["--pull"])
     if (rejectedPull.State != OperationState.Failed || rejectedPull.ErrorCode != "IMAGE_PULL_NOT_CONFIRMED" ||
         rejectedPull.ResultJson != "" || (await engine.ListImagesAsync(token)).Any(row => row.RepoTags?.Contains(target) == true))
         throw new InvalidOperationException("Malformed pull changed the local image list or returned a receipt.");
+    var pinned = "wd-guest-fixture@" + File.ReadAllText("/root/confirmed-digest").Trim();
+    var download = await Pull(pinned);
+    var digestReplay = await Pull(pinned);
+    var pinnedId = (await engine.InspectImageAsync(pinned, false, token)).ID;
+    if (download.State != OperationState.Succeeded || digestReplay.OperationId != download.OperationId ||
+        digestReplay.State != download.State || download.ResultJson != digestReplay.ResultJson ||
+        download.ResultJson != JsonSerializer.Serialize(new { imageId = pinnedId, target = pinned }) ||
+        (await engine.ListImagesAsync(token)).Any(row => row.RepoTags?.Contains(target) == true))
+        throw new InvalidOperationException("Digest pull changed a tag or did not replay the original receipt.");
+    Console.WriteLine("Digest pull and replay without a tag verified.");
     var pulled = await Pull(target);
     var repeated = await Pull(target);
     var actual = (await engine.InspectImageAsync(target, false, token)).ID;
     if (pulled.State != OperationState.Succeeded || repeated.OperationId != pulled.OperationId ||
-        repeated.State != pulled.State || actual == staleId || repeated.ResultJson != pulled.ResultJson ||
+        repeated.State != pulled.State || actual == staleId || actual != pinnedId || repeated.ResultJson != pulled.ResultJson ||
         pulled.ResultJson != JsonSerializer.Serialize(new { imageId = actual, target }))
         throw new InvalidOperationException("Registry pull or replay failed: " + pulled.ErrorCode);
     var missing = await Pull(stale);

@@ -12,6 +12,7 @@ for (const width of [320, 1440]) {
     const local = 'sha256:' + '2'.repeat(64)
     const remote = 'sha256:' + '3'.repeat(64)
     const requests: unknown[] = []
+    const pulls: unknown[] = []
     await page.route('**/api/v1/**', (route) => {
       const req = route.request()
       const url = req.url()
@@ -30,7 +31,9 @@ for (const width of [320, 1440]) {
         })
       if (url.endsWith('/images/check-update')) {
         requests.push(req.postDataJSON())
-        const status = ['Changed', 'Current', 'NoBaseline', 'Current'][requests.length - 1]
+        const status = ['Changed', 'Current', 'NoBaseline', 'Current', 'Changed', 'Changed'][
+          requests.length - 1
+        ]
         return route.fulfill({
           json: {
             status,
@@ -38,6 +41,10 @@ for (const width of [320, 1440]) {
             remoteDigest: requests.length === 2 ? local : remote,
           },
         })
+      }
+      if (url.endsWith('/containers/pull')) {
+        pulls.push(req.postDataJSON().parameters)
+        return route.fulfill({ status: 202, json: { id: '42b86986-7b50-45e5-a146-e29cde76197a' } })
       }
       if (url.includes('/containers/')) requests.push(url)
       return route.fulfill({ json: configurationResponse(url) })
@@ -50,21 +57,43 @@ for (const width of [320, 1440]) {
     await expect(dialog.getByText('仓库中该标签的摘要已变化。本地镜像未更新。')).toBeVisible()
     await expect(dialog.getByText(remote)).toBeVisible()
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const review = dialog.getByRole('button', { name: '按摘要拉取' })
+    await expect(review).toBeVisible()
     await dialog.locator('.el-select__wrapper').click()
     await page.getByRole('option', { name: 'demo:release' }).click()
+    await expect(review).toHaveCount(0)
     await expect(dialog.getByText(remote)).toHaveCount(0)
     await dialog.getByText('开始检查').click()
     await expect(dialog.getByText('本地摘要与仓库一致。')).toBeVisible()
+    await expect(review).toHaveCount(0)
     await dialog.getByText('重新检查').click()
     await expect(dialog.getByText(/本地没有这个仓库/)).toBeVisible()
+    await expect(review).toHaveCount(0)
     await dialog.getByText('重新检查').click()
     await expect(dialog.getByText(/未能获取仓库摘要/)).toBeVisible()
+    await expect(review).toHaveCount(0)
     expect(requests).toEqual(
       ['demo:old', 'demo:release', 'demo:release', 'demo:release'].map((reference) => ({
         resourceId,
         reference,
       })),
     )
+    const confirm = page.getByRole('dialog', { name: '拉取 OCI 镜像' })
+    await dialog.getByText('重新检查').click()
+    await review.click()
+    await expect(confirm.locator('code')).toHaveText('demo@' + remote)
+    expect(await confirm.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await confirm.getByText('取消').click()
+    await page.getByRole('button', { name: '拉取镜像', exact: true }).click()
+    await expect(confirm.getByRole('textbox')).toHaveValue('')
+    await confirm.getByText('取消').click()
+    await page.getByRole('button', { name: '检查更新' }).click()
+    await dialog.getByText('开始检查').click()
+    await review.click()
+    expect(pulls).toEqual([])
+    await confirm.getByText('提交拉取').click()
+    await expect(page.getByText('已提交拉取任务 · demo@' + remote)).toBeVisible()
+    expect(pulls).toEqual([{ image: 'demo@' + remote }])
   })
 }
 
@@ -144,3 +173,40 @@ for (const width of [320, 1440]) {
     expect(warnings).toEqual([])
   })
 }
+
+test('保护镜像和格式错误的摘要不能直接拉取', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('whaledeck-preview-authenticated', 'true'))
+  const digest = 'sha256:' + 'a'.repeat(64)
+  const rows = [true, false].map((isProtected, i) => ({
+    id: 'image:sha256:' + String(i).repeat(64),
+    version: 'sha256:' + String(i).repeat(64),
+    name: 'sample' + i,
+    state: 'Unused',
+    isProtected,
+    attributes: { tags: 'sample' + i + ':latest' },
+  }))
+  await page.route('**/api/v1/**', (route) => {
+    const url = route.request().url()
+    if (url.endsWith('/images')) return route.fulfill({ json: rows })
+    if (url.endsWith('/images/check-update')) {
+      const protectedRow = route.request().postDataJSON().resourceId === rows[0]!.id
+      return route.fulfill({
+        json: {
+          status: 'Changed',
+          localDigests: ['sha256:' + 'b'.repeat(64)],
+          remoteDigest: protectedRow ? digest : [digest],
+        },
+      })
+    }
+    return route.fulfill({ json: configurationResponse(url) })
+  })
+  await page.goto('/docker/images')
+  for (const [index, message] of [/摘要已变化/, /未能获取仓库摘要/].entries()) {
+    await page.getByRole('button', { name: '检查更新' }).nth(index).click()
+    const dialog = page.getByRole('dialog', { name: '检查镜像更新' })
+    await dialog.getByText('开始检查').click()
+    await expect(dialog.getByText(message)).toBeVisible()
+    await expect(dialog.getByText('按摘要拉取')).toHaveCount(0)
+    await dialog.getByText('关闭', { exact: true }).click()
+  }
+})
