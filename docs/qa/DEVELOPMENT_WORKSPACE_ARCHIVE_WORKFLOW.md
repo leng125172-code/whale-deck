@@ -12,6 +12,20 @@
 
 `validate_development_archives_native.py` 已增加三份归档的试恢复检查，包括归档改名前后强制中断再续跑的两份。实体 NVMe 与 HDD 尚未复测。当前只提供内部试恢复，面板还不能用快照重建空间。
 
+## 无网卡虚拟机试恢复
+
+2026 年 12 月 23 日，在 Ubuntu 26.04 KVM 来宾中使用两块 4 GiB 临时虚拟盘。工作盘为模拟 NVMe，备份盘上创建 2 GiB ext4 归档镜像。两盘均未映射宿主块设备。来宾确认只有回环网卡，内核拒绝了普通用户向 256 MiB 项目写入 260 MiB 文件的请求。
+
+在原路径不存在时，首次解包已写完文件，父进程确认子进程被 SIGKILL 终止。父进程删除自己创建的临时目录，确认配额释放，再用同一份归档和同一项目编号重试。5 个条目共 1,048,839 字节，回读结果和原归档一致。还原原目录名后，原文件和原配额未变。虚拟盘已卸载，宿主临时目录已删除。未覆盖父进程同时退出或整机断电。
+
+前几轮遇到缺少 VGA 固件、串口无验收结果以及子进程提前退出。无桌面来宾关闭显卡，串口分阶段输出。容量检查改为分别核对目录可用配额和同一挂载上的文件系统余量，512 MiB 的保留空间只计入后者。早期子进程未留下内部异常，无法确定当时的退出原因。另有 76 项容器回归通过，包含配额不足、文件系统余量不足和跨挂载拒绝。
+
+在有 KVM 权限的普通账号下，使用已核对 SHA-256 的 Ubuntu 26.04 amd64 云镜像。宿主需要 QEMU、qemu-img、genisoimage 和 mkfs.ext4。可用 `--firmware` 指定包含 qemu 与 seabios 子目录的固件目录。
+
+```bash
+python3 -IBu deploy/validation/validate_workspace_restore_vm.py "$CLOUD_IMAGE" "$CLOUD_IMAGE_SHA256"
+```
+
 ## 实现范围
 
 停用且已分配的空间通过独立 BFF API 和 Vue 环境页，提交持久 Plan、核对计划摘要后显式确认 Capture，再由另一持久任务执行独立 Verify。OperationJob、归档意图、每阶段唯一 task 和 canonical request、宿主 proof、租约、取消、重授权与人类审计落 PostgreSQL。Capture 回执与 Verify 请求在同一事务绑定，Verify 不能根据客户端提交的任意摘要建立。

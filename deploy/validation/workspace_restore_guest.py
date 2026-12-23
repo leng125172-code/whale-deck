@@ -1,0 +1,178 @@
+"""Guest only. Two disposable ext4 filesystems, no host block devices or network."""
+import errno
+import json
+import os
+from pathlib import Path
+import signal
+import stat
+import tempfile
+import uuid
+
+from validate_development_archives_native import command, identity, load, physical, save, writer, SIZE
+
+
+def exercise(runtime, backup, run):
+    modules = Path(__file__).resolve().parent
+    files, storage, quota, lifecycle, tree, codec, archives = (load(modules, name) for name in (
+        'files', 'development-storage', 'development-project-quota', 'development-lifecycle',
+        'file-tree', 'tree-archive', 'development-archives'))
+    driver = storage.WorkspaceStorage(files, quota=quota)
+    for path, check in [(runtime, driver.require_nvme), (backup, driver.require_hdd)]:
+        assert path.is_mount() and {p.name for p in path.iterdir()} == {'lost+found'}
+        check(identity(driver, path)['device'])
+        path.chmod(0o700)
+    assert runtime.stat().st_dev != backup.stat().st_dev
+    root = 'restore-test'
+    storage.BASE = runtime / 'registered'
+    storage.BASE.mkdir(mode=0o700)
+    (storage.BASE / root).mkdir(mode=0o700)
+    storage.CONFIG = runtime / 'storage.json'
+    save(storage.CONFIG, dict(schemaVersion=2, roots={root: dict(mountPoint=str(runtime),
+        filesystemUuid=run, reserveMiB=512, projectIdStart=1600000000, projectIdEnd=1600000031)}))
+    request = dict(schemaVersion=1, rootId=root, workspaceId=str(uuid.uuid4()),
+                   environmentSha256='a' * 64, diskMiB=256)
+    driver.allocate(request)
+    workspace = storage.BASE / root / request['workspaceId']
+    payload = workspace / 'data'
+    work = payload / 'work'
+    work.mkdir(mode=0o700)
+    os.chown(work, 65534, 65534)
+    with driver.absolute(work) as fd:
+        writer(fd, 'too-large', 260 * 1024**2, errno.EDQUOT)
+    (work / 'too-large').unlink()
+    data = bytes(range(256)) * 4097
+    binary = work / '测试.bin'
+    binary.write_bytes(data)
+    binary.chmod(0o750)
+    os.chown(binary, 65534, 65534)
+    timestamp = 1712345678123456789
+    os.utime(binary, ns=(timestamp, timestamp))
+    (work / 'empty').mkdir()
+    (work / '.env').write_bytes(b'qa-only')
+    stop = dict(storage=request, action='stop', expectedEpoch=1, operationId='', planSha256='', storageProofSha256='')
+    manager = lifecycle.Lifecycle(driver)
+    plan = manager.run(stop)
+    manager.run(dict(stop, operationId=str(uuid.uuid4()), planSha256=plan['planSha256'],
+                     storageProofSha256=plan['storageProofSha256']), apply=True)
+    before = physical(driver, quota, request, payload)
+    target = backup / 'mount'
+    target.mkdir(mode=0o700)
+    original = identity(driver, target)
+    image = backup / '.whaledeck-development-disks' / 'archive.ext4'
+    image.parent.mkdir(mode=0o700)
+    with image.open('xb') as stream:
+        os.posix_fallocate(stream.fileno(), 0, SIZE)
+        os.fsync(stream.fileno())
+    command('mkfs.ext4', '-q', '-m', '0', '-E', 'nodiscard', str(image))
+    outer = command('blkid', '-s', 'UUID', '-o', 'value', '/dev/vdb')
+    inner = command('blkid', '-p', '-s', 'UUID', '-o', 'value', str(image))
+    archive = dict(target=str(target), image=str(image), original=original, filesystemUuid=outer, sizeBytes=SIZE)
+    layout = dict(runtime={}, archive=archive)
+    archives.LAYOUT = runtime / 'layout.json'
+    save(archives.LAYOUT, dict(schemaVersion=1, plan=layout, phase='ready', planSha256=archives.digest(driver, layout),
+        images=dict(runtime={}, archive=dict(inode=image.stat().st_ino, uuid=inner, phase='mounted'))))
+    command('mount', '-o', 'loop,nodev,nosuid,noexec', str(image), str(target))
+    try:
+        command('udevadm', 'settle', '--timeout=20')
+        target.chmod(0o700)
+        engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive,
+                                              archives.HddArchiveStorage(driver))
+        command_data = dict(storage=request, expectedEpoch=2, operationId=str(uuid.uuid4()),
+                            planSha256=engine.plan(request, 2)['planSha256'])
+        result = engine.capture(command_data)
+        receipt = result['receiptSha256']
+        assert engine.verify(command_data, receipt) == result
+        retained = workspace.with_name('retained')
+        workspace.rename(retained)
+        try:
+            for interrupt in (True, False):
+                with (tempfile.TemporaryDirectory(dir=runtime) as name, driver.absolute(Path(name)) as fd,
+                      driver.absolute(runtime) as volume):
+                    scratch = Path(name)
+                    project = 1600000100
+                    quota.attach(fd, project, 256)
+                    if interrupt:
+                        local, device = os.fstatvfs(fd), os.fstatvfs(volume)
+                        print('WD_STAGE capacity', local.f_bavail * local.f_frsize,
+                              device.f_bavail * device.f_frsize, flush=True)
+                        if local.f_bavail * local.f_frsize < archives.RESERVE_BYTES:
+                            try:
+                                engine.rehearse_restore(command_data, receipt, fd)
+                            except files.Rejected as failure:
+                                assert str(failure).endswith('RESTORE_CAPACITY_REQUIRED')
+                            else:
+                                raise AssertionError('Missing volume descriptor accepted')
+                        child = os.fork()
+                        if child == 0:
+                            # Stop after the codec writes a file but before it can certify the copy.
+                            try:
+                                inspect = codec.TreeArchive.inspect
+                                def cut(self, *args, **kwargs):
+                                    answer = inspect(self, *args, **kwargs)
+                                    if kwargs.get('write_file'):
+                                        os.kill(os.getpid(), signal.SIGKILL)
+                                    return answer
+                                codec.TreeArchive.inspect = cut
+                                engine.rehearse_restore(command_data, receipt, fd, volume=volume)
+                            except Exception as failure:
+                                print('WD_ERROR child', type(failure).__name__, str(failure)[:64], flush=True)
+                            finally:
+                                os._exit(9)
+                        assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
+                    else:
+                        proof = engine.rehearse_restore(command_data, receipt, fd, volume=volume)
+                        assert proof == {k: result[k] for k in ('operationId', 'receiptSha256', 'archiveSha256',
+                                                               'archiveIndexSha256', 'entryCount', 'totalBytes')}
+                    restored = scratch / 'work/测试.bin'
+                    assert restored.read_bytes() == data and (scratch / 'work/.env').read_bytes() == b'qa-only'
+                    assert (scratch / 'work/empty').is_dir() and not any((scratch / 'work/empty').iterdir())
+                    info = restored.stat()
+                    assert info.st_uid == info.st_gid == 0 and info.st_mtime_ns == timestamp
+                    assert stat.S_IMODE(info.st_mode) == 0o750
+                    quota.verify(fd, project, 256)
+                    assert quota.read_quota(fd, project)[2] >= len(data)
+                    assert not workspace.exists()
+                assert not scratch.exists()
+                with driver.absolute(runtime) as mount:
+                    quota.release_empty(mount, project, 256)
+                    quota.require_unused(mount, project)
+                assert engine.verify(command_data, receipt) == result
+        finally:
+            retained.rename(workspace)
+        assert physical(driver, quota, request, payload) == before
+        return dict(entries=result['entryCount'], totalBytes=result['totalBytes'], sourceUnchanged=True,
+                    kernelQuotaDenied=True, killedCopyCleaned=True, retryVerified=True, quotaReleased=True)
+    finally:
+        command('umount', str(target))
+
+
+def main():
+    assert __debug__ and os.geteuid() == 0
+    os.umask(0o077)
+    run = Path(__file__).with_name('run-id').read_text().strip()
+    assert str(uuid.UUID(run)) == run
+    assert Path('/sys/class/dmi/id/product_uuid').read_text().strip().lower() == run
+    assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+    print('WD_STAGE disks', flush=True)
+    runtime, backup = Path('/qa-runtime'), Path('/qa-backup')
+    for path, dev, identifier in [(runtime, '/dev/nvme0n1', run), (backup, '/dev/vdb', str(uuid.uuid5(uuid.UUID(run), 'backup')))]:
+        assert command('blkid', '-s', 'UUID', '-o', 'value', dev) == identifier
+        path.mkdir()
+        command('mount', '-t', 'ext4', '-o', 'prjquota,nodev,nosuid,noexec', dev, str(path))
+    command('udevadm', 'settle', '--timeout=20')
+    print('WD_STAGE exercise', flush=True)
+    result = exercise(runtime, backup, run)
+    for path in (backup, runtime):
+        command('umount', str(path))
+    print('WD_RESTORE_OK ' + json.dumps(dict(result, run=run, noNic=True, unmounted=True)), flush=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as failure:
+        import traceback
+        frame = traceback.extract_tb(failure.__traceback__)[-1]
+        print('WD_ERROR', type(failure).__name__, Path(frame.filename).name, frame.lineno,
+              getattr(failure, 'errno', None), flush=True)
+        raise

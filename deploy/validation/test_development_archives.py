@@ -16,6 +16,7 @@ import tarfile
 import tempfile
 import unittest
 import uuid
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_development_storage as fixture
@@ -287,6 +288,26 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(fixture.files.Rejected, 'TARGET_NOT_EMPTY'):
                 self.capture.rehearse_restore(command, receipt, fd)
             self.assertEqual(['keep'], os.listdir(fd)); self.assertEqual(b'untouched', sentinel.read_bytes())
+
+    def test_restore_checks_project_and_filesystem_space_separately_on_same_mount(self):
+        command = self.command(); result = self.capture.capture(command)
+        receipt = result['receiptSha256']
+        with (tempfile.TemporaryDirectory(dir=self.mount) as folder, self.engine.absolute(Path(folder)) as fd,
+              self.engine.absolute(Path(folder).parent) as volume, self.engine.absolute(self.hdd) as other):
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_VOLUME_MISMATCH'):
+                self.capture.rehearse_restore(command, receipt, fd, volume=other)
+            def space(descriptor):
+                self.assertIn(descriptor, (fd, volume))
+                return SimpleNamespace(f_bavail=blocks[descriptor], f_frsize=4096, f_favail=65536)
+            with patch.object(os, 'fstatvfs', space):
+                for local, disk in [(1, 262144), (65536, 131072)]:
+                    blocks = {fd: local, volume: disk}
+                    with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_CAPACITY_REQUIRED'):
+                        self.capture.rehearse_restore(command, receipt, fd, volume=volume)
+                    self.assertFalse(os.listdir(fd))
+                blocks = {fd: 65536, volume: 262144}
+                proof = self.capture.rehearse_restore(command, receipt, fd, volume=volume)
+                self.assertEqual(result['archiveSha256'], proof['archiveSha256'])
 
     def test_restore_rejects_damaged_output_and_a_changed_hdd_after_copy(self):
         command = self.command(); result = self.capture.capture(command)

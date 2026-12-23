@@ -379,7 +379,7 @@ class DevelopmentArchives:
         with self._verified_payload(value, receipt_sha256) as (receipt, _, _, _):
             return receipt
 
-    def rehearse_restore(self, value, receipt_sha256, scratch):
+    def rehearse_restore(self, value, receipt_sha256, scratch, *, volume=None):
         """Restore only into caller-owned, disposable, private staging on another FS.
 
         The caller owns cleanup on success and failure. No workspace allocation,
@@ -391,11 +391,21 @@ class DevelopmentArchives:
                     or stat.S_IMODE(info.st_mode) != 0o700 or info.st_dev == os.fstat(fd).st_dev
                     or os.listxattr(scratch)):
                 self.reject('RESTORE_TARGET_INVALID')
-            space = os.fstatvfs(scratch)
-            required = archive['totalBytes'] + archive['entryCount'] * space.f_frsize
-            if (space.f_bavail * space.f_frsize < required + RESERVE_BYTES
-                    or space.f_favail < archive['entryCount']):
-                self.reject('RESTORE_CAPACITY_REQUIRED')
+            # ext4 may cap statvfs at the scratch project's hard limit.
+            # Reserve space on the backing filesystem, not inside that quota.
+            if volume is None:
+                volume = scratch
+            else:
+                mount = self.d.mount_id(scratch)
+                if (not mount or mount != self.d.mount_id(volume)
+                        or info.st_dev != self.d.directory(volume).st_dev):
+                    self.reject('RESTORE_VOLUME_MISMATCH')
+            for descriptor, reserve in ((scratch, 0), (volume, RESERVE_BYTES)):
+                space = os.fstatvfs(descriptor)
+                required = archive['totalBytes'] + archive['entryCount'] * space.f_frsize
+                if (space.f_bavail * space.f_frsize < required + reserve
+                        or space.f_favail < archive['entryCount']):
+                    self.reject('RESTORE_CAPACITY_REQUIRED')
             # The codec checks the empty target and rereads every restored file.
             restored = codec.extract(fd, scratch, archive)
             if restored != archive or digest(self.d, restored['entries']) != receipt['archiveIndexSha256']:
