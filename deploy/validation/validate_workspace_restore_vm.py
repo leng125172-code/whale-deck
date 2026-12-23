@@ -59,6 +59,11 @@ python3 -Bu workspace_restore_guest.py
                  'file-tree', 'tree-archive', 'development-archives']:
         item = 'whaledeck-' + name + '.py'
         shutil.copyfile(here.parent / 'host' / item, probe / item)
+    if not args.power_cut:
+        shutil.copyfile(here / 'workspace_restore_scheduler_guest.py', probe / 'workspace_restore_scheduler_guest.py')
+        for suffix in ('control', 'operations'):
+            item = 'whaledeck-development-archive-' + suffix + '.py'
+            shutil.copyfile(here.parent / 'host' / item, probe / item)
     inputs = {file.name: digest(file) for file in sorted(probe.iterdir())}
     (probe / 'checksums').write_text(''.join(f'{sha}  {name}\n' for name, sha in inputs.items()))
     for folder, label in [(seed, 'cidata'), (probe, 'WDRESTORE')]:
@@ -81,6 +86,8 @@ python3 -Bu workspace_restore_guest.py
         (root / 'os.qcow2').unlink()
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     assert record['cancelCleanupResumed'] is True
+    if not cut:
+        assert record['schedulerPassed'] is True
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
     if args.cleanup_cut:

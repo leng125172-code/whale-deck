@@ -290,3 +290,154 @@ class ArchiveOperations:
             # The caller is itself still a populated unit. Independent Observe
             # waits for its disappearance before returning a terminal result.
             return self.receipt(value, 'Finishing')
+
+
+class RestoreOperations:
+    """Internal scheduler adapter. The trusted host supplies a private journal
+    root, the restore implementation and the current authorization callback.
+    A caller can select a completed verification, never a filesystem path.
+    """
+    def __init__(self, archives, task_type, root_fd, authorize):
+        self.archives = archives
+        self.d = archives.d
+        self.task_type = task_type
+        self.root_fd = root_fd
+        self.authorize = authorize
+
+    def validate(self, value):
+        if (not isinstance(value, dict) or set(value) != {'schemaVersion', 'taskId', 'verification'}
+                or type(value['schemaVersion']) is not int or value['schemaVersion'] != 1
+                or not isinstance(value['taskId'], str) or not re.fullmatch(UUID, value['taskId'])
+                or value['taskId'] == ZERO):
+            self.archives.refuse('RESTORE_INVALID')
+        verify = value['verification']
+        self.archives.validate(verify)
+        if verify['phase'] != 'verify' or value['taskId'] in (verify['taskId'], verify['archiveId']):
+            self.archives.refuse('RESTORE_INVALID')
+        return dict(storage=verify['storage'], expectedEpoch=verify['expectedEpoch'],
+                    operationId=verify['archiveId'], planSha256=verify['planSha256'])
+
+    def require(self, value, action):
+        if self.authorize(value, action) is not True:
+            self.archives.refuse('RESTORE_DENIED')
+
+    @contextlib.contextmanager
+    def entry(self, value, *, create=False):
+        d = self.d
+        name = value['taskId']
+        with d.opened(self.root_fd, '.', DIR) as root:
+            d.directory(root, private=True)
+            if create:
+                self.archives.journal_lock(root)
+                try:
+                    with os.scandir(root) as entries:
+                        if sum(1 for _ in zip(range(MAX_TASKS + 1), entries)) >= MAX_TASKS:
+                            try:
+                                os.stat(name, dir_fd=root, follow_symlinks=False)
+                            except FileNotFoundError:
+                                self.archives.refuse('HISTORY_LIMIT')
+                    try:
+                        os.mkdir(name, 0o700, dir_fd=root)
+                    except FileExistsError:
+                        pass
+                    os.fsync(root)
+                finally:
+                    fcntl.flock(root, fcntl.LOCK_UN)
+            with d.opened(root, name, DIR) as journal:
+                d.directory(journal, private=True)
+                task = self.task_type(self.archives.engine, name, journal,
+                    lambda key, action: key == name and self.authorize(value, action) is True)
+                if create:
+                    with task.locked(journal) as locked:
+                        self.archives.persist(locked, 'submission.json', value)
+                else:
+                    d.read_json(journal, 'submission.json', 8192, expected=value)
+                yield task
+                if not os.path.samestat(os.fstat(journal), os.stat(name, dir_fd=root, follow_symlinks=False)):
+                    self.archives.refuse('JOURNAL_CHANGED')
+
+    def _allocation(self, task, parent, config, *, create):
+        name = '.restore-' + task.task_id
+        journal = task.journal
+        proof = dict(taskId=task.task_id, rootInode=os.fstat(parent).st_ino,
+                     configSha256=hashlib.sha256(self.d.canonical(config)).hexdigest())
+        try:
+            self.d.read_json(journal, 'allocation.json', 1024)
+        except FileNotFoundError:
+            if not create or 'restore.json' in os.listdir(journal):
+                self.archives.refuse('RESTORE_ALLOCATION_MISSING')
+            task.require('submit')
+            # Never adopt an unregistered directory, even if it appears empty.
+            os.mkdir(name, 0o700, dir_fd=parent)
+            os.fsync(parent)
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            self.archives.persist(journal, 'allocation.json', dict(proof, inode=info.st_ino))
+        with self.d.opened(parent, name, DIR) as scratch:
+            info = self.d.directory(scratch, private=True)
+            self.d.read_json(journal, 'allocation.json', 1024, expected=dict(proof, inode=info.st_ino))
+            return os.dup(scratch)
+
+    def submit(self, value):
+        command = self.validate(value)
+        self.require(value, 'submit')
+        verify = value['verification']
+        observed = self.archives.observe(verify)
+        if (observed['status'] != 'Succeeded' or observed['result'].get('operationId') != verify['archiveId']
+                or observed['result'].get('receiptSha256') != verify['receiptSha256']):
+            self.archives.refuse('RESTORE_NOT_VERIFIED')
+        with self.entry(value, create=True) as task:
+            with task.locked(task.journal) as journal:
+                try:
+                    previous = self.d.read_json(journal, 'restore.json', 8192)
+                except FileNotFoundError:
+                    previous = None
+                if previous is not None:
+                    task.require('submit')
+                    self._match(previous, command, value)
+                    token = hashlib.sha256(self.d.canonical(previous)).hexdigest()
+                    try:
+                        self.d.read_json(journal, 'accepted.json', 1024, expected=dict(requestSha256=token))
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        return token
+                elif 'accepted.json' in os.listdir(journal):
+                    self.archives.refuse('RESTORE_CHANGED')
+                with self.d.locked_root(command['storage']['rootId'], exclusive=True) as (parent, config):
+                    scratch = self._allocation(task, parent, config, create=True)
+            try:
+                token = task.submit_managed(command, verify['receiptSha256'], scratch)
+                with task.locked(task.journal) as journal:
+                    task.require('submit')
+                    task.request(token)
+                    self.archives.persist(journal, 'accepted.json', dict(requestSha256=token))
+                    return token
+            finally:
+                os.close(scratch)
+
+    def _match(self, record, command, value):
+        if (record.get('taskId') != value['taskId'] or record.get('receiptSha256') != value['verification']['receiptSha256']
+                or self.d.canonical(record.get('archive')) != self.d.canonical(command) or 'claim' not in record):
+            self.archives.refuse('RESTORE_CHANGED')
+
+    def execute(self, value, token, action):
+        command = self.validate(value)
+        if (action not in ('run', 'recover', 'observe', 'cleanup', 'cancel', 'release')
+                or not isinstance(token, str) or not re.fullmatch(SHA, token)):
+            self.archives.refuse('RESTORE_INVALID')
+        self.require(value, action)
+        with self.entry(value) as task:
+            self.d.read_json(task.journal, 'accepted.json', 1024, expected=dict(requestSha256=token))
+            self._match(task.request(token), command, value)
+            if action == 'observe':
+                return task.observe(token)
+            if action in ('cancel', 'cleanup'):
+                return task.cleanup(token, cancel=action == 'cancel')
+            if action == 'release':
+                return task.release(token)
+            with self.d.locked_root(command['storage']['rootId'], exclusive=False) as (parent, config):
+                scratch = self._allocation(task, parent, config, create=False)
+            try:
+                return task.run(token, scratch, recover=action == 'recover')
+            finally:
+                os.close(scratch)

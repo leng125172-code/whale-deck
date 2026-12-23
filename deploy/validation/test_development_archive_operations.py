@@ -94,6 +94,172 @@ class OperationTests(unittest.TestCase):
                 self.assertEqual((0, 0o600, 1), (p.stat().st_uid, stat.S_IMODE(p.stat().st_mode), p.stat().st_nlink))
             self.assertEqual(hashlib.sha256(self.engine.canonical(command)).hexdigest(), self.tasks.observe(command)['requestSha256'])
 
+    @contextlib.contextmanager
+    def restore_adapter(self):
+        plan = self.finish(self.base)
+        capture = dict(self.base, taskId=str(uuid.uuid4()), phase='capture', planSha256=plan['result']['planSha256'])
+        copied = self.finish(capture)
+        verify = dict(capture, taskId=str(uuid.uuid4()), phase='verify', receiptSha256=copied['result']['receiptSha256'])
+        self.finish(verify)
+        self.execution.alive = False
+        value = dict(schemaVersion=1, taskId=str(uuid.uuid4()), verification=verify)
+        with tempfile.TemporaryDirectory() as home, self.engine.absolute(Path(home)) as root:
+            granted = {'submit', 'run', 'recover', 'cancel', 'cleanup', 'release', 'observe'}
+            def adapter():
+                return operations.RestoreOperations(self.tasks, captures.archives.RestoreTask, root,
+                    lambda request, action: request == value and action in granted)
+            yield adapter, value, granted, Path(home) / value['taskId'], self.root / ('.restore-' + value['taskId'])
+
+    def test_scheduler_requires_exact_settled_verification_and_current_permission(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            for invalid in (dict(value, path='/tmp'), dict(value, taskId='../other'),
+                            dict(value, taskId=value['verification']['taskId']), dict(value, verification=self.base)):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_INVALID'):
+                    adapter().submit(invalid)
+            granted.remove('submit')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                adapter().submit(value)
+            granted.add('submit')
+            self.execution.alive = True
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_NOT_VERIFIED'):
+                adapter().submit(value)
+            self.assertFalse(journal.exists())
+            self.assertFalse(scratch.exists())
+            self.execution.alive = False
+            scratch.mkdir(mode=0o700)
+            with self.assertRaises(FileExistsError):
+                adapter().submit(value)
+            self.assertFalse((journal / 'allocation.json').exists())
+            self.assertFalse(any(scratch.iterdir()))
+
+    def test_scheduler_reopens_after_lost_acceptance_and_checks_pinned_token(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            save = self.tasks.persist
+            def interrupt(directory, name, record):
+                if name == 'accepted.json':
+                    raise InterruptedError
+                save(directory, name, record)
+            with patch.object(self.tasks, 'persist', interrupt), self.assertRaises(InterruptedError):
+                adapter().submit(value)
+            original = scratch.stat()
+            key = adapter().submit(value)
+            self.assertEqual(key, adapter().submit(value))
+            self.assertTrue(os.path.samestat(scratch.stat(), original))
+            self.assertEqual('Pending', adapter().execute(value, key, 'observe'))
+            for action in ('unknown', 'run', 'cancel', 'release'):
+                with self.assertRaises(fixture.files.Rejected):
+                    adapter().execute(value, '0' * 64, action)
+            record = json.loads((journal / 'restore.json').read_bytes())
+            record['projectId'] += 1
+            (journal / 'restore.json').write_bytes(self.engine.canonical(record))
+            with self.assertRaises(fixture.files.Rejected):
+                adapter().submit(value)
+            with self.assertRaises(fixture.files.Rejected):
+                adapter().execute(value, key, 'run')
+            self.assertFalse(any(scratch.iterdir()))
+
+    def test_scheduler_rejects_changed_allocation_and_resumes_only_after_authorization(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            key = adapter().submit(value)
+            retained = scratch.with_name('retained')
+            scratch.rename(retained)
+            scratch.mkdir(mode=0o700)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'DIRECTORY_CONFLICT'):
+                adapter().execute(value, key, 'run')
+            self.assertFalse(any(scratch.iterdir()))
+            scratch.rmdir()
+            retained.rename(scratch)
+            record = json.loads((journal / 'restore.json').read_bytes())
+            flags = fixture.quota_module.PROJINHERIT
+            write = os.write
+            binary = scratch / '代码/二进制.bin'
+            def interrupt(fd, data):
+                if binary.exists() and os.path.samestat(binary.stat(), os.fstat(fd)):
+                    write(fd, data[:19])
+                    raise InterruptedError
+                return write(fd, data)
+            with (patch.object(os, 'fstatvfs', fixture.real_fstatvfs),
+                  patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, record['projectId'], 0))):
+                with patch.object(os, 'write', interrupt), self.assertRaises(InterruptedError):
+                    adapter().execute(value, key, 'run')
+                self.assertEqual('Interrupted', adapter().execute(value, key, 'observe'))
+                with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                    adapter().execute(value, key, 'run')
+                granted.remove('recover')
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                    adapter().execute(value, key, 'recover')
+                self.assertEqual(self.file.read_bytes()[:19], binary.read_bytes())
+                granted.add('recover')
+                adapter().execute(value, key, 'recover')
+                self.assertEqual(self.file.read_bytes(), binary.read_bytes())
+
+    def test_scheduler_cannot_cancel_another_task_or_change_the_verified_request(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            token = adapter().submit(value)
+            value['verification']['receiptSha256'] = '1' * 64
+            with self.assertRaisesRegex(fixture.files.Rejected, 'DIRECTORY_CONFLICT'):
+                adapter().execute(value, token, 'cancel')
+            value['taskId'] = str(uuid.uuid4())
+            with self.assertRaises(FileNotFoundError):
+                adapter().execute(value, token, 'cancel')
+            self.assertTrue(scratch.is_dir())
+
+    def test_scheduler_cancel_and_release_are_independently_authorized(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            key = adapter().submit(value)
+            record = json.loads((journal / 'restore.json').read_bytes())
+            project = record['projectId']
+            flags = fixture.quota_module.PROJINHERIT
+            with (patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, project, 0))):
+                granted.remove('cancel')
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                    adapter().execute(value, key, 'cancel')
+                self.assertTrue(scratch.is_dir())
+                granted.add('cancel')
+                self.assertEqual('Cancelled', adapter().execute(value, key, 'cancel'))
+                self.assertEqual('Cancelled', adapter().execute(value, key, 'observe'))
+            self.assertFalse(scratch.exists())
+            granted.remove('release')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                adapter().execute(value, key, 'release')
+            self.assertIn(project, self.quota.projects)
+            granted.add('release')
+            with patch.object(self.quota, 'release_empty', create=True, side_effect=lambda _, n, size: self.quota.projects.pop(n)):
+                adapter().execute(value, key, 'release')
+                adapter().execute(value, key, 'release')
+            self.assertNotIn(project, self.quota.projects)
+            self.assertEqual(key, adapter().submit(value))
+            self.assertFalse(scratch.exists())
+
+    def test_scheduler_uses_no_caller_path_and_never_recreates_cleaned_target(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            key = adapter().submit(value)
+            project = json.loads((journal / 'restore.json').read_bytes())['projectId']
+            flags = fixture.quota_module.PROJINHERIT
+            with (patch.object(os, 'fstatvfs', fixture.real_fstatvfs),
+                  patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, project, 0))):
+                granted.remove('run')
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                    adapter().execute(value, key, 'run')
+                granted.add('run')
+                proof = adapter().execute(value, key, 'run')
+                self.assertEqual(proof['receiptSha256'], value['verification']['receiptSha256'])
+                self.assertEqual('Succeeded', adapter().execute(value, key, 'observe'))
+                self.assertEqual((scratch / '代码/二进制.bin').read_bytes(), self.file.read_bytes())
+                self.assertEqual('Cleaned', adapter().execute(value, key, 'cleanup'))
+            with patch.object(self.quota, 'release_empty', create=True, side_effect=lambda _, n, size: self.quota.projects.pop(n)):
+                adapter().execute(value, key, 'release')
+            self.assertEqual('Cleaned', adapter().execute(value, key, 'observe'))
+            self.assertEqual(key, adapter().submit(value))
+            self.assertFalse(scratch.exists())
+            self.assertNotIn(project, self.quota.projects)
+
     def test_prestart_cancel_is_durable_and_delayed_start_never_enters_engine(self):
         result = self.tasks.cancel(self.base)
         self.assertEqual('Stopped', result['status'])

@@ -107,7 +107,13 @@ def exercise(runtime, backup, run):
         with image.open('xb') as stream:
             os.posix_fallocate(stream.fileno(), 0, SIZE)
             os.fsync(stream.fileno())
-        command('mkfs.ext4', '-q', '-m', '0', '-E', 'nodiscard', str(image))
+        # Match the deployed archive volume's allocation and initialization flags.
+        command('mkfs.ext4', '-q', '-F', '-m', '0', '-O', 'project,quota', '-E',
+                'quotatype=prjquota,nodiscard,lazy_itable_init=0,lazy_journal_init=0', str(image))
+        with image.open('rb') as stream:
+            os.fsync(stream.fileno())
+            info = os.fstat(stream.fileno())
+            assert info.st_size == SIZE and info.st_blocks * 512 >= SIZE
         outer = command('blkid', '-s', 'UUID', '-o', 'value', '/dev/vdb')
         inner = command('blkid', '-p', '-s', 'UUID', '-o', 'value', str(image))
         archive = dict(target=str(target), image=str(image), original=original, filesystemUuid=outer, sizeBytes=SIZE)
@@ -207,6 +213,13 @@ def exercise(runtime, backup, run):
                 assert not (pending.parent / f'.quota-{project}.json').exists()
                 evidence.update(managedRelease=True)
             assert engine.verify(command_data, receipt) == result
+        if not cut:
+            from workspace_restore_scheduler_guest import exercise as exercise_scheduler
+            project = exercise_scheduler(run, command_data, receipt, data)
+            with driver.absolute(runtime) as mount:
+                quota.require_unused(mount, project)
+            assert engine.verify(command_data, receipt) == result
+            evidence.update(schedulerPassed=True)
         # A second private copy is cancelled after a partial file. Kill
         # cleanup after one unlink and reopen the journal before retrying.
         cancel_id = str(uuid.uuid5(uuid.UUID(run), 'cancel-copy'))
@@ -252,6 +265,8 @@ def exercise(runtime, backup, run):
                     try:
                         os.write = stop_write
                         cancel_task.run(token, scratch)
+                    except Exception as error:
+                        diagnostic(error)
                     finally:
                         os._exit(9)
                 assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
@@ -275,6 +290,8 @@ def exercise(runtime, backup, run):
                     try:
                         os.unlink = stop_unlink
                         cancel_task.cleanup(token, cancel=True)
+                    except Exception as error:
+                        diagnostic(error)
                     finally:
                         os._exit(9)
                 assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
@@ -291,8 +308,6 @@ def exercise(runtime, backup, run):
             assert not (cancel_path.parent / f'.quota-{number}.json').exists()
             assert engine.verify(command_data, receipt) == result
             evidence.update(cancelCleanupResumed=True)
-        if project is None:
-            project = 1600000100
         try:
             for interrupt in (True, False):
                 with (tempfile.TemporaryDirectory(dir=runtime) as name, driver.absolute(Path(name)) as fd,
@@ -352,6 +367,11 @@ def exercise(runtime, backup, run):
             journal.unlink()
         return dict(**evidence, entries=result['entryCount'], totalBytes=result['totalBytes'], sourceUnchanged=True,
                     kernelQuotaDenied=True, killedCopyCleaned=True, retryVerified=True, quotaReleased=True)
+    except Exception:
+        info = image.lstat()
+        print('WD_ERROR archive-image', info.st_size, info.st_blocks * 512, stat.S_IMODE(info.st_mode),
+              info.st_nlink, info.st_uid == info.st_gid == 0, flush=True)
+        raise
     finally:
         command('umount', str(target))
 
@@ -377,13 +397,17 @@ def main():
     print('WD_RESTORE_OK ' + json.dumps(dict(result, run=run, noNic=True, unmounted=True)), flush=True)
 
 
+def diagnostic(failure):
+    import traceback
+    code = str(failure) if re.fullmatch(r'(?:WORKSPACE_STORAGE|QUOTA|FILES_ARCHIVE)_[A-Z0-9_]{1,96}', str(failure)) else '-'
+    print('WD_ERROR', type(failure).__name__, getattr(failure, 'errno', None), code, flush=True)
+    for frame in traceback.extract_tb(failure.__traceback__)[-8:]:
+        print('WD_ERROR at', Path(frame.filename).name, frame.lineno, flush=True)
+
+
 if __name__ == '__main__':
     try:
         main()
     except Exception as failure:
-        import traceback
-        frames = traceback.extract_tb(failure.__traceback__)[-8:]
-        code = str(failure) if re.fullmatch(r'(?:WORKSPACE_STORAGE|QUOTA)_[A-Z0-9_]{1,96}', str(failure)) else '-'
-        print('WD_ERROR', type(failure).__name__, getattr(failure, 'errno', None), code,
-              *(f'{Path(frame.filename).name}:{frame.lineno}' for frame in frames), flush=True)
+        diagnostic(failure)
         raise
