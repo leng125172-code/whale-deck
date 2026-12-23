@@ -8,7 +8,15 @@
 
 关机后只读核对 API 日志，页面最后一次追踪号对应事件 1843，操作为 `Websites.Runtime.CapabilityCheck`，状态为 `Unimplemented`。[API 调用 Agent](../../src/WhaleDeck.Infrastructure/Agent/AgentGateway.WebsitePublication.cs) 时已收到能力列表，但协议版本或网站发布能力没有满足要求。请求还没有执行到 `GetBinding`。
 
-[Agent](../../src/WhaleDeck.Agent/Services/AgentGrpcService.cs) 只在网站服务已注册且就绪检查通过时声明网站发布能力。来宾内的容器和 Nginx 配置检查通过，仍需区分注册失败和后续就绪检查失败。保留页面禁止写入的行为。
+[Agent](../../src/WhaleDeck.Agent/Services/AgentGrpcService.cs) 只在网站服务已注册且就绪检查通过时声明网站发布能力。来宾内的容器和 Nginx 配置检查通过。测试盘上的 Agent 日志记录了 `WEBSITE_RUNTIME_REGISTRATION_DEFERRED`，阶段为 `runtime-creation`，步骤为 `registration`，原因为 `Timeout`，耗时 67,157 毫秒。日志没有细分具体哪条 Docker 命令超时。
+
+### 已有安装回执时怎样恢复
+
+如果已有完整的 `Ready` 回执，两次只读身份检查都超时，Agent 会释放安装锁，等 5 秒再尝试打开网站发布服务。这次仍超时，等 15 秒做最后一次检查。每次打开前后都要重新核对授权、回执和待处理的创建操作。主机要求停止、身份不符、回执变化或出现新建意图时，Agent 不会启用网站发布。创建结果不明时不走这条路径，也不会自动重发创建或启动命令。
+
+12 月 23 日，150 项网站运行环境和发布相关单元测试通过。用[独立客户端和真实 Agent](../../deploy/validation/validate_website_agent_startup_native.py)加上 `--delay-first-health --delay-recorded-inspection` 复测。首次健康检查超时后恢复，网络、容器各创建一次，容器启动一次。强制终止 Agent 后，第二个 Agent 的前两次容器检查都被延迟到超时。三次检查的起始时间相隔 15.03 秒和 20.05 秒，日志确认多等了 5 秒。原运行记录未变，重启期间没有重发创建或启动命令。
+
+整轮共启动四个 Agent 进程，验证三次 HTTP 访问、一次发布，以及配置变动、镜像不符和无效注册时的拒绝行为。测试容器和网络已清理。新安装包在 systemd 下的重启和登录后业务仍需复测。
 
 ## 首次安装没有生成网站回执
 

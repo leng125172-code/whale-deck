@@ -30,6 +30,7 @@ def main():
     parser.add_argument('--dotnet-image', required=True)
     parser.add_argument('--output-parent', type=Path, required=True)
     parser.add_argument('--delay-first-health', action='store_true')
+    parser.add_argument('--delay-recorded-inspection', action='store_true')
     args = parser.parse_args()
     assert os.geteuid() != 0 and args.output_parent.is_dir()
     assert shutil.disk_usage(args.output_parent).free > 20 * 1024**3
@@ -41,7 +42,7 @@ def main():
     paths += [Path(__file__).resolve(), REPO / 'Directory.Build.props', REPO / 'global.json', REPO / 'deploy/sites/run-nginx.sh',
         REPO / 'deploy/validation/validate_site_runtime_provision_native.py']
     delay = REPO / 'deploy/validation/website_first_probe_delay.sh'
-    if args.delay_first_health:
+    if args.delay_first_health or args.delay_recorded_inspection:
         assert os.access(delay, os.X_OK)
         paths.append(delay)
     frozen = {str(path.relative_to(REPO)): sha(path) for path in sorted(set(paths))}
@@ -114,9 +115,12 @@ def main():
         agent = REPO / 'src/WhaleDeck.Agent/bin/Release/net10.0'
         sock_gid = Path('/var/run/docker.sock').stat().st_gid
         cli = ['--mount', 'type=bind,src=/usr/bin/docker,dst=/usr/bin/docker,readonly']
-        if suffix == 'first' and args.delay_first_health:
+        replay = suffix == 'after-sigkill' and args.delay_recorded_inspection
+        if (suffix == 'first' and args.delay_first_health) or replay:
             cli = ['--mount', 'type=bind,src=/usr/bin/docker,dst=/usr/local/bin/qa-docker,readonly',
                    '--mount', f'type=bind,src={delay},dst=/usr/bin/docker,readonly']
+        if replay:
+            cli += ['--env', 'QA_REPLAY_TIMEOUT=1']
         command = ['docker', 'create', '--name', name + '-' + suffix, '--label', 'whaledeck.qa.website-agent-owner=' + token,
             '--network', 'host', '--read-only', '--workdir', '/agent', '--user', f'{uid}:{gid}', '--group-add', str(sock_gid), '--cap-drop', 'ALL',
             '--security-opt', 'no-new-privileges', '--pids-limit', '256', '--memory', '512m', '--cpus', '1',
@@ -179,6 +183,16 @@ def main():
         result['freshAgentReadOnlyReplay'] = client('installed-inspect', 'restart-client')
         assert snapshot(state) == root_before
         stop_agent()
+        if args.delay_recorded_inspection:
+            events = [line.split() for line in (lab / 'agent-state/replay-events').read_text().splitlines()]
+            assert [event for event, _ in events[:3]] == ['delay', 'delay', 'inspect']
+            assert all(event == 'inspect' for event, _ in events[3:])
+            gaps = [round((float(events[i][1]) - float(events[i-1][1])) * 1000) for i in (1, 2)]
+            assert gaps[0] >= 14000 and gaps[1] >= 19000
+            retries = [json.loads(line) for line in (lab / 'after-sigkill.stdout.ndjson').read_bytes().splitlines()
+                       if b'Rechecking the recorded installation' in line]
+            assert [row['Properties']['Seconds'] for row in retries] == [5]
+            result['recordedInspectionRetry'] = dict(gapsMs=gaps, delayedInspections=2, containerWrites=0)
         root_role('different-image', 'cp /input /metadata/site-runtime.json', source_file=lab / 'different-image-profile.json')
         start_agent('different-runtime-image')
         result['differentImageRefusedWithoutReplacement'] = client('installed-unavailable', 'different-image-client')

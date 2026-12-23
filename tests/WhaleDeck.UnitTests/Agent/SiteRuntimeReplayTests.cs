@@ -5,6 +5,67 @@ namespace WhaleDeck.UnitTests.Agent;
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
 public sealed class SiteRuntimeReplayTests
 {
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 2)]
+    public async Task OpeningReadyEndpointStopsAfterTwoDelays(bool delayed, int expectedChecks)
+    {
+        var checks = 0;
+        var guards = 0;
+        var waits = new List<int>();
+        var warnings = new List<int>();
+        await Assert.ThrowsAsync<TaskCanceledException>(() => WebsiteRuntimeService.OpenReadyAsync<int>(delayed,
+            _ => { guards++; return Task.CompletedTask; },
+            _ => { checks++; throw new TaskCanceledException(); },
+            (span, _) => { waits.Add((int)span.TotalSeconds); return Task.CompletedTask; },
+            warnings.Add, default));
+        Assert.Equal(expectedChecks, guards);
+        Assert.Equal(expectedChecks, checks);
+        Assert.Equal([5, 15], waits);
+        Assert.Equal(waits, warnings);
+    }
+
+    [Fact]
+    public async Task DelayedRecoveryRechecksBeforeAndAfterOpening()
+    {
+        var calls = new List<string>();
+        var host = await WebsiteRuntimeService.OpenReadyAsync(true,
+            _ => { calls.Add("guard"); return Task.CompletedTask; },
+            _ => { calls.Add("open"); return Task.FromResult(42); },
+            (_, _) => { calls.Add("delay"); return Task.CompletedTask; },
+            _ => calls.Add("warning"), default);
+        Assert.Equal(42, host);
+        Assert.Equal(["warning", "delay", "guard", "open", "guard"], calls);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ChangedRegistrationBlocksOpeningOrPublication(int failAt)
+    {
+        var guards = 0;
+        var opens = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WebsiteRuntimeService.OpenReadyAsync(true,
+            _ => ++guards == failAt ? throw new InvalidOperationException() : Task.CompletedTask,
+            _ => Task.FromResult(++opens), (_, _) => Task.CompletedTask, _ => { }, default));
+        Assert.Equal(failAt - 1, opens);
+    }
+
+    [Fact]
+    public async Task CancellationDuringBackoffAndIdentityRefusalNeverCauseAnotherRead()
+    {
+        using var stop = new CancellationTokenSource();
+        var calls = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WebsiteRuntimeService.OpenReadyAsync(true,
+            _ => Task.CompletedTask, _ => Task.FromResult(++calls),
+            (_, _) => { stop.Cancel(); return Task.CompletedTask; }, _ => { }, stop.Token));
+        Assert.Equal(0, calls);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => WebsiteRuntimeService.OpenReadyAsync<int>(false,
+            _ => Task.CompletedTask, _ => { calls++; throw new UnauthorizedAccessException(); },
+            (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), default));
+        Assert.Equal(1, calls);
+    }
+
     [Fact]
     public async Task ColdFirstStartRechecksIntentBeforeRetryAndBeforeReceipt()
     {

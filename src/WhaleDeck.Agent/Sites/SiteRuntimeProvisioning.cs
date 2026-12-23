@@ -17,6 +17,13 @@ public sealed record SiteRuntimeProvisionReceipt(Guid OperationId, string Resour
     public SiteRuntimeCreationFailure? Failure { get; internal init; }
 }
 
+// Only a read of an already committed installation can signal this timeout.
+internal sealed class RecordedRuntimeTimeout(SiteRuntimeProvisionReceipt receipt, OperationCanceledException cause)
+    : OperationCanceledException("SITE_RUNTIME_RECORDED_INSPECTION_TIMEOUT", cause)
+{
+    internal SiteRuntimeProvisionReceipt Receipt { get; } = receipt;
+}
+
 public sealed record SiteRuntimeCreationFailure(string Step, string Kind, long ElapsedMilliseconds)
 {
     internal static string Classify(Exception error, CancellationToken stopping) => error switch
@@ -102,7 +109,14 @@ public sealed partial class SiteRuntimeProvisioning
                     receipt.TopologySha256 != allocation.TopologySha256 || receipt.Outcome != "Ready" ||
                     receipt.ContainerId is null || receipt.NetworkId is null) throw new InvalidOperationException("SITE_RUNTIME_REPLAY_MISMATCH");
                 await VerifyRecordedRuntimeAsync(
-                    token => Bind(receipt, allocation).CheckIdentityAsync(token),
+                    async token =>
+                    {
+                        try { await Bind(receipt, allocation).CheckIdentityAsync(token); }
+                        catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+                        {
+                            throw new RecordedRuntimeTimeout(receipt, error);
+                        }
+                    },
                     async token =>
                     {
                         await revalidateAuthorization(token);
@@ -195,6 +209,20 @@ public sealed partial class SiteRuntimeProvisioning
                         (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds)
                 };
             }
+        }
+        finally { SitePublicationFiles.ProcessGate.Release(); }
+    }
+
+    internal async Task RequireReadyReceiptAsync(SiteRuntimeProvisionReceipt expected, CancellationToken token)
+    {
+        await SitePublicationFiles.ProcessGate.WaitAsync(token);
+        try
+        {
+            using var locked = _files.Lock();
+            token.ThrowIfCancellationRequested();
+            if (expected.Outcome != "Ready" || expected.Failure is not null || _files.Exists("runtime-intent.json") ||
+                _files.ReadJson<SiteRuntimeProvisionReceipt>("runtime-receipt.json") != expected)
+                throw new InvalidOperationException("SITE_RUNTIME_REPLAY_MISMATCH");
         }
         finally { SitePublicationFiles.ProcessGate.Release(); }
     }
