@@ -37,6 +37,16 @@ SLOW = {
 }
 
 
+CATALOG = {
+    'workspace': ('GET', '/api/v1/development/workspaces/catalog'),
+    'update': ('POST', '/api/v1/images/check-update'),
+    'register': ('POST', '/api/v1/development/workspaces'),
+    'pull': ('POST', '/api/v1/containers/pull'),
+    'wrong-method': ('GET', '/api/v1/images/check-update'),
+    'child': ('GET', '/api/v1/development/workspaces/catalog/other'),
+}
+
+
 class Upstream(http.server.BaseHTTPRequestHandler):
     hits = {}
     lock = threading.Lock()
@@ -64,7 +74,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
                 return self.reply(400, {})
         with self.lock:
             self.hits[name] = self.hits.get(name, 0) + 1
-        time.sleep(6.5)
+        time.sleep(17 if name == 'update' else 6.5)
         self.reply(200, {'name': name})
 
     do_GET = do_POST = do_PUT = handle_request
@@ -107,7 +117,7 @@ def client(old):
         start = time.monotonic()
         status, media, data = request(*SLOW[name])
         elapsed = round((time.monotonic() - start) * 1000)
-        if old or name == 'jobs':
+        if old or name == 'jobs' or (SLOW is CATALOG and name not in ('workspace', 'update')):
             assert status == 503 and media == 'text/html' and '维护中'.encode() in data, (name, status, media)
         else:
             assert status == 200 and json.loads(data) == {'name': name}, (name, status, media)
@@ -119,7 +129,7 @@ def client(old):
     assert (status, media, json.loads(data)) == (503, 'application/problem+json', {'code': 'TEST_APPLICATION_BUSY'})
     status, media, data = request('GET', SITES + '/publications/' + SITE)
     assert status == 503 and media == 'text/html' and '维护中'.encode() in data
-    if not old:
+    if not old and SLOW is not CATALOG:
         assert request('POST', ACME + '/review', body=b'X' * 8193)[0] == 413
     counts = json.loads(request('GET', '/counts', direct=True)[2])
     assert counts == dict.fromkeys(SLOW, 1), counts
@@ -144,6 +154,8 @@ def exercise(folder, old, args):
         assert docker('network', 'inspect', '--format', '{{.Internal}}', net) == 'true'
         script = Path(__file__).resolve()
 
+        fixture_mode = ['catalog'] if args.catalog else []
+
         def start(image, network, options, command):
             cid = docker('run', '-d', '--pull', 'never', '--network', network, '--user', '1000:1000',
                          '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -156,7 +168,7 @@ def exercise(folder, old, args):
             return cid
 
         start(args.python_image, net, ['--network-alias', 'api', '--entrypoint', 'python3'],
-              ['-B', '-I', '/fixture.py', 'upstream'])
+              ['-B', '-I', '/fixture.py', 'upstream', *fixture_mode])
         # The test gateway shares the maintenance network namespace. Its
         # loopback listeners stand in for the two Compose port mappings.
         config = args.previous_config if old else script.parents[1] / 'gateway/nginx.conf'
@@ -171,7 +183,7 @@ exec nginx -c /tmp/nginx.conf -g 'daemon off;'"""])
                         ['--mount', f'type=bind,src={folder},dst=/wd,readonly', '--workdir', '/wd',
                          '-e', 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1', '-e', 'DOTNET_EnableDiagnostics=0',
                          '--entrypoint', '/wd/WhaleDeck.MaintenanceHost'], [])
-        result = json.loads(docker('exec', service, 'python3', '-B', '-I', '/fixture.py', 'old' if old else 'new'))
+        result = json.loads(docker('exec', service, 'python3', '-B', '-I', '/fixture.py', 'old' if old else 'new', *fixture_mode))
         result['assemblySha256'] = sha256((folder / 'WhaleDeck.MaintenanceHost.dll').read_bytes()).hexdigest()
         result['nginxSha256'] = sha256(config.read_bytes()).hexdigest()
         return result
@@ -179,6 +191,7 @@ exec nginx -c /tmp/nginx.conf -g 'daemon off;'"""])
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--catalog', action='store_true', help='Test workspace catalog and image update timeouts')
     for name in ('previous', 'previous-config', 'candidate'):
         parser.add_argument('--' + name, type=Path, required=True)
     for name in ('python-image', 'gateway-image'):
@@ -196,6 +209,9 @@ def main():
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
+    if sys.argv[1:] in (['upstream', 'catalog'], ['old', 'catalog'], ['new', 'catalog']):
+        SLOW = CATALOG
+        sys.argv.pop()
     if sys.argv[1:] in (['upstream'], ['old'], ['new']) and Path(__file__).resolve() != Path('/fixture.py'):
         raise SystemExit('The helper processes run inside the test containers only')
     if sys.argv[1:] == ['upstream']:

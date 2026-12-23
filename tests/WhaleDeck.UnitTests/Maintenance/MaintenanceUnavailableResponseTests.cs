@@ -28,6 +28,8 @@ public sealed class MaintenanceUnavailableResponseTests
 
     [Theory]
     [InlineData(WebsiteApiProxyConfiguration.ClusterId, 504, "GET")]
+    [InlineData(CatalogProxyConfiguration.ClusterId, 504, "GET")]
+    [InlineData(CatalogProxyConfiguration.ClusterId, 502, "POST")]
     [InlineData(WebsiteApiProxyConfiguration.AcmeLookup, 502, "POST")]
     [InlineData(WebsiteApiProxyConfiguration.AcmeOrder, 504, "POST")]
     [InlineData("gateway", 502, "GET")]

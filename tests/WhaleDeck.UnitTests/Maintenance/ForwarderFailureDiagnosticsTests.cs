@@ -62,6 +62,8 @@ public sealed class ForwarderFailureDiagnosticsTests
     [InlineData(WebsiteApiProxyConfiguration.ClusterId, "Website", "/api/v1/websites/certificates/" + Secret + "/inspection", "WebsiteCertificates")]
     [InlineData(WebsiteApiProxyConfiguration.AcmeLookup, "Website", "/api/v1/websites/certificates/acme/" + Secret + "/review", "WebsiteAcme")]
     [InlineData("gateway", "Gateway", "/api/v1/applications", "Applications")]
+    [InlineData(CatalogProxyConfiguration.ClusterId, "Catalog", CatalogProxyConfiguration.WorkspacePath, "WorkspaceCatalog")]
+    [InlineData(CatalogProxyConfiguration.ClusterId, "Catalog", CatalogProxyConfiguration.ImagePath, "ImageUpdate")]
     [InlineData("authentik", "Identity", "/api/v3/flows/executor/private-id/", "IdentityFlow")]
     [InlineData("private-cluster-" + Secret, "Dedicated", "/private/" + Secret, "Other")]
     public async Task UpstreamServerErrorIsObservableWithoutLeakingAmbientScopesOrChangingItsBody(

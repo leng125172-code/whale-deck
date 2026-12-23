@@ -31,6 +31,7 @@ public sealed class ForwarderFailureDiagnostics(RequestDelegate next, Serilog.IL
                 {
                     "gateway" => "Gateway",
                     JobReadProxyConfiguration.ClusterId => "JobRead",
+                    CatalogProxyConfiguration.ClusterId => "Catalog",
                     "authentik" => "Identity",
                     OidcCallbackProxyConfiguration.ClusterId or OidcPrepareProxyConfiguration.ClusterId
                         or OidcAuthorizationProxyConfiguration.ClusterId => "Oidc",
@@ -40,6 +41,8 @@ public sealed class ForwarderFailureDiagnostics(RequestDelegate next, Serilog.IL
                     _ => "Dedicated"
                 };
                 var family = context.Request.Path.StartsWithSegments("/api/v1/jobs") ? "Jobs"
+                    : context.Request.Path.StartsWithSegments(CatalogProxyConfiguration.WorkspacePath) ? "WorkspaceCatalog"
+                    : context.Request.Path.StartsWithSegments(CatalogProxyConfiguration.ImagePath) ? "ImageUpdate"
                     : context.Request.Path.StartsWithSegments("/api/v1/applications") ? "Applications"
                     : context.Request.Path.StartsWithSegments("/api/v1/websites/certificates/acme") ? "WebsiteAcme"
                     : context.Request.Path.StartsWithSegments("/api/v1/websites/certificates") ? "WebsiteCertificates"

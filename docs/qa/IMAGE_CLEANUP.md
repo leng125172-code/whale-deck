@@ -211,7 +211,7 @@ bash deploy/validation/validate_image_lifecycle_vm.sh \
 WHALEDECK_TEST_PUBLIC_POSTGRES_TAG=1 dotnet test tests/WhaleDeck.UnitTests --filter FullyQualifiedName~ImageUpdateTests
 ```
 
-Chrome 录入模拟响应，覆盖 320 和 1440 像素宽度下的切换标签、摘要变化、摘要一致、无法比较和无效响应。首次运行超时，调整选择框的点击位置后按原时限重跑通过。尚未在安装后的管理页面完成真实仓库查询。
+Chrome 录入模拟响应，覆盖 320 和 1440 像素宽度下的切换标签、摘要变化、摘要一致、无法比较和无效响应。首次运行超时，调整选择框的点击位置后按原时限重跑通过。外层代理此前只等 5 秒。改为 35 秒后，[安装包代理对照测试](DEVELOPMENT_WORKSPACE_VUE.md#代理超时对照测试)中的 17 秒模拟查询返回 200。尚未在安装后的管理页面完成真实仓库查询。
 
 ### 12 月 23 日，按仓库摘要拉取
 

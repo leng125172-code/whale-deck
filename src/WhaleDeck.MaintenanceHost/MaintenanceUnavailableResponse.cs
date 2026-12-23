@@ -10,7 +10,7 @@ public static class MaintenanceUnavailableResponse
 {
     public static void Configure(TransformBuilderContext context, IConfiguration configuration)
     {
-        if (context.Route.ClusterId is not ("gateway" or "authentik" or LivenessProxyConfiguration.ClusterId
+        if (context.Route.ClusterId is not ("gateway" or "authentik" or LivenessProxyConfiguration.ClusterId or CatalogProxyConfiguration.ClusterId
             or TavernApiProxyConfiguration.ClusterId or TavernApiProxyConfiguration.ArchiveClusterId
             or WebsiteApiProxyConfiguration.ClusterId or WebsiteApiProxyConfiguration.AcmeLookup or WebsiteApiProxyConfiguration.AcmeOrder
             or OidcCallbackProxyConfiguration.ClusterId or OidcPrepareProxyConfiguration.ClusterId
