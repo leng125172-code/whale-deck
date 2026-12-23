@@ -100,6 +100,12 @@ const router = createRouter({
           meta: { title: '源码导入' },
         },
         {
+          path: 'development/workspaces/:workspaceId/pipelines/:pipelineId',
+          name: 'development-workspace-pipeline',
+          component: () => import('@/views/DevelopmentWorkspaceView.vue'),
+          meta: { title: '流水线详情' },
+        },
+        {
           path: 'development/workspaces/:workspaceId/runs/:runId?',
           name: 'development-workspace-runs',
           component: () => import('@/views/DevelopmentWorkspaceView.vue'),

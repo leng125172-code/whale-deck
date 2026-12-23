@@ -323,6 +323,10 @@ export const developmentWorkspaces = {
     apiRequest<WorkspaceRun>(runScope(id, runId), { signal }),
   liveResources: (id: string, runId: string, signal: AbortSignal) =>
     apiRequest<WorkspaceRunResources>(`${runScope(id, runId)}/resources`, { signal }),
+  pipeline: (id: string, pipelineId: string, signal: AbortSignal) =>
+    apiRequest<WorkspacePipeline>(`${scope(id)}/pipelines/${encodeURIComponent(pipelineId)}`, {
+      signal,
+    }),
   listPipelines: (id: string, signal: AbortSignal) =>
     apiRequest<WorkspacePipeline[]>(`${scope(id)}/pipelines`, { signal }),
   queuePipeline: (

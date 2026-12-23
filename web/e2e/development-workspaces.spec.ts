@@ -481,6 +481,9 @@ async function fixture(page: Page, developer = true, administrator = false) {
           workspaceVersion: 3,
           environmentSha256: digest,
         })
+      if (suffix === `/${id}/pipelines/${pipelineId}` && request.method() === 'GET') {
+        return state.pipeline ? fulfill(state.pipeline) : fulfill({}, 404)
+      }
       if (suffix === `/${id}/pipelines`) {
         if (request.method() === 'GET') return fulfill(state.pipeline ? [state.pipeline] : [])
         const input = request.postDataJSON() as {
@@ -1852,15 +1855,48 @@ for (const phase of ['Active', 'Retired']) {
   })
 }
 
+function historicalPipeline(): WorkspacePipeline {
+  return {
+    pipelineId,
+    workspaceId: id,
+    state: 'Succeeded',
+    cancellationRequested: false,
+    createdAtUtc: '2026-11-09T12:59:00Z',
+    completedAtUtc: '2026-11-09T13:00:00Z',
+    steps: [
+      {
+        key: 'step-1',
+        task: 'test',
+        runtime: 'node',
+        dependsOn: [],
+        state: 'Succeeded',
+        skipReason: null,
+        runId,
+        startedAtUtc: '2026-11-09T12:59:01Z',
+        completedAtUtc: '2026-11-09T13:00:00Z',
+        exitCode: 0,
+      },
+    ],
+  }
+}
+
 for (const [kind, jobId, suffix] of [
   ['run', runId, '/runs/' + runId],
-  ['pipeline', pipelineId, '/runs'],
+  ['pipeline', pipelineId, '/pipelines/' + pipelineId],
   ['lifecycle', id, '/environment'],
   ['archive', archiveId, '/environment'],
 ] as const)
   test(`task center opens the original workspace for ${kind}`, async ({ page }) => {
     const state = await fixture(page, true, true)
     state.registered = state.allocated = state.queued = true
+    let listReads = 0
+    if (kind === 'pipeline') {
+      state.pipeline = historicalPipeline()
+      await page.route(api + '/' + id + '/pipelines', async (route) => {
+        listReads++
+        await route.fulfill({ json: [] })
+      })
+    }
     if (kind === 'archive') state.lifecycleState = 'Stopped'
     const job = {
       id: jobId,
@@ -1884,9 +1920,25 @@ for (const [kind, jobId, suffix] of [
     if (kind === 'run')
       await expect(page.locator('code').filter({ hasText: runId }).first()).toBeVisible()
     if (kind === 'pipeline') {
-      const editor = page.getByRole('region', { name: '开发流水线' })
-      await expect(editor).toBeVisible()
+      const editor = page.getByRole('region', { name: '流水线详情' })
+      await expect(editor.getByText('退出码 0')).toBeVisible()
+      await expect(editor.getByText(pipelineId, { exact: true })).toBeVisible()
+      await expect(editor.getByText('step-1', { exact: true })).toBeVisible()
+      await expect(editor.locator('time').last()).toHaveAttribute(
+        'datetime',
+        '2026-11-09T13:00:00Z',
+      )
+      await expect(editor.getByRole('link', { name: 'node · test' })).toHaveAttribute(
+        'href',
+        workspacePath + '/' + id + '/runs/' + runId,
+      )
+      await expect(editor.getByRole('button', { name: '取消流水线' })).toHaveCount(0)
+      await expect(page.getByText('执行开发任务')).toHaveCount(0)
+      expect(listReads).toBe(0)
       await expect(page.locator('.el-card__body').filter({ has: editor })).toHaveCount(1)
+      await editor.getByRole('link', { name: 'node · test' }).click()
+      await expect(page.locator('code').filter({ hasText: runId }).first()).toBeVisible()
+      await expect(editor).toHaveCount(0)
     }
     if (kind === 'lifecycle') await expect(page.locator('.workspace-lifecycle')).toBeVisible()
     if (kind === 'archive')
@@ -1894,3 +1946,57 @@ for (const [kind, jobId, suffix] of [
     expect(state.queueKeys).toHaveLength(0)
     expect(state.pipelineKeys).toHaveLength(0)
   })
+
+test('pipeline detail opens from the list, cancels only that pipeline and survives reload', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.pipeline = { ...historicalPipeline(), state: 'Running', completedAtUtc: null }
+  await page.goto(workspacePath + '/' + id + '/runs')
+  await page
+    .getByRole('region', { name: '开发流水线' })
+    .getByRole('link', { name: '查看详情' })
+    .click()
+  const detail = page.getByRole('region', { name: '流水线详情' })
+  await detail.getByRole('button', { name: '取消流水线' }).click()
+  await expect(detail.getByText('已取消', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(detail.getByText('已取消', { exact: true })).toBeVisible()
+  await expect(detail.getByRole('button', { name: '取消流水线' })).toHaveCount(0)
+  expect(state.pipelineKeys).toHaveLength(0)
+})
+
+test('pipeline detail rejects mismatched history and removes missing records', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.pipeline = historicalPipeline()
+  await page.goto(workspacePath + '/' + id + '/pipelines/' + pipelineId)
+  const detail = page.getByRole('region', { name: '流水线详情' })
+  await expect(detail.getByText('退出码 0')).toBeVisible()
+  for (const change of [{ workspaceId: runId }, { pipelineId: runId }, null]) {
+    state.pipeline = change ? { ...historicalPipeline(), ...change } : null
+    await detail.getByRole('button', { name: '刷新流水线' }).click()
+    await expect(detail).toContainText(change ? '流水线与当前页面不匹配' : '找不到这条流水线')
+    await expect(detail.getByText('退出码 0')).toHaveCount(0)
+    await expect(detail.getByRole('button', { name: '取消流水线' })).toHaveCount(0)
+  }
+})
+
+test('pipeline detail clears steps after access is revoked', async ({ page }) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.pipeline = historicalPipeline()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(workspacePath + '/' + id + '/pipelines/' + pipelineId)
+  const detail = page.getByRole('region', { name: '流水线详情' })
+  await expect(detail.getByText('退出码 0')).toBeVisible()
+  expect(await detail.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  await page.route(api + '/' + id + '/pipelines/' + pipelineId, (route) =>
+    route.fulfill({ status: 403, json: {} }),
+  )
+  await detail.getByRole('button', { name: '刷新流水线' }).click()
+  await expect(page.getByText('当前账号没有这项开发空间权限，或权限已撤销。')).toBeVisible()
+  await expect(detail).toHaveCount(0)
+  await expect(page.getByText('退出码 0')).toHaveCount(0)
+})

@@ -12,6 +12,7 @@ import {
 
 const props = defineProps<{
   workspaceId: string
+  pipelineId?: string
   enabled: boolean
   tasks: Array<{ key: string; label: string; input: RunInput }>
 }>()
@@ -44,7 +45,7 @@ let lifetime: AbortController
 let sequence = 0
 
 watch(
-  () => props.workspaceId,
+  () => [props.workspaceId, props.pipelineId],
   (_, previous, onCleanup) => {
     const controller = new AbortController()
     lifetime = controller
@@ -104,6 +105,10 @@ function fail(failure: unknown, signal: AbortSignal) {
   if (signal.aborted) return
   if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
     pipelines.value = []
+    if (props.pipelineId && failure.status === 404) {
+      error.value = '找不到这条流水线，请返回运行记录查看。'
+      return
+    }
     emit('denied', failure)
   }
   error.value = workspaceError(failure)
@@ -114,11 +119,22 @@ async function refresh() {
   const signal = lifetime.signal
   loading.value = true
   try {
-    const items = await api.listPipelines(props.workspaceId, signal)
-    if (!signal.aborted) {
-      pipelines.value = items
-      error.value = ''
+    const target = props.pipelineId
+    const items = target
+      ? [await api.pipeline(props.workspaceId, target, signal)]
+      : await api.listPipelines(props.workspaceId, signal)
+    if (signal.aborted) return
+    if (
+      items.some(
+        (item) => item.workspaceId !== props.workspaceId || (target && item.pipelineId !== target),
+      )
+    ) {
+      pipelines.value = []
+      error.value = '流水线与当前页面不匹配，请刷新后重试。'
+      return
     }
+    pipelines.value = items
+    error.value = ''
   } catch (failure) {
     fail(failure, signal)
   } finally {
@@ -175,6 +191,8 @@ async function submit() {
 
 async function cancel(pipeline: WorkspacePipeline) {
   if (
+    !pipelines.value.includes(pipeline) ||
+    pipeline.workspaceId !== props.workspaceId ||
     pipeline.completedAtUtc ||
     pipeline.cancellationRequested ||
     submitting.value ||
@@ -186,6 +204,11 @@ async function cancel(pipeline: WorkspacePipeline) {
   try {
     const current = await api.cancelPipeline(props.workspaceId, pipeline.pipelineId, signal)
     if (!signal.aborted) {
+      if (current.workspaceId !== props.workspaceId || current.pipelineId !== pipeline.pipelineId) {
+        pipelines.value = []
+        error.value = '无法确认取消结果，请刷新流水线。'
+        return
+      }
       pipelines.value = pipelines.value.map((item) =>
         item.pipelineId === current.pipelineId ? current : item,
       )
@@ -203,11 +226,11 @@ async function cancel(pipeline: WorkspacePipeline) {
   <el-card shadow="never">
     <section aria-labelledby="workspace-pipelines-title">
       <header class="pipeline-actions">
-        <h2 id="workspace-pipelines-title">开发流水线</h2>
+        <h2 id="workspace-pipelines-title">{{ pipelineId ? '流水线详情' : '开发流水线' }}</h2>
         <el-button :loading="loading" @click="refresh">刷新流水线</el-button>
       </header>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-      <template v-if="enabled && tasks.length">
+      <template v-if="!pipelineId && enabled && tasks.length">
         <el-checkbox
           v-model="isolatedParallel"
           :disabled="!editable"
@@ -268,6 +291,15 @@ async function cancel(pipeline: WorkspacePipeline) {
       <ul v-if="pipelines.length" class="pipeline-results">
         <li v-for="pipeline in pipelines" :key="pipeline.pipelineId">
           <header class="pipeline-actions">
+            <RouterLink
+              v-if="!pipelineId"
+              :to="{
+                name: 'development-workspace-pipeline',
+                params: { workspaceId, pipelineId: pipeline.pipelineId },
+              }"
+              >查看详情</RouterLink
+            >
+            <code v-if="pipelineId">{{ pipeline.pipelineId }}</code>
             <span v-if="pipeline.isolatedParallel">隔离并行</span>
             <el-tag effect="plain">
               {{
@@ -276,9 +308,13 @@ async function cancel(pipeline: WorkspacePipeline) {
                   : states.get(pipeline.state)
               }}
             </el-tag>
-            <time :datetime="pipeline.createdAtUtc">{{
-              new Date(pipeline.createdAtUtc).toLocaleString()
-            }}</time>
+            <time :datetime="pipeline.createdAtUtc"
+              ><template v-if="pipelineId">提交于 </template
+              >{{ new Date(pipeline.createdAtUtc).toLocaleString() }}</time
+            >
+            <time v-if="pipelineId && pipeline.completedAtUtc" :datetime="pipeline.completedAtUtc">
+              结束于 {{ new Date(pipeline.completedAtUtc).toLocaleString() }}
+            </time>
             <el-button
               v-if="!pipeline.completedAtUtc && !pipeline.cancellationRequested"
               type="danger"
@@ -290,6 +326,7 @@ async function cancel(pipeline: WorkspacePipeline) {
           </header>
           <ol class="pipeline-steps">
             <li v-for="step in pipeline.steps" :key="step.key">
+              <code v-if="pipelineId">{{ step.key }}</code>
               <RouterLink
                 v-if="step.runId"
                 :to="{
@@ -301,7 +338,8 @@ async function cancel(pipeline: WorkspacePipeline) {
               <span v-else>{{ step.runtime }} · {{ step.task }}</span>
               <el-tag effect="plain">{{ states.get(step.state) }}</el-tag>
               <span v-if="step.dependsOn.length"
-                >{{ step.key }} 依赖 {{ step.dependsOn.join('、') }}</span
+                >{{ pipelineId ? '依赖' : step.key + ' 依赖' }}
+                {{ step.dependsOn.join('、') }}</span
               >
               <span v-if="step.skipReason">{{ reasons.get(step.skipReason) }}</span>
               <span v-if="step.exitCode != null">退出码 {{ step.exitCode }}</span>
@@ -320,6 +358,11 @@ async function cancel(pipeline: WorkspacePipeline) {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+.pipeline-results code,
+.pipeline-results span,
+.pipeline-results time {
+  overflow-wrap: anywhere;
 }
 .pipeline-actions h2 {
   margin: 0;

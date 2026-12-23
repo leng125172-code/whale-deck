@@ -478,7 +478,8 @@ describe('Task result empty states', () => {
   const runId = '005163e5-32c4-4340-b0c9-48321fe58126'
   it.each([
     ['run', workspaceId, runId, '/' + workspaceId + '/runs/' + runId],
-    ['pipeline', workspaceId, runId, '/' + workspaceId + '/runs'],
+    ['pipeline', workspaceId, runId, '/' + workspaceId + '/pipelines/' + runId],
+    ['pipeline', workspaceId, '../other', '/' + workspaceId + '/runs'],
     ['archive', workspaceId, runId, '/' + workspaceId + '/environment'],
     ['lifecycle', workspaceId, runId, '/' + workspaceId + '/environment'],
     ['run', workspaceId, '../other', '/' + workspaceId + '/runs'],

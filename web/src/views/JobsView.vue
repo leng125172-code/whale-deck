@@ -152,7 +152,7 @@ const recycleNotice = computed(
 const workspaceNotices = new Map([
   ['development.workspace.lifecycle', '请在开发空间页面查看启停状态或重新授权继续。'],
   ['development.workspace.run', '请在开发空间的运行记录中查看任务，或从空间内重新运行。'],
-  ['development.workspace.pipeline', '请在开发空间的流水线页面查看各步骤、取消或重新运行。'],
+  ['development.workspace.pipeline', '打开流水线可查看各步骤，或取消未完成的任务。'],
   ['development.workspace.archive', '请在开发空间的归档页面查看进度、取消归档或重新提交。'],
 ])
 const workspaceNotice = computed(() => workspaceNotices.get(selected.value?.jobType ?? ''))
@@ -169,6 +169,8 @@ const workspaceLink = computed(() => {
   const root = '/development/workspaces'
   if (!job || !validWorkspaceKey(job.workspaceId)) return { href: root, text: '打开开发空间' }
   const path = root + '/' + job.workspaceId
+  if (job.jobType === 'development.workspace.pipeline' && validWorkspaceKey(job.id))
+    return { href: path + '/pipelines/' + job.id, text: '查看本次流水线' }
   if (job.jobType === 'development.workspace.run' && validWorkspaceKey(job.id))
     return { href: path + '/runs/' + job.id, text: '查看本次运行' }
   if (

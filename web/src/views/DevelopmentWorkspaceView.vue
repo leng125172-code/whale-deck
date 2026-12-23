@@ -33,7 +33,8 @@ const id = computed(() => String(route.params.workspaceId ?? ''))
 const runId = computed(() => String(route.params.runId ?? ''))
 const liveResources = ref<WorkspaceRunResources | null>(null)
 const observedOutput = ref<WorkspaceOutputLog | null>(null)
-const showRuns = computed(() => route.name === 'development-workspace-runs')
+const pipelineId = computed(() => String(route.params.pipelineId ?? ''))
+const showRuns = computed(() => route.name === 'development-workspace-runs' || !!pipelineId.value)
 const showSources = computed(() => route.name === 'development-workspace-source')
 const workspace = ref<Workspace | null>(null)
 const archivePending = ref(false)
@@ -139,7 +140,14 @@ const detailRoute = (name: string, targetRun?: string) => ({
 
 let lifetime: AbortController
 watch(
-  () => [id.value, runId.value, showRuns.value, authSession.user.value?.subject, showSources.value],
+  () => [
+    id.value,
+    runId.value,
+    showRuns.value,
+    authSession.user.value?.subject,
+    showSources.value,
+    pipelineId.value,
+  ],
   (_, previous, onCleanup) => {
     const controller = new AbortController()
     lifetime = controller
@@ -215,7 +223,8 @@ async function refresh() {
     workspace.value = value
     if (!tasks.value.some((task) => task.key === selection.value))
       selection.value = tasks.value[0]?.key ?? ''
-    if (showRuns.value && owned.value) await Promise.all([fetchRuns(signal), fetchPreviews(signal)])
+    if (showRuns.value && !pipelineId.value && owned.value)
+      await Promise.all([fetchRuns(signal), fetchPreviews(signal)])
   } catch (failure) {
     fail(failure, signal)
   } finally {
@@ -460,7 +469,7 @@ function cancel(run: WorkspaceRun) {
         </el-button>
       </nav>
 
-      <el-card v-if="showRuns && owned && enabled && workspace.ideOrigin">
+      <el-card v-if="showRuns && !pipelineId && owned && enabled && workspace.ideOrigin">
         <template #header>本地 IDE</template>
         <el-button
           v-if="workspace.localIdeReady"
@@ -657,6 +666,14 @@ function cancel(run: WorkspaceRun) {
         />
       </template>
 
+      <WorkspacePipelines
+        v-else-if="owned && pipelineId"
+        :workspace-id="id"
+        :pipeline-id="pipelineId"
+        :enabled="false"
+        :tasks="[]"
+        @denied="pipelineDenied"
+      />
       <template v-else-if="owned">
         <el-card v-if="!runId" shadow="never">
           <template #header><strong>执行开发任务</strong></template>

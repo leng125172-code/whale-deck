@@ -182,6 +182,30 @@ public sealed partial class ContainerUploadHttpTests
         Assert.Equal(6, await db.WorkspacePipelineSteps.CountAsync(step => step.RunId != null));
         Console.WriteLine("INBOX_PHASE=workspace-pipeline-postgres-idempotency-dependencies-restart-cancel-and-revocation");
 
+        // An older pipeline must stay addressable after it leaves the 16 most recent rows.
+        for (var i = 0; i < 16; i++)
+        {
+            clock.Advance(1);
+            var later = await New(graph);
+            using var cancel = await developer.SendAsync(Write(developer, HttpMethod.Post,
+                $"{path}/{later.PipelineId:D}/cancel", csrf, null));
+            Assert.Equal("Canceled", (await Accepted(cancel)).State);
+        }
+        var recent = Assert.IsType<WorkspacePipelineView[]>(await developer.GetFromJsonAsync<WorkspacePipelineView[]>(path));
+        Assert.Equal(16, recent.Length);
+        Assert.DoesNotContain(recent, row => row.PipelineId == first.PipelineId);
+        var historical = await Read(first.PipelineId);
+        Assert.Equal(workspaceId, historical.WorkspaceId);
+        Assert.Equal(first.PipelineId, historical.PipelineId);
+        Assert.Equal("Succeeded", historical.State);
+        Assert.Equal(completed.Steps.Select(step => step.RunId), historical.Steps.Select(step => step.RunId));
+        var operations = new WhaleDeck.Application.Services.OperationService(new JobRepository(db));
+        Assert.Equal(workspaceId, (await operations.FindAsync(first.PipelineId, "developer-subject", default))!.WorkspaceId);
+        Assert.Null((await operations.FindAsync(first.PipelineId, "admin-subject", default))!.WorkspaceId);
+        using (var foreignHistory = await admin.GetAsync($"{path}/{first.PipelineId:D}"))
+            Assert.Equal(HttpStatusCode.NotFound, foreignHistory.StatusCode);
+        Console.WriteLine("INBOX_PHASE=workspace-pipeline-historical-detail");
+
         async Task RunParallelScenario()
         {
             var parallelGraph = new WorkspacePipelineInput([
