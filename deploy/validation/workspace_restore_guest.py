@@ -1,5 +1,8 @@
 """Guest only. Two disposable ext4 filesystems, no host block devices or network."""
 import errno
+import hashlib
+import shutil
+import sys
 import json
 import os
 from pathlib import Path
@@ -17,79 +20,138 @@ def exercise(runtime, backup, run):
         'files', 'development-storage', 'development-project-quota', 'development-lifecycle',
         'file-tree', 'tree-archive', 'development-archives'))
     driver = storage.WorkspaceStorage(files, quota=quota)
+    cut = (modules / 'power-cut').exists()
+    recovering = len(sys.argv) == 2
+    assert len(sys.argv) == 1 or (cut and recovering)
+    boot = str(uuid.UUID(Path('/proc/sys/kernel/random/boot_id').read_text().strip()))
+    journal = runtime / 'interruption.json'
+    pending = runtime / 'interrupted'
+    project = 1600000100
+    evidence = dict(boot=boot)
     for path, check in [(runtime, driver.require_nvme), (backup, driver.require_hdd)]:
-        assert path.is_mount() and {p.name for p in path.iterdir()} == {'lost+found'}
+        assert path.is_mount()
         check(identity(driver, path)['device'])
-        path.chmod(0o700)
+        if recovering:
+            assert stat.S_IMODE(path.stat().st_mode) == 0o700
+        else:
+            assert {p.name for p in path.iterdir()} == {'lost+found'}
+            path.chmod(0o700)
     assert runtime.stat().st_dev != backup.stat().st_dev
     root = 'restore-test'
     storage.BASE = runtime / 'registered'
-    storage.BASE.mkdir(mode=0o700)
-    (storage.BASE / root).mkdir(mode=0o700)
     storage.CONFIG = runtime / 'storage.json'
-    save(storage.CONFIG, dict(schemaVersion=2, roots={root: dict(mountPoint=str(runtime),
-        filesystemUuid=run, reserveMiB=512, projectIdStart=1600000000, projectIdEnd=1600000031)}))
-    request = dict(schemaVersion=1, rootId=root, workspaceId=str(uuid.uuid4()),
-                   environmentSha256='a' * 64, diskMiB=256)
-    driver.allocate(request)
-    workspace = storage.BASE / root / request['workspaceId']
-    payload = workspace / 'data'
-    work = payload / 'work'
-    work.mkdir(mode=0o700)
-    os.chown(work, 65534, 65534)
-    with driver.absolute(work) as fd:
-        writer(fd, 'too-large', 260 * 1024**2, errno.EDQUOT)
-    (work / 'too-large').unlink()
     data = bytes(range(256)) * 4097
-    binary = work / '测试.bin'
-    binary.write_bytes(data)
-    binary.chmod(0o750)
-    os.chown(binary, 65534, 65534)
     timestamp = 1712345678123456789
-    os.utime(binary, ns=(timestamp, timestamp))
-    (work / 'empty').mkdir()
-    (work / '.env').write_bytes(b'qa-only')
-    stop = dict(storage=request, action='stop', expectedEpoch=1, operationId='', planSha256='', storageProofSha256='')
-    manager = lifecycle.Lifecycle(driver)
-    plan = manager.run(stop)
-    manager.run(dict(stop, operationId=str(uuid.uuid4()), planSha256=plan['planSha256'],
-                     storageProofSha256=plan['storageProofSha256']), apply=True)
-    before = physical(driver, quota, request, payload)
     target = backup / 'mount'
-    target.mkdir(mode=0o700)
-    original = identity(driver, target)
     image = backup / '.whaledeck-development-disks' / 'archive.ext4'
-    image.parent.mkdir(mode=0o700)
-    with image.open('xb') as stream:
-        os.posix_fallocate(stream.fileno(), 0, SIZE)
-        os.fsync(stream.fileno())
-    command('mkfs.ext4', '-q', '-m', '0', '-E', 'nodiscard', str(image))
-    outer = command('blkid', '-s', 'UUID', '-o', 'value', '/dev/vdb')
-    inner = command('blkid', '-p', '-s', 'UUID', '-o', 'value', str(image))
-    archive = dict(target=str(target), image=str(image), original=original, filesystemUuid=outer, sizeBytes=SIZE)
-    layout = dict(runtime={}, archive=archive)
     archives.LAYOUT = runtime / 'layout.json'
-    save(archives.LAYOUT, dict(schemaVersion=1, plan=layout, phase='ready', planSha256=archives.digest(driver, layout),
-        images=dict(runtime={}, archive=dict(inode=image.stat().st_ino, uuid=inner, phase='mounted'))))
+    if recovering:
+        raw = journal.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == sys.argv[1]
+        state = json.loads(raw)
+        assert state['run'] == run and state['boot'] != boot and state['project'] == project
+        command_data, result, before = state['command'], state['result'], state['before']
+        request = command_data['storage']
+        workspace = storage.BASE / root / str(uuid.UUID(request['workspaceId']))
+        payload = workspace / 'data'
+        assert not workspace.exists() and workspace.with_name('retained').is_dir()
+    else:
+        storage.BASE.mkdir(mode=0o700)
+        (storage.BASE / root).mkdir(mode=0o700)
+        save(storage.CONFIG, dict(schemaVersion=2, roots={root: dict(mountPoint=str(runtime),
+            filesystemUuid=run, reserveMiB=512, projectIdStart=1600000000, projectIdEnd=1600000031)}))
+        request = dict(schemaVersion=1, rootId=root, workspaceId=str(uuid.uuid4()),
+                       environmentSha256='a' * 64, diskMiB=256)
+        driver.allocate(request)
+        workspace = storage.BASE / root / request['workspaceId']
+        payload = workspace / 'data'
+        work = payload / 'work'
+        work.mkdir(mode=0o700)
+        os.chown(work, 65534, 65534)
+        with driver.absolute(work) as fd:
+            writer(fd, 'too-large', 260 * 1024**2, errno.EDQUOT)
+        (work / 'too-large').unlink()
+        binary = work / '测试.bin'
+        binary.write_bytes(data)
+        binary.chmod(0o750)
+        os.chown(binary, 65534, 65534)
+        os.utime(binary, ns=(timestamp, timestamp))
+        (work / 'empty').mkdir()
+        (work / '.env').write_bytes(b'qa-only')
+        stop = dict(storage=request, action='stop', expectedEpoch=1, operationId='', planSha256='', storageProofSha256='')
+        manager = lifecycle.Lifecycle(driver)
+        plan = manager.run(stop)
+        manager.run(dict(stop, operationId=str(uuid.uuid4()), planSha256=plan['planSha256'],
+                         storageProofSha256=plan['storageProofSha256']), apply=True)
+        before = physical(driver, quota, request, payload)
+        target.mkdir(mode=0o700)
+        original = identity(driver, target)
+        image.parent.mkdir(mode=0o700)
+        with image.open('xb') as stream:
+            os.posix_fallocate(stream.fileno(), 0, SIZE)
+            os.fsync(stream.fileno())
+        command('mkfs.ext4', '-q', '-m', '0', '-E', 'nodiscard', str(image))
+        outer = command('blkid', '-s', 'UUID', '-o', 'value', '/dev/vdb')
+        inner = command('blkid', '-p', '-s', 'UUID', '-o', 'value', str(image))
+        archive = dict(target=str(target), image=str(image), original=original, filesystemUuid=outer, sizeBytes=SIZE)
+        layout = dict(runtime={}, archive=archive)
+        save(archives.LAYOUT, dict(schemaVersion=1, plan=layout, phase='ready', planSha256=archives.digest(driver, layout),
+            images=dict(runtime={}, archive=dict(inode=image.stat().st_ino, uuid=inner, phase='mounted'))))
     command('mount', '-o', 'loop,nodev,nosuid,noexec', str(image), str(target))
     try:
         command('udevadm', 'settle', '--timeout=20')
         target.chmod(0o700)
         engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive,
                                               archives.HddArchiveStorage(driver))
-        command_data = dict(storage=request, expectedEpoch=2, operationId=str(uuid.uuid4()),
-                            planSha256=engine.plan(request, 2)['planSha256'])
-        result = engine.capture(command_data)
+        if not recovering:
+            command_data = dict(storage=request, expectedEpoch=2, operationId=str(uuid.uuid4()),
+                                planSha256=engine.plan(request, 2)['planSha256'])
+            result = engine.capture(command_data)
         receipt = result['receiptSha256']
         assert engine.verify(command_data, receipt) == result
         retained = workspace.with_name('retained')
-        workspace.rename(retained)
+        if not recovering:
+            workspace.rename(retained)
+        if cut and not recovering:
+            pending.mkdir(mode=0o700)
+            with driver.absolute(pending) as fd, driver.absolute(runtime) as volume:
+                quota.attach(fd, project, 256)
+                save(journal, dict(run=run, boot=boot, command=command_data, result=result,
+                                   before=before, project=project, inode=os.fstat(fd).st_ino))
+                sha = hashlib.sha256(journal.read_bytes()).hexdigest()
+                os.sync()
+                inspect = codec.TreeArchive.inspect
+
+                def halt(self, *args, **kwargs):
+                    answer = inspect(self, *args, **kwargs)
+                    if kwargs.get('write_file'):
+                        os.sync()
+                        print('WD_CUT_READY', run, boot, sha, 'END', flush=True)
+                        os.kill(os.getpid(), signal.SIGSTOP)
+                        raise AssertionError('Unexpected resume')
+                    return answer
+
+                codec.TreeArchive.inspect = halt
+                engine.rehearse_restore(command_data, receipt, fd, volume=volume)
+                raise AssertionError('Restore interruption missed')
+        if recovering:
+            with driver.absolute(pending) as fd:
+                assert os.fstat(fd).st_ino == state['inode']
+                quota.verify(fd, project, 256)
+                assert quota.read_quota(fd, project)[2] >= len(data)
+                assert (pending / 'work/测试.bin').read_bytes() == data
+                evidence.update(journal=sys.argv[1], interruptedBytes=len(data))
+            assert shutil.rmtree.avoids_symlink_attacks
+            shutil.rmtree(pending)
+            with driver.absolute(runtime) as mount:
+                quota.release_empty(mount, project, 256)
+                quota.require_unused(mount, project)
+            assert engine.verify(command_data, receipt) == result
         try:
             for interrupt in (True, False):
                 with (tempfile.TemporaryDirectory(dir=runtime) as name, driver.absolute(Path(name)) as fd,
                       driver.absolute(runtime) as volume):
                     scratch = Path(name)
-                    project = 1600000100
                     quota.attach(fd, project, 256)
                     if interrupt:
                         local, device = os.fstatvfs(fd), os.fstatvfs(volume)
@@ -140,7 +202,9 @@ def exercise(runtime, backup, run):
         finally:
             retained.rename(workspace)
         assert physical(driver, quota, request, payload) == before
-        return dict(entries=result['entryCount'], totalBytes=result['totalBytes'], sourceUnchanged=True,
+        if recovering:
+            journal.unlink()
+        return dict(**evidence, entries=result['entryCount'], totalBytes=result['totalBytes'], sourceUnchanged=True,
                     kernelQuotaDenied=True, killedCopyCleaned=True, retryVerified=True, quotaReleased=True)
     finally:
         command('umount', str(target))

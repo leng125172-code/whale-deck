@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import signal
 import tempfile
+import time
 import uuid
 
 
@@ -41,6 +43,8 @@ python3 -Bu workspace_restore_guest.py
     probe = root / 'probe'
     probe.mkdir()
     (probe / 'run-id').write_text(str(uid))
+    if args.power_cut:
+        (probe / 'power-cut').touch()
     here = Path(__file__).resolve().parent
     for item in ['workspace_restore_guest.py', 'validate_development_archives_native.py']:
         shutil.copyfile(here / item, probe / item)
@@ -58,9 +62,28 @@ python3 -Bu workspace_restore_guest.py
             stream.truncate(4 * 1024**3)
         run('mkfs.ext4', '-q', '-m', '0', '-U', str(identifier), '-O', 'project,quota', '-E',
             'quotatype=prjquota,nodiscard', disk)
+    cut = None
+    if args.power_cut:
+        cut = boot(args, root, uid, 'cut')
+        print('Interrupted guest before restore acknowledgement', cut['boot'], flush=True)
+        script = seed / 'user-data'
+        script.write_text(script.read_text().replace('guest.py', 'guest.py ' + cut['sha256']))
+        (root / 'seed.iso').unlink()
+        run('genisoimage', '-quiet', '-V', 'cidata', '-J', '-R', '-o', root / 'seed.iso', seed)
+        (root / 'os.qcow2').unlink()
+    record = boot(args, root, uid, 'recover' if cut else 'normal')
+    if cut:
+        assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
+        assert record['interruptedBytes'] > 0
+    assert digest(args.base) == args.sha256
+    return dict(baseSha256=args.sha256, inputs=inputs, guest=record, powerCut=cut)
+
+
+def boot(args, root, uid, mode):
+    serial = root / (mode + '.log')
     run(args.qemu_img, 'create', '-q', '-f', 'qcow2', '-F', 'qcow2', '-b', args.base.resolve(), root / 'os.qcow2', '8G')
     cmd = [args.qemu, '-accel', 'kvm', '-cpu', 'host', '-smp', '2', '-m', '3072',
-           '-uuid', str(uid), '-display', 'none', '-vga', 'none', '-serial', 'file:serial.log', '-monitor', 'none',
+           '-uuid', str(uid), '-display', 'none', '-vga', 'none', '-serial', f'file:{serial.name}', '-monitor', 'none',
            '-nic', 'none', '-no-reboot', '-drive', 'file=os.qcow2,if=virtio,format=qcow2',
            '-drive', 'file=backup,if=virtio,format=raw', '-drive', 'file=runtime,if=none,id=rt,format=raw',
            '-device', 'nvme,drive=rt,serial=wdrestore', '-drive', 'file=seed.iso,media=cdrom,readonly=on,format=raw',
@@ -68,10 +91,28 @@ python3 -Bu workspace_restore_guest.py
     if args.firmware:
         cmd.extend(['-L', args.firmware / 'qemu', '-bios', args.firmware / 'seabios/bios-256k.bin'])
     print('Starting isolated guest', uid, flush=True)
-    subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL, timeout=420, check=True)
-    lines = (root / 'serial.log').read_text(errors='replace').splitlines()
+    with subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL) as vm:
+        try:
+            deadline = time.monotonic() + 420
+            while vm.poll() is None:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(mode)
+                if mode == 'cut' and serial.exists():
+                    for line in serial.read_text(errors='replace').splitlines():
+                        if line.startswith('WD_CUT_READY ') and line.endswith(' END'):
+                            _, run_id, boot_id, sha, _ = line.split()
+                            assert run_id == str(uid) and str(uuid.UUID(boot_id)) == boot_id
+                            assert len(sha) == 64 and bytes.fromhex(sha).hex() == sha
+                            vm.kill()
+                            assert vm.wait(timeout=30) == -signal.SIGKILL
+                            return dict(boot=boot_id, sha256=sha)
+                time.sleep(0.3)
+        finally:
+            if vm.poll() is None:
+                vm.kill()
+    lines = serial.read_text(errors='replace').splitlines()
     records = [json.loads(line.split('WD_RESTORE_OK ', 1)[1]) for line in lines if 'WD_RESTORE_OK {' in line]
-    if not records:
+    if not records or mode == 'cut' or vm.returncode != 0 or 'WD_EXIT 0' not in lines:
         for line in lines:
             if 'WD_STAGE' in line or 'WD_EXIT' in line or 'WD_ERROR' in line:
                 print(line[line.index('WD_'):][:140])
@@ -84,8 +125,7 @@ python3 -Bu workspace_restore_guest.py
                 'killedCopyCleaned', 'quotaReleased']:
         assert records[0][key] is True
     assert records[0]['entries'] == 5 and records[0]['totalBytes'] == 256 * 4097 + len(b'qa-only')
-    assert digest(args.base) == args.sha256
-    return dict(baseSha256=args.sha256, inputs=inputs, guest=records[0])
+    return records[0]
 
 
 if __name__ == '__main__':
@@ -97,6 +137,7 @@ if __name__ == '__main__':
     parser.add_argument('--qemu', default='qemu-system-x86_64')
     parser.add_argument('--qemu-img', default='qemu-img')
     parser.add_argument('--firmware', type=Path)
+    parser.add_argument('--power-cut', action='store_true')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='wd-restore-') as name:
         proof = check(options, Path(name))
