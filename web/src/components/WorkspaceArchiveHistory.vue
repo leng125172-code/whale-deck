@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { ApiError } from '@/services/apiClient'
+import { validDirectoryId } from '@/services/containerDirectories'
 import {
   verifiedReceipt,
   workspaceArchives,
@@ -7,6 +9,7 @@ import {
 } from '@/services/workspaceArchives'
 
 const props = defineProps<{ workspaceId: string }>()
+const emit = defineEmits<{ denied: [failure: ApiError] }>()
 const open = ref(false)
 const busy = ref(false)
 const error = ref(false)
@@ -45,6 +48,7 @@ async function load(path: (string | null)[]) {
       new Set(data.items.map((row) => row.archiveId)).size !== data.items.length ||
       data.items.some(
         (row) =>
+          !validDirectoryId(row.archiveId) ||
           row.workspaceId !== props.workspaceId ||
           !row.completedAtUtc ||
           !Number.isFinite(Date.parse(row.completedAtUtc)) ||
@@ -56,8 +60,14 @@ async function load(path: (string | null)[]) {
     pages.value = path
     rows.value = data.items
     next.value = data.nextBefore
-  } catch {
-    if (!request.signal.aborted) error.value = true
+  } catch (failure) {
+    if (request.signal.aborted) return
+    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+      close()
+      emit('denied', failure)
+      return
+    }
+    error.value = true
   } finally {
     if (!request.signal.aborted) busy.value = false
   }

@@ -11,7 +11,7 @@ import {
 } from '@/services/workspaceArchives'
 
 const props = defineProps<{ workspace: Workspace; retirementPending?: boolean }>()
-const emit = defineEmits<{ pending: [value: boolean] }>()
+const emit = defineEmits<{ pending: [value: boolean]; denied: [failure: unknown] }>()
 const operation = ref<WorkspaceArchive | null>(null),
   confirmed = ref(false),
   busy = ref(false),
@@ -103,14 +103,14 @@ async function perform(action: (signal: AbortSignal) => Promise<void>) {
     await action(signal)
   } catch (failure) {
     if (!signal.aborted) {
-      if (failure instanceof ApiError && [401, 403].includes(failure.status)) {
+      if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
         denied.value = true
         operation.value = null
         confirmed.value = false
         key = undefined
         uncertain.value = true
         emit('pending', true)
-        error.value = '登录或权限已变化，已停止自动刷新。请重新登录或恢复权限后刷新归档状态。'
+        emit('denied', failure)
       } else error.value = workspaceError(failure)
     }
   } finally {
@@ -270,7 +270,12 @@ function change(action: 'cancel' | 'authorize') {
         >
       </div>
     </template>
-    <WorkspaceArchiveHistory v-if="!denied" :key="workspace.id" :workspace-id="workspace.id" />
+    <WorkspaceArchiveHistory
+      v-if="!denied"
+      :key="workspace.id"
+      :workspace-id="workspace.id"
+      @denied="emit('denied', $event)"
+    />
   </el-card>
 </template>
 

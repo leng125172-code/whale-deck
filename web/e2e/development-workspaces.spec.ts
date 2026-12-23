@@ -942,17 +942,21 @@ test('workspace HDD archive: denied reads stop polling and hide retained metadat
   await expect(card.getByText('等待确认归档', { exact: true })).toBeVisible()
   state.archiveStatus = 403
   await card.getByRole('button', { name: '刷新归档状态' }).click()
-  await expect(
-    card.getByText('登录或权限已变化，已停止自动刷新。请重新登录或恢复权限后刷新归档状态。'),
-  ).toBeVisible()
-  await expect(card.getByText(archiveId, { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '核对恢复计划', exact: true })).toBeDisabled()
+  await expect(page.getByText(/权限已撤销/)).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await expect(page.getByText(archiveId, { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '核对恢复计划', exact: true })).toHaveCount(0)
   const reads = state.archiveReads
   await page.waitForTimeout(3500)
   expect(state.archiveReads).toBe(reads)
   state.archiveStatus = 200
-  await card.getByRole('button', { name: '刷新归档状态' }).click()
+  await page.getByRole('button', { name: '重新加载', exact: true }).click()
   await expect(card.getByText('等待确认归档', { exact: true })).toBeVisible()
+  state.archiveStatus = 401
+  await card.getByRole('button', { name: '刷新归档状态' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/login')
+  await expect(card).toHaveCount(0)
+  await expect(page.getByText(archiveId, { exact: true })).toHaveCount(0)
 })
 
 test('idle stop and resume preserve the plan and original key after a lost reply at 320px', async ({
@@ -1804,8 +1808,9 @@ test('archive history separates receipts from cancellations and clears denied pa
   await expect(panel.getByText('已取消')).toBeVisible()
   denied = true
   await panel.getByText('刷新历史').click()
-  await expect(panel.getByRole('alert')).toBeVisible()
-  await expect(panel.locator('code')).toHaveCount(0)
+  await expect(page.getByText(/权限已撤销/)).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect(page.locator('.workspace-lifecycle')).toHaveCount(0)
   expect(state.archiveConfirmations).toHaveLength(0)
 })
 
@@ -1851,6 +1856,11 @@ for (const phase of ['Active', 'Retired']) {
     await panel.getByText('收起归档历史').click()
     await expect(panel.locator('code')).toHaveCount(0)
     expect(reads).toBe(1)
+    await page.route('**/archives/history*', (route) => route.fulfill({ status: 404, json: {} }))
+    await panel.getByText('查看归档历史').click()
+    await expect(page.getByText(/当前账号不可见/)).toBeVisible()
+    await expect(panel).toHaveCount(0)
+    await expect(page.locator('.workspace-lifecycle')).toHaveCount(0)
     expect(state.archiveKeys).toHaveLength(0)
   })
 }
@@ -2083,6 +2093,12 @@ test('lifecycle history pages by last operation and clears mismatched or revoked
   await page.route(api + '/' + id, (route) => route.fulfill({ status: 404, json: {} }))
   await page.getByRole('button', { name: '刷新状态', exact: true }).click()
   await expect(page.getByText(/当前账号不可见/)).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await page.unroute(api + '/' + id)
+  await page.getByRole('button', { name: '重新加载', exact: true }).click()
+  await page.route('**/lifecycle/plan*', (route) => route.fulfill({ status: 403, json: {} }))
+  await page.getByRole('button', { name: '核对停用计划', exact: true }).click()
+  await expect(page.getByText(/权限已撤销/)).toBeVisible()
   await expect(card).toHaveCount(0)
   expect(state.lifecycleKeys).toEqual([])
 })

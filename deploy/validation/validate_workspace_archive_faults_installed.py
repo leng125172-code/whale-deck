@@ -321,6 +321,7 @@ def main():
                 assert view['transportFault']['serverArchiveId'] == identifier
             else:
                 assert view['sameTaskAndCanonicalRequest'] and view['uiPollingStopped']
+                assert view['revokedPollStatus'] in (401, 403)
                 assert len(view['revokedActorDenied']) == 4 and all(row['status'] in (401, 403) for row in view['revokedActorDenied'])
                 assert 'development.workspace.archive.authorization-required' in proof['audits']
                 assert 'development.workspace.archive.reauthorize' in proof['audits']

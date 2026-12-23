@@ -565,6 +565,7 @@ function cancel(run: WorkspaceRun) {
         :workspace="workspace"
         :retirement-pending="retirementPending"
         @pending="archivePending = $event"
+        @denied="accessDenied"
       />
 
       <WorkspaceRetirement

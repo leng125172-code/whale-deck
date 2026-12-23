@@ -147,6 +147,13 @@ async function victim(input, kind) {
   await writeSignal(evidence, kind + '-ready.json', { subject: profile.subject })
   await control(kind + '-worker-held.json')
   const intent = await begin(selected, selectedContext, kind)
+  // Watch from before the harness revokes access. A poll can remove the card
+  // before the separate API checks below have finished.
+  const deniedPoll = selected.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.origin === base && url.pathname === endpoint && response.request().method() === 'GET' &&
+      [401, 403].includes(response.status())
+  }, { timeout: 210_000 }).then(response => response.status(), () => null)
   await writeSignal(evidence, kind + '-queued.json', { archiveId: intent.archiveId, key: intent.key, command: intent.command })
   const revoked = await control(kind + '-revocation-observed.json')
   assert.equal(revoked.archiveId, intent.archiveId)
@@ -159,9 +166,17 @@ async function victim(input, kind) {
     assert.ok([401, 403].includes(response.status()))
     denied.push({ action, status: response.status() })
   }
-  await refresh(selected)
-  await expect(cardFor(selected).getByText('登录或权限已变化，已停止自动刷新。请重新登录或恢复权限后刷新归档状态。', { exact: true })).toBeVisible()
-  await expect(cardFor(selected).getByText(intent.archiveId, { exact: true })).toHaveCount(0)
+  const pollStatus = await deniedPoll
+  assert.ok([401, 403].includes(pollStatus), 'Missing denied archive poll')
+  if (pollStatus === 401) {
+    await expect(selected).toHaveURL(url => url.origin === base && url.pathname === '/login')
+  } else {
+    await expect(selected.getByText('当前账号没有这项开发空间权限，或权限已撤销。', { exact: true })).toBeVisible()
+  }
+  await expect(cardFor(selected)).toHaveCount(0)
+  await expect(selected.getByRole('navigation', { name: '开发空间详情' })).toHaveCount(0)
+  await expect(selected.getByText(intent.archiveId, { exact: true })).toHaveCount(0)
+  intent.revokedPollStatus = pollStatus
   let automaticReads = 0
   const observe = request => { if (new URL(request.url()).pathname.startsWith(endpoint)) automaticReads++ }
   selected.on('request', observe)

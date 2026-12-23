@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import WorkspaceLifecycleHistory from '@/components/WorkspaceLifecycleHistory.vue'
 import WorkspaceArchiveHistory from '@/components/WorkspaceArchiveHistory.vue'
 import { ElCard, ElCheckbox } from 'element-plus'
-import { createIdempotencyKey } from '@/services/apiClient'
+import { ApiError, createIdempotencyKey } from '@/services/apiClient'
 import {
   developmentWorkspaces as api,
   workspaceError,
@@ -103,7 +103,12 @@ async function perform(action: (signal: AbortSignal) => Promise<void>) {
   try {
     await action(signal)
   } catch (failure) {
-    if (!signal.aborted) error.value = workspaceError(failure)
+    if (signal.aborted) return
+    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+      emit('denied', failure)
+      return
+    }
+    error.value = workspaceError(failure)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -242,6 +247,7 @@ function closePlan() {
     <WorkspaceArchiveHistory
       v-if="state === 'Active' || state === 'Retired'"
       :key="workspace.id + state"
+      @denied="emit('denied', $event)"
       :workspace-id="workspace.id"
     />
   </el-card>
