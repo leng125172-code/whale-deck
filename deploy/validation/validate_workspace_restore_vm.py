@@ -77,6 +77,7 @@ python3 -Bu workspace_restore_guest.py
         run('genisoimage', '-quiet', '-V', 'cidata', '-J', '-R', '-o', root / 'seed.iso', seed)
         (root / 'os.qcow2').unlink()
     record = boot(args, root, uid, 'recover' if cut else 'normal')
+    assert record['cancelCleanupResumed'] is True
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
         assert record['managedRelease'] is True

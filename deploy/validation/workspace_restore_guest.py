@@ -2,7 +2,6 @@
 import errno
 import hashlib
 import re
-import shutil
 import sys
 import json
 import os
@@ -32,7 +31,7 @@ def exercise(runtime, backup, run):
     task_id = str(uuid.uuid5(uuid.UUID(run), 'restore-task'))
 
     def authorize(expected, action):
-        return expected == task_id and action in ('submit', 'observe', 'recover' if recovering else 'run', 'release')
+        return expected == task_id and action in ('submit', 'observe', 'recover' if recovering else 'run', 'cleanup', 'release')
     project = None
     evidence = dict(boot=boot)
     for path, check in [(runtime, driver.require_nvme), (backup, driver.require_hdd)]:
@@ -197,16 +196,71 @@ def exercise(runtime, backup, run):
                 assert quota.read_quota(fd, project)[2] >= len(data)
                 assert (pending / 'work/测试.bin').read_bytes() == data
                 evidence.update(journal=sys.argv[1], interruptedBytes=previous.st_size)
-            assert shutil.rmtree.avoids_symlink_attacks
-            shutil.rmtree(pending)
             with driver.absolute(task_root) as task_dir, driver.absolute(runtime) as mount:
                 task = archives.RestoreTask(engine, task_id, task_dir, authorize)
+                assert task.cleanup(request_sha, cancel=False) == 'Cleaned'
+                assert not pending.exists()
                 task.release(request_sha)
                 task.release(request_sha)
                 quota.require_unused(mount, project)
                 assert not (pending.parent / f'.quota-{project}.json').exists()
                 evidence.update(managedRelease=True)
             assert engine.verify(command_data, receipt) == result
+        # A second private copy is cancelled after a partial file. Kill
+        # cleanup after one unlink and reopen the journal before retrying.
+        cancel_id = str(uuid.uuid5(uuid.UUID(run), 'cancel-copy'))
+        cancel_path = storage.BASE / root / ('.restore-' + cancel_id)
+        cancel_path.mkdir(mode=0o700)
+        cancel_journal = runtime / 'cancel-task'
+        cancel_journal.mkdir(mode=0o700)
+        def allowed(expected, action):
+            return expected == cancel_id and action in ('submit', 'run', 'cancel', 'observe', 'release')
+        with driver.absolute(cancel_journal) as log, driver.absolute(cancel_path) as scratch:
+            cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
+            token = cancel_task.submit_managed(command_data, receipt, scratch)
+            number = cancel_task.request(token)['projectId']
+            binary = cancel_path / 'work/测试.bin'
+            child = os.fork()
+            if child == 0:
+                write = os.write
+                def stop_write(output, block):
+                    if binary.exists() and os.path.samestat(binary.stat(), os.fstat(output)):
+                        assert write(output, block[:37]) == 37
+                        os.fsync(output)
+                        os.kill(os.getpid(), signal.SIGKILL)
+                    return write(output, block)
+                try:
+                    os.write = stop_write
+                    cancel_task.run(token, scratch)
+                finally:
+                    os._exit(9)
+            assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
+            assert binary.read_bytes() == data[:37] and cancel_task.observe(token) == 'Interrupted'
+        with driver.absolute(cancel_journal) as log:
+            cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
+            child = os.fork()
+            if child == 0:
+                unlink = os.unlink
+                def stop_unlink(leaf, *, dir_fd):
+                    unlink(leaf, dir_fd=dir_fd)
+                    os.fsync(dir_fd)
+                    os.kill(os.getpid(), signal.SIGKILL)
+                try:
+                    os.unlink = stop_unlink
+                    cancel_task.cleanup(token, cancel=True)
+                finally:
+                    os._exit(9)
+            assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == -signal.SIGKILL
+            assert not binary.exists() and cancel_task.observe(token) == 'Cleaning'
+        with driver.absolute(cancel_journal) as log, driver.absolute(runtime) as mount:
+            cancel_task = archives.RestoreTask(engine, cancel_id, log, allowed)
+            assert cancel_task.cleanup(token, cancel=True) == 'Cancelled'
+            assert cancel_task.observe(token) == 'Cancelled' and not cancel_path.exists()
+            cancel_task.release(token)
+            quota.require_unused(mount, number)
+            assert not (cancel_path.parent / f'.quota-{number}.json').exists()
+            assert engine.verify(command_data, receipt) == result
+            evidence.update(cancelCleanupResumed=True)
         if project is None:
             project = 1600000100
         try:

@@ -445,16 +445,19 @@ class DevelopmentArchives:
                     self._restore_capacity(scratch, volume, remaining, missing)
 
             def check_project(descriptor):
-                quota = self.d.quota
-                flags, _, _, current, _ = quota.read_attributes(descriptor)
-                if (current != project or flags & quota.REALTIME_FLAGS
-                        or stat.S_ISDIR(os.fstat(descriptor).st_mode) and not flags & quota.PROJINHERIT):
-                    self.reject('RESTORE_PROJECT_CHANGED')
+                self.check_project(descriptor, project)
 
             require_binding()
             restored = codec.resume_private_copy(fd, scratch, archive, authorize=authorize, check_project=check_project)
             require_binding()
             return self._restore_proof(receipt, receipt_sha256, restored, archive)
+
+    def check_project(self, descriptor, project):
+        quota = self.d.quota
+        flags, _, _, current, _ = quota.read_attributes(descriptor)
+        if (current != project or flags & quota.REALTIME_FLAGS
+                or stat.S_ISDIR(os.fstat(descriptor).st_mode) and not flags & quota.PROJINHERIT):
+            self.reject('RESTORE_PROJECT_CHANGED')
 
     def _restore_capacity(self, scratch, volume, remaining, missing):
         for descriptor, reserve in ((scratch, 0), (volume, RESERVE_BYTES)):
@@ -650,7 +653,7 @@ class RestoreTask:
         self.require('release')
         with self.locked(self.journal) as directory:
             record = self.request(request_sha256)
-            if self.state(directory, request_sha256, record) != 'Succeeded':
+            if self.state(directory, request_sha256, record) not in ('Succeeded', 'Cancelled', 'Cleaned'):
                 self.engine.reject('RESTORE_PHASE_CHANGED')
             with self._claim(record, release=True) as parent:
                 project = record['projectId']
@@ -694,7 +697,7 @@ class RestoreTask:
             self.engine.reject('RESTORE_REQUEST_CHANGED')
         return record
 
-    def state(self, directory, request_sha256, record):
+    def _run_state(self, directory, request_sha256, record):
         marker = dict(schemaVersion=1, taskId=self.task_id, requestSha256=request_sha256)
         try:
             self.d.read_json(directory, 'started.json', 1024, expected=marker)
@@ -709,6 +712,127 @@ class RestoreTask:
         except FileNotFoundError:
             return 'Interrupted'
         return 'Succeeded'
+
+    def state(self, directory, request_sha256, record):
+        previous = self._run_state(directory, request_sha256, record)
+        marker = dict(taskId=self.task_id, requestSha256=request_sha256, previous=previous)
+        try:
+            self.d.read_json(directory, 'cleanup.json', 1024, expected=marker)
+        except FileNotFoundError:
+            try:
+                self.d.read_json(directory, 'cleaned.json', 1024)
+            except FileNotFoundError:
+                return previous
+            self.engine.reject('RESTORE_JOURNAL_INVALID')
+        try:
+            self.d.read_json(directory, 'cleaned.json', 1024, expected=marker)
+        except FileNotFoundError:
+            return 'Cleaning'
+        return 'Cleaned' if previous == 'Succeeded' else 'Cancelled'
+
+    def cleanup(self, request_sha256, *, cancel):
+        """Remove only a verified, exclusively claimed private copy. Release follows separately."""
+        if type(cancel) is not bool:
+            self.engine.reject('RESTORE_REQUEST_INVALID')
+        action = 'cancel' if cancel else 'cleanup'
+        self.require(action)
+        d = self.d
+        with self.locked(self.journal) as journal:
+            record = self.request(request_sha256)
+            previous = self._run_state(journal, request_sha256, record)
+            state = self.state(journal, request_sha256, record)
+            expected_action = 'cleanup' if previous == 'Succeeded' else 'cancel'
+            if action != expected_action or 'claim' not in record:
+                self.engine.reject('RESTORE_PHASE_CHANGED')
+            if state in ('Cleaned', 'Cancelled'):
+                return state
+            marker = dict(taskId=self.task_id, requestSha256=request_sha256, previous=previous)
+            project = record['projectId']
+            name = '.restore-' + self.task_id
+            with self._claim(record) as parent:
+                def authorize():
+                    self.require(action)
+                    self.request(request_sha256)
+                    d.read_json(parent, f'.quota-{project}.json', 4096, expected=record['claim'])
+
+                authorize()
+                try:
+                    target = d.files.open_at(parent, name, DIR)
+                except FileNotFoundError:
+                    if state != 'Cleaning':
+                        self.engine.reject('RESTORE_TARGET_INVALID')
+                    d.read_json(journal, 'remove-0.json', 1024, expected=dict(marker, prefix=request_sha256))
+                else:
+                    try:
+                        with self.locked(target) as scratch:
+                            self._target(parent, scratch)
+                            self._remove_prefix(record, journal, scratch, marker, authorize, state)
+                            authorize()
+                            self._target(parent, scratch)
+                            os.rmdir(name, dir_fd=parent)
+                    finally:
+                        os.close(target)
+                os.fsync(parent)
+                authorize()
+                self.engine.durable_json(journal, 'cleaned.json', marker)
+                return 'Cancelled' if cancel else 'Cleaned'
+
+    def _remove_prefix(self, record, journal, scratch, marker, authorize, state):
+        d = self.d
+        project = record['projectId']
+        def check_project(fd):
+            self.engine.check_project(fd, project)
+
+        with self.engine._verified_payload(record['archive'], record['receiptSha256']) as (receipt, codec, fd, archive):
+            if self.engine._scratch_identity(record['archive'], record['receiptSha256'], scratch,
+                                             project, fd) != record['binding']:
+                self.engine.reject('RESTORE_BINDING_CHANGED')
+            check = codec.guard()
+            _, files, missing, ordered = codec.private_prefix(
+                fd, scratch, archive, check=check, check_project=check_project)
+            if state == 'Pending' and len(ordered) != 1:
+                self.engine.reject('RESTORE_TARGET_NOT_EMPTY')
+            if state == 'Succeeded' and (missing or len(ordered) != len(archive['entries'])
+                    or sum(item.st_size for item in files.values()) != archive['totalBytes']):
+                self.engine.reject('RESTORE_CONTENT_INVALID')
+
+            # Keep only hashes in the journal. Removing children changes their
+            # parent directory timestamps and link counts, but not its identity.
+            prefixes = [marker['requestSha256']]
+            for path, info in ordered.items():
+                identity = [info.st_ino, info.st_mode, info.st_uid, info.st_gid]
+                if stat.S_ISREG(info.st_mode):
+                    identity.extend([info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+                prefixes.append(digest(d, [prefixes[-1], path, identity]))
+            authorize()
+            count = len(ordered)
+            if state == 'Cleaning':
+                d.read_json(journal, f'remove-{count}.json', 1024, expected=dict(marker, prefix=prefixes[-1]))
+            else:
+                self.engine.durable_json(journal, f'remove-{count}.json', dict(marker, prefix=prefixes[-1]))
+                self.engine.durable_json(journal, 'cleanup.json', marker)
+            for path, info in reversed(ordered.items()):
+                check()
+                folder = stat.S_ISDIR(info.st_mode)
+                base, _, leaf = path.rpartition('/')
+                with d.opened(scratch, base or '.', DIR) as parent, d.opened(parent, leaf or '.', DIR if folder else READ) as child:
+                    current = os.fstat(child)
+                    check_project(child)
+                    if (not os.path.samestat(info, current) or current.st_mode != info.st_mode
+                            or current.st_uid or current.st_gid or os.listxattr(child)
+                            or not folder and d.files.version(current) != d.files.version(info)
+                            or folder and os.listdir(child)):
+                        self.engine.reject('RESTORE_TARGET_INVALID')
+                    authorize()
+                    count -= 1
+                    self.engine.durable_json(journal, f'remove-{count}.json', dict(marker, prefix=prefixes[count]))
+                    if path:
+                        authorize()
+                        live = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+                        if d.files.version(current) != d.files.version(live):
+                            self.engine.reject('RESTORE_TARGET_INVALID')
+                        (os.rmdir if folder else os.unlink)(leaf, dir_fd=parent)
+                        os.fsync(parent)
 
     def observe(self, request_sha256):
         self.require('observe')
@@ -729,7 +853,7 @@ class RestoreTask:
             state = self.state(directory, request_sha256, record)
             if state == 'Succeeded':
                 return record['expected']
-            if recover != (state == 'Interrupted'):
+            if state not in ('Pending', 'Interrupted') or recover != (state == 'Interrupted'):
                 self.engine.reject('RESTORE_PHASE_CHANGED')
             marker = dict(schemaVersion=1, taskId=self.task_id, requestSha256=request_sha256)
 

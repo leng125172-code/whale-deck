@@ -355,12 +355,29 @@ class TreeArchive:
         Validate the existing tree before creating or appending anything.
         """
         check = self.guard()
+        info, files, pending_directories, _ = self.private_prefix(
+            archive, target, verified, check=check, check_project=check_project, authorize=authorize)
+        for path in pending_directories:
+            check()
+            parent, _, leaf = path.rpartition('/')
+            folder = self.f.open_at(target, parent or '.', os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                check_project(folder)
+                os.mkdir(leaf, 0o700, dir_fd=folder)
+                os.fsync(folder)
+            finally:
+                os.close(folder)
+        return self._materialize(archive, target, verified, 'tar.gz', 0, 0, info, check, files)
+
+    def private_prefix(self, archive, target, verified, *, check, check_project, authorize=None):
+        """Verify the existing prefix without writing. Return directories then files in creation order."""
         info = os.fstat(target)
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_gid
                 or stat.S_IMODE(info.st_mode) != 0o700 or os.listxattr(target)):
             self.reject('FILES_ARCHIVE_TARGET_UNSAFE')
         expected = {r['path']: r for r in verified['entries']}
         directories = {}
+        ordered = {}
         pending_directories = []
         files = {}
         for row in verified['entries']:
@@ -380,6 +397,7 @@ class TreeArchive:
                     self.reject('FILES_ARCHIVE_TARGET_UNSAFE')
                 check_project(folder)
                 directories[path] = self.f.version(before)
+                ordered[path] = before
                 with os.scandir(folder) as children:
                     for child in children:
                         check()
@@ -410,6 +428,7 @@ class TreeArchive:
                 return
             if missing: self.reject('FILES_ARCHIVE_CONTENT_INVALID')
             prior = files[path]
+            ordered[path] = prior
             partial = prior.st_size < row['sizeBytes']
             if (prior.st_size > row['sizeBytes'] or stat.S_IMODE(prior.st_mode) != (0o600 if partial else row['mode'])
                     or not partial and prior.st_mtime_ns != row['mtimeNs']):
@@ -436,7 +455,8 @@ class TreeArchive:
 
         if self.inspect(archive, check=check, write_file=compare) != verified:
             self.reject('FILES_ARCHIVE_CHANGED')
-        authorize(verified['totalBytes'] - retained, len(expected) - len(directories) - len(files))
+        if authorize is not None:
+            authorize(verified['totalBytes'] - retained, len(expected) - len(directories) - len(files))
         for path, version in directories.items():
             check()
             folder = self.f.open_at(target, path or '.', os.O_RDONLY | os.O_DIRECTORY)
@@ -444,17 +464,7 @@ class TreeArchive:
                 if self.f.version(os.fstat(folder)) != version: self.reject('FILES_ARCHIVE_CHANGED')
             finally:
                 os.close(folder)
-        for path in pending_directories:
-            check()
-            parent, _, leaf = path.rpartition('/')
-            folder = self.f.open_at(target, parent or '.', os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                check_project(folder)
-                os.mkdir(leaf, 0o700, dir_fd=folder)
-                os.fsync(folder)
-            finally:
-                os.close(folder)
-        return self._materialize(archive, target, verified, 'tar.gz', 0, 0, info, check, files)
+        return info, files, pending_directories, ordered
 
     def _materialize(self, archive, target, verified, archive_format, owner_uid, owner_gid, info, check, prior=None):
         engine = self; by_path = {row['path']:row for row in verified['entries']}

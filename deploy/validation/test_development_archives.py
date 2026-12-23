@@ -308,6 +308,146 @@ class ArchiveTests(unittest.TestCase):
             task = archives.RestoreTask(self.capture, task_id, directory, lambda *_: True)
             yield task, (command, receipt, scratch), path
 
+    @contextlib.contextmanager
+    def cleanup_task(self):
+        with self.managed_task() as (task, args, path):
+            token = task.submit_managed(*args)
+            project = task.request(token)['projectId']
+            flags = fixture.quota_module.PROJINHERIT
+            with (patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, project, 0))):
+                yield task, token, args[2], path
+
+    def test_cancel_pending_requires_permission_and_empty_original_target(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            with patch.object(task, 'authorize', return_value=False):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'DENIED'):
+                    task.cleanup(key, cancel=True)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.cleanup(key, cancel=False)
+            unexpected = path / 'extra'
+            unexpected.write_bytes(b'unrelated')
+            with self.assertRaises(fixture.files.Rejected):
+                task.cleanup(key, cancel=True)
+            self.assertEqual(b'unrelated', unexpected.read_bytes())
+            unexpected.unlink()
+            self.assertEqual('Cancelled', task.cleanup(key, cancel=True))
+            self.assertFalse(path.exists())
+            self.assertEqual('Cancelled', task.cleanup(key, cancel=True))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.run(key, scratch)
+
+    def test_cleanup_success_checks_bytes_and_refuses_cancel_or_link(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            task.run(key, scratch)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.cleanup(key, cancel=True)
+            binary = path / '代码/二进制.bin'
+            outside = self.mount / 'alias'
+            os.link(binary, outside)
+            with self.assertRaises(fixture.files.Rejected):
+                task.cleanup(key, cancel=False)
+            outside.unlink()
+            with binary.open('r+b') as stream:
+                stream.write(b'!')
+            os.utime(binary, ns=(self.file.stat().st_mtime_ns,) * 2)
+            with self.assertRaises(fixture.files.Rejected):
+                task.cleanup(key, cancel=False)
+            self.assertTrue((path / '.env').exists())
+            self.assertEqual('Succeeded', task.observe(key))
+
+    def test_cancel_partial_reopens_after_first_unlink_and_rejects_recovery(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            binary = path / '代码/二进制.bin'
+            write = os.write
+            def interrupt(fd, block):
+                if binary.exists() and os.path.samestat(binary.stat(), os.fstat(fd)):
+                    write(fd, block[:12])
+                    raise InterruptedError
+                return write(fd, block)
+            with patch.object(os, 'write', interrupt), self.assertRaises(InterruptedError):
+                task.run(key, scratch)
+            self.assertEqual(self.file.read_bytes()[:12], binary.read_bytes())
+            unlink = os.unlink
+            def stop(leaf, *, dir_fd):
+                unlink(leaf, dir_fd=dir_fd)
+                raise InterruptedError
+            with patch.object(os, 'unlink', stop), self.assertRaises(InterruptedError):
+                task.cleanup(key, cancel=True)
+            self.assertFalse(binary.exists())
+            self.assertEqual('Cleaning', task.observe(key))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.run(key, scratch, recover=True)
+            self.assertEqual('Cancelled', task.cleanup(key, cancel=True))
+            self.assertFalse(path.exists())
+            self.assertTrue(self.file.exists())
+
+    def test_cleanup_rechecks_permission_after_intent_and_refuses_unrecorded_loss(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            task.run(key, scratch)
+            original = task.authorize
+            save = self.capture.durable_json
+            def revoke(directory, name, value):
+                save(directory, name, value)
+                if name == 'cleanup.json':
+                    task.authorize = lambda _, action: action != 'cleanup'
+            with patch.object(self.capture, 'durable_json', revoke), self.assertRaisesRegex(fixture.files.Rejected, 'DENIED'):
+                task.cleanup(key, cancel=False)
+            self.assertEqual('Cleaning', task.observe(key))
+            task.authorize = original
+            (path / '代码/二进制.bin').unlink()
+            with self.assertRaises((FileNotFoundError, fixture.files.Rejected)):
+                task.cleanup(key, cancel=False)
+            self.assertTrue((path / '.env').exists())
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.release(key)
+
+    def test_cleanup_rejects_replacement_with_identical_contents_after_interruption(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            task.run(key, scratch)
+            with patch.object(os, 'unlink', side_effect=InterruptedError), self.assertRaises(InterruptedError):
+                task.cleanup(key, cancel=False)
+            binary = path / '代码/二进制.bin'
+            original = binary.stat()
+            replacement = path / 'replacement'
+            shutil.copyfile(binary, replacement)
+            replacement.chmod(stat.S_IMODE(original.st_mode))
+            os.utime(replacement, ns=(original.st_atime_ns, original.st_mtime_ns))
+            os.replace(replacement, binary)
+            self.assertNotEqual(original.st_ino, binary.stat().st_ino)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'DIRECTORY_CONFLICT'):
+                task.cleanup(key, cancel=False)
+            self.assertTrue(binary.exists())
+            self.assertTrue((path / '.env').exists())
+
+    def test_cleanup_refuses_missing_target_without_root_intent(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            with patch.object(os, 'unlink', side_effect=InterruptedError), self.assertRaises(InterruptedError):
+                task.run(key, scratch)
+                task.cleanup(key, cancel=False)
+            retained = self.root / 'retained-copy'
+            path.rename(retained)
+            with self.assertRaises(FileNotFoundError):
+                task.cleanup(key, cancel=False)
+            self.assertEqual('Cleaning', task.observe(key))
+            self.assertTrue((retained / '.env').exists())
+
+    def test_cleanup_recovers_after_root_removal_before_receipt(self):
+        with self.cleanup_task() as (task, key, scratch, path):
+            task.run(key, scratch)
+            save = self.capture.durable_json
+            def interrupt(directory, name, value):
+                if name == 'cleaned.json':
+                    raise InterruptedError
+                save(directory, name, value)
+            with patch.object(self.capture, 'durable_json', interrupt), self.assertRaises(InterruptedError):
+                task.cleanup(key, cancel=False)
+            self.assertFalse(path.exists())
+            self.assertEqual('Cleaning', task.observe(key))
+            self.assertEqual('Cleaned', task.cleanup(key, cancel=False))
+            self.assertEqual('Cleaned', task.observe(key))
+
     def test_managed_restore_reserves_separately_and_replays_after_attach_failure(self):
         original, = self.quota.projects
         # Deliberately collide with the workspace's first candidate.
