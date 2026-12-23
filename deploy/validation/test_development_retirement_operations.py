@@ -188,27 +188,43 @@ class FixedKindTests(unittest.TestCase):
     def test_installer_creates_only_private_journal_and_refuses_unsafe_existing_state(self):
         host = Path(transport.__file__).parent
         install = (host / 'install.sh').read_text()
-        fragment = install.split('retirement_operations=', 1)[1].split('for development_module in ', 1)[0]
-        fragment = 'retirement_operations=' + fragment
-        with tempfile.TemporaryDirectory() as home:
-            root = Path(home); journal = root / 'retirement'
-            for name in ('archive', 'development'):
-                (root / name).mkdir(mode=0o700)
-            env = dict(os.environ, archive_operations=str(root / 'archive'), development_base=str(root / 'development'))
-            script = fragment.replace('/var/lib/whaledeck-development-retirement-operations', str(journal))
-            def run():
-                return subprocess.run(['bash', '-euc', script], env=env, capture_output=True, timeout=5).returncode
-            self.assertEqual(0, run())
-            info = journal.stat()
-            self.assertEqual((0, 0, 0o700), (info.st_uid, info.st_gid, info.st_mode & 0o7777))
-            kept = journal / 'retained'; kept.write_bytes(b'original journal')
-            self.assertEqual(0, run()); self.assertEqual(b'original journal', kept.read_bytes())
-            journal.chmod(0o750); self.assertNotEqual(0, run())
-            self.assertEqual(0o750, journal.stat().st_mode & 0o7777)
-            journal.chmod(0o700); kept.unlink(); journal.rmdir()
-            journal.symlink_to(root / 'archive', target_is_directory=True)
-            self.assertNotEqual(0, run()); self.assertTrue(journal.is_symlink())
-            self.assertEqual([], list((root / 'archive').iterdir()))
+        fragment = install[install.index('restore_operations='):install.index('for development_module in ')]
+        for kind in ('restore', 'retirement'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as home:
+                root = Path(home)
+                for name in ('archive', 'development'):
+                    (root / name).mkdir(mode=0o700)
+                env = dict(os.environ, archive_operations=str(root / 'archive'), development_base=str(root / 'development'))
+                script = fragment
+                for name in ('restore', 'retirement'):
+                    path = '/var/lib/whaledeck-development-' + name + '-operations'
+                    self.assertEqual(1, script.count(path))
+                    script = script.replace(path, str(root / name))
+                self.assertNotIn('/var/lib/', script)
+
+                def run(source=script):
+                    return subprocess.run(['bash', '-euc', source], env=env, capture_output=True, timeout=5).returncode
+
+                self.assertEqual(0, run())
+                journal = root / kind
+                info = journal.stat()
+                self.assertEqual((0, 0, 0o700), (info.st_uid, info.st_gid, info.st_mode & 0o7777))
+                kept = journal / 'retained'
+                kept.write_bytes(b'original journal')
+                self.assertEqual(0, run())
+                for other in ('archive', 'development', 'retirement' if kind == 'restore' else 'restore'):
+                    self.assertNotEqual(0, run(script.replace(str(journal), str(root / other))))
+                self.assertEqual(b'original journal', kept.read_bytes())
+                journal.chmod(0o750)
+                self.assertNotEqual(0, run())
+                self.assertEqual(0o750, journal.stat().st_mode & 0o7777)
+                journal.chmod(0o700)
+                kept.unlink()
+                journal.rmdir()
+                journal.symlink_to(root / 'archive', target_is_directory=True)
+                self.assertNotEqual(0, run())
+                self.assertTrue(journal.is_symlink())
+                self.assertEqual([], list((root / 'archive').iterdir()))
 
     @unittest.skipUnless(os.geteuid() == 0, 'Private metadata requires root')
     def test_explicit_hdd_read_only_attestation_keeps_device_checks_and_default_write_requirement(self):
