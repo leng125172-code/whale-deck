@@ -116,7 +116,8 @@ def exercise(runtime, backup, run):
             pending.mkdir(mode=0o700)
             with driver.absolute(pending) as fd, driver.absolute(runtime) as volume:
                 quota.attach(fd, project, 256)
-                save(journal, dict(run=run, boot=boot, command=command_data, result=result,
+                binding = engine.bind_restore_scratch(command_data, receipt, fd, project)
+                save(journal, dict(run=run, boot=boot, command=command_data, result=result, binding=binding,
                                    before=before, project=project, inode=os.fstat(fd).st_ino))
                 sha = hashlib.sha256(journal.read_bytes()).hexdigest()
                 os.sync()
@@ -136,6 +137,10 @@ def exercise(runtime, backup, run):
                 raise AssertionError('Restore interruption missed')
         if recovering:
             with driver.absolute(pending) as fd:
+                interrupted = engine.inspect_interrupted_restore(command_data, receipt, fd, project, state['binding'])
+                assert interrupted == dict(operationId=command_data['operationId'], state='Interrupted',
+                                           entryCount=result['entryCount'], totalBytes=result['totalBytes'])
+                evidence.update(interrupted=interrupted)
                 assert os.fstat(fd).st_ino == state['inode']
                 quota.verify(fd, project, 256)
                 assert quota.read_quota(fd, project)[2] >= len(data)

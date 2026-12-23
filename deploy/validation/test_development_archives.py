@@ -267,6 +267,89 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(original, self.snapshot()); self.assertEqual(quotas, self.quota.projects)
         self.assertEqual(result, self.capture.verify(command, result['receiptSha256']))
 
+    @contextlib.contextmanager
+    def bound_copy(self):
+        command = self.command()
+        result = self.capture.capture(command)
+        receipt = result['receiptSha256']
+        project = 1600000100
+        with (tempfile.TemporaryDirectory(dir=self.mount) as folder, self.engine.absolute(Path(folder)) as fd,
+              patch.object(os, 'fstatvfs', fixture.real_fstatvfs)):
+            self.quota.attach(fd, project, 256)
+            args = (command, receipt, fd, project)
+            binding = self.capture.bind_restore_scratch(*args)
+            self.capture.rehearse_restore(command, receipt, fd)
+            yield Path(folder), args, binding, result
+
+    def test_interrupted_inspection_accepts_pending_directory_metadata_without_finalizing(self):
+        with self.bound_copy() as (folder, args, binding, result):
+            code = folder / '代码'
+            code.chmod(0o700)
+            os.utime(code, ns=(42, 42))
+            before = code.stat()
+            self.assertEqual(dict(operationId=result['operationId'], state='Interrupted',
+                                  entryCount=result['entryCount'], totalBytes=result['totalBytes']),
+                             self.capture.inspect_interrupted_restore(*args, binding))
+            self.assertEqual(before.st_ctime_ns, code.stat().st_ctime_ns)
+            self.assertEqual(42, code.stat().st_mtime_ns)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_TARGET_NOT_EMPTY'):
+                self.capture.bind_restore_scratch(*args)
+
+    def test_interrupted_inspection_rejects_replacement_quota_and_changed_registration(self):
+        with self.bound_copy() as (folder, args, binding, _):
+            command, receipt, fd, project = args
+            for invalid in [None, 'invalid', '0' * 64]:
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_BINDING'):
+                    self.capture.inspect_interrupted_restore(*args, invalid)
+            with self.assertRaises(self.quota.QuotaError):
+                self.capture.inspect_interrupted_restore(command, receipt, fd, project + 1, binding)
+            with (tempfile.TemporaryDirectory(dir=self.mount) as other,
+                  self.engine.absolute(Path(other)) as replacement):
+                self.quota.projects[project] = (os.fstat(replacement).st_ino, 256)
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_BINDING_CHANGED'):
+                    self.capture.inspect_interrupted_restore(command, receipt, replacement, project, binding)
+                self.quota.projects[project] = (os.fstat(fd).st_ino, 256)
+            self.root_config['reserveMiB'] = 1024
+            self.write_config(quota=True)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_BINDING_CHANGED'):
+                self.capture.inspect_interrupted_restore(*args, binding)
+            self.assertEqual(b'private-fixture-value', (folder / '.env').read_bytes())
+
+    def test_interrupted_inspection_rechecks_mount_project_and_hdd_before_returning(self):
+        with self.bound_copy() as (folder, args, binding, _):
+            for method, change, error in [
+                ('attest_mount', patch.object(self.engine, 'attest_mount', return_value='other-mount'),
+                 'RESTORE_VOLUME_MISMATCH'),
+                ('quota', patch.object(self.quota, 'verify', side_effect=[None, fixture.files.Rejected('QUOTA_CHANGED')]),
+                 'QUOTA_CHANGED'),
+                ('hdd', patch.object(self.store, 'recheck', side_effect=fixture.files.Rejected('HDD_CHANGED')),
+                 'HDD_CHANGED'),
+            ]:
+                with self.subTest(method=method), change, self.assertRaisesRegex(fixture.files.Rejected, error):
+                    self.capture.inspect_interrupted_restore(*args, binding)
+            self.assertEqual(b'private-fixture-value', (folder / '.env').read_bytes())
+
+    def test_interrupted_inspection_preserves_unknown_and_damaged_files(self):
+        with self.bound_copy() as (folder, args, binding, _):
+            extra = folder / 'extra'
+            extra.symlink_to(self.file)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'ARCHIVE_CONTENT_INVALID'):
+                self.capture.inspect_interrupted_restore(*args, binding)
+            self.assertTrue(extra.is_symlink())
+            extra.unlink()
+            output = folder / '.env'
+            stamp = output.stat().st_mtime_ns
+            broken = b'x' * output.stat().st_size
+            output.write_bytes(broken)
+            os.utime(output, ns=(stamp, stamp))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'ARCHIVE_CONTENT_INVALID'):
+                self.capture.inspect_interrupted_restore(*args, binding)
+            self.assertEqual(broken, output.read_bytes())
+            output.unlink()
+            with self.assertRaisesRegex(fixture.files.Rejected, 'ARCHIVE_CONTENT_INVALID'):
+                self.capture.inspect_interrupted_restore(*args, binding)
+            self.assertFalse(output.exists())
+
     def test_restore_refuses_bad_binding_same_disk_nonprivate_full_and_nonempty_targets(self):
         command = self.command(); result = self.capture.capture(command)
         receipt = result['receiptSha256']

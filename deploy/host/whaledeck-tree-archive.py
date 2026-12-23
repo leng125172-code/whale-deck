@@ -377,6 +377,18 @@ class TreeArchive:
                 if row['path']: os.fchown(descriptor, owner_uid, owner_gid); os.fchmod(descriptor, row['mode'])
                 os.utime(descriptor, ns=(row['mtimeNs'],row['mtimeNs'])); os.fsync(descriptor)
             finally: os.close(descriptor)
+        self._check_copy(target, verified, info, check, owner_uid, owner_gid, pending=False)
+        return verified
+
+    def inspect_pending_copy(self, target, verified):
+        """Read-only check after file fsync but before directory metadata commit.
+
+        The caller supplies a freshly inspected archive index. Never promote
+        this result to an extraction receipt: directory times may be pending.
+        """
+        self._check_copy(target, verified, os.fstat(target), self.guard(), 0, 0, pending=True)
+
+    def _check_copy(self, target, verified, info, check, owner_uid, owner_gid, *, pending):
         # Verify complete membership and directory metadata as well as payloads.
         children_by_parent = {}
         for row in verified['entries']:
@@ -389,7 +401,12 @@ class TreeArchive:
             folder = self.f.open_at(target, row['path'] or '.', os.O_RDONLY | os.O_DIRECTORY)
             try:
                 before = os.fstat(folder)
-                if row['path'] and (stat.S_IMODE(before.st_mode) != row['mode'] or before.st_uid != owner_uid or before.st_gid != owner_gid) or before.st_mtime_ns != row['mtimeNs']:
+                if row['path']:
+                    modes = (row['mode'], 0o700) if pending else (row['mode'],)
+                    if (stat.S_IMODE(before.st_mode) not in modes or before.st_uid != owner_uid
+                            or before.st_gid != owner_gid):
+                        self.reject('FILES_ARCHIVE_CONTENT_INVALID')
+                if not pending and before.st_mtime_ns != row['mtimeNs']:
                     self.reject('FILES_ARCHIVE_CONTENT_INVALID')
                 wanted = children_by_parent.get(row['path'],set())
                 actual = set()
@@ -414,4 +431,3 @@ class TreeArchive:
             finally: os.close(descriptor)
         if [os.fstat(target).st_dev,os.fstat(target).st_ino] != [info.st_dev,info.st_ino] or stat.S_IMODE(os.fstat(target).st_mode) != 0o700 or os.fstat(target).st_uid != 0:
             self.reject('FILES_ARCHIVE_TARGET_UNSAFE')
-        return verified

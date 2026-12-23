@@ -379,6 +379,49 @@ class DevelopmentArchives:
         with self._verified_payload(value, receipt_sha256) as (receipt, _, _, _):
             return receipt
 
+    def _scratch_identity(self, value, receipt_sha256, scratch, project, archive_fd):
+        d = self.d
+        request = value['storage']
+        root = d.configuration(request['rootId'])
+        info = d.directory(scratch, private=True)
+        if (info.st_gid != 0 or os.listxattr(scratch) or info.st_dev == os.fstat(archive_fd).st_dev
+                or type(project) is not int or not d.quota):
+            self.reject('RESTORE_TARGET_INVALID')
+        with d.absolute(Path(root['mountPoint'])) as volume:
+            mount = d.attest_mount(volume, root)
+            if (not mount or mount != d.mount_id(scratch) or info.st_dev != os.fstat(volume).st_dev
+                    or info.st_ino == os.fstat(volume).st_ino):
+                self.reject('RESTORE_VOLUME_MISMATCH')
+        d.quota.verify(scratch, project, request['diskMiB'])
+        return digest(d, dict(schemaVersion=1, operationId=value['operationId'], receiptSha256=receipt_sha256,
+                              root=root, inode=info.st_ino, projectId=project, diskMiB=request['diskMiB']))
+
+    def bind_restore_scratch(self, value, receipt_sha256, scratch, project):
+        """Pin an exclusively claimed, empty project before starting extraction.
+
+        The trusted scheduler must persist the returned digest outside the
+        scratch directory and hold the project claim until cleanup finishes.
+        """
+        with self._verified_payload(value, receipt_sha256) as (_, _, fd, _):
+            binding = self._scratch_identity(value, receipt_sha256, scratch, project, fd)
+            with os.scandir(scratch) as entries:
+                if next(entries, None) is not None:
+                    self.reject('RESTORE_TARGET_NOT_EMPTY')
+            return binding
+
+    def inspect_interrupted_restore(self, value, receipt_sha256, scratch, project, binding):
+        """Identify a fully written but unacknowledged copy without modifying it."""
+        if type(binding) is not str or not re.fullmatch('[a-f0-9]{64}', binding):
+            self.reject('RESTORE_BINDING_INVALID')
+        with self._verified_payload(value, receipt_sha256) as (_, codec, fd, archive):
+            if self._scratch_identity(value, receipt_sha256, scratch, project, fd) != binding:
+                self.reject('RESTORE_BINDING_CHANGED')
+            codec.inspect_pending_copy(scratch, archive)
+            if self._scratch_identity(value, receipt_sha256, scratch, project, fd) != binding:
+                self.reject('RESTORE_BINDING_CHANGED')
+            return dict(operationId=value['operationId'], state='Interrupted',
+                        entryCount=archive['entryCount'], totalBytes=archive['totalBytes'])
+
     def rehearse_restore(self, value, receipt_sha256, scratch, *, volume=None):
         """Restore only into caller-owned, disposable, private staging on another FS.
 
