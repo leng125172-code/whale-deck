@@ -10,7 +10,14 @@ for (const slow of [false, true]) {
     const writes: string[] = []
     await page.route('**/api/v1/**', (route) => {
       if (route.request().method() !== 'GET') writes.push(route.request().method())
-      return route.fulfill({ json: configurationResponse(route.request().url()) })
+      const url = new URL(route.request().url())
+      if (url.pathname === '/api/v1/websites/runtime')
+        return route.fulfill({
+          json: { enabled: true, allocation: [{ address: '127.0.0.1', port: 8088 }] },
+        })
+      if (url.pathname === '/api/v1/websites' || url.pathname === '/api/v1/websites/certificates')
+        return route.fulfill({ json: { items: [], nextAfter: null } })
+      return route.fulfill({ json: configurationResponse(url.href) })
     })
     let release!: () => void
     const hold = new Promise<void>((resolve) => {
@@ -60,6 +67,7 @@ for (const slow of [false, true]) {
       await expect(page.getByRole('button', { name: '创建静态网站', exact: true })).toBeVisible({
         timeout: 12000,
       })
+      await expect(page.getByText('还没有保存的网站草稿')).toBeVisible()
       expect(writes).toEqual([])
     } finally {
       release()
