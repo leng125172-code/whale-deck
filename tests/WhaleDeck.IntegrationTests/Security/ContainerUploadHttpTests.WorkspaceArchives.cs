@@ -49,6 +49,7 @@ public sealed partial class ContainerUploadHttpTests
             services.AddScoped<IWorkspaceArchiveStore, WorkspaceArchiveRepository>();
             services.AddScoped<WorkspaceArchives>(); services.AddScoped<WorkspaceArchiveDispatcher>();
             services.AddSingleton<IWorkspaceArchiveGateway>(host);
+            services.AddSingleton<IWorkspaceRestoreObserver>(host);
         });
         using var owner = await server.Client("developer-subject", false, TimeSpan.FromHours(1));
         using var admin = await server.Client("admin-subject", true, TimeSpan.FromHours(1));
@@ -117,6 +118,48 @@ public sealed partial class ContainerUploadHttpTests
         clock.Advance(4); await Tick(); var archived = await Get(admin, active.ArchiveId);
         Assert.Equal("Succeeded", archived.State); Assert.Equal("Archived", archived.Phase); Assert.Equal(3, host.Starts);
         Assert.Equal(ReadDigest(archived.CaptureJson!, "receiptSha256"), ReadDigest(archived.VerifyJson!, "receiptSha256"));
+        var lookup = new WorkspaceRestoreLookup(Guid.NewGuid(), new string('b', 64));
+        var observePath = archivePath + $"/{archived.ArchiveId:D}/restores/observe";
+        using (var missingCsrf = await Send(owner, observePath, null, lookup))
+            Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+        using (var denied = await Send(outsider, observePath, await Csrf(outsider), lookup))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var canceled = await Send(owner, archivePath + $"/{queued.ArchiveId:D}/restores/observe", ownerCsrf, lookup))
+            Assert.Equal(HttpStatusCode.Conflict, canceled.StatusCode);
+        using (var invalid = await Send(owner, observePath, ownerCsrf, lookup with { TaskId = verify.Id }))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using (var injected = await Send(owner, observePath, ownerCsrf, new { lookup.TaskId, lookup.RequestSha256, path = "/tmp" }))
+            Assert.Equal(HttpStatusCode.BadRequest, injected.StatusCode);
+        Assert.Empty(host.Observations);
+        using (var response = await Send(owner, observePath, ownerCsrf, lookup))
+        {
+            response.EnsureSuccessStatusCode();
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            Assert.Equal(new WorkspaceRestoreProgress(archived.ArchiveId, lookup.TaskId, "Succeeded"),
+                await response.Content.ReadFromJsonAsync<WorkspaceRestoreProgress>());
+            Assert.DoesNotContain(lookup.RequestSha256, await response.Content.ReadAsStringAsync());
+        }
+        var reference = Assert.Single(host.Observations);
+        Assert.Equal(new WorkspaceArchiveTask(verify.Id, archived.ArchiveId, "verify", 2, digest,
+            ReadDigest(archived.CaptureJson!, "receiptSha256")), reference.Verification);
+        host.AfterObservation = () => directory.RecoveryAllowed = false;
+        using (var revokedObservation = await Send(recovery, observePath, recoveryCsrf, lookup))
+            Assert.Equal(HttpStatusCode.Forbidden, revokedObservation.StatusCode);
+        host.AfterObservation = null;
+        directory.RecoveryAllowed = true;
+        Assert.Equal(2, host.Observations.Count);
+        var captureStep = inspection.WorkspaceArchiveSteps.Where(step => step.Id == captureTask);
+        await captureStep.ExecuteUpdateAsync(set => set.SetProperty(step => step.ProofJson, "{}"));
+        try
+        {
+            using var corrupt = await Send(admin, observePath, adminCsrf, lookup);
+            Assert.Equal(HttpStatusCode.BadGateway, corrupt.StatusCode);
+            Assert.Equal(2, host.Observations.Count);
+        }
+        finally
+        {
+            await captureStep.ExecuteUpdateAsync(set => set.SetProperty(step => step.ProofJson, capture.ProofJson));
+        }
         using (var firstPage = await owner.GetAsync(history + "?limit=1"))
         {
             firstPage.EnsureSuccessStatusCode();
@@ -202,8 +245,18 @@ public sealed partial class ContainerUploadHttpTests
                 subject == "admin-subject" || subject == "recovery-admin" && RecoveryAllowed, DateTimeOffset.UtcNow.AddHours(1)));
         }
     }
-    private sealed class ArchiveHost : IWorkspaceArchiveGateway
+    private sealed class ArchiveHost : IWorkspaceArchiveGateway, IWorkspaceRestoreObserver
     {
+        public List<WorkspaceRestoreReference> Observations { get; } = [];
+        public Action? AfterObservation { get; set; }
+        public Task<WorkspaceRestoreState> ObserveRestoreAsync(TerminalActor actor, WorkspaceDefinition workspace,
+            WorkspaceRestoreReference restore, CancellationToken token)
+        {
+            Observations.Add(restore);
+            AfterObservation?.Invoke();
+            return Task.FromResult(new WorkspaceRestoreState(restore.TaskId, restore.RequestSha256, new string('a', 64), "Succeeded"));
+        }
+
         public int Starts { get; private set; }
         public bool LoseNextStartReply { get; set; }
         public bool FailNextPreflight { get; set; }

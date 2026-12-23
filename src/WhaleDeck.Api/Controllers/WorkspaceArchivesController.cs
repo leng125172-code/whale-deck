@@ -20,6 +20,11 @@ public sealed class WorkspaceArchivesController(WorkspaceArchives archives, Term
     [HttpGet("{archiveId:guid}")]
     public async Task<WorkspaceArchiveView> Get(Guid id, Guid archiveId, CancellationToken token) =>
         await archives.GetAsync((await identity.ReadAsync(HttpContext)).Actor, id, archiveId, token);
+    // Keep the receipt digest out of URLs and access logs.
+    [HttpPost("{archiveId:guid}/restores/observe"), Consumes("application/json")]
+    public async Task<WorkspaceRestoreProgress> ObserveRestore(Guid id, Guid archiveId, WorkspaceRestoreLookup lookup, CancellationToken token) =>
+        await archives.ObserveRestoreAsync((await identity.ReadAsync(HttpContext)).Actor, id, archiveId, lookup, token);
+
     [HttpPost, Consumes("application/json")]
     public async Task<ActionResult<WorkspaceArchiveView>> Begin(Guid id, WorkspaceArchiveBegin input, CancellationToken token)
     {

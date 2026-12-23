@@ -68,6 +68,59 @@ public sealed class WorkspaceArchiveRepository(PlatformDbContext db, TimeProvide
         return new(page.Take(limit).ToArray(), page.Count > limit ? page[limit - 1].ArchiveId : null);
     }
 
+    public async Task<WorkspaceArchiveTask> VerifiedTaskAsync(WorkspaceDefinition workspace, Guid archiveId, CancellationToken token)
+    {
+        var pair = await (from row in db.WorkspaceArchiveIntents.AsNoTracking()
+                          join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
+                          where row.Id == archiveId && row.WorkspaceId == workspace.Id &&
+                                job.ResourceId == workspace.Id && job.JobType == WorkspaceArchives.JobType
+                          select new { Row = row, Job = job }).SingleOrDefaultAsync(token)
+            ?? throw new KeyNotFoundException("WORKSPACE_ARCHIVE_NOT_FOUND");
+        var intent = pair.Row;
+        if (intent.FinishedAtUtc is null || pair.Job.CompletedAtUtc != intent.FinishedAtUtc ||
+            pair.Job.State != "Succeeded" || pair.Job.Phase != "Archived" || intent.Phase != "verify" ||
+            intent.CancelRequested || intent.AuthorizationRequired || intent.AwaitingConfirmation ||
+            intent.PlanJson is null || intent.CaptureJson is null || intent.VerifyJson is null ||
+            workspace.LifecycleState != WorkspaceLifecycle.Stopped || workspace.State != WorkspaceStorageAllocation.Allocated ||
+            workspace.LifecycleVersion != intent.ExpectedEpoch ||
+            !JobRepository.JsonRequestsEqual(intent.SnapshotJson, JsonSerializer.Serialize(workspace, Json)))
+            throw new InvalidOperationException("WORKSPACE_ARCHIVE_STATE_CHANGED");
+
+        var steps = await db.WorkspaceArchiveSteps.AsNoTracking().Where(step => step.ArchiveId == archiveId)
+            .ToDictionaryAsync(step => step.Phase, token);
+        try
+        {
+            WorkspaceArchiveTask Check(string phase, string recorded)
+            {
+                var step = steps[phase];
+                var task = ReadTask(intent, step);
+                ValidateRequest(workspace, task, step);
+                if (step.DispatchedAtUtc is null || step.SettledAtUtc is null || step.ProofJson is null ||
+                    JsonSerializer.Deserialize<WorkspaceArchiveTaskProof>(step.ProofJson, Json) is not
+                        { Status: "Succeeded", ResultJson: not null, Code: null } proof ||
+                    !JobRepository.JsonRequestsEqual(recorded, proof.ResultJson))
+                    throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Integrity);
+                var request = AgentGateway.BuildArchiveRequest(new(workspace.OwnerSubject, null, [], new string('a', 64),
+                    "archive-validation", null), workspace, task);
+                if (!DevelopmentArchiveBinding.Matches(request, new WorkspaceArchiveReceipt
+                    {
+                        TaskId = proof.TaskId.ToString("D"), RequestSha256 = proof.RequestSha256,
+                        Status = proof.Status, ResultJson = ByteString.CopyFromUtf8(proof.ResultJson)
+                    }))
+                    throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Integrity);
+                return task;
+            }
+            Check("plan", intent.PlanJson);
+            Check("capture", intent.CaptureJson);
+            return Check("verify", intent.VerifyJson);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or KeyNotFoundException or
+            InvalidOperationException or ArgumentException or FormatException)
+        {
+            throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Integrity);
+        }
+    }
+
     public async Task<WorkspaceArchiveView?> CurrentAsync(Guid workspaceId, CancellationToken token)
     {
         var pair = await (from row in db.WorkspaceArchiveIntents.AsNoTracking()

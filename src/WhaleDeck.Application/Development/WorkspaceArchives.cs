@@ -14,6 +14,9 @@ public sealed record WorkspaceArchiveView(Guid ArchiveId, Guid WorkspaceId, stri
     public bool RetainsSource { get; } = true;
     public bool ReservesBudget { get; } = true;
 }
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WorkspaceRestoreLookup(Guid TaskId, string RequestSha256);
+public sealed record WorkspaceRestoreProgress(Guid ArchiveId, Guid TaskId, string Status);
 public sealed record WorkspaceArchivePage(IReadOnlyList<WorkspaceArchiveView> Items, Guid? NextBefore);
 public sealed record WorkspaceArchiveClaim(WorkspaceArchiveView View, WorkspaceDefinition Workspace,
     WorkspaceArchiveTask Task, TerminalActor Actor, Guid Lease);
@@ -26,6 +29,7 @@ public interface IWorkspaceArchiveStore
     Task<WorkspaceArchiveView> ConfirmAsync(TerminalActor actor, Guid workspaceId, Guid archiveId, string planSha256, CancellationToken token);
     Task<WorkspaceArchiveView> CancelAsync(TerminalActor actor, Guid workspaceId, Guid archiveId, CancellationToken token);
     Task<WorkspaceArchiveView> ReauthorizeAsync(TerminalActor actor, Guid workspaceId, Guid archiveId, CancellationToken token);
+    Task<WorkspaceArchiveTask> VerifiedTaskAsync(WorkspaceDefinition workspace, Guid archiveId, CancellationToken token);
     Task<WorkspaceArchiveClaim?> ClaimAsync(CancellationToken token);
     Task<bool> MarkDispatchAsync(WorkspaceArchiveClaim claim, CancellationToken token);
     Task RecordAsync(WorkspaceArchiveClaim claim, WorkspaceArchiveTaskProof proof, CancellationToken token);
@@ -35,7 +39,7 @@ public interface IWorkspaceArchiveStore
 }
 
 public sealed class WorkspaceArchives(WorkspaceReportAuthorization authorization, DevelopmentWorkspaces development,
-    IDevelopmentWorkspaceRegistry registry, WorkspaceRegistrationPolicy policy, IWorkspaceArchiveStore store)
+    IDevelopmentWorkspaceRegistry registry, WorkspaceRegistrationPolicy policy, IWorkspaceArchiveStore store, IWorkspaceRestoreObserver restores)
 {
     public const string JobType = "development.workspace.archive";
     public async Task<WorkspaceArchiveView> BeginAsync(TerminalActor actor, Guid workspaceId, Guid key, WorkspaceArchiveBegin input, CancellationToken token)
@@ -82,6 +86,31 @@ public sealed class WorkspaceArchives(WorkspaceReportAuthorization authorization
         RequireRoot(await RequireAsync(actor, id, token));
         return await store.ReauthorizeAsync(actor, id, archiveId, token);
     }
+    public async Task<WorkspaceRestoreProgress> ObserveRestoreAsync(TerminalActor actor, Guid id, Guid archiveId,
+        WorkspaceRestoreLookup lookup, CancellationToken token)
+    {
+        if (archiveId == Guid.Empty || lookup.TaskId == Guid.Empty || lookup.TaskId == archiveId ||
+            lookup.RequestSha256 is not { Length: 64 } || lookup.RequestSha256.Any(c => c is not (>= 'a' and <= 'f' or >= '0' and <= '9')))
+            throw new ArgumentException("WORKSPACE_RESTORE_LOOKUP_INVALID");
+        var workspace = await RequireAsync(actor, id, token);
+        RequireRoot(workspace);
+        var verification = await store.VerifiedTaskAsync(workspace, archiveId, token);
+        if (lookup.TaskId == verification.TaskId) throw new ArgumentException("WORKSPACE_RESTORE_LOOKUP_INVALID");
+        var reference = new WorkspaceRestoreReference(lookup.TaskId, verification, lookup.RequestSha256);
+        var result = await restores.ObserveRestoreAsync(actor, workspace, reference, token);
+        // A session, group or workspace can change while the host is busy.
+        var current = await RequireAsync(actor, id, token);
+        RequireRoot(current);
+        if (current.Version != workspace.Version || current.LifecycleVersion != workspace.LifecycleVersion ||
+            current.LifecycleState != WorkspaceLifecycle.Stopped || current.State != WorkspaceStorageAllocation.Allocated ||
+            current.EnvironmentSha256 != workspace.EnvironmentSha256 || current.StorageRootId != workspace.StorageRootId ||
+            current.OwnerSubject != workspace.OwnerSubject)
+            throw new InvalidOperationException("WORKSPACE_ARCHIVE_STATE_CHANGED");
+        if (result.TaskId != lookup.TaskId || result.RequestSha256 != lookup.RequestSha256)
+            throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Integrity);
+        return new(archiveId, result.TaskId, result.Status);
+    }
+
     internal async Task RequireExecutionAsync(WorkspaceArchiveClaim claim, CancellationToken token)
     {
         var current = await RequireAsync(claim.Actor, claim.Workspace.Id, token);
