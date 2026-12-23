@@ -77,11 +77,13 @@ python3 -Bu workspace_restore_guest.py
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
+        assert record['taskStates'] == ['Pending', 'Interrupted', 'Succeeded']
+        assert record['replayUnchanged'] is True and record['sameInode'] is True
         if args.partial_file:
-            assert record['interruptedBytes'] == 65536 + 137 and record['sameInode'] is True
+            assert record['interruptedBytes'] == 65536 + 137
             assert record['interruptedBytes'] + record['resumedBytes'] == 256 * 4097
         else:
-            assert record['interruptedBytes'] == 256 * 4097
+            assert record['interruptedBytes'] == 256 * 4097 and record['resumedBytes'] == 0
     assert digest(args.base) == args.sha256
     return dict(baseSha256=args.sha256, inputs=inputs, guest=record, powerCut=cut)
 

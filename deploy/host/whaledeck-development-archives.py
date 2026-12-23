@@ -402,12 +402,15 @@ class DevelopmentArchives:
         The trusted scheduler must persist the returned digest outside the
         scratch directory and hold the project claim until cleanup finishes.
         """
-        with self._verified_payload(value, receipt_sha256) as (_, _, fd, _):
+        return self._prepare_restore(value, receipt_sha256, scratch, project)[0]
+
+    def _prepare_restore(self, value, receipt_sha256, scratch, project):
+        with self._verified_payload(value, receipt_sha256) as (receipt, _, fd, archive):
             binding = self._scratch_identity(value, receipt_sha256, scratch, project, fd)
             with os.scandir(scratch) as entries:
                 if next(entries, None) is not None:
                     self.reject('RESTORE_TARGET_NOT_EMPTY')
-            return binding
+            return binding, self._restore_proof(receipt, receipt_sha256, archive, archive)
 
     def inspect_interrupted_restore(self, value, receipt_sha256, scratch, project, binding):
         """Identify a fully written but unacknowledged copy without modifying it."""
@@ -422,7 +425,7 @@ class DevelopmentArchives:
             return dict(operationId=value['operationId'], state='Interrupted',
                         entryCount=archive['entryCount'], totalBytes=archive['totalBytes'])
 
-    def resume_restore(self, value, receipt_sha256, scratch, project, binding):
+    def resume_restore(self, value, receipt_sha256, scratch, project, binding, *, revalidate=None):
         """Resume verified bytes in the same exclusive private project, never publish it."""
         if type(binding) is not str or not re.fullmatch('[a-f0-9]{64}', binding):
             self.reject('RESTORE_BINDING_INVALID')
@@ -430,6 +433,8 @@ class DevelopmentArchives:
             def require_binding():
                 if self._scratch_identity(value, receipt_sha256, scratch, project, fd) != binding:
                     self.reject('RESTORE_BINDING_CHANGED')
+                if revalidate is not None:
+                    revalidate()
 
             def authorize(remaining, missing):
                 require_binding()
@@ -532,3 +537,120 @@ class DevelopmentArchives:
                         self.reject('CONTENT_INVALID')
                     yield dict(receipt, receiptSha256=receipt_sha256), codec, fd, archive
                 self.target.recheck(target, hdd)
+
+
+class RestoreTask:
+    """Single private restore task. No public RPC, path input or allocation.
+
+    The scheduler owns a dedicated journal outside the scratch tree, pins the
+    returned request digest and retains an exclusive quota claim until cleanup.
+    Success describes the checked copy at completion, not its current existence.
+    """
+    def __init__(self, engine, task_id, journal, authorize):
+        self.engine = engine
+        self.d = engine.d
+        self.task_id = engine.operation(task_id)
+        self.journal = journal
+        self.authorize = authorize
+
+    def require(self, action):
+        if self.authorize(self.task_id, action) is not True:
+            self.engine.reject('RESTORE_DENIED')
+
+    @contextlib.contextmanager
+    def locked(self, directory, *, observe=False):
+        # Reopen even if two workers inherited the same file description.
+        with self.d.opened(directory, '.', DIR) as fd:
+            info = self.d.directory(fd, private=True)
+            if info.st_gid != 0 or os.listxattr(fd):
+                self.engine.reject('RESTORE_TARGET_INVALID')
+            try:
+                mode = fcntl.LOCK_SH if observe else fcntl.LOCK_EX
+                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if not observe:
+                    self.engine.reject('RESTORE_BUSY')
+                yield None
+                return
+            yield fd
+
+    def submit(self, value, receipt_sha256, scratch, project):
+        self.require('submit')
+        if os.path.samestat(os.fstat(self.journal), os.fstat(scratch)):
+            self.engine.reject('RESTORE_TARGET_INVALID')
+        with self.locked(self.journal) as directory, self.locked(scratch) as target:
+            binding, expected = self.engine._prepare_restore(value, receipt_sha256, target, project)
+            request = dict(schemaVersion=1, taskId=self.task_id, archive=value, receiptSha256=receipt_sha256,
+                           projectId=project, binding=binding, expected=expected)
+            self.require('submit')
+            self.engine.durable_json(directory, 'restore.json', request)
+            return digest(self.d, request)
+
+    def request(self, request_sha256):
+        record = self.d.read_json(self.journal, 'restore.json', 8192)
+        if (record.get('taskId') != self.task_id or record.get('schemaVersion') != 1
+                or digest(self.d, record) != request_sha256):
+            self.engine.reject('RESTORE_REQUEST_CHANGED')
+        return record
+
+    def state(self, directory, request_sha256, record):
+        marker = dict(schemaVersion=1, taskId=self.task_id, requestSha256=request_sha256)
+        try:
+            self.d.read_json(directory, 'started.json', 1024, expected=marker)
+        except FileNotFoundError:
+            try:
+                self.d.read_json(directory, 'completed.json', 8192)
+            except FileNotFoundError:
+                return 'Pending'
+            self.engine.reject('RESTORE_JOURNAL_INVALID')
+        try:
+            self.d.read_json(directory, 'completed.json', 8192, expected=dict(marker, result=record['expected']))
+        except FileNotFoundError:
+            return 'Interrupted'
+        return 'Succeeded'
+
+    def observe(self, request_sha256):
+        self.require('observe')
+        with self.locked(self.journal, observe=True) as directory:
+            record = self.request(request_sha256)
+            if directory is None:
+                state = self.state(self.journal, request_sha256, record)
+                return 'Running' if state == 'Interrupted' else state
+            return self.state(directory, request_sha256, record)
+
+    def run(self, request_sha256, scratch, *, recover=False):
+        if type(recover) is not bool:
+            self.engine.reject('RESTORE_REQUEST_INVALID')
+        action = 'recover' if recover else 'run'
+        self.require(action)
+        with self.locked(self.journal) as directory:
+            record = self.request(request_sha256)
+            state = self.state(directory, request_sha256, record)
+            if state == 'Succeeded':
+                return record['expected']
+            if recover != (state == 'Interrupted'):
+                self.engine.reject('RESTORE_PHASE_CHANGED')
+            marker = dict(schemaVersion=1, taskId=self.task_id, requestSha256=request_sha256)
+
+            started = recover
+
+            def revalidate():
+                nonlocal started
+                self.require(action)
+                self.request(request_sha256)
+                if not started:
+                    with os.scandir(target) as entries:
+                        if next(entries, None) is not None:
+                            self.engine.reject('RESTORE_TARGET_NOT_EMPTY')
+                    self.engine.durable_json(directory, 'started.json', marker)
+                    started = True
+                self.d.read_json(directory, 'started.json', 1024, expected=marker)
+
+            with self.locked(scratch) as target:
+                result = self.engine.resume_restore(record['archive'], record['receiptSha256'], target,
+                    record['projectId'], record['binding'], revalidate=revalidate)
+                revalidate()
+                if result != record['expected']:
+                    self.engine.reject('RESTORE_CONTENT_INVALID')
+                self.engine.durable_json(directory, 'completed.json', dict(marker, result=result))
+                return result

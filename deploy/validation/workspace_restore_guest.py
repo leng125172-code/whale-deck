@@ -27,6 +27,11 @@ def exercise(runtime, backup, run):
     assert len(sys.argv) == 1 or (cut and recovering)
     boot = str(uuid.UUID(Path('/proc/sys/kernel/random/boot_id').read_text().strip()))
     journal = runtime / 'interruption.json'
+    task_root = runtime / 'restore-task'
+    task_id = str(uuid.uuid5(uuid.UUID(run), 'restore-task'))
+
+    def authorize(expected, action):
+        return expected == task_id and action in ('submit', 'observe', 'recover' if recovering else 'run')
     pending = runtime / 'interrupted'
     project = 1600000100
     evidence = dict(boot=boot)
@@ -116,10 +121,13 @@ def exercise(runtime, backup, run):
             workspace.rename(retained)
         if cut and not recovering:
             pending.mkdir(mode=0o700)
-            with driver.absolute(pending) as fd, driver.absolute(runtime) as volume:
+            task_root.mkdir(mode=0o700)
+            with driver.absolute(pending) as fd, driver.absolute(task_root) as task_dir:
                 quota.attach(fd, project, 256)
-                binding = engine.bind_restore_scratch(command_data, receipt, fd, project)
-                save(journal, dict(run=run, boot=boot, command=command_data, result=result, binding=binding,
+                task = archives.RestoreTask(engine, task_id, task_dir, authorize)
+                request_sha = task.submit(command_data, receipt, fd, project)
+                assert task.observe(request_sha) == 'Pending'
+                save(journal, dict(run=run, boot=boot, command=command_data, result=result, taskSha256=request_sha,
                                    before=before, project=project, inode=os.fstat(fd).st_ino))
                 sha = hashlib.sha256(journal.read_bytes()).hexdigest()
                 os.sync()
@@ -146,11 +154,11 @@ def exercise(runtime, backup, run):
                     inspect = codec.TreeArchive.inspect
                     def halt(self, *args, **kwargs):
                         answer = inspect(self, *args, **kwargs)
-                        if kwargs.get('write_file'):
+                        if kwargs.get('write_file') and (pending / 'work/测试.bin').is_file():
                             stop_vm()
                         return answer
                     codec.TreeArchive.inspect = halt
-                engine.rehearse_restore(command_data, receipt, fd, volume=volume)
+                task.run(request_sha, fd)
                 raise AssertionError('Restore interruption missed')
         if recovering:
             with driver.absolute(pending) as fd:
@@ -158,18 +166,27 @@ def exercise(runtime, backup, run):
                 previous = binary.stat()
                 assert previous.st_size == (cut_size if partial else len(data))
                 assert binary.read_bytes() == data[:previous.st_size]
-                if partial:
-                    proof = engine.resume_restore(command_data, receipt, fd, project, state['binding'])
-                    assert proof == {k: result[k] for k in ('operationId', 'receiptSha256', 'archiveSha256',
-                                                            'archiveIndexSha256', 'entryCount', 'totalBytes')}
-                    assert os.path.samestat(previous, binary.stat())
-                    assert binary.stat().st_mtime_ns == timestamp and stat.S_IMODE(binary.stat().st_mode) == 0o750
-                    evidence.update(sameInode=True, resumedBytes=len(data) - previous.st_size)
-                else:
-                    interrupted = engine.inspect_interrupted_restore(command_data, receipt, fd, project, state['binding'])
-                    assert interrupted == dict(operationId=command_data['operationId'], state='Interrupted',
-                                               entryCount=result['entryCount'], totalBytes=result['totalBytes'])
-                    evidence.update(interrupted=interrupted)
+                with driver.absolute(task_root) as task_dir:
+                    task = archives.RestoreTask(engine, task_id, task_dir, authorize)
+                    request_sha = state['taskSha256']
+                    assert task.observe(request_sha) == 'Interrupted'
+                    if not partial:
+                        binding = task.request(request_sha)['binding']
+                        interrupted = engine.inspect_interrupted_restore(command_data, receipt, fd, project, binding)
+                        assert interrupted == dict(operationId=command_data['operationId'], state='Interrupted',
+                                                   entryCount=result['entryCount'], totalBytes=result['totalBytes'])
+                        evidence.update(interrupted=interrupted)
+                    proof = task.run(request_sha, fd, recover=True)
+                    assert task.observe(request_sha) == 'Succeeded'
+                    version = files.version(binary.stat())
+                    assert task.run(request_sha, fd, recover=True) == proof
+                    assert files.version(binary.stat()) == version
+                    evidence.update(taskStates=['Pending', 'Interrupted', 'Succeeded'], replayUnchanged=True)
+                assert proof == {k: result[k] for k in ('operationId', 'receiptSha256', 'archiveSha256',
+                                                        'archiveIndexSha256', 'entryCount', 'totalBytes')}
+                assert os.path.samestat(previous, binary.stat())
+                assert binary.stat().st_mtime_ns == timestamp and stat.S_IMODE(binary.stat().st_mode) == 0o750
+                evidence.update(sameInode=True, resumedBytes=len(data) - previous.st_size)
                 assert os.fstat(fd).st_ino == state['inode']
                 quota.verify(fd, project, 256)
                 assert quota.read_quota(fd, project)[2] >= len(data)

@@ -293,6 +293,193 @@ class ArchiveTests(unittest.TestCase):
                   patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, args[3], 0))):
                 yield folder, output, (*args, binding), result
 
+    @contextlib.contextmanager
+    def restore_task(self):
+        command = self.command()
+        receipt = self.capture.capture(command)['receiptSha256']
+        project = 1600000100
+        flags = fixture.quota_module.PROJINHERIT
+        with (tempfile.TemporaryDirectory(dir=self.mount) as folder,
+              tempfile.TemporaryDirectory(dir=self.mount) as journal,
+              self.engine.absolute(Path(folder)) as scratch, self.engine.absolute(Path(journal)) as directory,
+              patch.object(os, 'fstatvfs', fixture.real_fstatvfs),
+              patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+              patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+              patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, project, 0))):
+            self.quota.attach(scratch, project, 256)
+            task_id = str(uuid.uuid4())
+            granted = {'submit', 'observe', 'run', 'recover'}
+            task = archives.RestoreTask(self.capture, task_id, directory,
+                                        lambda key, action: key == task_id and action in granted)
+            key = task.submit(command, receipt, scratch, project)
+            self.assertEqual(key, task.submit(command, receipt, scratch, project))
+            self.assertEqual('Pending', task.observe(key))
+            try:
+                yield task, key, scratch, Path(folder), Path(journal), granted
+            finally:
+                self.quota.projects.pop(project)
+
+    def test_restore_task_survives_kill_and_requires_explicit_reauthorized_recovery(self):
+        with self.restore_task() as (task, key, scratch, folder, journal, permissions):
+            binary = folder / '代码/二进制.bin'
+            pid = os.fork()
+            if pid == 0:
+                write = os.write
+                def stop(fd, block):
+                    if binary.exists() and os.path.samestat(os.fstat(fd), binary.stat()):
+                        write(fd, block[:37])
+                        os.fsync(fd)
+                        os.kill(os.getpid(), signal.SIGKILL)
+                    return write(fd, block)
+                try:
+                    with patch.object(os, 'write', stop):
+                        task.run(key, scratch)
+                finally:
+                    os._exit(9)
+            self.assertEqual(-signal.SIGKILL, os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+            self.assertEqual(binary.read_bytes(), self.file.read_bytes()[:37])
+            previous = binary.stat()
+            with self.engine.absolute(journal) as fresh:
+                new = archives.RestoreTask(self.capture, task.task_id, fresh, task.authorize)
+                with new.locked(fresh, observe=True):
+                    self.assertEqual('Interrupted', new.observe(key))
+                with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                    new.run(key, scratch)
+                permissions.remove('recover')
+                with self.assertRaisesRegex(fixture.files.Rejected, 'DENIED'):
+                    new.run(key, scratch, recover=True)
+                self.assertEqual(binary.stat().st_size, 37)
+                permissions.add('recover')
+                result = new.run(key, scratch, recover=True)
+                self.assertEqual('Succeeded', new.observe(key))
+                self.assertTrue(os.path.samestat(previous, binary.stat()))
+                self.assertEqual(self.file.read_bytes(), binary.read_bytes())
+                with patch.object(self.capture, 'resume_restore', side_effect=AssertionError('replayed write')):
+                    self.assertEqual(result, new.run(key, scratch, recover=True))
+                    self.assertEqual(result, new.run(key, scratch))
+                self.assertNotIn('private-fixture-value', (journal / 'completed.json').read_text())
+
+    def test_restore_task_refuses_parallel_writer_and_mistaken_recovery(self):
+        with self.restore_task() as (task, key, scratch, folder, journal, _):
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                task.run(key, scratch, recover=True)
+            with task.locked(scratch), self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_BUSY'):
+                task.run(key, scratch)
+            self.assertEqual('Pending', task.observe(key))
+            actual = codec.TreeArchive.resume_private_copy
+            def concurrent(owner, *args, **kwargs):
+                self.assertEqual('Running', task.observe(key))
+                with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_BUSY'):
+                    task.run(key, scratch, recover=True)
+                return actual(owner, *args, **kwargs)
+            with patch.object(codec.TreeArchive, 'resume_private_copy', concurrent):
+                task.run(key, scratch)
+            self.assertEqual('Succeeded', task.observe(key))
+
+    def test_restore_task_rechecks_authority_before_bytes_and_receipt(self):
+        for late in (False, True):
+            with self.subTest(late=late), self.restore_task() as (task, key, scratch, folder, journal, permissions):
+                old = task.authorize
+                def authorize(task_id, action):
+                    if action == 'run' and (journal / 'started.json').exists():
+                        if not late or (folder / '.env').exists():
+                            return False
+                    return old(task_id, action)
+                task.authorize = authorize
+                with self.assertRaisesRegex(fixture.files.Rejected, 'DENIED'):
+                    task.run(key, scratch)
+                self.assertEqual('Interrupted', task.observe(key))
+                self.assertEqual(late, (folder / '.env').exists())
+                self.assertFalse((journal / 'completed.json').exists())
+                task.authorize = old
+                task.run(key, scratch, recover=True)
+                permissions.remove('observe')
+                with self.assertRaisesRegex(fixture.files.Rejected, 'DENIED'):
+                    task.observe(key)
+
+    def test_restore_task_checks_identity_before_starting(self):
+        with self.restore_task() as (task, key, scratch, folder, journal, _):
+            other = archives.RestoreTask(self.capture, str(uuid.uuid4()), task.journal, lambda *_: True)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'REQUEST_CHANGED'):
+                other.run(key, scratch)
+            with tempfile.TemporaryDirectory(dir=self.mount) as tmp, self.engine.absolute(Path(tmp)) as target:
+                with self.assertRaisesRegex(self.quota.QuotaError, 'QUOTA_BINDING_CHANGED'):
+                    task.run(key, target)
+                project = task.request(key)['projectId']
+                with patch.dict(self.quota.projects, {project: (os.fstat(target).st_ino, 256)}):
+                    with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_BINDING_CHANGED'):
+                        task.run(key, target)
+                self.assertFalse(any(Path(tmp).iterdir()))
+            self.assertFalse(any(folder.iterdir()))
+            self.assertFalse((journal / 'started.json').exists())
+            self.assertEqual('Pending', task.observe(key))
+
+    def test_restore_task_refuses_completion_without_start_or_permission(self):
+        with self.restore_task() as (task, key, scratch, folder, journal, permissions):
+            permissions.remove('observe')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                task.observe(key)
+            permissions.add('observe')
+            permissions.remove('run')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                task.run(key, scratch)
+            permissions.add('run')
+            completed = journal / 'completed.json'
+            record = dict(schemaVersion=1, taskId=task.task_id, requestSha256=key,
+                          result=task.request(key)['expected'])
+            completed.write_bytes(self.engine.canonical(record))
+            completed.chmod(0o600)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_JOURNAL_INVALID'):
+                task.observe(key)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_JOURNAL_INVALID'):
+                task.run(key, scratch)
+            self.assertFalse(any(folder.iterdir()))
+            self.assertFalse((journal / 'started.json').exists())
+
+    def test_restore_task_interrupted_receipt_requires_matching_prefix(self):
+        with self.restore_task() as (task, key, scratch, folder, journal, _):
+            pending = journal / '.completed.json.pending'
+            save = self.capture.durable_json
+
+            def interrupt(directory, name, value):
+                if name != 'completed.json':
+                    return save(directory, name, value)
+                pending.write_bytes(self.engine.canonical(value)[:19])
+                pending.chmod(0o600)
+                raise InterruptedError
+
+            with patch.object(self.capture, 'durable_json', interrupt), self.assertRaises(InterruptedError):
+                task.run(key, scratch)
+            binary = folder / '代码/二进制.bin'
+            version = fixture.files.version(binary.stat())
+            self.assertEqual('Interrupted', task.observe(key))
+            prefix = pending.read_bytes()
+            pending.write_bytes(b'!')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'METADATA_CONFLICT'):
+                task.run(key, scratch, recover=True)
+            self.assertEqual(b'!', pending.read_bytes())
+            self.assertFalse((journal / 'completed.json').exists())
+            pending.write_bytes(prefix)
+            task.run(key, scratch, recover=True)
+            self.assertFalse(pending.exists())
+            self.assertEqual('Succeeded', task.observe(key))
+            self.assertEqual(version, fixture.files.version(binary.stat()))
+
+    def test_restore_task_rejects_changed_request_or_receipt(self):
+        with self.restore_task() as (task, key, scratch, folder, journal, _):
+            with self.assertRaisesRegex(fixture.files.Rejected, 'REQUEST_CHANGED'):
+                task.run('0' * 64, scratch)
+            self.assertFalse(any(folder.iterdir()))
+            task.run(key, scratch)
+            completed = journal / 'completed.json'
+            record = json.loads(completed.read_bytes())
+            record['result']['totalBytes'] += 1
+            completed.write_bytes(self.engine.canonical(record))
+            with self.assertRaises(fixture.files.Rejected):
+                task.observe(key)
+            with self.assertRaises(fixture.files.Rejected):
+                task.run(key, scratch)
+
     def test_resume_appends_only_the_missing_bytes_even_after_another_interruption(self):
         with self.partial_copy() as (folder, output, args, result):
             original = self.file.read_bytes()
