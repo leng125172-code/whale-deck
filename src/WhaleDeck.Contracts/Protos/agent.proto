@@ -2180,3 +2180,20 @@ message ApplicationBackupExportRequest {
 service ApplicationBackupExportService {
   rpc Download(ApplicationBackupExportRequest) returns (stream FileDownloadFrame);
 }
+
+// Read-only observation has a separate signed method. No path or project ID
+// is supplied by the client; both come from the existing host journal.
+service DevelopmentRestoreService {
+  rpc Observe(WorkspaceRestoreObservationRequest) returns (WorkspaceRestoreObservation);
+}
+message WorkspaceRestoreObservationRequest {
+  string task_id = 1;
+  WorkspaceArchiveRequest verification = 2;
+  string request_sha256 = 3;
+}
+message WorkspaceRestoreObservation {
+  string task_id = 1;
+  string request_sha256 = 2;
+  string submission_sha256 = 3;
+  string status = 4;
+}

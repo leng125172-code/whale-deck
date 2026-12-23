@@ -55,6 +55,11 @@ var grpc = builder.Services.AddGrpc(options =>
         options.MaxReceiveMessageSize = ReleaseAuditScanBinding.MaximumWireBytes;
         options.MaxSendMessageSize = ReleaseAuditScanBinding.MaximumWireBytes;
     })
+    .AddServiceOptions<DevelopmentRestoreGrpcService>(options =>
+    {
+        options.MaxReceiveMessageSize = DevelopmentRestoreBinding.MaximumRequestBytes;
+        options.MaxSendMessageSize = DevelopmentRestoreBinding.MaximumReplyBytes;
+    })
     .AddServiceOptions<DevelopmentArchiveGrpcService>(options =>
     {
         options.MaxReceiveMessageSize = DevelopmentArchiveBinding.MaximumRequestBytes;
@@ -122,6 +127,7 @@ if (OperatingSystem.IsLinux() && websiteRegistration is not null) app.MapGrpcSer
 app.MapGrpcService<DevelopmentStorageGrpcService>();
 app.MapGrpcService<DevelopmentLifecycleGrpcService>();
 app.MapGrpcService<DevelopmentArchiveGrpcService>();
+app.MapGrpcService<DevelopmentRestoreGrpcService>();
 app.MapGrpcService<ReleaseAuditScanGrpcService>();
 app.MapGrpcService<DevelopmentRetirementGrpcService>();
 app.MapGrpcService<DevelopmentRunnerGrpcService>();

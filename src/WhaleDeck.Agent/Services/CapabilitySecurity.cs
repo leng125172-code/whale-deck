@@ -20,6 +20,7 @@ public sealed class CapabilityValidator(IConfiguration configuration)
     {
         if (method is ApplicationBackupExportBinding.Method or DevelopmentStorageBinding.Method or DevelopmentStorageBinding.AttestationMethod ||
             method.StartsWith(DevelopmentLifecycleBinding.Service, StringComparison.Ordinal) ||
+            method.StartsWith(DevelopmentRestoreBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(DevelopmentArchiveBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(ReleaseAuditScanBinding.Service, StringComparison.Ordinal) ||
             method.StartsWith(WebsitePublicationBinding.Service, StringComparison.Ordinal) ||
@@ -101,6 +102,10 @@ public sealed class CapabilityValidator(IConfiguration configuration)
     public bool ValidateDevelopmentRetirement(string? token, string method, WorkspaceRetirementRequest request) =>
         DevelopmentRetirementBinding.IsMethod(method) && DevelopmentRetirementBinding.IsValid(request) &&
         ValidateContentBound(token, method, DevelopmentRetirementBinding.Hash(request), DevelopmentRetirementBinding.Payload);
+
+    public bool ValidateDevelopmentRestore(string? token, string method, WorkspaceRestoreObservationRequest request) =>
+        method == DevelopmentRestoreBinding.Observe && DevelopmentRestoreBinding.IsValid(request) &&
+        ValidateContentBound(token, method, DevelopmentRestoreBinding.Hash(request), DevelopmentRestoreBinding.Payload);
 
     public bool ValidateDevelopmentArchive(string? token, string method, WorkspaceArchiveRequest request) =>
         DevelopmentArchiveBinding.IsMethod(method) && DevelopmentArchiveBinding.IsValid(request) &&
@@ -357,6 +362,13 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
             var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
             if (tokens.Length != 1 || request is not WorkspaceRetirementRequest retirement ||
                 !validator.ValidateDevelopmentRetirement(tokens[0].Value, context.Method, retirement)) throw Denied();
+            return continuation(request, context);
+        }
+        if (context.Method.StartsWith(DevelopmentRestoreBinding.Service, StringComparison.Ordinal))
+        {
+            var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
+            if (tokens.Length != 1 || request is not WorkspaceRestoreObservationRequest restoreObservation ||
+                !validator.ValidateDevelopmentRestore(tokens[0].Value, context.Method, restoreObservation)) throw Denied();
             return continuation(request, context);
         }
         if (context.Method.StartsWith(DevelopmentArchiveBinding.Service, StringComparison.Ordinal))

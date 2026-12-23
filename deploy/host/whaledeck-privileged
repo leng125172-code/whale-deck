@@ -268,6 +268,26 @@ case "$action" in
       --property="LoadCredential=archive-task:/var/lib/whaledeck-development-archive-operations/$archive_task/request.json" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-archive-transport.py run "$2"
     ;;
+  development-restore-observe)
+    [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
+    # As for archive observation, RestrictSUIDSGID blocks even read-only openat2.
+    # No writable journal paths. Landlock denies creation and the syscall filter denies chmod.
+    exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
+      --unit="whaledeck-development-restore-observe-$2" \
+      --property=User=root --property=Group=root --property=UMask=0077 \
+      --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes \
+      --property=PrivateDevices=yes --property=PrivateNetwork=yes --property=NoNewPrivileges=yes \
+      --property=RestrictSUIDSGID=no --property=RestrictNamespaces=yes \
+      --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes \
+      --property=ProtectControlGroups=yes --property=RestrictAddressFamilies=AF_UNIX \
+      --property=RuntimeMaxSec=20 --property=TimeoutStopSec=3 --property=KillMode=control-group \
+      --property=Restart=no --property=TasksMax=8 --property=MemoryMax=96M --property=CPUQuota=50% \
+      --property=LimitCORE=0 --property=LimitNOFILE=64 --property=LimitFSIZE=8192 \
+      --property=CapabilityBoundingSet= --property=SystemCallArchitectures=native \
+      --property='SystemCallFilter=@system-service prctl quotactl_fd landlock_create_ruleset landlock_add_rule landlock_restrict_self' \
+      --property='SystemCallFilter=~@chown chmod fchmod fchmodat fchmodat2 utime utimes futimesat utimensat file_setattr setxattr lsetxattr fsetxattr setxattrat removexattr lremovexattr fremovexattr removexattrat' \
+      /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-archive-transport.py restore-observe
+    ;;
   development-archive-start|development-archive-observe|development-archive-cancel)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     archive_control_group=yes

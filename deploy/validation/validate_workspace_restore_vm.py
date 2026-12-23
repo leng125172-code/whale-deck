@@ -61,7 +61,9 @@ python3 -Bu workspace_restore_guest.py
         shutil.copyfile(here.parent / 'host' / item, probe / item)
     if not args.power_cut:
         shutil.copyfile(here / 'workspace_restore_scheduler_guest.py', probe / 'workspace_restore_scheduler_guest.py')
-        for suffix in ('control', 'operations'):
+        for item in ('whaledeck-privileged', 'whaledeck-development-quota-guard.py', 'whaledeck-managed-paths.py'):
+            shutil.copyfile(here.parent / 'host' / item, probe / item)
+        for suffix in ('control', 'operations', 'transport', 'guard'):
             item = 'whaledeck-development-archive-' + suffix + '.py'
             shutil.copyfile(here.parent / 'host' / item, probe / item)
     inputs = {file.name: digest(file) for file in sorted(probe.iterdir())}
@@ -87,7 +89,7 @@ python3 -Bu workspace_restore_guest.py
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     assert record['cancelCleanupResumed'] is True
     if not cut:
-        assert record['schedulerPassed'] is True
+        assert record['schedulerPassed'] is True and record['restoreObserverPassed'] is True
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
     if args.cleanup_cut:

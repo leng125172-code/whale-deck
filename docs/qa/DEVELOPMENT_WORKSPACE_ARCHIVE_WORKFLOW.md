@@ -129,6 +129,16 @@ python3 -IBu deploy/validation/validate_workspace_restore_vm.py "$CLOUD_IMAGE" "
 
 这次没有复现镜像不匹配。测试的进程使用独立网络命名空间和 `NoNewPrivileges`，权限回调由来宾测试脚本提供。还需验证安装后的正式服务权限和真实账号。
 
+## 如何查询试恢复进度
+
+Agent 提供单独的只读接口 `DevelopmentRestoreService.Observe`。调用方先确认 Agent 支持归档任务和 `development.restore.observe`。工作空间须已分配存储并处于停止状态。网关签名覆盖本次查询的操作人、跟踪编号和请求内容。
+
+宿主用原提交内容和请求摘要核对任务记录。查询成功只返回任务编号、两个摘要和当前状态。查询进程没有可写的任务目录，也不能发起恢复或清理。正式 Worker 和面板尚未接入这个接口。
+
+12 月 23 日，首次用正式查询脚本读取 `Pending` 时失败。诊断来宾把错误定位到 `openat2` 打开任务目录。查询服务原先启用了 `RestrictSUIDSGID=yes`，连只读打开也受限。现在仅这个查询服务沿用归档查询的设置。它没有 Linux capabilities，保留 `NoNewPrivileges` 和只读系统目录，Landlock 不授予任何目录写权限，系统调用过滤器禁止修改文件权限。
+
+在新的无网卡 Ubuntu 26.04 虚拟机里，错误摘要明确返回 `WORKSPACE_STORAGE_DIRECTORY_CONFLICT`，没有返回任务内容。正确摘要依次查到 `Pending`、`Succeeded` 和 `Cleaned`。共读回 5 个条目、1,048,839 字节。源空间保持不变，配额已释放。宿主逐一核对了 18 项输入摘要，确认虚拟机临时盘已删除。此次在来宾内直接调用正式宿主脚本，尚未从已安装的面板通过真实账号发起查询。
+
 ## 实现范围
 
 停用且已分配的空间通过独立 BFF API 和 Vue 环境页，提交持久 Plan、核对计划摘要后显式确认 Capture，再由另一持久任务执行独立 Verify。OperationJob、归档意图、每阶段唯一 task 和 canonical request、宿主 proof、租约、取消、重授权与人类审计落 PostgreSQL。Capture 回执与 Verify 请求在同一事务绑定，Verify 不能根据客户端提交的任意摘要建立。

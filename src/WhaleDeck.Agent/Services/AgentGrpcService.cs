@@ -42,7 +42,7 @@ public sealed class AgentGrpcService(DockerEngine docker, IWebsitePublicationHos
             DevelopmentRunnerBinding.LiveOutputCapability,
             DevelopmentRunnerBinding.PostgresServiceCapability,
             DevelopmentLifecycleBinding.Capability,
-            DevelopmentArchiveBinding.Capability,
+            DevelopmentArchiveBinding.Capability, DevelopmentRestoreBinding.Capability,
             ReleaseAuditScanBinding.Capability,
             DevelopmentRetirementBinding.Capability,
             DevelopmentSourceBinding.Capability,

@@ -36,6 +36,33 @@ class DispatchTests(unittest.TestCase):
     stop = task_tests.OperationTests.stop
     snapshot = task_tests.OperationTests.snapshot
 
+    finish = task_tests.OperationTests.finish
+    restore_adapter = task_tests.OperationTests.restore_adapter
+
+    def test_restore_observer_only_reads_accepted_bound_submission(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            token = adapter().submit(value)
+            def inspect(raw):
+                with patch.object(transport, 'RESTORES', journal.parent):
+                    return transport.observe_restore(io.BytesIO(raw), self.tasks, task_tests.operations,
+                                                     task_tests.captures.archives)
+            def snapshot():
+                return {p.name: (p.stat().st_ino, p.stat().st_ctime_ns, p.read_bytes()) for p in journal.iterdir()}
+            original = snapshot()
+            envelope = dict(requestSha256=token, submission=value)
+            raw = self.engine.canonical(envelope)
+            self.assertEqual(dict(requestSha256=token, status='Pending', taskId=value['taskId'],
+                submissionSha256=hashlib.sha256(self.engine.canonical(value)).hexdigest()), inspect(raw))
+            with self.assertRaisesRegex(fixture.files.Rejected, '^WORKSPACE_STORAGE_DIRECTORY_CONFLICT$'):
+                inspect(self.engine.canonical(dict(envelope, requestSha256='0' * 64)))
+            for bad in (b'', b'{}', b'[]', raw + b' ' * 4096, b'{"submission":{},' + raw[1:],
+                        self.engine.canonical(dict(envelope, path='other')),
+                        self.engine.canonical(dict(envelope, submission=dict(value, taskId='../other')))):
+                with self.assertRaises(fixture.files.Rejected):
+                    inspect(bad)
+            self.assertEqual(original, snapshot())
+            self.assertFalse(any(scratch.iterdir()))
+
     def test_dispatch_once(self):
         with patch.object(transport.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as manager:
             self.assertEqual('Pending', transport.dispatch(self.tasks, self.base)['status'])
@@ -148,8 +175,10 @@ class KernelGuardTests(unittest.TestCase):
         def status(caps):
             return ''.join(name + ': ' + format(caps, '016x') + chr(10) for name in ('CapEff', 'CapPrm', 'CapBnd')) + 'NoNewPrivs: 1' + chr(10) + 'Seccomp: 2' + chr(10)
         allowed = (1 << 21) | (1 << 2)
+        transport.attest_runtime('restore-observe', status(0))
         transport.attest_runtime('start', status(0)); transport.attest_runtime('run', status(allowed))
         for mode, text in (('run', status(allowed | (1 << 24))), ('start', status(allowed)),
+                           ('restore-observe', status(allowed)), ('restore-observe', status(1)),
                            ('run', status(allowed).replace('Seccomp: 2', 'Seccomp: 0')),
                            ('run', status(allowed).replace('NoNewPrivs: 1', 'NoNewPrivs: 0')),
                            ('run', status(allowed) + 'CapEff: 0000000000200004' + chr(10))):
@@ -186,6 +215,40 @@ print(json.dumps(checks))
             self.assertEqual(6, len(json.loads(result.stdout)))
             self.assertEqual(b'unchanged', source.read_bytes())
             self.assertEqual(b'allowed', (allowed / 'owned').read_bytes())
+
+    def test_observer_can_read_with_openat2_but_cannot_edit_or_create_journal_files(self):
+        code = '''
+import errno, importlib.util, os, pathlib, sys
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, pathlib.Path(sys.argv[1]) / ('whaledeck-' + name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+files = load('files')
+paths = load('development-archive-guard')
+quota = load('development-project-quota')
+guard = load('development-quota-guard')
+record = pathlib.Path(sys.argv[2])
+paths.install([])
+guard.install(quota, read_only=True)
+directory = os.open(record.parent, os.O_RDONLY | os.O_DIRECTORY)
+with os.fdopen(files.open_at(directory, record.name, os.O_RDONLY), 'rb') as stream:
+    assert stream.read() == b'accepted'
+os.close(directory)
+for action in (lambda: record.write_bytes(b'bad'), record.unlink, lambda: record.with_name('new').touch()):
+    try:
+        action()
+        raise AssertionError('Write allowed')
+    except OSError as error:
+        assert error.errno in (errno.EACCES, errno.EPERM)
+'''
+        with tempfile.TemporaryDirectory() as home:
+            record = Path(home) / 'accepted.json'
+            record.write_bytes(b'accepted')
+            subprocess.run([sys.executable, '-IB', '-c', code, str(Path(guard.__file__).parent), str(record)],
+                           check=True, timeout=10)
+            self.assertEqual([record], list(record.parent.iterdir()))
+            self.assertEqual(b'accepted', record.read_bytes())
 
     def test_actual_archive_quota_guard_allows_getflags_and_denies_setflags_and_execution(self):
         code = '''

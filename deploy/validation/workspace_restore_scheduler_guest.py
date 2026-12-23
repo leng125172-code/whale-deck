@@ -1,4 +1,5 @@
 """Disposable no-NIC KVM only. Use separate systemd processes for verification and each restore step."""
+import hashlib
 import json
 import os
 import re
@@ -13,7 +14,7 @@ from validate_development_archives_native import load, save
 RUNTIME = Path('/qa-runtime')
 PROBE = Path('/probe')
 REQUEST = RUNTIME / 'scheduler-test.json'
-JOURNALS = RUNTIME / 'restore-journals'
+JOURNALS = Path('/var/lib/whaledeck-development-restore-operations')
 VERIFICATIONS = RUNTIME / 'verify-journals'
 
 
@@ -35,6 +36,33 @@ def exercise(run, command, receipt, data):
     VERIFICATIONS.mkdir(mode=0o700)
     JOURNALS.mkdir(mode=0o700)
     save(REQUEST, request)
+    library = Path('/usr/local/libexec')
+    library.mkdir(mode=0o755, exist_ok=True)
+    assert not library.is_symlink()
+    for module in PROBE.glob('whaledeck-*'):
+        destination = library / module.name
+        with destination.open('xb') as output:
+            output.write(module.read_bytes())
+        destination.chmod(0o750)
+
+    def observe(token, expected):
+        value = dict(submission=request, requestSha256=token)
+        result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-observe', uuid.uuid4().hex],
+            input=json.dumps(value), capture_output=True, text=True, timeout=30)
+        if expected is None:
+            assert result.returncode == 2 and not result.stdout
+            assert 'WORKSPACE_STORAGE_DIRECTORY_CONFLICT' in result.stderr.splitlines()
+            return
+        if result.returncode:
+            print('WD_ERROR observer', result.returncode, flush=True)
+            for line in result.stderr.splitlines():
+                if re.fullmatch(r'WORKSPACE_[A-Z_]{1,100}', line):
+                    print('WD_ERROR', line, flush=True)
+            raise RuntimeError('Read-only observation failed')
+        raw = json.dumps(request, sort_keys=True, separators=(',', ':')).encode('ascii')
+        assert json.loads(result.stdout) == dict(taskId=request['taskId'], requestSha256=token,
+            submissionSha256=hashlib.sha256(raw).hexdigest(), status=expected)
+
 
     def invoke(action):
         kind = 'archive' if action == 'verify' else 'restore'
@@ -55,9 +83,12 @@ def exercise(run, command, receipt, data):
     key = invoke('submit')
     assert len(key) == 64
     save(RUNTIME / 'scheduler-token.json', dict(token=key))
+    observe('0' * 64, None)
+    observe(key, 'Pending')
     assert invoke('observe') == 'Pending'
     proof = invoke('run')
     assert proof['operationId'] == verify['archiveId'] and proof['receiptSha256'] == receipt
+    observe(key, 'Succeeded')
     assert invoke('observe') == 'Succeeded'
     scratch = RUNTIME / 'registered' / verify['storage']['rootId'] / ('.restore-' + request['taskId'])
     binary = scratch / 'work/测试.bin'
@@ -67,6 +98,7 @@ def exercise(run, command, receipt, data):
     assert invoke('cleanup') == 'Cleaned' and not scratch.exists()
     assert invoke('release') is None
     assert invoke('submit') == key and invoke('observe') == 'Cleaned' and not scratch.exists()
+    observe(key, 'Cleaned')
     journal = JOURNALS / request['taskId']
     project = json.loads((journal / 'restore.json').read_bytes())['projectId']
     assert not (scratch.parent / f'.quota-{project}.json').exists()

@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 
+RESTORES = Path('/var/lib/whaledeck-development-restore-operations')
 PRIVILEGED = '/usr/local/libexec/whaledeck-privileged'
 
 
@@ -122,6 +123,26 @@ def cancel(tasks, value, path_guard, quota_guard, quota, operations, control):
         return tasks.state(directory, value, stop=True)
 
 
+def observe_restore(source, tasks, operations, archives):
+    raw = source.read(4097)
+    if not 0 < len(raw) <= 4096:
+        tasks.refuse('RESTORE_INVALID')
+    try:
+        value = json.loads(raw, object_pairs_hook=tasks.d.files.unique_object)
+    except (ValueError, UnicodeError, RecursionError):
+        tasks.refuse('RESTORE_INVALID')
+    if not isinstance(value, dict) or set(value) != {'requestSha256', 'submission'}:
+        tasks.refuse('RESTORE_INVALID')
+    submission = value['submission']
+    token = value['requestSha256']
+    with tasks.d.absolute(RESTORES) as root:
+        adapter = operations.RestoreOperations(tasks, archives.RestoreTask, root,
+            lambda request, action: request == submission and action == 'observe')
+        status = adapter.execute(submission, token, 'observe')
+    return dict(taskId=submission['taskId'], requestSha256=token, status=status,
+                submissionSha256=archives.digest(tasks.d, submission))
+
+
 def main():
     null_fd = None
     try:
@@ -135,7 +156,7 @@ def main():
                 if not re.fullmatch(r'/[A-Za-z0-9/_.-]+', root) or os.path.normpath(root) != root: raise ValueError()
                 print('WHALEDECK_DEVELOPMENT_ARCHIVE_ROOT\t' + root)
             return 0
-        if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run'):
+        if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run', 'restore-observe'):
             raise PermissionError()
         mode = args[0]
         if ((mode != 'run' and len(args) != 1) or (mode == 'run' and (len(args) != 2
@@ -150,6 +171,12 @@ def main():
         driver = storage.WorkspaceStorage(files, sandboxed=True, quota=quota)
         engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive, archives.HddArchiveStorage(driver))
         tasks = operations.ArchiveOperations(driver, engine, control.Execution(driver))
+        if mode == 'restore-observe':
+            path_guard.install([])
+            quota_guard.install(quota, read_only=True)
+            result = observe_restore(sys.stdin.buffer, tasks, operations, archives)
+            print(json.dumps(result, separators=(',', ':')))
+            return 0
         value = worker_request(tasks, args[1]) if mode == 'run' else read_request(sys.stdin.buffer, tasks)
         if mode == 'start':
             # Landlock also denies new writable opens of /dev/null. Pin this

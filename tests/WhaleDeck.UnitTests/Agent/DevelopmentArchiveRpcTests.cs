@@ -22,7 +22,7 @@ using WhaleDeck.Infrastructure.Agent;
 
 namespace WhaleDeck.UnitTests.Agent;
 
-public sealed class DevelopmentArchiveRpcTests
+public sealed partial class DevelopmentArchiveRpcTests
 {
     // Synthetic Python json.dumps(sort_keys=True, separators=(',', ':'))
     // golden vectors. They test wire agreement, not real storage acceptance.
