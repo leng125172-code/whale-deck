@@ -10,3 +10,14 @@ public interface IWorkspaceRestoreObserver
     Task<WorkspaceRestoreState> ObserveRestoreAsync(TerminalActor actor, WorkspaceDefinition workspace,
         WorkspaceRestoreReference restore, CancellationToken token);
 }
+
+public enum WorkspaceRestoreAction { Submit, Run, Recover }
+
+public sealed record WorkspaceRestoreAcknowledgement(WorkspaceRestoreReference Reference, string SubmissionSha256,
+    WorkspaceRestoreAction Action);
+
+public interface IWorkspaceRestoreExecutor
+{
+    Task<WorkspaceRestoreAcknowledgement> ExecuteRestoreAsync(TerminalActor actor, WorkspaceDefinition workspace,
+        WorkspaceRestoreReference restore, WorkspaceRestoreAction action, CancellationToken token);
+}

@@ -28,6 +28,34 @@ public sealed partial class DevelopmentArchiveRpcTests
     };
 
     [Fact]
+    public void RestoreCommandsRequireExactActionAndReceipt()
+    {
+        var reference = RestoreRequest();
+        var command = new WorkspaceRestoreCommand { TaskId = reference.TaskId, Verification = reference.Verification };
+        var digest = DevelopmentRestoreBinding.SubmissionHash(reference);
+        foreach (var method in new[] { DevelopmentRestoreBinding.Submit, DevelopmentRestoreBinding.Run, DevelopmentRestoreBinding.Recover })
+        {
+            command.RequestSha256 = method == DevelopmentRestoreBinding.Submit ? "" : reference.RequestSha256;
+            Assert.True(DevelopmentRestoreBinding.IsCommand(method, command));
+            using var input = JsonDocument.Parse(DevelopmentRestoreBinding.CommandInput(method, command));
+            Assert.Equal(method != DevelopmentRestoreBinding.Submit, input.RootElement.TryGetProperty("requestSha256", out _));
+            Assert.Equal(digest, Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(
+                input.RootElement.GetProperty("submission").GetRawText()))));
+            var action = DevelopmentRestoreBinding.ActionName(method);
+            var json = JsonSerializer.Serialize(new { taskId = command.TaskId, requestSha256 = reference.RequestSha256,
+                submissionSha256 = digest, action });
+            Assert.Equal(action, DevelopmentRestoreBinding.ParseCommand(method, command, json).Action);
+            foreach (var invalid in new[] { json.Replace(action, "observe"), json.Replace(digest, new string('a', 64)),
+                json.Replace(command.TaskId, reference.Verification.TaskId), json.Replace(reference.RequestSha256, "bad"),
+                json.Replace("{", "{\"action\":\"invalid\",") })
+                Assert.Throws<FormatException>(() => DevelopmentRestoreBinding.ParseCommand(method, command, invalid));
+            command.RequestSha256 = method == DevelopmentRestoreBinding.Submit ? reference.RequestSha256 : "";
+            Assert.False(DevelopmentRestoreBinding.IsCommand(method, command));
+        }
+        Assert.False(DevelopmentRestoreBinding.IsCommand(DevelopmentRestoreBinding.Observe, command));
+    }
+
+    [Fact]
     public void RestoreSubmissionMatchesPythonAndRejectsUnboundOrAmbiguousReplies()
     {
         var request = RestoreRequest();
@@ -143,8 +171,44 @@ public sealed partial class DevelopmentArchiveRpcTests
                 change(changed);
                 await Denied(changed, Sign());
             }
+            var body = new WorkspaceRestoreCommand { TaskId = request.TaskId, Verification = request.Verification,
+                RequestSha256 = request.RequestSha256 };
+            Metadata SignCommand(string method)
+            {
+                var expiry = DateTimeOffset.UtcNow.AddSeconds(30).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+                var nonce = Guid.NewGuid().ToString("N");
+                var payload = DevelopmentRestoreBinding.CommandPayload(expiry, nonce, method, DevelopmentRestoreBinding.CommandHash(body));
+                return new() { { "x-whaledeck-capability", $"{expiry}.{nonce}.{Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(payload)))}" } };
+            }
+            var changedBody = body.Clone();
+            changedBody.Verification.Storage.ActorSubject = "other";
+            foreach (var (input, headers) in new[] { (body, Sign()), (body, SignCommand(DevelopmentRestoreBinding.Recover)),
+                (changedBody, SignCommand(DevelopmentRestoreBinding.Run)) })
+            {
+                var denied = await Assert.ThrowsAsync<RpcException>(async () => await client.RunAsync(input, headers, cancellationToken: timeout.Token));
+                Assert.Equal(StatusCode.PermissionDenied, denied.StatusCode);
+            }
+            var signedRun = SignCommand(DevelopmentRestoreBinding.Run);
+            Assert.Equal("run", (await client.RunAsync(body, signedRun, cancellationToken: timeout.Token)).Action);
+            var replay = await Assert.ThrowsAsync<RpcException>(async () => await client.RunAsync(body, signedRun, cancellationToken: timeout.Token));
+            Assert.Equal(StatusCode.PermissionDenied, replay.StatusCode);
             Assert.Equal(1, receiver.Calls);
+            var initial = restore with { RequestSha256 = "" };
+            Task<WorkspaceRestoreAcknowledgement> Submit() =>
+                gateway.ExecuteRestoreAsync(actor, workspace, initial, WorkspaceRestoreAction.Submit, timeout.Token);
+            Assert.Equal(WorkspaceArchiveFailure.Unsupported, (await Assert.ThrowsAsync<WorkspaceArchiveException>(Submit)).Failure);
+            caps.Commands = true;
+            await Assert.ThrowsAsync<ArgumentException>(() => gateway.ExecuteRestoreAsync(actor,
+                workspace with { LifecycleVersion = 4 }, initial, WorkspaceRestoreAction.Submit, timeout.Token));
+            var accepted = await Submit();
+            Assert.Equal(restore, accepted.Reference);
+            foreach (var operation in new[] { WorkspaceRestoreAction.Run, WorkspaceRestoreAction.Recover })
+            {
+                var receipt = await gateway.ExecuteRestoreAsync(actor, workspace, accepted.Reference, operation, timeout.Token);
+                Assert.Equal(accepted with { Action = operation }, receipt);
+            }
             receiver.Corrupt = true;
+            Assert.Equal(WorkspaceArchiveFailure.Integrity, (await Assert.ThrowsAsync<WorkspaceArchiveException>(Submit)).Failure);
             Assert.Equal(WorkspaceArchiveFailure.Integrity, (await Assert.ThrowsAsync<WorkspaceArchiveException>(Observe)).Failure);
         }
         finally { directory.Delete(recursive: true); }
@@ -153,10 +217,12 @@ public sealed partial class DevelopmentArchiveRpcTests
     public sealed class RestoreCapabilities : AgentService.AgentServiceBase
     {
         public bool Enabled { get; set; }
+        public bool Commands { get; set; }
         public override Task<CapabilitiesResponse> GetCapabilities(Google.Protobuf.WellKnownTypes.Empty request, ServerCallContext context)
         {
             var reply = new CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = 101 };
             reply.Capabilities.Add(DevelopmentArchiveBinding.Capability);
+            if (Commands) reply.Capabilities.Add(DevelopmentRestoreBinding.CommandCapability);
             if (Enabled) reply.Capabilities.Add(DevelopmentRestoreBinding.Capability);
             return Task.FromResult(reply);
         }
@@ -167,6 +233,24 @@ public sealed partial class DevelopmentArchiveRpcTests
         public bool Corrupt { get; set; }
         public int Calls { get; private set; }
         public string? LastToken { get; private set; }
+        public override Task<WorkspaceRestoreReceipt> Run(WorkspaceRestoreCommand request, ServerCallContext context) =>
+            Acknowledge(request, "run");
+
+        public override Task<WorkspaceRestoreReceipt> Submit(WorkspaceRestoreCommand request, ServerCallContext context) =>
+            Acknowledge(request, "submit");
+
+        public override Task<WorkspaceRestoreReceipt> Recover(WorkspaceRestoreCommand request, ServerCallContext context) =>
+            Acknowledge(request, "recover");
+
+        private Task<WorkspaceRestoreReceipt> Acknowledge(WorkspaceRestoreCommand request, string action)
+        {
+            var observation = new WorkspaceRestoreObservationRequest { TaskId = request.TaskId,
+                Verification = request.Verification, RequestSha256 = new string('b', 64) };
+            return Task.FromResult(new WorkspaceRestoreReceipt { TaskId = request.TaskId, Action = action,
+                RequestSha256 = observation.RequestSha256,
+                SubmissionSha256 = Corrupt ? "" : DevelopmentRestoreBinding.SubmissionHash(observation) });
+        }
+
         public override Task<WorkspaceRestoreObservation> Observe(WorkspaceRestoreObservationRequest request, ServerCallContext context)
         {
             Calls++;

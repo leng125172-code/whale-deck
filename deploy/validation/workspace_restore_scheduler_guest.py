@@ -1,14 +1,17 @@
 """Disposable no-NIC KVM only. Use separate systemd processes for verification and each restore step."""
 import hashlib
+import io
 import json
 import os
 import re
+import signal
 from pathlib import Path
 import subprocess
 import sys
 import uuid
 
 from validate_development_archives_native import load, save
+from validate_development_archive_helper_native import isolate_text
 
 
 RUNTIME = Path('/qa-runtime')
@@ -39,10 +42,16 @@ def exercise(run, command, receipt, data):
     library = Path('/usr/local/libexec')
     library.mkdir(mode=0o755, exist_ok=True)
     assert not library.is_symlink()
+    locations = {
+        '/var/lib/whaledeck-development-archive-operations': str(VERIFICATIONS),
+        '/var/lib/whaledeck-development-disks/layout.json': str(RUNTIME / 'layout.json'),
+        '/etc/whaledeck/development-storage.json': str(RUNTIME / 'storage.json'),
+        '/var/lib/whaledeck-development': str(RUNTIME / 'registered'),
+    }
     for module in PROBE.glob('whaledeck-*'):
         destination = library / module.name
         with destination.open('xb') as output:
-            output.write(module.read_bytes())
+            output.write(isolate_text(module.read_text(), locations).encode())
         destination.chmod(0o750)
 
     def observe(token, expected):
@@ -65,9 +74,37 @@ def exercise(run, command, receipt, data):
 
 
     def invoke(action):
+        if action in ('submit', 'run', 'recover'):
+            envelope = dict(submission=request)
+            if action != 'submit':
+                envelope['requestSha256'] = key
+            result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-' + action, uuid.uuid4().hex],
+                                    input=json.dumps(envelope), capture_output=True, text=True, timeout=120)
+            if result.returncode:
+                for line in result.stderr.splitlines():
+                    if re.fullmatch(r'WORKSPACE_[A-Z_]{1,100}', line):
+                        print('WD_ERROR', action, line, flush=True)
+                raise RuntimeError('Restore helper failed: ' + action)
+            reply = json.loads(result.stdout)
+            raw = json.dumps(request, sort_keys=True, separators=(',', ':')).encode('ascii')
+            token = reply['requestSha256']
+            assert re.fullmatch('[a-f0-9]{64}', token)
+            assert reply == dict(taskId=request['taskId'], requestSha256=token, action=action,
+                                 submissionSha256=hashlib.sha256(raw).hexdigest())
+            if action == 'submit':
+                return token
+            assert token == key
+            return json.loads((JOURNALS / request['taskId'] / 'completed.json').read_bytes())['result']
+
         kind = 'archive' if action == 'verify' else 'restore'
         unit = f'whaledeck-development-{kind}-run-{uuid.uuid4().hex}.service'
-        result = subprocess.run(['systemd-run', '--quiet', '--collect', '--wait', '--pipe',
+        constraints = []
+        if action == 'interrupt':
+            constraints = ['--property=CapabilityBoundingSet=CAP_SYS_ADMIN',
+                '--property=ProtectSystem=strict', '--property=ReadWritePaths=/qa-runtime/registered',
+                '--property=ReadWritePaths=' + str(JOURNALS),
+                '--property=SystemCallFilter=@system-service prctl quotactl_fd landlock_create_ruleset landlock_add_rule landlock_restrict_self']
+        result = subprocess.run(['systemd-run', *constraints, '--quiet', '--collect', '--wait', '--pipe',
             '--property=UMask=0077', '--property=PrivateNetwork=yes', '--property=NoNewPrivileges=yes',
             '--unit=' + unit, '/usr/bin/python3', '-B', str(Path(__file__).resolve()), run, action],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
@@ -86,12 +123,17 @@ def exercise(run, command, receipt, data):
     observe('0' * 64, None)
     observe(key, 'Pending')
     assert invoke('observe') == 'Pending'
-    proof = invoke('run')
+    scratch = RUNTIME / 'registered' / verify['storage']['rootId'] / ('.restore-' + request['taskId'])
+    binary = scratch / 'work/测试.bin'
+    assert invoke('interrupt') == 'SIGKILL'
+    assert binary.read_bytes() == data[:37]
+    interrupted = binary.stat()
+    observe(key, 'Interrupted')
+    proof = invoke('recover')
+    assert os.path.samestat(interrupted, binary.stat())
     assert proof['operationId'] == verify['archiveId'] and proof['receiptSha256'] == receipt
     observe(key, 'Succeeded')
     assert invoke('observe') == 'Succeeded'
-    scratch = RUNTIME / 'registered' / verify['storage']['rootId'] / ('.restore-' + request['taskId'])
-    binary = scratch / 'work/测试.bin'
     assert binary.read_bytes() == data
     original = binary.stat()
     assert invoke('run') == proof and binary.stat().st_ctime_ns == original.st_ctime_ns
@@ -114,18 +156,39 @@ def worker(run, action):
     storage.CONFIG = RUNTIME / 'storage.json'
     archives.LAYOUT = RUNTIME / 'layout.json'
     operations.BASE = VERIFICATIONS
-    driver = storage.WorkspaceStorage(files, quota=quota)
+    driver = storage.WorkspaceStorage(files, quota=quota, sandboxed=action == 'interrupt')
     engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive,
-                                          archives.HddArchiveStorage(driver))
+                                          archives.HddArchiveStorage(driver, read_only=action == 'interrupt'))
     tasks = operations.ArchiveOperations(driver, engine, control.Execution(driver))
     value = json.loads(REQUEST.read_bytes())
     if action == 'verify':
         return tasks.run(value['verification'])['status']
+    if action == 'interrupt':
+        transport, paths, limits = (load(PROBE, name) for name in (
+            'development-archive-transport', 'development-archive-guard', 'development-quota-guard'))
+        binary = storage.BASE / value['verification']['storage']['rootId'] / ('.restore-' + value['taskId']) / 'work/测试.bin'
+        write = os.write
+        def interrupt(fd, data):
+            if binary.exists() and os.path.samestat(os.fstat(fd), binary.stat()):
+                assert write(fd, data[:37]) == 37
+                os.fsync(fd)
+                os.kill(os.getpid(), signal.SIGKILL)
+            return write(fd, data)
+        transport.attest_runtime('restore-run')
+        envelope = dict(submission=value, requestSha256=json.loads((RUNTIME / 'scheduler-token.json').read_bytes())['token'])
+        pid = os.fork()
+        if not pid:
+            try:
+                os.write = interrupt
+                transport.restore_action(io.BytesIO(driver.canonical(envelope)), tasks, operations, archives,
+                                         'run', paths, limits)
+            finally:
+                os._exit(97)
+        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+        return 'SIGKILL'
     with driver.absolute(JOURNALS) as root:
         adapter = operations.RestoreOperations(tasks, archives.RestoreTask, root,
             lambda request, operation: request == value and operation == action)
-        if action == 'submit':
-            return adapter.submit(value)
         token = json.loads((RUNTIME / 'scheduler-token.json').read_bytes())['token']
         return adapter.execute(value, token, action)
 

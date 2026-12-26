@@ -60,12 +60,15 @@ python3 -Bu workspace_restore_guest.py
         item = 'whaledeck-' + name + '.py'
         shutil.copyfile(here.parent / 'host' / item, probe / item)
     if not args.power_cut:
+        shutil.copyfile(here / 'validate_development_archive_helper_native.py', probe / 'validate_development_archive_helper_native.py')
         shutil.copyfile(here / 'workspace_restore_scheduler_guest.py', probe / 'workspace_restore_scheduler_guest.py')
         for item in ('whaledeck-privileged', 'whaledeck-development-quota-guard.py', 'whaledeck-managed-paths.py'):
             shutil.copyfile(here.parent / 'host' / item, probe / item)
         for suffix in ('control', 'operations', 'transport', 'guard'):
             item = 'whaledeck-development-archive-' + suffix + '.py'
             shutil.copyfile(here.parent / 'host' / item, probe / item)
+    for module in probe.glob('*.py'):
+        compile(module.read_bytes(), module.name, 'exec')
     inputs = {file.name: digest(file) for file in sorted(probe.iterdir())}
     (probe / 'checksums').write_text(''.join(f'{sha}  {name}\n' for name, sha in inputs.items()))
     for folder, label in [(seed, 'cidata'), (probe, 'WDRESTORE')]:
@@ -89,6 +92,7 @@ python3 -Bu workspace_restore_guest.py
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     assert record['cancelCleanupResumed'] is True
     if not cut:
+        assert record['transportRetainedPrefixBytes'] == 37
         assert record['schedulerPassed'] is True and record['restoreObserverPassed'] is True
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']
@@ -113,7 +117,8 @@ def boot(args, root, uid, mode):
     cmd = [args.qemu, '-accel', 'kvm', '-cpu', 'host', '-smp', '2', '-m', '3072',
            '-uuid', str(uid), '-display', 'none', '-vga', 'none', '-serial', 'null',
            '-serial', f'file:{serial.name}', '-monitor', 'none',
-           '-nic', 'none', '-no-reboot', '-drive', 'file=os.qcow2,if=virtio,format=qcow2',
+           '-nic', 'none', '-no-reboot', '-drive', 'file=os.qcow2,if=none,id=osdisk,format=qcow2',
+           '-device', 'virtio-blk-pci,drive=osdisk,bootindex=1',
            '-drive', 'file=backup,if=virtio,format=raw', '-drive', 'file=runtime,if=none,id=rt,format=raw',
            '-device', 'nvme,drive=rt,serial=wdrestore', '-drive', 'file=seed.iso,media=cdrom,readonly=on,format=raw',
            '-drive', 'file=probe.iso,media=cdrom,readonly=on,format=raw']

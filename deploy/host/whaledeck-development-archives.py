@@ -379,6 +379,25 @@ class DevelopmentArchives:
         with self._verified_payload(value, receipt_sha256) as (receipt, _, _, _):
             return receipt
 
+    @contextlib.contextmanager
+    def _restore_volume(self, root_id, root, scratch):
+        d = self.d
+        with contextlib.ExitStack() as scope:
+            if d.sandboxed:
+                # ProtectSystem=strict can give the approved subtree its own
+                # writable mount ID. Verify that bind before comparing IDs.
+                volume = scope.enter_context(d.namespace(root_id, root))
+                mount = d.mount_id(volume)
+            else:
+                volume = scope.enter_context(d.absolute(Path(root['mountPoint'])))
+                mount = d.attest_mount(volume, root)
+            info = os.fstat(scratch)
+            live = os.fstat(volume)
+            if (not mount or mount != d.mount_id(scratch) or info.st_dev != live.st_dev
+                    or info.st_ino == live.st_ino):
+                self.reject('RESTORE_VOLUME_MISMATCH')
+            yield volume
+
     def _scratch_identity(self, value, receipt_sha256, scratch, project, archive_fd):
         d = self.d
         request = value['storage']
@@ -387,12 +406,8 @@ class DevelopmentArchives:
         if (info.st_gid != 0 or os.listxattr(scratch) or info.st_dev == os.fstat(archive_fd).st_dev
                 or type(project) is not int or not d.quota):
             self.reject('RESTORE_TARGET_INVALID')
-        with d.absolute(Path(root['mountPoint'])) as volume:
-            mount = d.attest_mount(volume, root)
-            if (not mount or mount != d.mount_id(scratch) or info.st_dev != os.fstat(volume).st_dev
-                    or info.st_ino == os.fstat(volume).st_ino):
-                self.reject('RESTORE_VOLUME_MISMATCH')
-        d.quota.verify(scratch, project, request['diskMiB'])
+        with self._restore_volume(request['rootId'], root, scratch):
+            d.quota.verify(scratch, project, request['diskMiB'])
         return digest(d, dict(schemaVersion=1, operationId=value['operationId'], receiptSha256=receipt_sha256,
                               root=root, inode=info.st_ino, projectId=project, diskMiB=request['diskMiB']))
 
@@ -439,9 +454,7 @@ class DevelopmentArchives:
             def authorize(remaining, missing):
                 require_binding()
                 root = self.d.configuration(value['storage']['rootId'])
-                with self.d.absolute(Path(root['mountPoint'])) as volume:
-                    if self.d.attest_mount(volume, root) != self.d.mount_id(scratch):
-                        self.reject('RESTORE_VOLUME_MISMATCH')
+                with self._restore_volume(value['storage']['rootId'], root, scratch) as volume:
                     self._restore_capacity(scratch, volume, remaining, missing)
 
             def check_project(descriptor):

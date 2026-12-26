@@ -2184,6 +2184,9 @@ service ApplicationBackupExportService {
 // Read-only observation has a separate signed method. No path or project ID
 // is supplied by the client; both come from the existing host journal.
 service DevelopmentRestoreService {
+  rpc Submit(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
+  rpc Run(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
+  rpc Recover(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
   rpc Observe(WorkspaceRestoreObservationRequest) returns (WorkspaceRestoreObservation);
 }
 message WorkspaceRestoreObservationRequest {
@@ -2196,4 +2199,15 @@ message WorkspaceRestoreObservation {
   string request_sha256 = 2;
   string submission_sha256 = 3;
   string status = 4;
+}
+message WorkspaceRestoreCommand {
+  string task_id = 1;
+  WorkspaceArchiveRequest verification = 2;
+  string request_sha256 = 3;
+}
+message WorkspaceRestoreReceipt {
+  string task_id = 1;
+  string request_sha256 = 2;
+  string submission_sha256 = 3;
+  string action = 4;
 }

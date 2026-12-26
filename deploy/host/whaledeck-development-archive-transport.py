@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed archive task controller/worker. No payload deletion or quota writes."""
+"""Fixed archive task controller/worker. Only restore submission may allocate quota."""
 import contextlib
 import importlib.util
 import json
@@ -21,7 +21,9 @@ def attest_runtime(mode, text=None):
     names = {'CapEff', 'CapPrm', 'CapBnd', 'NoNewPrivs', 'Seccomp'}
     rows = [line.split(':', 1) for line in text.splitlines() if line.split(':', 1)[0] in names]
     values = {name: value.strip() for name, value in rows}
-    caps = (1 << 21) | (1 << 2) if mode == 'run' else 0  # SYS_ADMIN + DAC_READ_SEARCH only.
+    caps = (1 << 21) | (1 << 2) if mode == 'run' else 0
+    if mode in ('restore-submit', 'restore-run', 'restore-recover'):
+        caps = 1 << 21  # Project quota checks require SYS_ADMIN, never SYS_RESOURCE.
     if (len(text) > 16384 or len(rows) != 5 or set(values) != names or values['NoNewPrivs'] != '1'
             or values['Seccomp'] != '2' or any(not re.fullmatch('[a-fA-F0-9]{16}', values[name])
                 or int(values[name], 16) != caps for name in ('CapEff', 'CapPrm', 'CapBnd'))):
@@ -123,7 +125,7 @@ def cancel(tasks, value, path_guard, quota_guard, quota, operations, control):
         return tasks.state(directory, value, stop=True)
 
 
-def observe_restore(source, tasks, operations, archives):
+def restore_envelope(source, tasks, *, submit=False):
     raw = source.read(4097)
     if not 0 < len(raw) <= 4096:
         tasks.refuse('RESTORE_INVALID')
@@ -131,8 +133,14 @@ def observe_restore(source, tasks, operations, archives):
         value = json.loads(raw, object_pairs_hook=tasks.d.files.unique_object)
     except (ValueError, UnicodeError, RecursionError):
         tasks.refuse('RESTORE_INVALID')
-    if not isinstance(value, dict) or set(value) != {'requestSha256', 'submission'}:
+    fields = {'submission'} if submit else {'requestSha256', 'submission'}
+    if not isinstance(value, dict) or set(value) != fields:
         tasks.refuse('RESTORE_INVALID')
+    return value
+
+
+def observe_restore(source, tasks, operations, archives):
+    value = restore_envelope(source, tasks)
     submission = value['submission']
     token = value['requestSha256']
     with tasks.d.absolute(RESTORES) as root:
@@ -141,6 +149,41 @@ def observe_restore(source, tasks, operations, archives):
         status = adapter.execute(submission, token, 'observe')
     return dict(taskId=submission['taskId'], requestSha256=token, status=status,
                 submissionSha256=archives.digest(tasks.d, submission))
+
+
+def restore_action(source, tasks, operations, archives, action, path_guard, quota_guard):
+    if action not in ('submit', 'run', 'recover'):
+        tasks.refuse('RESTORE_INVALID')
+    envelope = restore_envelope(source, tasks, submit=action == 'submit')
+    submission = envelope['submission']
+    d = tasks.d
+    with d.absolute(RESTORES) as root, contextlib.ExitStack() as scope:
+        d.directory(root, private=True)
+        adapter = operations.RestoreOperations(tasks, archives.RestoreTask, root,
+            lambda request, operation: request == submission and operation == action)
+        command = adapter.validate(submission)
+        root_id = command['storage']['rootId']
+        # Release the discovery lock before the adapter takes its own locks.
+        # Landlock pins the original inodes even if names change afterwards.
+        with d.locked_root(root_id, exclusive=False) as (parent, config):
+            if action == 'submit':
+                path_guard.install([root, parent])
+            else:
+                token = envelope['requestSha256']
+                if not isinstance(token, str) or not re.fullmatch(operations.SHA, token):
+                    tasks.refuse('RESTORE_INVALID')
+                with adapter.entry(submission) as task:
+                    d.read_json(task.journal, 'accepted.json', 1024, expected=dict(requestSha256=token))
+                    scratch = adapter._allocation(task, parent, config, create=False)
+                    scope.callback(os.close, scratch)
+                    path_guard.install([task.journal, scratch])
+        quota_guard.install(d.quota, read_only=action != 'submit')
+        if action == 'submit':
+            token = adapter.submit(submission)
+        else:
+            adapter.execute(submission, token, action)
+        return dict(taskId=submission['taskId'], requestSha256=token,
+                    submissionSha256=archives.digest(d, submission), action=action)
 
 
 def main():
@@ -156,7 +199,8 @@ def main():
                 if not re.fullmatch(r'/[A-Za-z0-9/_.-]+', root) or os.path.normpath(root) != root: raise ValueError()
                 print('WHALEDECK_DEVELOPMENT_ARCHIVE_ROOT\t' + root)
             return 0
-        if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run', 'restore-observe'):
+        if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run', 'restore-observe',
+                                                               'restore-submit', 'restore-run', 'restore-recover'):
             raise PermissionError()
         mode = args[0]
         if ((mode != 'run' and len(args) != 1) or (mode == 'run' and (len(args) != 2
@@ -169,8 +213,14 @@ def main():
             'whaledeck-development-archives.py', 'whaledeck-development-archive-operations.py',
             'whaledeck-development-archive-control.py', 'whaledeck-file-tree.py', 'whaledeck-tree-archive.py'))
         driver = storage.WorkspaceStorage(files, sandboxed=True, quota=quota)
-        engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive, archives.HddArchiveStorage(driver))
+        engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive,
+            archives.HddArchiveStorage(driver, read_only=mode.startswith('restore-')))
         tasks = operations.ArchiveOperations(driver, engine, control.Execution(driver))
+        if mode in ('restore-submit', 'restore-run', 'restore-recover'):
+            result = restore_action(sys.stdin.buffer, tasks, operations, archives,
+                                    mode.removeprefix('restore-'), path_guard, quota_guard)
+            print(json.dumps(result, separators=(',', ':')))
+            return 0
         if mode == 'restore-observe':
             path_guard.install([])
             quota_guard.install(quota, read_only=True)

@@ -103,6 +103,10 @@ public sealed class CapabilityValidator(IConfiguration configuration)
         DevelopmentRetirementBinding.IsMethod(method) && DevelopmentRetirementBinding.IsValid(request) &&
         ValidateContentBound(token, method, DevelopmentRetirementBinding.Hash(request), DevelopmentRetirementBinding.Payload);
 
+    public bool ValidateRestoreCommand(string? token, string method, WorkspaceRestoreCommand request) =>
+        DevelopmentRestoreBinding.IsCommand(method, request) &&
+        ValidateContentBound(token, method, DevelopmentRestoreBinding.CommandHash(request), DevelopmentRestoreBinding.CommandPayload);
+
     public bool ValidateDevelopmentRestore(string? token, string method, WorkspaceRestoreObservationRequest request) =>
         method == DevelopmentRestoreBinding.Observe && DevelopmentRestoreBinding.IsValid(request) &&
         ValidateContentBound(token, method, DevelopmentRestoreBinding.Hash(request), DevelopmentRestoreBinding.Payload);
@@ -367,8 +371,14 @@ public sealed class CapabilityInterceptor(CapabilityValidator validator) : Inter
         if (context.Method.StartsWith(DevelopmentRestoreBinding.Service, StringComparison.Ordinal))
         {
             var tokens = context.RequestHeaders.GetAll("x-whaledeck-capability").ToArray();
-            if (tokens.Length != 1 || request is not WorkspaceRestoreObservationRequest restoreObservation ||
-                !validator.ValidateDevelopmentRestore(tokens[0].Value, context.Method, restoreObservation)) throw Denied();
+            if (tokens.Length != 1) throw Denied();
+            var authorized = request switch
+            {
+                WorkspaceRestoreObservationRequest observation => validator.ValidateDevelopmentRestore(tokens[0].Value, context.Method, observation),
+                WorkspaceRestoreCommand command => validator.ValidateRestoreCommand(tokens[0].Value, context.Method, command),
+                _ => false
+            };
+            if (!authorized) throw Denied();
             return continuation(request, context);
         }
         if (context.Method.StartsWith(DevelopmentArchiveBinding.Service, StringComparison.Ordinal))

@@ -219,7 +219,7 @@ def exercise(runtime, backup, run):
             with driver.absolute(runtime) as mount:
                 quota.require_unused(mount, project)
             assert engine.verify(command_data, receipt) == result
-            evidence.update(schedulerPassed=True, restoreObserverPassed=True)
+            evidence.update(schedulerPassed=True, restoreObserverPassed=True, transportRetainedPrefixBytes=37)
         # A second private copy is cancelled after a partial file. Kill
         # cleanup after one unlink and reopen the journal before retrying.
         cancel_id = str(uuid.uuid5(uuid.UUID(run), 'cancel-copy'))

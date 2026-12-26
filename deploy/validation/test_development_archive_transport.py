@@ -63,6 +63,41 @@ class DispatchTests(unittest.TestCase):
             self.assertEqual(original, snapshot())
             self.assertFalse(any(scratch.iterdir()))
 
+    def test_restore_actions_bind_authority_to_one_submission_and_allocation(self):
+        with self.restore_adapter() as (adapter, value, _, journal, scratch), patch.object(transport, 'RESTORES', journal.parent):
+            scopes = []
+            policies = []
+            paths = SimpleNamespace(install=lambda fds: scopes.append([os.fstat(fd).st_ino for fd in fds]))
+            quota = SimpleNamespace(install=lambda module, *, read_only: policies.append(read_only))
+
+            def invoke(action, **fields):
+                raw = self.engine.canonical(dict(submission=value, **fields))
+                return transport.restore_action(io.BytesIO(raw), self.tasks, task_tests.operations,
+                                                task_tests.captures.archives, action, paths, quota)
+
+            for action, extra in [('cleanup', {}), ('submit', dict(path='/tmp')), ('submit', dict(requestSha256='a' * 64)),
+                                  ('run', {}), ('recover', dict(requestSha256=None))]:
+                with self.assertRaises(fixture.files.Rejected):
+                    invoke(action, **extra)
+            self.assertFalse(journal.exists())
+            self.assertFalse(scratch.exists())
+            self.assertFalse(scopes)
+            reply = invoke('submit')
+            self.assertEqual(reply, invoke('submit'))
+            self.assertEqual(reply['submissionSha256'], hashlib.sha256(self.engine.canonical(value)).hexdigest())
+            self.assertEqual([journal.parent.stat().st_ino, self.root.stat().st_ino], scopes[0])
+            token = reply['requestSha256']
+            self.assertEqual(token, adapter().submit(value))
+            with self.assertRaises(fixture.files.Rejected):
+                invoke('run', requestSha256='0' * 64)
+            self.assertEqual(2, len(scopes))
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                invoke('recover', requestSha256=token)
+            self.assertEqual([journal.stat().st_ino, scratch.stat().st_ino], scopes[-1])
+            self.assertEqual([False, False, True], policies)
+            self.assertFalse(any(scratch.iterdir()))
+            self.assertEqual('Pending', adapter().execute(value, token, 'observe'))
+
     def test_dispatch_once(self):
         with patch.object(transport.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as manager:
             self.assertEqual('Pending', transport.dispatch(self.tasks, self.base)['status'])
@@ -175,6 +210,11 @@ class KernelGuardTests(unittest.TestCase):
         def status(caps):
             return ''.join(name + ': ' + format(caps, '016x') + chr(10) for name in ('CapEff', 'CapPrm', 'CapBnd')) + 'NoNewPrivs: 1' + chr(10) + 'Seccomp: 2' + chr(10)
         allowed = (1 << 21) | (1 << 2)
+        for mode in ('restore-submit', 'restore-run', 'restore-recover'):
+            transport.attest_runtime(mode, status(1 << 21))
+            for invalid in (0, allowed, (1 << 21) | (1 << 24)):
+                with self.assertRaisesRegex(RuntimeError, 'ISOLATION_UNCONFIRMED'):
+                    transport.attest_runtime(mode, status(invalid))
         transport.attest_runtime('restore-observe', status(0))
         transport.attest_runtime('start', status(0)); transport.attest_runtime('run', status(allowed))
         for mode, text in (('run', status(allowed | (1 << 24))), ('start', status(allowed)),
