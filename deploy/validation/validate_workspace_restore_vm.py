@@ -59,7 +59,14 @@ python3 -Bu workspace_restore_guest.py
                  'file-tree', 'tree-archive', 'development-archives']:
         item = 'whaledeck-' + name + '.py'
         shutil.copyfile(here.parent / 'host' / item, probe / item)
+    if args.rpc_dir:
+        assert not args.power_cut
+        for folder, binary in [('agent', 'WhaleDeck.Agent'), ('client', 'DevelopmentRestoreRpcProbe')]:
+            source = args.rpc_dir / folder / binary
+            assert source.is_file() and not source.is_symlink() and source.stat().st_uid == os.getuid()
+            shutil.copyfile(source, probe / binary)
     if not args.power_cut:
+        shutil.copyfile(here / 'workspace_restore_rpc_guest.py', probe / 'workspace_restore_rpc_guest.py')
         shutil.copyfile(here / 'validate_development_archive_helper_native.py', probe / 'validate_development_archive_helper_native.py')
         shutil.copyfile(here / 'workspace_restore_scheduler_guest.py', probe / 'workspace_restore_scheduler_guest.py')
         for item in ('whaledeck-privileged', 'whaledeck-development-quota-guard.py', 'whaledeck-managed-paths.py'):
@@ -92,6 +99,7 @@ python3 -Bu workspace_restore_guest.py
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     assert record['cancelCleanupResumed'] is True
     if not cut:
+        assert record['agentRpcPassed'] == bool(args.rpc_dir)
         assert record['transportRetainedPrefixBytes'] == 37
         assert record['schedulerPassed'] is True and record['restoreObserverPassed'] is True
     if cut:
@@ -171,6 +179,7 @@ if __name__ == '__main__':
     parser.add_argument('--qemu', default='qemu-system-x86_64')
     parser.add_argument('--qemu-img', default='qemu-img')
     parser.add_argument('--firmware', type=Path)
+    parser.add_argument('--rpc-dir', type=Path, help='Single-file linux-x64 publications in agent/ and client/')
     parser.add_argument('--power-cut', action='store_true')
     phase = parser.add_mutually_exclusive_group()
     phase.add_argument('--partial-file', action='store_true')

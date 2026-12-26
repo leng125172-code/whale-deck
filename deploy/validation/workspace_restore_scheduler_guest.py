@@ -30,7 +30,7 @@ def guard(run):
     assert RUNTIME.is_mount() and Path('/qa-backup').is_mount()
 
 
-def exercise(run, command, receipt, data):
+def exercise(run, command, receipt, data, rpc=None):
     guard(run)
     verify = dict(schemaVersion=1, phase='verify', taskId=str(uuid.uuid4()), archiveId=command['operationId'],
                   storage=command['storage'], expectedEpoch=command['expectedEpoch'],
@@ -56,12 +56,18 @@ def exercise(run, command, receipt, data):
 
     def observe(token, expected):
         value = dict(submission=request, requestSha256=token)
-        result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-observe', uuid.uuid4().hex],
-            input=json.dumps(value), capture_output=True, text=True, timeout=30)
-        if expected is None:
-            assert result.returncode == 2 and not result.stdout
-            assert 'WORKSPACE_STORAGE_DIRECTORY_CONFLICT' in result.stderr.splitlines()
-            return
+        if rpc:
+            result = rpc('observe', value)
+            if expected is None:
+                assert result.returncode == 3 and not result.stdout and 'WD_RPC Unconfirmed' in result.stderr.splitlines()
+                return
+        else:
+            result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-observe', uuid.uuid4().hex],
+                input=json.dumps(value), capture_output=True, text=True, timeout=30)
+            if expected is None:
+                assert result.returncode == 2 and not result.stdout
+                assert 'WORKSPACE_STORAGE_DIRECTORY_CONFLICT' in result.stderr.splitlines()
+                return
         if result.returncode:
             print('WD_ERROR observer', result.returncode, flush=True)
             for line in result.stderr.splitlines():
@@ -78,8 +84,11 @@ def exercise(run, command, receipt, data):
             envelope = dict(submission=request)
             if action != 'submit':
                 envelope['requestSha256'] = key
-            result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-' + action, uuid.uuid4().hex],
-                                    input=json.dumps(envelope), capture_output=True, text=True, timeout=120)
+            if rpc:
+                result = rpc(action, envelope)
+            else:
+                result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-' + action, uuid.uuid4().hex],
+                                        input=json.dumps(envelope), capture_output=True, text=True, timeout=120)
             if result.returncode:
                 for line in result.stderr.splitlines():
                     if re.fullmatch(r'WORKSPACE_[A-Z_]{1,100}', line):

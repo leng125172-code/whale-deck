@@ -215,7 +215,10 @@ def exercise(runtime, backup, run):
             assert engine.verify(command_data, receipt) == result
         if not cut:
             from workspace_restore_scheduler_guest import exercise as exercise_scheduler
-            project = exercise_scheduler(run, command_data, receipt, data)
+            from workspace_restore_rpc_guest import agent
+            with agent(run) as rpc:
+                project = exercise_scheduler(run, command_data, receipt, data, rpc)
+                evidence['agentRpcPassed'] = rpc is not None
             with driver.absolute(runtime) as mount:
                 quota.require_unused(mount, project)
             assert engine.verify(command_data, receipt) == result

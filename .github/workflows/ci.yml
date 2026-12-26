@@ -382,6 +382,7 @@ jobs:
       - name: Compile native Agent validation clients
         run: dotnet build deploy/validation/TerminalProbe/TerminalProbe.csproj --configuration Release
       - run: dotnet build deploy/validation/DevelopmentArchiveRpcProbe/DevelopmentArchiveRpcProbe.csproj --configuration Release
+      - run: dotnet build deploy/validation/DevelopmentRestoreRpcProbe/DevelopmentRestoreRpcProbe.csproj --configuration Release
       - run: dotnet build deploy/validation/DevelopmentRetirementRpcProbe/DevelopmentRetirementRpcProbe.csproj --configuration Release
       - run: dotnet test --configuration Release --no-build --logger trx
       - run: dotnet list package --vulnerable --include-transitive

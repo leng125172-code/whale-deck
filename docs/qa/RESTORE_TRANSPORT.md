@@ -28,4 +28,22 @@
 
 虚拟机使用独立测试目录，按路径替换安装宿主脚本。提交、进度查询、恢复和完成后的重复执行经 whaledeck-privileged 进入 systemd。首次写入由独立测试单元调用同一传输函数，在测试文件写入并同步 37 字节后终止子进程。父进程确认 SIGKILL，查询返回 Interrupted。恢复沿用原 inode，二进制内容逐字节相等。重复执行没有改动文件 ctime。测试适配器清理副本并释放配额，源文件未变。18 份输入文件的 SHA256 均与复测时工作区一致。
 
-Python 归档、任务及传输回归 100 项通过。.NET DevelopmentArchiveRpcTests 15 项通过，使用 Unix 套接字和测试接收端核对签名、动作、重放拒绝和回执。尚未把真实 Agent 与虚拟机宿主脚本串起来，也未验收面板发起、任务持久化及实体工作站部署。
+Python 归档、任务及传输回归 100 项通过。.NET DevelopmentArchiveRpcTests 15 项通过，使用 Unix 套接字和测试接收端核对签名、动作、重放拒绝和回执。完整 Agent 的联调结果见下节。面板发起、任务持久化及实体工作站部署仍待验收。
+
+## 用完整 Agent 复测
+
+在有 KVM 权限的 Linux amd64 主机上，从仓库根目录执行。需要 .NET 10 SDK、QEMU、genisoimage、mkfs.ext4 和已核对摘要的 Ubuntu cloud image。临时目录需要容纳两个自包含发布、虚拟机系统盘增量和两块稀疏数据盘。
+
+```sh
+deploy/validation/validate_workspace_restore_rpc.sh "$CLOUD_IMAGE" "$CLOUD_IMAGE_SHA256"
+```
+
+脚本会分别发布 `WhaleDeck.Agent` 和使用正式 `AgentGateway` 的调用程序。已有发布时，可直接给 `validate_workspace_restore_vm.py` 加 `--rpc-dir`，指向包含 `agent/WhaleDeck.Agent` 和 `client/DevelopmentRestoreRpcProbe` 的目录。三组断电测试单独运行，不传这个参数。
+
+测试只在没有网卡的来宾里创建服务账号和临时密钥。Agent 以服务账号运行，调用端以虚拟机内的 root 身份访问 Unix 套接字。提交、查询、恢复、完成后重复执行及清理后的重提走正式 RPC。初次复制由专用测试进程在第 37 字节处中断，清理和释放仍由测试适配器调用。只在全部检查通过后记录 `agentRpcPassed`。测试不覆盖面板登录、数据库调度或安装升级。
+
+### 2026-12-26 联调结果
+
+第一次启动没有生成套接字。诊断复测记录了 systemd 退出码 200 和 Permission denied。来宾的 umask 077 将程序目录和工作目录的父目录都建成了 700。修复后只允许服务组进入这两个目录，启动前用服务账号核对程序和密钥权限。自包含程序使用单独的私有解包目录。
+
+在 Ubuntu 26.04.1 断网虚拟机里，错误摘要被拒绝，正确查询依次返回 Pending、Interrupted、Succeeded 和 Cleaned。保留 37 字节后恢复到原文件，逐字节校验通过。重复执行没有改写文件，清理后重提也没有重建副本。5 个条目共 1,048,839 字节，源数据未变，配额已释放。两份发布程序和 19 份来宾脚本的摘要均与测试输入相符，临时盘已移除。证据在本机 `deploy/artifacts/restore-transport/agent-1798271684.log`。

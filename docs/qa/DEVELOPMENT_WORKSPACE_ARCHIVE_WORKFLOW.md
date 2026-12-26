@@ -119,7 +119,7 @@ python3 -IBu deploy/validation/validate_workspace_restore_vm.py "$CLOUD_IMAGE" "
 
 提交成功后，调用方保存请求摘要。查询、执行、继续恢复、取消、清理和释放配额都要提供原请求和该摘要，并逐次核对权限。调用方没收到提交结果时，可以用相同请求重试。清理后重新提交同一任务只返回原摘要，不重建目录。
 
-这是供调度服务调用的宿主模块。现有归档 RPC 仍只处理计划、归档和校验。正式 Worker 和面板还不能发起试恢复。
+试恢复使用独立的 `DevelopmentRestoreService`。提交、执行、恢复分别调用 `Submit`、`Run`、`Recover`，调用前检查 `development.restore.execute`。归档 RPC 仍只处理计划、归档和校验。正式 Worker 和面板还不能发起试恢复。
 
 本轮容器回归 173 项通过，包括拒绝未结束的校验任务、丢失提交回执后重试、目录被替换、继续恢复时撤权，以及分别检查取消和释放权限。
 
@@ -137,7 +137,7 @@ python3 -IBu deploy/validation/validate_workspace_restore_vm.py "$CLOUD_IMAGE" "
 
 Agent 提供单独的只读接口 `DevelopmentRestoreService.Observe`。调用方先确认 Agent 支持归档任务和 `development.restore.observe`。工作空间须已分配存储并处于停止状态。网关签名覆盖本次查询的操作人、跟踪编号和请求内容。
 
-宿主用原提交内容和请求摘要核对任务记录。查询成功只返回任务编号、两个摘要和当前状态。查询进程没有可写的任务目录，也不能发起恢复或清理。正式 Worker 和面板尚未接入这个接口。
+宿主用原提交内容和请求摘要核对任务记录。查询成功只返回任务编号、两个摘要和当前状态。查询进程没有可写的任务目录，也不能发起恢复或清理。面板后端已提供上述查询接口。Worker 和前端还没有自动跟踪试恢复进度。
 
 12 月 23 日，首次用正式查询脚本读取 `Pending` 时失败。诊断来宾把错误定位到 `openat2` 打开任务目录。查询服务原先启用了 `RestrictSUIDSGID=yes`，连只读打开也受限。现在仅这个查询服务沿用归档查询的设置。它没有 Linux capabilities，保留 `NoNewPrivileges` 和只读系统目录，Landlock 不授予任何目录写权限，系统调用过滤器禁止修改文件权限。
 
