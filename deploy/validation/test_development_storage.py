@@ -216,6 +216,31 @@ class DevelopmentStorageTests(unittest.TestCase):
             finally:
                 unmount(self.base)
 
+    def test_new_proof_preserves_competing_writer_and_leaves_no_scratch(self):
+        name = '.quota-1400000000.json'
+        target = self.root / name
+        before = set(self.root.iterdir())
+        link = os.link
+
+        def compete(*args, **kwargs):
+            self.assertEqual(before, set(self.root.iterdir()))
+            target.write_bytes(b'other allocator')
+            return link(*args, **kwargs)
+
+        with self.engine.absolute(self.root) as parent, patch.object(os, 'link', compete):
+            with self.assertRaises(FileExistsError):
+                self.engine.write_new(parent, name, {'projectId': 1400000000})
+        self.assertEqual(b'other allocator', target.read_bytes())
+        self.assertEqual(before | {target}, set(self.root.iterdir()))
+
+    def test_failed_proof_sync_never_publishes_a_marker(self):
+        before = set(self.root.iterdir())
+        with self.engine.absolute(self.root) as parent, patch.object(os, 'fsync', side_effect=OSError(errno.EIO, 'sync')):
+            with self.assertRaises(OSError) as caught:
+                self.engine.write_new(parent, storage.MARKER, {'directoryInode': 1})
+        self.assertEqual(errno.EIO, caught.exception.errno)
+        self.assertEqual(before, set(self.root.iterdir()))
+
     def test_sealed_quota_claim_survives_interruption_and_gates_publication(self):
         self.enable_quota()
         self.quota.interrupt = True

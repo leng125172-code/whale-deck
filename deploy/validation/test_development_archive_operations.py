@@ -132,6 +132,47 @@ class OperationTests(unittest.TestCase):
             self.assertFalse((journal / 'allocation.json').exists())
             self.assertFalse(any(scratch.iterdir()))
 
+    def test_quota_claim_is_not_visible_if_submit_dies_before_publication(self):
+        with self.restore_adapter() as (adapter, value, granted, journal, scratch):
+            existing = {p.name: p.read_bytes() for p in self.root.glob('.quota-*.json')}
+            publish = self.engine.write_new
+            sync = os.fsync
+
+            def die_before_publish(fd):
+                sync(fd)
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    os.kill(os.getpid(), signal.SIGKILL)
+
+            def interrupt(parent, name, record):
+                if name.startswith('.quota-') and record.get('restoreTaskId') == value['taskId']:
+                    with patch.object(os, 'fsync', die_before_publish):
+                        publish(parent, name, record)
+                else:
+                    publish(parent, name, record)
+
+            pid = os.fork()
+            if not pid:
+                try:
+                    with patch.object(self.engine, 'write_new', interrupt):
+                        adapter().submit(value)
+                finally:
+                    os._exit(97)
+            self.assertEqual(-signal.SIGKILL, os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+            self.assertEqual(existing, {p.name: p.read_bytes() for p in self.root.glob('.quota-*.json')})
+            self.assertFalse((journal / 'accepted.json').exists())
+            inode = scratch.stat().st_ino
+            granted.remove('submit')
+            with self.assertRaisesRegex(fixture.files.Rejected, 'RESTORE_DENIED'):
+                adapter().submit(value)
+            granted.add('submit')
+            token = adapter().submit(value)
+            self.assertEqual(token, adapter().submit(value))
+            self.assertEqual(inode, scratch.stat().st_ino)
+            self.assertEqual('Pending', adapter().execute(value, token, 'observe'))
+            new = [p for p in self.root.glob('.quota-*.json') if p.name not in existing]
+            self.assertEqual(1, len(new))
+            self.assertEqual(value['taskId'], json.loads(new[0].read_bytes())['restoreTaskId'])
+
     def test_scheduler_reopens_after_lost_acceptance_and_checks_pinned_token(self):
         with self.restore_adapter() as (adapter, value, granted, journal, scratch):
             save = self.tasks.persist

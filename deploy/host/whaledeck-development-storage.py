@@ -383,11 +383,14 @@ class WorkspaceStorage:
         return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
 
     def write_new(self, parent, name, proof):
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        # A killed writer must leave no partial claim for the next allocator.
+        # Link the synced inode without replacing a concurrent writer's proof.
+        fd = os.open('.', os.O_WRONLY | os.O_TMPFILE | os.O_CLOEXEC, 0o600, dir_fd=parent)
         with os.fdopen(fd, 'wb') as stream:
             stream.write(self.canonical(proof))
             stream.flush()
             os.fsync(stream.fileno())
+            os.link(f'/proc/self/fd/{fd}', name, dst_dir_fd=parent, follow_symlinks=True)
         os.fsync(parent)
 
     def stage(self, parent, name, request, config):
