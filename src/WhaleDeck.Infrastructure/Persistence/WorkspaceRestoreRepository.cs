@@ -65,12 +65,25 @@ public sealed class WorkspaceRestoreRepository(PlatformDbContext db, TimeProvide
         var action = Enum.Parse<WorkspaceRestoreAction>(row.Phase);
         var lease = Guid.NewGuid();
         row.Lease = lease;
-        row.LeaseUntilUtc = now.AddMinutes(125);
+        row.LeaseUntilUtc = now.AddSeconds(90);
         job.StartedAtUtc ??= now;
         job.State = "Running";
         return new(lease, new(new(row.ExecutionSubject, null, [], row.LoginBinding, lease.ToString("N"), null), workspace,
             new(row.Id, verification, row.RequestSha256 ?? ""), row.SubmissionSha256 ?? "", action));
     }, token);
+
+    public async Task<bool> RenewAsync(WorkspaceRestoreLease lease, CancellationToken token)
+    {
+        var now = clock.GetUtcNow();
+        var claim = lease.Claim;
+        var phase = claim.Action.ToString();
+        return await db.WorkspaceRestoreIntents.Where(row => row.Id == claim.Reference.TaskId &&
+            row.WorkspaceId == claim.Workspace.Id && row.ArchiveId == claim.Reference.Verification.ArchiveId &&
+            row.VerificationId == claim.Reference.Verification.TaskId && row.Lease == lease.Lease &&
+            row.LeaseUntilUtc > now && row.Phase == phase && !row.AuthorizationRequired && row.FinishedAtUtc == null &&
+            row.ExecutionSubject == claim.Actor.Subject && row.LoginBinding == claim.Actor.LoginBinding)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.LeaseUntilUtc, now.AddSeconds(90)), token) == 1;
+    }
 
     public Task<bool> RecordAsync(WorkspaceRestoreLease lease, WorkspaceRestoreAcknowledgement receipt, CancellationToken token) =>
         ChangeAsync(lease, (row, job, now) =>
@@ -100,12 +113,25 @@ public sealed class WorkspaceRestoreRepository(PlatformDbContext db, TimeProvide
             Event(job, claim.Actor, "record", now);
         }, token);
 
-    public Task<bool> DeferAsync(WorkspaceRestoreLease lease, bool authorizationRequired, CancellationToken token) =>
+    public Task<bool> DeferAsync(WorkspaceRestoreLease lease, WorkspaceRestoreDelay reason, CancellationToken token) =>
         ChangeAsync(lease, (row, job, now) =>
         {
-            row.AuthorizationRequired = authorizationRequired;
-            row.AvailableAtUtc = now.AddSeconds(30);
-            job.ErrorCode = authorizationRequired ? "WORKSPACE_RESTORE_AUTHORIZATION_REQUIRED" : "WORKSPACE_RESTORE_UNCONFIRMED";
+            if (reason == WorkspaceRestoreDelay.Interrupted)
+            {
+                if (lease.Claim.Action != WorkspaceRestoreAction.Run)
+                    throw new InvalidOperationException("WORKSPACE_RESTORE_PHASE_CHANGED");
+                row.Phase = job.Phase = "Interrupted";
+            }
+            row.AuthorizationRequired = reason == WorkspaceRestoreDelay.AuthorizationRequired;
+            row.AvailableAtUtc = now.AddSeconds(reason is WorkspaceRestoreDelay.Integrity or WorkspaceRestoreDelay.Unsupported ? 600 : 30);
+            job.ErrorCode = reason switch
+            {
+                WorkspaceRestoreDelay.AuthorizationRequired => "WORKSPACE_RESTORE_AUTHORIZATION_REQUIRED",
+                WorkspaceRestoreDelay.Interrupted => "WORKSPACE_RESTORE_INTERRUPTED",
+                WorkspaceRestoreDelay.Integrity => "WORKSPACE_RESTORE_INTEGRITY",
+                WorkspaceRestoreDelay.Unsupported => "WORKSPACE_RESTORE_UNSUPPORTED",
+                _ => "WORKSPACE_RESTORE_UNCONFIRMED"
+            };
             Event(job, lease.Claim.Actor, "defer", now);
         }, token);
 

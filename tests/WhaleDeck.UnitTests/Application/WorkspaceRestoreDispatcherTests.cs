@@ -4,7 +4,7 @@ using static WhaleDeck.Application.Development.WorkspaceRestoreAction;
 
 namespace WhaleDeck.UnitTests.Application;
 
-public sealed class WorkspaceRestoreDispatcherTests
+public sealed partial class WorkspaceRestoreDispatcherTests
 {
     private static readonly string Request = new('a', 64);
     private static readonly string Submission = new('b', 64);
@@ -48,7 +48,6 @@ public sealed class WorkspaceRestoreDispatcherTests
     [InlineData(Release, "Cleaning")]
     [InlineData(Cancel, "Succeeded")]
     [InlineData(Cleanup, "Interrupted")]
-    [InlineData(Run, "Interrupted")]
     [InlineData(Recover, "Pending")]
     [InlineData(Run, "Unknown")]
     public async Task NeverChangesRequestedAction(WorkspaceRestoreAction action, string status)
@@ -116,6 +115,7 @@ public sealed class WorkspaceRestoreDispatcherTests
         : IWorkspaceRestoreAccess, IWorkspaceRestoreObserver, IWorkspaceRestoreExecutor
     {
         public WorkspaceRestoreDispatcher Dispatcher => new(this, this, this);
+        public TaskCompletionSource<WorkspaceRestoreAcknowledgement>? Pending { get; init; }
         public bool LoseRunReply { get; init; }
         public int Reads { get; private set; }
         public int Writes { get; private set; }
@@ -138,6 +138,7 @@ public sealed class WorkspaceRestoreDispatcherTests
             WorkspaceRestoreReference restore, WorkspaceRestoreAction action, CancellationToken token)
         {
             Writes++;
+            if (Pending is not null) return Pending.Task.WaitAsync(token);
             if (LoseRunReply && action == Run)
             {
                 status = "Succeeded";

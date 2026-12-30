@@ -172,6 +172,7 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Null(older.NextBefore);
         }
         Assert.True(archived.RetainsSource && archived.ReservesBudget);
+        await RaceRestoreLeasesAsync(options, orphan, archived.ArchiveId);
         // Exercise an exact timestamp tie in a private transaction, without changing later fixtures.
         await using (var scope = server.Scope())
         {

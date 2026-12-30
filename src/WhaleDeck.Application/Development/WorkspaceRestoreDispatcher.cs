@@ -48,6 +48,8 @@ public sealed class WorkspaceRestoreDispatcher(IWorkspaceRestoreAccess access, I
                 case (WorkspaceRestoreAction.Cleanup, "Succeeded" or "Cleaning"):
                 case (WorkspaceRestoreAction.Release, "Cancelled" or "Cleaned"):
                     break;
+                case (WorkspaceRestoreAction.Run, "Interrupted"):
+                    throw new WorkspaceRestoreInterruptedException();
                 case (_, "Running"):
                     throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Retryable);
                 default:
