@@ -211,13 +211,30 @@ def main():
             print(key + '\t' + result[field])
 
 
+def rejection_message(error):
+    # Do not print raw exceptions: paths, environment values and OS errors may contain private data.
+    messages = {
+        'DB_STORAGE_INITIALIZATION_REQUIRED': 'Existing database paths are not registered. Verify backups and paths before using --initialize-existing-storage.',
+        'INSTALL_STORAGE_CONFIGURATION_MISSING': 'Storage registration is missing but a boot helper exists. Restore the original registration.',
+        'INSTALL_STORAGE_PRIVATE_PAIR_INCOMPLETE': 'Database environment and image metadata must both be present.',
+        'INSTALL_STORAGE_NAMESPACE_OVERLAP': 'Database storage overlaps another managed directory.',
+        'DB_STORAGE_ENV_CONFLICT': 'Requested storage conflicts with the existing database configuration.',
+        'DB_STORAGE_MIGRATION_REQUIRED': 'Changing registered storage requires a separate migration.',
+        'DB_STORAGE_MOUNT_CHANGED': 'The mounted storage differs from the registered layout.',
+        'DB_STORAGE_DEVICE_CHANGED': 'The storage device differs from the registered device.',
+    }
+    code = error.args[0] if isinstance(error, ValueError) and len(error.args) == 1 else None
+    if type(code) is str and code in messages:
+        return f'INSTALL_STORAGE_PREFLIGHT_REJECTED {code}: {messages[code]}'
+    return 'INSTALL_STORAGE_PREFLIGHT_REJECTED'
+
+
 if __name__ == '__main__':
     try: main()
     except CapacityRejected as error:
         print('INSTALL_STORAGE_PREFLIGHT_REJECTED', json.dumps(dict(
             usageLimitExclusive=USAGE_LIMIT, **error.group), separators=(',', ':')), file=sys.stderr)
         raise SystemExit(2) from None
-    except Exception:
-        # No private metadata, paths from an exception, or environment content.
-        print('INSTALL_STORAGE_PREFLIGHT_REJECTED', file=sys.stderr)
+    except Exception as error:
+        print(rejection_message(error), file=sys.stderr)
         raise SystemExit(2) from None

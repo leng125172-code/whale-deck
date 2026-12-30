@@ -39,7 +39,7 @@ resolve_install_storage() {
   entries=$(python3 -B -I "$installer_root/deploy/install/storage-plan.py" environment \
     --database-repository "$database_dir" --source-repository "$source_dir" \
     --data-root "$managed_data_root" "${options[@]}") ||
-    fail 'Storage preflight failed: inspect registration, paths, persistent mounts and capacity before retrying. Existing unregistered database settings require --initialize-existing-storage.'
+    fail 'Storage preflight failed: inspect registration, paths, persistent mounts and capacity before retrying.'
   while IFS=$'\t' read -r key value; do
     [[ -n $value ]] || fail 'Invalid storage preflight response.'
     case "$key" in

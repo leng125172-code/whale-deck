@@ -18,6 +18,17 @@ FACT = dict(mountPoint='/', filesystemUuid='11111111-1111-1111-1111-111111111111
 
 
 class InstallStorageTests(unittest.TestCase):
+    def test_only_missing_registration_recommends_initialization(self):
+        db = M.reader()
+        code = 'DB_STORAGE_INITIALIZATION_REQUIRED'
+        self.assertIn('--initialize-existing-storage', M.rejection_message(db.Rejected(code)))
+        changed = M.rejection_message(db.Rejected('DB_STORAGE_DEVICE_CHANGED'))
+        self.assertIn('DB_STORAGE_DEVICE_CHANGED', changed)
+        self.assertNotIn('--initialize-existing-storage', changed)
+        for error in (OSError('/private/marker'), db.Rejected(code + ' private-marker'),
+                      db.Rejected('private-marker'), ValueError([code])):
+            self.assertEqual('INSTALL_STORAGE_PREFLIGHT_REJECTED', M.rejection_message(error))
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='wd-install-storage.'); self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name); self.repo = self.root/'repos/database-platform'
