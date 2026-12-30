@@ -6,7 +6,7 @@
     "authentik/scripts/provision.sh": "189011679cab9645f53f8bde1ce5abeb6e555e42018ec21d740fa8f16fa08f79",
     "authentik/scripts/start.sh": "c5f30243c310e757633cf81a1ff901fb622b3296cb1409c96a11e70235d85bbb",
     "bootstrap/generate-env.sh": "d48797815e51f6d2395e934e5eab677f1fcf91410bbc14a8b339dceddc2936d5",
-    "bootstrap/install-dependencies.sh": "a1b3efd2fe509eb599853ce3ebc34557151e68d36fcbcfc80d9dd08beb59140e",
+    "bootstrap/install-dependencies.sh": "0d9a10946f4e04fbea01cdd09018dedc9691f295b7311a5272239a0753db2a65",
     "bootstrap/resource-profile.py": "c31f38ff4bfa21f50357ceeca515b3a5bbf494ff75e95595215d2b3d1b38fce0",
     "bootstrap/resource-tuning.py": "93e21ef40bf80225a79aee660e00a407ae7834ecea847d6f358c9268e4235f17",
     "bootstrap/storage-layout.py": "2b6cae4dab6f44e7c2d4bb7c037df79540f4c800d50c2bee55f0fb89370ef5a9",
@@ -111,6 +111,6 @@
     "sourcePath": "bootstrap/resource-tuning.py"
   },
   "repository": "https://github.com/leng125172-code/database-platform",
-  "revision": "63416d47e8d6a484f3799b3b57a57679c87f28ca",
+  "revision": "988ce02038e6d7f7c5ded18098a0684386609a88",
   "schemaVersion": 1
 }

@@ -136,7 +136,14 @@ sudo bash whaledeck-install.sh --online "$release_url" --release-sha256 "$releas
 sudo bash whaledeck-install.sh --offline /path/to/whaledeck-release.tar --release-sha256 "$release_checksum" --host "$panel_host"
 ```
 
+You can run your own Docker and Compose applications alongside WhaleDeck.
+Keep their data in independent directories or volumes. For example, if the
+database roots are `/srv/db/runtime` and `/srv/db/backup`, a bind mount of
+`/srv/apps/wiki` is independent. A mount of `/srv` exposes both database roots.
+
 An upgrade checks running container mounts before recording a pending revision.
+Only container names, Compose project names and mount sources count toward the
+1 MiB inspection limit. Health logs and environment variables are excluded.
 `DB_STORAGE_FOREIGN_CONTAINER` means a container outside the database stack
 mounts part of the storage tree or one of its parent directories. A
 `mount=host-root` warning means it mounts the entire host root. Review the

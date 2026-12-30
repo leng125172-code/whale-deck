@@ -65,7 +65,10 @@ fail() { exit 42; }
 timeout() {
   case "$3" in
     ps) printf '%064d' 1 ;;
-    container) cat ;;
+    container)
+      [[ $4 == inspect && $5 == --format && $6 == *'.Mounts'* && $6 == *'.Source'* &&
+         $6 != *'.Env'* && $6 != *'.State'* && $6 == *'com.docker.compose.project'* ]] || exit 95
+      cat ;;
     *) exit 90 ;;
   esac
 }
@@ -76,10 +79,31 @@ if true; then
 """ + flow + '  :\nfi\n'
         for path, status in [('/', 42), ('/srv/runtime/app', 42), ('/srv/other', 20)]:
             result = subprocess.run(['bash', '-c', script, 'test', ROOT], timeout=5, capture_output=True,
-                                    input=json.dumps([self.container(path)]), text=True)
+                                    input=json.dumps(self.container(path)), text=True)
             self.assertEqual(status, result.returncode, result.stderr)
             if status == 42:
                 self.assertIn('DB_STORAGE_FOREIGN_CONTAINER container=helper', result.stderr)
+
+
+    def test_missing_or_extra_inspect_rows_fail_closed(self):
+        script = """set -euo pipefail
+installer_root=$1; runtime_root=/srv/runtime; backup_root=/srv/backup
+source "$installer_root/deploy/install/release-install.sh"
+fail() { exit 42; }
+timeout() {
+  case "$3" in
+    ps) printf '%064d\n' 1 2 ;;
+    container) cat ;;
+    *) exit 90 ;;
+  esac
+}
+check_running_mounts
+"""
+        rows = [json.dumps(self.container('/srv/apps/' + str(i), '/app-' + str(i))) for i in range(3)]
+        for count in range(4):
+            result = subprocess.run(['bash', '-c', script, 'test', ROOT], timeout=5, capture_output=True,
+                                    input='\n'.join(rows[:count]), text=True)
+            self.assertEqual(0 if count == 2 else 42, result.returncode, result.stderr)
 
 
 class InstallStorageTests(unittest.TestCase):

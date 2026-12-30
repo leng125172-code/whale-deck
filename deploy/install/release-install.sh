@@ -27,7 +27,7 @@ acquire_install_lock() {
 }
 
 check_running_mounts() {
-  local ids id
+  local ids id mount_format
   local containers=()
   ids=$(timeout 15 docker ps --quiet --no-trunc) || fail 'Cannot list running containers for the storage check.'
   [[ -n $ids ]] || return 0
@@ -36,7 +36,11 @@ check_running_mounts() {
     containers+=("$id")
   done <<< "$ids"
   (( ${#containers[@]} <= 2048 )) || fail 'Too many running containers for the database storage check.'
-  timeout 30 docker container inspect "${containers[@]}" |
+  # Only the container name, Compose project and mount sources enter the
+  # bounded storage reader. Do not collect environment or health probe logs.
+  mount_format='{"Name":{{json .Name}},"Config":{"Labels":{"com.docker.compose.project":{{with .Config.Labels}}{{json (index . "com.docker.compose.project")}}{{else}}""{{end}}}},"Mounts":[{{range $i,$m := .Mounts}}{{if $i}},{{end}}{"Source":{{json $m.Source}}}{{end}}]}'
+  timeout 30 docker container inspect --format "$mount_format" "${containers[@]}" |
+    awk -v expected="${#containers[@]}" 'BEGIN {printf "["} {printf "%s%s", NR==1?"":",", $0} END {if (NR!=expected) exit 2; print "]"}' |
     python3 -B -I "$installer_root/deploy/install/storage-plan.py" check-mounts "$runtime_root" "$backup_root" ||
     fail 'Container storage check failed. No containers were stopped.'
 }
