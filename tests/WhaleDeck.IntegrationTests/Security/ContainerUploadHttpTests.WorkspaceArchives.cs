@@ -47,6 +47,8 @@ public sealed partial class ContainerUploadHttpTests
             services.AddScoped<IWorkspaceLifecycleStore, WorkspaceLifecycleRepository>(); services.AddScoped<WorkspaceLifecycle>();
             services.AddSingleton<IWorkspaceLifecycleGateway>(new LifecycleHost());
             services.AddScoped<IWorkspaceArchiveStore, WorkspaceArchiveRepository>();
+            services.AddScoped<IWorkspaceRestoreStore, WorkspaceRestoreRepository>();
+            services.AddScoped<WorkspaceRestores>();
             services.AddScoped<WorkspaceArchives>(); services.AddScoped<WorkspaceArchiveDispatcher>();
             services.AddSingleton<IWorkspaceArchiveGateway>(host);
             services.AddSingleton<IWorkspaceRestoreObserver>(host);
@@ -172,7 +174,8 @@ public sealed partial class ContainerUploadHttpTests
             Assert.Null(older.NextBefore);
         }
         Assert.True(archived.RetainsSource && archived.ReservesBudget);
-        await RaceRestoreLeasesAsync(options, orphan, archived.ArchiveId);
+        await RaceRestoreLeasesAsync(options, orphan, archived.ArchiveId, clock, owner, admin, outsider,
+            ownerCsrf, adminCsrf, ReadDigest(archived.VerifyJson!, "receiptSha256"));
         // Exercise an exact timestamp tie in a private transaction, without changing later fixtures.
         await using (var scope = server.Scope())
         {

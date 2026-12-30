@@ -72,6 +72,10 @@ public sealed partial class WorkspaceRestoreDispatcherTests
         public Task<WorkspaceRestoreView> BeginAsync(TerminalActor actor, WorkspaceDefinition workspace, Guid archiveId,
             Guid key, CancellationToken token) => throw new NotSupportedException();
 
+        public Task<WorkspaceRestoreView?> FindAsync(Guid workspaceId, Guid archiveId, Guid? taskId,
+            CancellationToken token) => throw new NotSupportedException();
+        public Task<WorkspaceRestoreView> ControlAsync(TerminalActor actor, WorkspaceDefinition workspace, Guid archiveId,
+            Guid taskId, WorkspaceRestoreControl control, CancellationToken token) => throw new NotSupportedException();
         public Task<WorkspaceRestoreLease?> ClaimAsync(CancellationToken token) => Task.FromResult<WorkspaceRestoreLease?>(Current);
         public Task<bool> RenewAsync(WorkspaceRestoreLease lease, CancellationToken token) => throw new NotSupportedException();
 

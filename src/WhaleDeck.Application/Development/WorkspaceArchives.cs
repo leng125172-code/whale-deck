@@ -133,6 +133,13 @@ public sealed class WorkspaceArchives(WorkspaceReportAuthorization authorization
             current.LifecycleVersion != claim.Task.ExpectedEpoch || current.EnvironmentSha256 != claim.Workspace.EnvironmentSha256)
             throw new UnauthorizedAccessException("WORKSPACE_ARCHIVE_BINDING_REVOKED");
     }
+    internal async Task<WorkspaceDefinition> RequireRestoreWorkspaceAsync(TerminalActor actor, Guid id, CancellationToken token)
+    {
+        var workspace = await RequireAsync(actor, id, token);
+        RequireRoot(workspace);
+        return workspace;
+    }
+
     private async Task<WorkspaceDefinition> RequireAsync(TerminalActor actor, Guid id, CancellationToken token)
     {
         var current = await authorization.ResolveAsync(actor, token);

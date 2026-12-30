@@ -23,7 +23,7 @@ public sealed class WorkspaceRestoreRepository(PlatformDbContext db, TimeProvide
         {
             if (replay.JobType != JobType || replay.ResourceId != workspace.Id || !JobRepository.JsonRequestsEqual(replay.RequestJson, request))
                 throw new InvalidOperationException("WORKSPACE_RESTORE_KEY_CONFLICT");
-            return View(await db.WorkspaceRestoreIntents.AsNoTracking().SingleAsync(row => row.Id == replay.Id, token));
+            return View(await db.WorkspaceRestoreIntents.AsNoTracking().SingleAsync(row => row.Id == replay.Id && row.WorkspaceId == workspace.Id && row.ArchiveId == archiveId, token), replay);
         }
         if (current.Version != workspace.Version || current.LifecycleVersion != workspace.LifecycleVersion ||
             current.OwnerSubject != workspace.OwnerSubject || current.StorageRootId != workspace.StorageRootId ||
@@ -43,7 +43,50 @@ public sealed class WorkspaceRestoreRepository(PlatformDbContext db, TimeProvide
         db.OperationJobs.Add(job);
         db.WorkspaceRestoreIntents.Add(row);
         Event(job, actor, "request", now);
-        return View(row);
+        return View(row, job);
+    }, token);
+
+    public async Task<WorkspaceRestoreView?> FindAsync(Guid workspaceId, Guid archiveId, Guid? taskId, CancellationToken token)
+    {
+        var match = await (from row in db.WorkspaceRestoreIntents.AsNoTracking()
+                           join job in db.OperationJobs.AsNoTracking() on row.Id equals job.Id
+                           where row.WorkspaceId == workspaceId && row.ArchiveId == archiveId &&
+                                 job.JobType == JobType && job.ResourceId == workspaceId &&
+                                 (taskId == null || row.Id == taskId)
+                           orderby row.FinishedAtUtc == null descending, job.CreatedAtUtc descending, row.Id descending
+                           select new { Row = row, Job = job }).FirstOrDefaultAsync(token);
+        return match == null ? null : View(match.Row, match.Job);
+    }
+
+    public Task<WorkspaceRestoreView> ControlAsync(TerminalActor actor, WorkspaceDefinition workspace, Guid archiveId,
+        Guid taskId, WorkspaceRestoreControl control, CancellationToken token) => TransactionAsync(async () =>
+    {
+        var current = await LockAsync(workspace.Id, token);
+        var row = await IntentAsync(workspace.Id, taskId, token);
+        if (row.ArchiveId != archiveId) throw new KeyNotFoundException("WORKSPACE_RESTORE_NOT_FOUND");
+        if (!control.Confirmed || current.Version != workspace.Version || current.OwnerSubject != workspace.OwnerSubject ||
+            current.StorageRootId != workspace.StorageRootId || current.LifecycleVersion != workspace.LifecycleVersion ||
+            row.FinishedAtUtc != null || row.Lease != null || control.RequestSha256 != row.RequestSha256 ||
+            (await archives.VerifiedTaskAsync(current, archiveId, token)).TaskId != row.VerificationId)
+            throw new InvalidOperationException("WORKSPACE_RESTORE_STATE_CHANGED");
+        var job = await JobAsync(row, token);
+        if (job.Version != control.ExpectedVersion) throw new InvalidOperationException("WORKSPACE_RESTORE_STATE_CHANGED");
+        row.Phase = job.Phase = (control.Action, row.Phase, row.AuthorizationRequired) switch
+        {
+            ("authorize", _, true) => row.Phase,
+            ("recover", "Interrupted", false) => "Recover",
+            ("cancel", "Interrupted", false) => "Cancel",
+            ("cleanup", "Succeeded", false) => "Cleanup",
+            _ => throw new InvalidOperationException("WORKSPACE_RESTORE_PHASE_CHANGED")
+        };
+        row.AuthorizationRequired = false;
+        row.ExecutionSubject = actor.Subject;
+        row.LoginBinding = actor.LoginBinding;
+        row.AvailableAtUtc = clock.GetUtcNow();
+        job.Version++;
+        job.ErrorCode = null;
+        Event(job, actor, control.Action, row.AvailableAtUtc);
+        return View(row, job);
     }, token);
 
     public Task<WorkspaceRestoreLease?> ClaimAsync(CancellationToken token) => TransactionAsync<WorkspaceRestoreLease?>(async () =>
@@ -154,8 +197,8 @@ public sealed class WorkspaceRestoreRepository(PlatformDbContext db, TimeProvide
         return true;
     }, token);
 
-    private static WorkspaceRestoreView View(WorkspaceRestoreIntent row) =>
-        new(row.Id, row.ArchiveId, row.Phase, row.RequestSha256, row.AuthorizationRequired, row.FinishedAtUtc);
+    private static WorkspaceRestoreView View(WorkspaceRestoreIntent row, OperationJob job) =>
+        new(row.Id, row.ArchiveId, row.Phase, row.RequestSha256, row.AuthorizationRequired, row.FinishedAtUtc, job.Version, job.ErrorCode);
 
     private async Task<WorkspaceDefinition> LockAsync(Guid id, CancellationToken token) =>
         DevelopmentWorkspaceRegistry.Map((await db.DevelopmentWorkspaces.FromSqlInterpolated(

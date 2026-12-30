@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -10,9 +12,9 @@ namespace WhaleDeck.IntegrationTests.Security;
 public sealed partial class ContainerUploadHttpTests
 {
     private static async Task RaceRestoreLeasesAsync(DbContextOptions<PlatformDbContext> options,
-        WorkspaceArchiveClaim original, Guid archiveId)
+        WorkspaceArchiveClaim original, Guid archiveId, WorkspaceRunClock clock, HttpClient owner,
+        HttpClient admin, HttpClient outsider, string ownerCsrf, string adminCsrf, string digest)
     {
-        var clock = new WorkspaceRunClock();
         await using var first = new PlatformDbContext(options);
         await using var second = new PlatformDbContext(options);
         WorkspaceRestoreRepository Queue(PlatformDbContext db)
@@ -24,7 +26,35 @@ public sealed partial class ContainerUploadHttpTests
         var a = Queue(first);
         var b = Queue(second);
         var key = Guid.NewGuid();
-        var request = await a.BeginAsync(original.Actor, original.Workspace, archiveId, key, default);
+        var url = $"/api/v1/development/workspaces/{original.Workspace.Id:D}/archives/{archiveId:D}/restores";
+        var input = new WorkspaceRestoreBegin(2, digest, true);
+        static async Task<HttpResponseMessage> Post(HttpClient client, string path, string? csrf, object body, Guid? key = null)
+        {
+            using var message = Write(client, HttpMethod.Post, path, csrf, JsonContent.Create(body), key?.ToString("D"));
+            return await client.SendAsync(message);
+        }
+        using (var denied = await Post(outsider, url, await Csrf(outsider), input, key))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var denied = await Post(owner, url, null, input, key))
+            Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        using (var noKey = await Post(owner, url, ownerCsrf, input))
+            Assert.Equal(HttpStatusCode.BadRequest, noKey.StatusCode);
+        using (var invalid = await Post(owner, url, ownerCsrf, input with { Confirmed = false }, key))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using (var wrong = await Post(owner, url, ownerCsrf, input with { ExpectedEpoch = 4 }, key))
+            Assert.Equal(HttpStatusCode.Conflict, wrong.StatusCode);
+        using (var injected = await Post(owner, url, ownerCsrf,
+            new { input.ExpectedEpoch, input.Confirmed, input.ReceiptSha256, path = "/tmp" }, key))
+            Assert.Equal(HttpStatusCode.BadRequest, injected.StatusCode);
+        using var created = await Post(owner, url, ownerCsrf, input, key);
+        Assert.Equal(HttpStatusCode.Accepted, created.StatusCode);
+        Assert.True(created.Headers.CacheControl?.NoStore);
+        var request = (await created.Content.ReadFromJsonAsync<WorkspaceRestoreView>())!;
+        var taskPath = $"{url}/{request.TaskId:D}";
+        Assert.Equal(taskPath, created.Headers.Location!.AbsolutePath);
+        Assert.Equal(request, await admin.GetFromJsonAsync<WorkspaceRestoreView>(url));
+        using (var replay = await Post(owner, url, ownerCsrf, input, key))
+            Assert.Equal(request, await replay.Content.ReadFromJsonAsync<WorkspaceRestoreView>());
         Assert.Equal(request, await b.BeginAsync(original.Actor, original.Workspace, archiveId, key, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             b.BeginAsync(original.Actor, original.Workspace, archiveId, Guid.NewGuid(), default));
@@ -70,8 +100,38 @@ public sealed partial class ContainerUploadHttpTests
         var rollback = await Assert.ThrowsAsync<PostgresException>(() =>
             second.GetService<IMigrator>().MigrateAsync("20261216014704_WorkspaceArchiveHistory"));
         Assert.Equal("workspace_restore_history_present", rollback.MessageText);
+        var view = (await owner.GetFromJsonAsync<WorkspaceRestoreView>(taskPath))!;
+        var control = new WorkspaceRestoreControl("recover", view.Version, view.RequestSha256, true);
+        var endpoint = taskPath + "/control";
+        using (var invalid = await Post(owner, endpoint, ownerCsrf, control with { Action = "release" }))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using (var wrong = await Post(owner, endpoint, ownerCsrf, control with { RequestSha256 = new string('c', 64) }))
+            Assert.Equal(HttpStatusCode.Conflict, wrong.StatusCode);
+        using (var denied = await Post(outsider, endpoint, await Csrf(outsider), control))
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (var recover = await Post(admin, endpoint, adminCsrf, control))
+            Assert.Equal(HttpStatusCode.Accepted, recover.StatusCode);
+        using (var stale = await Post(owner, endpoint, ownerCsrf, control))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+        async Task Settle(WorkspaceRestoreAction action)
+        {
+            var lease = Assert.IsType<WorkspaceRestoreLease>(await a.ClaimAsync(default));
+            Assert.Equal(action, lease.Claim.Action);
+            Assert.True(await a.RecordAsync(lease, receipt with { Action = action }, default));
+        }
+        await Settle(WorkspaceRestoreAction.Recover);
+        Assert.Null(await b.ClaimAsync(default));
+        view = (await admin.GetFromJsonAsync<WorkspaceRestoreView>(taskPath))!;
+        Assert.Equal("Succeeded", view.Phase);
+        using (var cleanup = await Post(owner, endpoint, ownerCsrf, control with { Action = "cleanup", ExpectedVersion = view.Version }))
+            Assert.Equal(HttpStatusCode.Accepted, cleanup.StatusCode);
+        await Settle(WorkspaceRestoreAction.Cleanup);
+        await Settle(WorkspaceRestoreAction.Release);
+        Assert.Equal("Released", (await owner.GetFromJsonAsync<WorkspaceRestoreView>(taskPath))!.Phase);
+        await new WorkspaceLifecycleRepository(second, clock).RequireIdleAsync(original.Workspace.Id, default);
         // Remove only the synthetic intent before the archive fixture changes epoch.
         Assert.Equal(1, await second.WorkspaceRestoreIntents.Where(row => row.Id == request.TaskId &&
-            row.WorkspaceId == original.Workspace.Id && row.Phase == "Interrupted").ExecuteDeleteAsync());
+            row.WorkspaceId == original.Workspace.Id && row.Phase == "Released").ExecuteDeleteAsync());
     }
 }

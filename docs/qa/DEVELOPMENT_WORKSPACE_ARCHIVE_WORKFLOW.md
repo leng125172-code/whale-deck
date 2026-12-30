@@ -125,7 +125,9 @@ python3 -IBu deploy/validation/validate_workspace_restore_vm.py "$CLOUD_IMAGE" "
 
 Worker 从 PostgreSQL 领取任务，租约为 90 秒。长任务每 25 秒使用独立数据库连接复核权限并续约。失去租约或授权时，Worker 取消当前请求。新 Worker 接手时先查宿主记录，原 Worker 不能再用过期租约写回。宿主报告恢复中断后，任务停在 `Interrupted`，等待用户决定是否继续。
 
-40 项单元测试通过，使用模拟 Agent 和任务存储。PostgreSQL 集成用例覆盖两个连接同时领取、续约、到期接管、拒绝旧回执和回退保护。面板目前只能查询，正式提交入口和虚拟机联调仍待完成。
+40 项单元测试通过，使用模拟 Agent 和任务存储。PostgreSQL 集成用例覆盖两个连接同时领取、续约、到期接管、拒绝旧回执和回退保护。面板目前只能查询。
+
+2026 年 12 月 30 日，在无网卡的 Ubuntu 26.04 KVM 虚拟机内，从 Alpha 包的 PostgreSQL 18.6 镜像创建独立数据库，以非超级用户执行 EF 迁移。测试程序依次运行 `RegisterDevelopmentWorkspacesInPostgres` 和 `ArchiveWorkspaceInPostgres`，两项通过。后者包含 `RaceRestoreLeasesAsync`，覆盖 HTTP 提交、拒绝越权、重复提交、双连接抢占、过期回执、续恢复和清理。测试使用应用内 HTTP 测试服务器和模拟 Agent 回执，未连接实体机或真实 Authentik。虚拟机正常关机，基础镜像校验值未变。
 
 本轮容器回归 173 项通过，包括拒绝未结束的校验任务、丢失提交回执后重试、目录被替换、继续恢复时撤权，以及分别检查取消和释放权限。
 
@@ -134,6 +136,21 @@ Worker 从 PostgreSQL 领取任务，租约为 90 秒。长任务每 25 秒使�
 12 月 23 日，按上面的无网卡虚拟机命令运行，不加断电参数。Ubuntu 26.04 来宾为归档校验、提交、查询、执行、清理和释放分别启动独立的 systemd 服务。校验进程退出前返回 `Finishing`。提交进程核对原任务已结束并取得成功回执。试恢复读回 5 个条目，共 1,048,839 字节。重复执行返回相同结果，二进制文件的 ctime 未变。清理后重新提交同一请求返回原摘要，状态为 `Cleaned`，没有重建目录。原编号可复用，源空间和原配额未变。宿主核对了 13 项输入摘要和临时盘清理结果。
 
 这次没有复现镜像不匹配。测试的进程使用独立网络命名空间和 `NoNewPrivileges`，权限回调由来宾测试脚本提供。还需验证安装后的正式服务权限和真实账号。
+
+## 提交与处理试恢复任务
+
+在已停止的空间，向 `/api/v1/development/workspaces/{id}/archives/{archiveId}/restores` 提交 POST 请求。使用当前登录会话、CSRF 令牌和 `Idempotency-Key` 请求头，键值为小写 UUID。请求体填写当前停用版本 `expectedEpoch`、归档校验回执中的 `receiptSha256` 和 `confirmed: true`。如果未收到响应，用原请求和同一个键重试。
+
+对同一路径发 GET 请求可查看最近的任务。追加 `/{taskId}` 可查看指定任务。这里读取数据库中的处理进度。下文的 `observe` 接口直接向 Agent 核对状态。
+
+继续处理时，向 `/{taskId}/control` 提交 POST 请求。携带最近一次查询得到的 `version` 作为 `expectedVersion`，同时填写 `requestSha256`、`confirmed: true` 和 `action`。提交尚无回执时，重新授权可以传空摘要（JSON null）。版本或摘要不匹配时刷新任务，不要自动重试清理。
+
+| 当前状态 | 可用操作 |
+| --- | --- |
+| 需要重新授权 | `authorize`，绑定当前有权限的会话 |
+| 恢复中断 | `recover` 继续，或 `cancel` 取消并删除未完成的副本 |
+| 恢复成功 | `cleanup` 删除试恢复副本 |
+| 取消或清理已确认 | Worker 自动释放副本配额，原空间和原配额保留 |
 
 ## 如何查询试恢复进度
 
