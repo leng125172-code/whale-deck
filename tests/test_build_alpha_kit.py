@@ -42,6 +42,22 @@ class AlphaKitTests(unittest.TestCase):
             '--online', url, '--release-sha256', self.sha, '--non-interactive',
             '--resource-profile', 'compact', '--host', '127.0.0.1', '--external-host', '127.0.0.2'])
 
+    def test_review_is_explicit_and_registration_is_upgrade_only(self):
+        review = '--review-parent-mounts'
+        register = '--initialize-existing-storage'
+        for mode, args in [('online', ['https://example.org/alpha.tar', 'host']),
+                           ('offline', ['host']), ('upgrade', []), ('upgrade', [register])]:
+            with self.subTest(mode=mode, args=args):
+                result = self.invoke(mode, review, *args)
+                self.assertEqual(0, result.returncode, result.stderr)
+                options = result.stdout.splitlines()
+                self.assertEqual(1, options.count(review))
+                self.assertNotIn('--non-interactive', options)
+                self.assertEqual(register in args, register in options)
+                self.assertIn(self.sha, options)
+        self.assertEqual(2, self.invoke('offline', register, 'host').returncode)
+        self.assertEqual(2, self.invoke('upgrade', review, review).returncode)
+
     def test_unsafe_input(self):
         for args in [('online', 'http://example.org/a', 'host'), ('online','https://u@host/a','host'),
                      ('offline', '--upgrade'), ('offline','host','--mirror-url','extra'),

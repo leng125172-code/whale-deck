@@ -37,13 +37,23 @@ printf '%s  whaledeck-install.sh\\n' "$installer_hash" | sha256sum --check --sta
   echo '安装器校验失败，请重新获取本版本文件。' >&2
   exit 2
 }}
+interaction=(--non-interactive)
+if [[ ${{1:-}} == --review-parent-mounts ]]; then
+  interaction=(--review-parent-mounts)
+  shift
+fi
 '''
     if mode == 'upgrade':
-        return prefix + '''[[ $# == 0 && -f release.tar && ! -L release.tar ]] || {
+        return prefix + '''storage=()
+if [[ ${1:-} == --initialize-existing-storage ]]; then
+  storage=(--initialize-existing-storage)
+  shift
+fi
+[[ $# == 0 && -f release.tar && ! -L release.tar ]] || {
   echo '将同版本 release.tar 放在脚本旁，再运行 bash upgrade.sh。' >&2
   exit 2
 }
-exec bash ./whaledeck-install.sh --upgrade --offline "$PWD/release.tar" --release-sha256 "$archive_hash" --non-interactive
+exec bash ./whaledeck-install.sh --upgrade --offline "$PWD/release.tar" --release-sha256 "$archive_hash" "${interaction[@]}" "${storage[@]}"
 '''
     if mode == 'online':
         source = '''[[ ${1:-} =~ ^https://[^/?#[:space:]@]+/[^[:space:]]+$ ]] || {
@@ -70,7 +80,7 @@ done
 addresses=(--host "$1")
 if [[ $# == 2 ]]; then addresses+=(--external-host "$2"); fi
 exec bash ./whaledeck-install.sh "${source_args[@]}" --release-sha256 "$archive_hash" \\
-  --non-interactive --resource-profile compact "${addresses[@]}"
+  "${interaction[@]}" --resource-profile compact "${addresses[@]}"
 '''
 
 
