@@ -33,6 +33,8 @@ runtime_root="${WHALEDECK_RUNTIME_ROOT:-}"
 backup_root="${WHALEDECK_BACKUP_ROOT:-}"
 storage_mode="${WHALEDECK_STORAGE_MODE:-}"
 initialize_existing_storage=false
+review_parent_mounts=false
+reviewed_parent_set=
 resource_profile="${WHALEDECK_INSTALL_RESOURCE_PROFILE:-}"
 
 usage() {
@@ -60,6 +62,7 @@ Usage: sudo ./install.sh [options]
   --runtime-root PATH      Database/cache runtime namespace (existing instance, else /var/lib/whaledeck-storage/runtime).
   --backup-root PATH       Persistent backup namespace (existing instance, else /var/lib/whaledeck-storage/persistent).
   --storage-mode MODE      local-retention or separate-filesystems; new hosts default to local-retention.
+  --review-parent-mounts   Interactively review parent bind mounts for this installation only.
   --initialize-existing-storage  Explicitly register an existing unregistered database environment; never migrate it.
   --host HOST              Panel host or IP; automatically inspected when omitted.
   --external-host HOST     Optional second host; defaults to the selected host.
@@ -115,6 +118,7 @@ while (($#)); do
     --backup-root) backup_root=${2:?missing value}; shift ;;
     --storage-mode) storage_mode=${2:?missing value}; shift ;;
     --initialize-existing-storage) initialize_existing_storage=true ;;
+    --review-parent-mounts) review_parent_mounts=true ;;
     --host) instance_host=${2:?missing value}; shift ;;
     --external-host) instance_external_host=${2:?missing value}; shift ;;
     --database-branch) database_branch=${2:?missing value}; shift ;;
@@ -197,6 +201,10 @@ if [[ -n $online_release || -n $offline_release ]]; then
   }
 else
   [[ -z $release_sha256 ]] || { echo '--release-sha256 requires a release mode.' >&2; exit 2; }
+fi
+if [[ $review_parent_mounts == true && ( $non_interactive == true || $recover_release == true || $prepare_only == true ) ]]; then
+  echo 'Parent mount review requires an interactive installation or upgrade.' >&2
+  exit 2
 fi
 if [[ $upgrade_release == true && $recover_release == true ]]; then
   echo 'Choose either --upgrade or --recover-previous.' >&2

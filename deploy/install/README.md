@@ -142,7 +142,7 @@ database roots are `/srv/db/runtime` and `/srv/db/backup`, a bind mount of
 `/srv/apps/wiki` is independent. A mount of `/srv` exposes both database roots.
 
 An upgrade checks running container mounts before recording a pending revision.
-Only container names, Compose project names and mount sources count toward the
+Only container identity, Compose project and mount information count toward the
 1 MiB inspection limit. Health logs and environment variables are excluded.
 `DB_STORAGE_FOREIGN_CONTAINER` means a container outside the database stack
 mounts part of the storage tree or one of its parent directories. A
@@ -150,6 +150,20 @@ mounts part of the storage tree or one of its parent directories. A
 container with its operator before retrying. The installer leaves it running.
 Database setup checks again in stage 6 because containers can start during
 an upgrade. Healthy database containers alone cannot rule out a mount conflict.
+
+For a trusted tool that binds a parent directory, add `--review-parent-mounts`
+to an interactive installation or upgrade. Check the container, image, source,
+destination and access mode. A writable parent bind can change or delete
+database files. Even a read-only bind can expose their contents. Type the
+displayed 12-character container ID for each tool you trust or press Enter
+to cancel. Review does not change Docker permissions.
+
+The database installer compares the reviewed roots, container IDs, image IDs,
+start times and mount details with a new inspection before configuring storage.
+A changed set requires a fresh review. The panel installer stores no exception.
+Direct binds of a database root or its descendants remain blocked. Unattended
+installs, preparation and rollback cannot request interactive review. Older
+release bundles do not support this option.
 
 Both release modes keep installed system packages at the bundled version or newer.
 The installer compares Debian versions by package and architecture. It asks APT

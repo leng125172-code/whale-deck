@@ -67,7 +67,7 @@ timeout() {
     ps) printf '%064d' 1 ;;
     container)
       [[ $4 == inspect && $5 == --format && $6 == *'.Mounts'* && $6 == *'.Source'* &&
-         $6 != *'.Env'* && $6 != *'.State'* && $6 == *'com.docker.compose.project'* ]] || exit 95
+         $6 != *'.Env'* && $6 != *'.State.Health'* && $6 == *'com.docker.compose.project'* ]] || exit 95
       cat ;;
     *) exit 90 ;;
   esac
@@ -84,6 +84,47 @@ if true; then
             if status == 42:
                 self.assertIn('DB_STORAGE_FOREIGN_CONTAINER container=helper', result.stderr)
 
+
+    def test_interactive_review_uses_controlling_terminal_and_preserves_all_binding_fields(self):
+        row = self.container('/')
+        row.update(Id='a'*64, Image='sha256:'+'b'*64, StartedAt='2026-12-30T08:12:34Z')
+        row['Mounts'][0].update(Destination='/host', Type='bind', Propagation='rslave', RW=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot = root / 'snapshot'
+            snapshot.write_text(json.dumps([row]))
+            command = 'python3 -BI "$WD_PLAN" check-mounts /srv/runtime /srv/backup review <snapshot >proof'
+            def run(answer):
+                return subprocess.run(['script', '-qec', command, '/dev/null'], cwd=root,
+                    env={**os.environ, 'WD_PLAN': str(ROOT/'deploy/install/storage-plan.py')},
+                    input=answer+'\n', text=True, capture_output=True, timeout=10)
+            for wrong in ['', 'yes', 'b'*12]:
+                rejected = run(wrong)
+                self.assertEqual(2, rejected.returncode, rejected.stdout)
+                self.assertEqual('', (root/'proof').read_text())
+            accepted = run('a'*12)
+            self.assertEqual(0, accepted.returncode, accepted.stdout)
+            self.assertIn('可读写', accepted.stdout)
+            self.assertNotIn('secret-marker', accepted.stdout)
+            digest = (root/'proof').read_text().strip()
+            self.assertRegex(digest, r'^[a-f0-9]{64}$')
+            db = M.reader()
+            roots = dict(runtimeRoot='/srv/runtime', backupRoot='/srv/backup')
+            self.assertEqual(digest, db.check_containers(roots, [row], reviewed=digest))
+            row['Mounts'][0]['RW'] = False
+            with self.assertRaisesRegex(db.Rejected, 'REVIEW_CHANGED'):
+                db.check_containers(roots, [row], reviewed=digest)
+            row['Mounts'].append(dict(Source='/srv/backup/sql'))
+            snapshot.write_text(json.dumps([row]))
+            rejected = run('a'*12)
+            self.assertEqual(2, rejected.returncode)
+            self.assertNotIn('仅本次安装确认', rejected.stdout)
+
+    def test_parent_review_cannot_be_combined_with_unattended_installation(self):
+        result = subprocess.run(['bash', ROOT/'install.sh', '--dry-run', '--review-parent-mounts',
+                                 '--non-interactive'], capture_output=True, text=True, timeout=5)
+        self.assertEqual(2, result.returncode)
+        self.assertIn('interactive installation', result.stderr)
 
     def test_missing_or_extra_inspect_rows_fail_closed(self):
         script = """set -euo pipefail

@@ -179,7 +179,30 @@ def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, i
                 runtime=selected['runtime'], backup=selected['backup'], capacity=budgets)
 
 
-def check_mounts(stream, runtime, backup):
+def review_parent(container, roots):
+    # The inspect stream is stdin. Only a controlling terminal can grant consent.
+    try:
+        with open('/dev/tty', 'r', encoding='utf-8') as answer, open('/dev/tty', 'w', encoding='utf-8') as tty:
+            require(os.isatty(answer.fileno()) and os.isatty(tty.fileno()))
+            short = container['Id'][:12]
+            print(f"\n容器 {container['Name'][1:]}  ({short})  镜像 {container['Image']}", file=tty)
+            for mount in container['Mounts']:
+                source = mount.get('Source', '')
+                if source.startswith('/') and any(source == '/' or root.startswith(source + '/') for root in roots.values()):
+                    target = json.dumps(mount['Destination'], ensure_ascii=True)
+                    mode = '可读写' if mount['RW'] else '只读'
+                    print(f"  {source} -> {target}  {mode}", file=tty)
+                    for root in roots.values():
+                        if source == '/' or root.startswith(source + '/'):
+                            print(f"  涉及 {root}", file=tty)
+            print('容器可能读取数据库文件，可写挂载还可能修改或删除数据。仅在信任此容器时继续。', file=tty)
+            print(f'仅本次安装确认，请输入 {short}，直接回车取消：', file=tty, end='', flush=True)
+            return answer.readline(32) == short + '\n'
+    except (OSError, UnicodeError):
+        raise Rejected('DB_STORAGE_REVIEW_TTY_REQUIRED') from None
+
+
+def check_mounts(stream, runtime, backup, mode=None):
     db = reader()
     roots = dict(runtimeRoot=db.path(runtime), backupRoot=db.path(backup))
     limit = 1024 * 1024
@@ -187,7 +210,10 @@ def check_mounts(stream, runtime, backup):
     require(len(raw) <= limit, 'DB_STORAGE_CONTAINER_METADATA_LIMIT')
     containers = json.loads(raw, object_pairs_hook=db.unique)
     try:
-        db.check_containers(roots, containers)
+        callback = (lambda row: review_parent(row, roots)) if mode == 'review' else None
+        proof = db.check_containers(roots, containers, review=callback)
+        if proof:
+            print(proof)
     except db.Rejected as error:
         if str(error) != 'DB_STORAGE_FOREIGN_CONTAINER':
             raise
@@ -210,7 +236,7 @@ def check_mounts(stream, runtime, backup):
 
 def main():
     if sys.argv[1:2] == ['check-mounts']:
-        require(len(sys.argv) == 4)
+        require(len(sys.argv) == 4 or (len(sys.argv) == 5 and sys.argv[4] == "review"))
         check_mounts(sys.stdin.buffer, *sys.argv[2:])
         return
     if sys.argv[1:2] == ['check-storage']:
@@ -247,6 +273,8 @@ def main():
 def rejection_message(error):
     # Do not print raw exceptions: paths, environment values and OS errors may contain private data.
     messages = {
+        'DB_STORAGE_REVIEW_TTY_REQUIRED': 'Parent mount review requires a local terminal.',
+        'DB_STORAGE_REVIEW_DECLINED': 'Parent mount review cancelled. No containers were stopped.',
         'DB_STORAGE_FOREIGN_CONTAINER': 'A running container outside the database stack mounts database storage or a parent directory. Review its mounts before retrying.',
         'DB_STORAGE_CONTAINER_METADATA_LIMIT': 'Running container inspection exceeds the database metadata limit (1 MiB).',
         'DB_STORAGE_INITIALIZATION_REQUIRED': 'Existing database paths are not registered. Verify backups and paths before using --initialize-existing-storage.',

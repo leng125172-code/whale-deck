@@ -6,10 +6,10 @@
     "authentik/scripts/provision.sh": "189011679cab9645f53f8bde1ce5abeb6e555e42018ec21d740fa8f16fa08f79",
     "authentik/scripts/start.sh": "c5f30243c310e757633cf81a1ff901fb622b3296cb1409c96a11e70235d85bbb",
     "bootstrap/generate-env.sh": "d48797815e51f6d2395e934e5eab677f1fcf91410bbc14a8b339dceddc2936d5",
-    "bootstrap/install-dependencies.sh": "0d9a10946f4e04fbea01cdd09018dedc9691f295b7311a5272239a0753db2a65",
+    "bootstrap/install-dependencies.sh": "179698a6069865a1c9ca904095947d73aa26d7a734d0bfa9a87c1f453d2bf006",
     "bootstrap/resource-profile.py": "c31f38ff4bfa21f50357ceeca515b3a5bbf494ff75e95595215d2b3d1b38fce0",
     "bootstrap/resource-tuning.py": "93e21ef40bf80225a79aee660e00a407ae7834ecea847d6f358c9268e4235f17",
-    "bootstrap/storage-layout.py": "2b6cae4dab6f44e7c2d4bb7c037df79540f4c800d50c2bee55f0fb89370ef5a9",
+    "bootstrap/storage-layout.py": "fe779ea00c4dbc8f9581dd51f55916371a2bcf10691109fd64c0a141f792c4a6",
     "mariaDb/compose.yml": "1f0f59e17b0dcc037b6c93fc06ca4ff32aabc370b780f8ade3f25be13886f165",
     "mariaDb/config/50-server.cnf": "70661a649a126d75dcb12446ef2594d988f36cadb279dea521407453f7ca05cc",
     "mariaDb/scripts/start.sh": "73de4023d2e16bd8a82df7dd66a671245443ebbbc1ff4012ec6b2c47a6a57428",
@@ -111,6 +111,6 @@
     "sourcePath": "bootstrap/resource-tuning.py"
   },
   "repository": "https://github.com/leng125172-code/database-platform",
-  "revision": "988ce02038e6d7f7c5ded18098a0684386609a88",
+  "revision": "7975a734d8d7f47a6462906efc65c6c8c0bea458",
   "schemaVersion": 1
 }

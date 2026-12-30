@@ -28,7 +28,9 @@ acquire_install_lock() {
 
 check_running_mounts() {
   local ids id mount_format
-  local containers=()
+  local containers=() review_args=()
+  reviewed_parent_set=
+  if [[ ${review_parent_mounts:-false} == true ]]; then review_args+=(review); fi
   ids=$(timeout 15 docker ps --quiet --no-trunc) || fail 'Cannot list running containers for the storage check.'
   [[ -n $ids ]] || return 0
   while IFS= read -r id; do
@@ -36,13 +38,15 @@ check_running_mounts() {
     containers+=("$id")
   done <<< "$ids"
   (( ${#containers[@]} <= 2048 )) || fail 'Too many running containers for the database storage check.'
-  # Only the container name, Compose project and mount sources enter the
+  # Only container identity and mount details enter the
   # bounded storage reader. Do not collect environment or health probe logs.
-  mount_format='{"Name":{{json .Name}},"Config":{"Labels":{"com.docker.compose.project":{{with .Config.Labels}}{{json (index . "com.docker.compose.project")}}{{else}}""{{end}}}},"Mounts":[{{range $i,$m := .Mounts}}{{if $i}},{{end}}{"Source":{{json $m.Source}}}{{end}}]}'
-  timeout 30 docker container inspect --format "$mount_format" "${containers[@]}" |
+  mount_format='{"Id":{{json .Id}},"Image":{{json .Image}},"StartedAt":{{json .State.StartedAt}},"Name":{{json .Name}},"Config":{"Labels":{"com.docker.compose.project":{{with .Config.Labels}}{{json (index . "com.docker.compose.project")}}{{else}}""{{end}}}},"Mounts":[{{range $i,$m := .Mounts}}{{if $i}},{{end}}{"Source":{{json $m.Source}},"Destination":{{json $m.Destination}},"RW":{{json $m.RW}},"Type":{{json $m.Type}},"Propagation":{{json $m.Propagation}}}{{end}}]}'
+  reviewed_parent_set=$(timeout 30 docker container inspect --format "$mount_format" "${containers[@]}" |
     awk -v expected="${#containers[@]}" 'BEGIN {printf "["} {printf "%s%s", NR==1?"":",", $0} END {if (NR!=expected) exit 2; print "]"}' |
-    python3 -B -I "$installer_root/deploy/install/storage-plan.py" check-mounts "$runtime_root" "$backup_root" ||
+    python3 -B -I "$installer_root/deploy/install/storage-plan.py" check-mounts "$runtime_root" "$backup_root" "${review_args[@]}") ||
     fail 'Container storage check failed. No containers were stopped.'
+  [[ -z $reviewed_parent_set || ( ${review_parent_mounts:-false} == true && $reviewed_parent_set =~ ^[a-f0-9]{64}$ ) ]] ||
+    fail 'Invalid mount review response.'
 }
 
 validate_release_storage() {
@@ -72,6 +76,7 @@ resolve_install_storage() {
   [[ $count == 3 ]] || fail 'Incomplete storage preflight response.'
   database_storage_arguments=(--runtime-root "$runtime_root" --backup-root "$backup_root" --storage-mode "$storage_mode")
   [[ ${initialize_existing_storage:-false} == false ]] || database_storage_arguments+=(--initialize-existing)
+  [[ -z ${reviewed_parent_set:-} ]] || database_storage_arguments+=(--reviewed-parent-set "$reviewed_parent_set")
   log "Storage mode: $storage_mode; runtime $runtime_root; persistent $backup_root."
 }
 
