@@ -224,7 +224,8 @@ check_database_source_layout() {
 
 install_bundled_debs() {
   local file name arch version state installed
-  local packages=()
+  local packages=() options=()
+  if [[ ${1:-} == check ]]; then options+=(--simulate); fi
   for file in "$release_directory"/packages/*.deb; do
     name=$(dpkg-deb -f "$file" Package)
     arch=$(dpkg-deb -f "$file" Architecture)
@@ -233,7 +234,7 @@ install_bundled_debs() {
       if [[ $state == installed\ * ]]; then
         installed=${state#installed }
         if dpkg --compare-versions "$installed" ge "$version"; then
-          log "Keeping $name $installed (bundled $version)."
+          if [[ ${1:-} != check ]]; then log "Keeping $name $installed (bundled $version)."; fi
           continue
         fi
       fi
@@ -247,7 +248,7 @@ install_bundled_debs() {
     touch "$release_work/apt-sources.list"
     # APT's file method still has to stage local .deb arguments. Exclude all
     # configured repositories and cached indexes while allowing that method.
-    DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends --no-remove -y \
+    DEBIAN_FRONTEND=noninteractive apt-get "${options[@]}" --no-install-recommends --no-remove -y \
       -o "Dir::Etc::sourcelist=$release_work/apt-sources.list" \
       -o "Dir::Etc::sourceparts=$release_work/apt-sources" \
       -o "Dir::State::lists=$release_work/apt-lists" install "${packages[@]}"
@@ -365,6 +366,8 @@ begin_release_upgrade() {
   check_source_layout "$source_dir" "$release_source_revision"
   check_database_source_layout "$database_dir" "$release_database_revision"
   read_release_database_images "$database_dir/.images.env"
+  # Resolve offline dependencies before writing a pending upgrade to the ledger.
+  if [[ -d $release_directory/packages ]]; then install_bundled_debs check; fi
   start_release_maintenance update updating "$release_source_revision"
 }
 

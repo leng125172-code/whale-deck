@@ -38,3 +38,26 @@ rm "$release_directory/packages/"{missing,older}.deb
 called=no
 install_bundled_debs
 [[ $called == no ]]
+
+# A failed dependency resolution must leave the revision ledger untouched.
+touch "$release_directory/packages/missing.deb" "$release_directory/packages/older.deb"
+database_repository=db database_dir=db release_database_revision=db
+source_repository=src source_dir=src release_source_revision=src
+lock_release_maintenance() { :; }
+prepare_release_upgrade_checkout() { :; }
+check_source_layout() { :; }
+check_database_source_layout() { :; }
+read_release_database_images() { :; }
+start_release_maintenance() { touch "$release_work/pending"; }
+apt-get() {
+  [[ $1 == --simulate ]] || exit 3
+  return 100
+}
+set +e
+( set -e; trap - EXIT; begin_release_upgrade )
+status=$?
+set -e
+[[ $status == 100 && ! -e $release_work/pending ]]
+apt-get() { [[ $1 == --simulate ]]; }
+begin_release_upgrade
+[[ -f $release_work/pending ]]

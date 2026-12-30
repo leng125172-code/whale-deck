@@ -500,6 +500,11 @@ download_install_release https://example.test/release.tar "$release_work/downloa
                 self.assertEqual(written, (Path(directory) / 'download.tar').stat().st_size)
 
 
+class BundledDependencies(unittest.TestCase):
+    def test_package_selection_and_ledger_order(self):
+        subprocess.run(['bash', ROOT / 'deploy/validation/test_bundled_debs.sh'], check=True, timeout=20)
+
+
 class ReleaseUpgrade(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

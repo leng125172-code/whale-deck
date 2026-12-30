@@ -136,6 +136,14 @@ sudo bash whaledeck-install.sh --online "$release_url" --release-sha256 "$releas
 sudo bash whaledeck-install.sh --offline /path/to/whaledeck-release.tar --release-sha256 "$release_checksum" --host "$panel_host"
 ```
 
+Both release modes keep installed system packages at the bundled version or newer.
+The installer compares Debian versions by package and architecture. It asks APT
+to install missing or older packages from the archive with external sources
+disabled. During an upgrade, APT first simulates that transaction before the
+installer records a pending revision. If dependency resolution fails, check the
+reported package conflict and use a compatible bundle. Do not force a downgrade
+of Docker on a running host. Application images still require their locked digests.
+
 `--online` retrieves the archive over HTTPS. Both modes check the archive and host platform before installing bundled packages, restoring Git snapshots, loading pinned images, and applying the database migration. Use a supported Linux/systemd host with Python 3 and a release matching its distribution, version and architecture. A fresh host without existing instance traces defaults to `/var/lib/whaledeck-data` for managed applications/files and `/var/lib/whaledeck-storage/{runtime,persistent}` for dependency storage. It does not require the Precision-7920-Tower model, an NVMe device or a second disk. `local-retention` on one filesystem provides version retention; an independent backup needs separate storage. Select `--storage-mode separate-filesystems` with explicit runtime/backup roots when that separation is required. Existing registrations and legacy instance traces retain their configuration and missing-mount protection; these options do not migrate data. Storage utilization must remain below 85%.
 
 The stock database CPU limits include an eight-CPU service. That limit alone is not a complete minimum-resource specification: the release contains six database/cache engines, Authentik and the platform services. The ordinary-disk Ubuntu Server 26.04 amd64 QA used 16 vCPUs, 32 GiB RAM and a 160 GiB system disk; it is evidence for that tested configuration, not a minimum-resource or other-platform claim. Complete-release and bundled-application support must be checked together against the [portable-host acceptance](../../docs/PORTABLE_HOST_INSTALLATION.md), including its recorded failures. Online installation also needs curl and trusted CA certificates. For an interrupted install, rerun the same release with the original checkout and local configuration. Existing checkouts must be clean and match the release's exact commits. Release installation skips the database-platform operating-system update timer.
