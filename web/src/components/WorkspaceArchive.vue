@@ -272,6 +272,8 @@ function change(action: 'cancel' | 'authorize') {
     </template>
     <WorkspaceArchiveHistory
       allow-restore-lookup
+      :epoch="workspace.lifecycleVersion"
+      :blocked="pending || !!retirementPending"
       v-if="!denied"
       :key="workspace.id"
       :workspace-id="workspace.id"

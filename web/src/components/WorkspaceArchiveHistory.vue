@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import WorkspaceRestoreTask from './WorkspaceRestoreTask.vue'
 import WorkspaceRestoreLookup from './WorkspaceRestoreLookup.vue'
 import { ApiError } from '@/services/apiClient'
 import { validDirectoryId } from '@/services/containerDirectories'
@@ -9,7 +10,12 @@ import {
   type WorkspaceArchive,
 } from '@/services/workspaceArchives'
 
-const props = defineProps<{ workspaceId: string; allowRestoreLookup?: boolean }>()
+const props = defineProps<{
+  workspaceId: string
+  allowRestoreLookup?: boolean
+  epoch?: number
+  blocked?: boolean
+}>()
 const emit = defineEmits<{ denied: [failure: ApiError] }>()
 const open = ref(false)
 const busy = ref(false)
@@ -126,6 +132,15 @@ const records = computed(() =>
                 </dd>
               </dl>
             </details>
+            <WorkspaceRestoreTask
+              v-if="allowRestoreLookup && row.proof && epoch !== undefined"
+              :workspace-id="workspaceId"
+              :archive-id="row.id"
+              :epoch="epoch"
+              :blocked="!!blocked"
+              :receipt="row.proof.receiptSha256"
+              @denied="denied"
+            />
             <WorkspaceRestoreLookup
               v-if="allowRestoreLookup && row.proof"
               :workspace-id="workspaceId"

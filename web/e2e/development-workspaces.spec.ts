@@ -2202,3 +2202,146 @@ test('restore lookup binds replies to verified archives and clears progress on d
   await expect(panel).toHaveCount(0)
   expect(reads).toBe(6)
 })
+
+for (const width of [320, 1440])
+  test(
+    'restore task controls ' +
+      width +
+      ' require consent and bind actions to the verified receipt and version',
+    async ({ page }) => {
+      const state = await fixture(page)
+      state.registered = state.allocated = true
+      state.lifecycleState = 'Stopped'
+      state.lifecycleVersion = 2
+      const archived = {
+        ...archiveView(),
+        state: 'Succeeded',
+        phase: 'Archived',
+        awaitingConfirmation: false,
+        completedAtUtc: '2026-11-10T16:00:00Z',
+        captureJson: archiveReceipt(),
+        verifyJson: archiveReceipt(),
+      }
+      await page.route('**/archives/history*', (route) =>
+        route.fulfill({ json: { items: [archived], nextBefore: null } }),
+      )
+      let record: Record<string, unknown> | null = null
+      const keys: string[] = [],
+        changes: string[] = []
+      const base = api + '/' + id + '/archives/' + archiveId + '/restores'
+      const view = (phase: string, version: number, authorizationRequired = false) => ({
+        archiveId,
+        taskId: runId,
+        phase,
+        version,
+        authorizationRequired,
+        requestSha256: phase === 'Submit' ? null : digest,
+        finishedAtUtc: phase === 'Released' ? '2026-12-02T12:00:00Z' : null,
+        errorCode: null,
+      })
+      let denied = false
+      await page.route('**/restores**', async (route) => {
+        const req = route.request()
+        const url = new URL(req.url())
+        expect(url.search).toBe('')
+        if (req.method() === 'GET') {
+          expect(url.pathname).toBe(base)
+          if (denied) return route.fulfill({ status: 403, json: { code: 'AUTH_FORBIDDEN' } })
+          return record ? route.fulfill({ json: record }) : route.fulfill({ status: 204 })
+        }
+        expect(req.method()).toBe('POST')
+        expect(req.headers()['x-xsrf-token']).toBe('ui-fixture-only')
+        if (url.pathname === base) {
+          expect(req.postDataJSON()).toEqual({
+            expectedEpoch: 2,
+            receiptSha256: 'c'.repeat(64),
+            confirmed: true,
+          })
+          keys.push(req.headers()['idempotency-key'] ?? '')
+          if (keys.length === 1) return route.abort('failed')
+          record = view('Submit', 0)
+        } else {
+          expect(url.pathname).toBe(base + '/' + runId + '/control')
+          const action = req.postDataJSON().action
+          expect(req.postDataJSON()).toEqual({
+            action,
+            expectedVersion: record?.version,
+            requestSha256: record?.requestSha256,
+            confirmed: true,
+          })
+          changes.push(action)
+          if (changes.length === 1)
+            return route.fulfill({ status: 409, json: { code: 'WORKSPACE_RESTORE_STATE_CHANGED' } })
+          record = view(
+            action === 'recover'
+              ? 'Recover'
+              : action === 'authorize'
+                ? 'Run'
+                : action === 'cancel'
+                  ? 'Cancel'
+                  : 'Cleanup',
+            Number(record?.version) + 1,
+          )
+        }
+        return route.fulfill({ status: 202, json: record })
+      })
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto(workspacePath + '/' + id + '/environment')
+      const history = page.getByRole('region', { name: '归档历史' })
+      await history.getByText('查看归档历史').click()
+      const panel = history.getByRole('region', { name: '试恢复任务' })
+      const click = (name: string) => panel.getByRole('button', { name, exact: true }).click()
+      const confirm = async (name: string) => {
+        await click(name)
+        await click('确认' + name)
+      }
+      await click('管理试恢复')
+      await click('开始试恢复')
+      expect(keys).toHaveLength(0)
+      await click('返回')
+      await confirm('开始试恢复')
+      await expect(panel.getByRole('alert')).toBeVisible()
+      await click('刷新任务')
+      await confirm('开始试恢复')
+      await expect(panel.getByText('等待提交')).toBeVisible()
+      expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/)
+      expect(keys[1]).toBe(keys[0])
+      record = view('Run', 3, true)
+      await click('刷新任务')
+      await confirm('重新授权')
+      await expect(panel.getByText(/状态已变化/)).toBeVisible()
+      await expect(panel.getByText('确认重新授权')).toHaveCount(0)
+      record = view('Run', 4, true)
+      await click('刷新任务')
+      await confirm('重新授权')
+      await expect(panel.getByText('正在试恢复')).toBeVisible()
+      record = view('Interrupted', 6)
+      await click('刷新任务')
+      await confirm(width === 320 ? '继续试恢复' : '取消试恢复')
+      await expect(panel.getByText(width === 320 ? '正在继续恢复' : '正在取消')).toBeVisible()
+      if (width === 320) {
+        record = view('Succeeded', 9)
+        await click('刷新任务')
+        await confirm('清理试恢复副本')
+        await expect(panel.getByText('正在清理副本')).toBeVisible()
+      }
+      expect(changes).toEqual([
+        'authorize',
+        'authorize',
+        ...(width === 320 ? ['recover', 'cleanup'] : ['cancel']),
+      ])
+      record = view('Released', 11)
+      await click('刷新任务')
+      await expect(panel.getByText('已释放配额')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      )
+      record = { ...view('Interrupted', 12), archiveId: id }
+      await click('刷新任务')
+      await expect(panel.getByRole('alert')).toBeVisible()
+      await expect(panel.getByText('取消试恢复')).toHaveCount(0)
+      denied = true
+      await click('刷新任务')
+      await expect(panel).toHaveCount(0)
+    },
+  )
