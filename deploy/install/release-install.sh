@@ -222,11 +222,27 @@ check_database_source_layout() {
   validate_host_requirements
 }
 
-install_release_packages() {
-  local tool
+install_bundled_debs() {
+  local file name arch version state installed
   local packages=()
-  if [[ -d $release_directory/packages ]]; then
-    packages=("$release_directory"/packages/*.deb)
+  for file in "$release_directory"/packages/*.deb; do
+    name=$(dpkg-deb -f "$file" Package)
+    arch=$(dpkg-deb -f "$file" Architecture)
+    version=$(dpkg-deb -f "$file" Version)
+    if state=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name:$arch" 2>/dev/null); then
+      if [[ $state == installed\ * ]]; then
+        installed=${state#installed }
+        if dpkg --compare-versions "$installed" ge "$version"; then
+          log "Keeping $name $installed (bundled $version)."
+          continue
+        fi
+      fi
+    elif [[ $? != 1 ]]; then
+      fail "Cannot read installed package status for $name:$arch."
+    fi
+    packages+=("$file")
+  done
+  if (( ${#packages[@]} )); then
     install -d -m 0700 "$release_work/apt-sources" "$release_work/apt-lists"
     touch "$release_work/apt-sources.list"
     # APT's file method still has to stage local .deb arguments. Exclude all
@@ -235,6 +251,13 @@ install_release_packages() {
       -o "Dir::Etc::sourcelist=$release_work/apt-sources.list" \
       -o "Dir::Etc::sourceparts=$release_work/apt-sources" \
       -o "Dir::State::lists=$release_work/apt-lists" install "${packages[@]}"
+  fi
+}
+
+install_release_packages() {
+  local tool
+  if [[ -d $release_directory/packages ]]; then
+    install_bundled_debs
   fi
   for tool in docker git jq openssl rsync sudo; do
     command -v "$tool" >/dev/null || fail "Missing installer prerequisite: $tool. Use the complete release for this distribution."
