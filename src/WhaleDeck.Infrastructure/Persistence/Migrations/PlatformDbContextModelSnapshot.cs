@@ -10564,6 +10564,99 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceRestoreIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ArchiveId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archive_id");
+
+                    b.Property<bool>("AuthorizationRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("authorization_required");
+
+                    b.Property<DateTimeOffset>("AvailableAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("available_at_utc");
+
+                    b.Property<string>("ExecutionSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("execution_subject");
+
+                    b.Property<DateTimeOffset?>("FinishedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at_utc");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<string>("LoginBinding")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("login_binding");
+
+                    b.Property<string>("Phase")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("phase");
+
+                    b.Property<string>("RequestSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_sha256");
+
+                    b.Property<string>("SubmissionSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("submission_sha256");
+
+                    b.Property<Guid>("VerificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("verification_id");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArchiveId");
+
+                    b.HasIndex("VerificationId");
+
+                    b.HasIndex("WorkspaceId")
+                        .IsUnique()
+                        .HasFilter("finished_at_utc IS NULL");
+
+                    b.HasIndex("AvailableAtUtc", "Id")
+                        .HasFilter("finished_at_utc IS NULL AND NOT authorization_required AND phase NOT IN ('Interrupted','Succeeded')");
+
+                    b.ToTable("development_workspace_restores", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_workspace_restore_finished", "(phase = 'Released') = (finished_at_utc IS NOT NULL) AND (finished_at_utc IS NULL OR NOT authorization_required)");
+
+                            t.HasCheckConstraint("ck_workspace_restore_identity", "id <> archive_id AND id <> verification_id");
+
+                            t.HasCheckConstraint("ck_workspace_restore_lease", "(lease IS NULL) = (lease_until_utc IS NULL) AND (lease IS NULL OR (NOT authorization_required AND phase NOT IN ('Interrupted','Succeeded','Released')))");
+
+                            t.HasCheckConstraint("ck_workspace_restore_phase", "phase IN ('Submit','Run','Interrupted','Recover','Succeeded','Cancel','Cleanup','Release','Released')");
+
+                            t.HasCheckConstraint("ck_workspace_restore_receipt", "(phase = 'Submit' AND request_sha256 IS NULL AND submission_sha256 IS NULL) OR (phase <> 'Submit' AND request_sha256 IS NOT NULL AND submission_sha256 IS NOT NULL AND request_sha256 ~ '^[a-f0-9]{64}$' AND submission_sha256 ~ '^[a-f0-9]{64}$')");
+                        });
+                });
+
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceRetirementCompletion", b =>
                 {
                     b.Property<Guid>("WorkspaceId")
@@ -13227,6 +13320,34 @@ namespace WhaleDeck.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WhaleDeck.Domain.Entities.WorkspacePipelineStep", "RunId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_development_workspace_pipeline_steps_development_workspace~1");
+                });
+
+            modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceRestoreIntent", b =>
+                {
+                    b.HasOne("WhaleDeck.Domain.Entities.WorkspaceArchiveIntent", null)
+                        .WithMany()
+                        .HasForeignKey("ArchiveId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.OperationJob", null)
+                        .WithOne()
+                        .HasForeignKey("WhaleDeck.Domain.Entities.WorkspaceRestoreIntent", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WhaleDeck.Domain.Entities.WorkspaceArchiveStep", null)
+                        .WithMany()
+                        .HasForeignKey("VerificationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_development_workspace_restores_development_workspace_archi~1");
+
+                    b.HasOne("WhaleDeck.Domain.Entities.DevelopmentWorkspaceRecord", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("WhaleDeck.Domain.Entities.WorkspaceRetirementCompletion", b =>

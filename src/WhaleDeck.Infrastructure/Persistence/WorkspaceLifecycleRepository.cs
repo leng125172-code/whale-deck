@@ -19,6 +19,8 @@ public sealed class WorkspaceLifecycleRepository(PlatformDbContext db, TimeProvi
 
     private async Task<Guid?> InspectIdleAsync(Guid workspaceId, bool allowIde, CancellationToken token)
     {
+        if (await db.WorkspaceRestoreIntents.AnyAsync(row => row.WorkspaceId == workspaceId && row.FinishedAtUtc == null, token))
+            throw new InvalidOperationException("WORKSPACE_RESTORE_NOT_SETTLED");
         if (await db.WorkspaceArchiveIntents.AnyAsync(row => row.WorkspaceId == workspaceId && row.FinishedAtUtc == null, token))
             throw new InvalidOperationException("WORKSPACE_ARCHIVE_NOT_SETTLED");
         // Legacy Git cancellation has no explicit host stop acknowledgement.

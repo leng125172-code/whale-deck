@@ -151,6 +151,7 @@ public sealed partial class PlatformDbContext(DbContextOptions<PlatformDbContext
         ConfigureTavernRegex(modelBuilder);
         ConfigureWorkspaceLifecycle(modelBuilder);
         ConfigureWorkspaceArchives(modelBuilder);
+        ConfigureWorkspaceRestores(modelBuilder);
         ConfigureWorkspaceRetirements(modelBuilder);
         ConfigureWorkspaceSources(modelBuilder);
         ConfigureWorkspaceSessions(modelBuilder);

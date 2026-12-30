@@ -136,6 +136,8 @@ public sealed class JobRepository(PlatformDbContext dbContext) : IJobRepository
             throw new InvalidOperationException("WORKSPACE_LIFECYCLE_BOUND_ACTION_REQUIRED");
         if (job.JobType == WhaleDeck.Application.Development.WorkspaceArchives.JobType)
             throw new InvalidOperationException("WORKSPACE_ARCHIVE_DEDICATED_CANCEL_REQUIRED");
+        if (job.JobType == WorkspaceRestoreRepository.JobType)
+            throw new InvalidOperationException("WORKSPACE_RESTORE_DEDICATED_CANCEL_REQUIRED");
         if (job.JobType is ApplicationRestoreTrial.JobType or "containers.image-build" && job.CancelRequestedAtUtc is not null) return;
         job.CancelRequestedAtUtc = DateTimeOffset.UtcNow;
         job.Version++;

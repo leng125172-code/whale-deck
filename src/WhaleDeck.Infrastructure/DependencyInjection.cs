@@ -290,6 +290,7 @@ public static class DependencyInjection
         services.AddScoped<WorkspaceRestoreDispatcher>();
         services.AddScoped<WorkspaceArchiveDispatcher>();
         services.AddScoped<IWorkspaceArchiveStore, WorkspaceArchiveRepository>();
+        services.AddScoped<IWorkspaceRestoreStore, WorkspaceRestoreRepository>();
         services.AddScoped<WorkspaceRuns>();
         services.AddScoped<WorkspaceSessions>();
         services.AddScoped<IWorkspaceSessionStore, WorkspaceSessionRepository>();
