@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import WorkspaceRestoreLookup from './WorkspaceRestoreLookup.vue'
 import { ApiError } from '@/services/apiClient'
 import { validDirectoryId } from '@/services/containerDirectories'
 import {
@@ -8,7 +9,7 @@ import {
   type WorkspaceArchive,
 } from '@/services/workspaceArchives'
 
-const props = defineProps<{ workspaceId: string }>()
+const props = defineProps<{ workspaceId: string; allowRestoreLookup?: boolean }>()
 const emit = defineEmits<{ denied: [failure: ApiError] }>()
 const open = ref(false)
 const busy = ref(false)
@@ -25,7 +26,13 @@ function close() {
   next.value = null
   pages.value = []
 }
+watch(() => props.workspaceId, close)
 onUnmounted(close)
+
+function denied(failure: ApiError) {
+  close()
+  emit('denied', failure)
+}
 
 async function load(path: (string | null)[]) {
   current?.abort()
@@ -63,8 +70,7 @@ async function load(path: (string | null)[]) {
   } catch (failure) {
     if (request.signal.aborted) return
     if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
-      close()
-      emit('denied', failure)
+      denied(failure)
       return
     }
     error.value = true
@@ -120,6 +126,12 @@ const records = computed(() =>
                 </dd>
               </dl>
             </details>
+            <WorkspaceRestoreLookup
+              v-if="allowRestoreLookup && row.proof"
+              :workspace-id="workspaceId"
+              :archive-id="row.id"
+              @denied="denied"
+            />
           </li>
         </ol>
         <el-button v-if="pages.length > 1" @click="load(pages.slice(0, -1))">上一页</el-button>

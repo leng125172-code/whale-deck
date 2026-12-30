@@ -33,6 +33,17 @@ export const workspaceArchives = {
     apiRequest<WorkspaceArchive | null>(scope(id), { signal }),
   get: (id: string, archiveId: string, signal: AbortSignal) =>
     apiRequest<WorkspaceArchive>(scope(id) + '/' + encodeURIComponent(archiveId), { signal }),
+  observeRestore: (
+    id: string,
+    archiveId: string,
+    taskId: string,
+    requestSha256: string,
+    signal: AbortSignal,
+  ) =>
+    apiRequest<{ archiveId: string; taskId: string; status: string }>(
+      scope(id) + '/' + encodeURIComponent(archiveId) + '/restores/observe',
+      post(signal, { taskId, requestSha256 }),
+    ),
   begin: (id: string, expectedEpoch: number, key: string, signal: AbortSignal) =>
     apiRequest<WorkspaceArchive>(scope(id), post(signal, { expectedEpoch }, key)),
   confirm: (id: string, archiveId: string, planSha256: string, signal: AbortSignal) =>

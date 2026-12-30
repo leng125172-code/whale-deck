@@ -1849,6 +1849,7 @@ for (const phase of ['Active', 'Retired']) {
     expect(reads).toBe(0)
     await panel.getByText('查看归档历史').click()
     await panel.getByText('查看归档校验值').click()
+    await expect(panel.getByText('查询试恢复进度')).toHaveCount(0)
     for (const letter of ['c', 'd', 'e'])
       await expect(panel.getByText(letter.repeat(64), { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '核对 HDD 归档计划' })).toHaveCount(0)
@@ -2101,4 +2102,103 @@ test('lifecycle history pages by last operation and clears mismatched or revoked
   await expect(page.getByText(/权限已撤销/)).toBeVisible()
   await expect(card).toHaveCount(0)
   expect(state.lifecycleKeys).toEqual([])
+})
+
+test('restore lookup binds replies to verified archives and clears progress on denial', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.registered = state.allocated = true
+  state.lifecycleState = 'Stopped'
+  state.lifecycleVersion = 2
+  const archived = {
+    ...archiveView(),
+    state: 'Succeeded',
+    phase: 'Archived',
+    awaitingConfirmation: false,
+    completedAtUtc: '2026-11-10T16:00:00Z',
+    captureJson: archiveReceipt(),
+    verifyJson: archiveReceipt(),
+  }
+  await page.route('**/archives/history*', (route) =>
+    route.fulfill({ json: { items: [archived], nextBefore: null } }),
+  )
+  let reads = 0
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/restores/observe*', async (route) => {
+    const request = route.request()
+    expect(request.method()).toBe('POST')
+    expect(new URL(request.url()).pathname).toBe(
+      api + '/' + id + '/archives/' + archiveId + '/restores/observe',
+    )
+    expect(new URL(request.url()).search).toBe('')
+    expect(request.headers()['x-xsrf-token']).toBe('ui-fixture-only')
+    expect(request.postDataJSON()).toEqual({ taskId: runId, requestSha256: digest })
+    reads++
+    if (reads === 5) await pending
+    if (reads === 6) return route.fulfill({ status: 403, json: { code: 'AUTH_FORBIDDEN' } })
+    return route.fulfill({
+      json: {
+        taskId: reads === 1 ? pipelineId : runId,
+        archiveId: reads === 2 ? id : archiveId,
+        status: reads === 3 ? 'Unknown' : 'Interrupted',
+      },
+    })
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto(workspacePath + '/' + id + '/environment')
+  const panel = page.getByRole('region', { name: '归档历史' })
+  await panel.getByText('查看归档历史').click()
+  await panel.getByText('查询试恢复进度').click()
+  const form = panel.getByRole('form', { name: '试恢复进度' })
+  const task = form.getByLabel('试恢复任务编号')
+  const hash = form.getByLabel('试恢复请求摘要')
+  const submit = form.getByRole('button', { name: '查询进度' })
+  await task.fill(archiveId)
+  await hash.fill(digest)
+  await expect(submit).toBeDisabled()
+  await task.fill(runId)
+  await hash.fill('z'.repeat(64))
+  await expect(submit).toBeDisabled()
+  expect(reads).toBe(0)
+  await hash.fill(digest)
+  for (let i = 1; i <= 3; i++) {
+    await submit.click()
+    await expect.poll(() => reads).toBe(i)
+    await expect(form.getByRole('alert')).toContainText('无法确认')
+    await expect(form.getByRole('status')).toHaveCount(0)
+  }
+  await submit.click()
+  await expect(form.getByRole('status')).toHaveText('恢复中断')
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await hash.fill('')
+  await expect(form.getByRole('status')).toHaveCount(0)
+  await panel.getByText('收起试恢复查询').click()
+  await panel.getByText('查询试恢复进度').click()
+  await expect(task).toHaveValue('')
+  await task.fill(runId)
+  await hash.fill(digest)
+  await submit.click()
+  await expect.poll(() => reads).toBe(5)
+  const canceled = page.waitForEvent('requestfailed', (request) =>
+    request.url().endsWith('/restores/observe'),
+  )
+  try {
+    await panel.getByText('收起试恢复查询').click()
+  } finally {
+    release()
+  }
+  await canceled
+  await panel.getByText('查询试恢复进度').click()
+  await expect(form.getByRole('status')).toHaveCount(0)
+  await expect(hash).toHaveValue('')
+  await task.fill(runId)
+  await hash.fill(digest)
+  await submit.click()
+  await expect(page.getByText(/权限已撤销/)).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  expect(reads).toBe(6)
 })

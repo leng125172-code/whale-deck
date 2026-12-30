@@ -271,6 +271,7 @@ function change(action: 'cancel' | 'authorize') {
       </div>
     </template>
     <WorkspaceArchiveHistory
+      allow-restore-lookup
       v-if="!denied"
       :key="workspace.id"
       :workspace-id="workspace.id"
