@@ -164,6 +164,25 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual('2',inventory['largestConfiguredCpuLimit'])
         self.assertFalse(inventory['minimumMemoryEstablished'])
 
+    def test_legacy_maria_permissions_are_diagnosed_without_exposing_private_paths(self):
+        self.private('database', marker=False)
+        option = self.database / 'mariaDb/config/50-server.cnf'
+        option.chmod(0o664)
+        before = self.snapshot()
+        result = subprocess.run(['python3', '-B', '-I', str(ROOT/'deploy/install/resource-plan.py'), 'environment',
+                                 '--database-repository', str(self.database), '--source-repository', str(self.source)],
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(1, result.returncode)
+        self.assertEqual('', result.stdout)
+        self.assertIn('INSTALL_RESOURCE_MARIADB_CONFIG_UNSAFE', result.stderr)
+        self.assertIn('mariaDb/config/50-server.cnf', result.stderr)
+        self.assertIn('0644', result.stderr)
+        self.assertNotIn('synthetic', result.stderr)
+        self.assertNotIn(str(self.root), result.stderr)
+        self.assertEqual(before, self.snapshot())
+        option.chmod(0o644)
+        self.assertEqual('existing-option-file', self.plan()['engineCaches']['mariaConfigSource'])
+
     def test_old_private_files_and_custom_maria_option_file_remain_unchanged(self):
         private = self.private('database',marker=False)
         option = self.database / 'mariaDb/config/50-server.cnf'

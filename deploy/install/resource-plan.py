@@ -184,7 +184,13 @@ def plan(database, source, requested=None, *, environment=None, dependencies_onl
             if not values.get('MARIADB_INNODB_BUFFER_POOL_SIZE') and not database.exists():
                 values['MARIADB_INNODB_BUFFER_POOL_SIZE'] = metadata['legacyMariaBuffer']
                 maria_source = 'bundled-legacy-option-file-default'
-            caches = cache.validate(values, repository=database)
+            try:
+                caches = cache.validate(values, repository=database)
+            except cache.Rejected as error:
+                # Only legacy MariaDB reads a file during engine validation.
+                if maria_source == 'existing-option-file' and str(error) == 'DB_RESOURCE_FILE_UNSAFE':
+                    raise Rejected('INSTALL_RESOURCE_MARIADB_CONFIG_UNSAFE') from None
+                raise
             caches['mariaConfigSource'] = maria_source
     return {'schemaVersion':1, 'profile':selected, 'sources':sources, 'resources':resources,
             'engineCaches':caches, 'environment':assignments,
@@ -376,4 +382,8 @@ if __name__ == '__main__':
         code = str(error)
         safe = isinstance(error, ValueError) and re.fullmatch(r'(?:INSTALL_RESOURCE|DB_RESOURCE|HOST_RESOURCE|HOST_CPU|HOST_MEMORY)_[A-Z_]+', code)
         print(code if safe else 'INSTALL_RESOURCE_PREFLIGHT_UNAVAILABLE', file=sys.stderr)
+        if code == 'INSTALL_RESOURCE_MARIADB_CONFIG_UNSAFE':
+            print('Check mariaDb/config/50-server.cnf in the database repository. Expected a regular file '
+                  'owned by root or the repository owner, one link, mode 0600 or 0644. Do not change .env permissions.',
+                  file=sys.stderr)
         sys.exit(1)
