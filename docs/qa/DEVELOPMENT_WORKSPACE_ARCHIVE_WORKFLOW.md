@@ -119,7 +119,11 @@ python3 -IBu deploy/validation/validate_workspace_restore_vm.py "$CLOUD_IMAGE" "
 
 提交成功后，调用方保存请求摘要。查询、执行、继续恢复、取消、清理和释放配额都要提供原请求和该摘要，并逐次核对权限。调用方没收到提交结果时，可以用相同请求重试。清理后重新提交同一任务只返回原摘要，不重建目录。
 
-试恢复使用独立的 `DevelopmentRestoreService`。提交、执行、恢复分别调用 `Submit`、`Run`、`Recover`，调用前检查 `development.restore.execute`。取消、清理和释放配额还要检查 `development.restore.cleanup`。归档 RPC 仍只处理计划、归档和校验。正式 Worker 和面板还不能发起试恢复。
+试恢复使用独立的 `DevelopmentRestoreService`。提交、执行、恢复分别调用 `Submit`、`Run`、`Recover`，调用前检查 `development.restore.execute`。取消、清理和释放配额还要检查 `development.restore.cleanup`。归档 RPC 仍只处理计划、归档和校验。
+
+应用层的 `WorkspaceRestoreDispatcher` 每次只执行一个指定动作。提交后的动作会先查询原任务，并核对任务编号、请求摘要和提交摘要。执行回执丢失后，如果原任务已经成功，重试只返回原任务的确认信息。中断后需要明确申请续恢复。取消或清理完成后才能释放配额。每次调用 Agent 前后都要复核登录、权限、空间版本和归档校验记录。
+
+这部分通过了 30 项独立单元测试，使用模拟 Agent。任务持久化和 Worker 取任务还没接通，面板目前只能查询。
 
 本轮容器回归 173 项通过，包括拒绝未结束的校验任务、丢失提交回执后重试、目录被替换、继续恢复时撤权，以及分别检查取消和释放权限。
 

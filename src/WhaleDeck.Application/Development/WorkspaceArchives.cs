@@ -39,7 +39,7 @@ public interface IWorkspaceArchiveStore
 }
 
 public sealed class WorkspaceArchives(WorkspaceReportAuthorization authorization, DevelopmentWorkspaces development,
-    IDevelopmentWorkspaceRegistry registry, WorkspaceRegistrationPolicy policy, IWorkspaceArchiveStore store, IWorkspaceRestoreObserver restores)
+    IDevelopmentWorkspaceRegistry registry, WorkspaceRegistrationPolicy policy, IWorkspaceArchiveStore store, IWorkspaceRestoreObserver restores) : IWorkspaceRestoreAccess
 {
     public const string JobType = "development.workspace.archive";
     public async Task<WorkspaceArchiveView> BeginAsync(TerminalActor actor, Guid workspaceId, Guid key, WorkspaceArchiveBegin input, CancellationToken token)
@@ -109,6 +109,20 @@ public sealed class WorkspaceArchives(WorkspaceReportAuthorization authorization
         if (result.TaskId != lookup.TaskId || result.RequestSha256 != lookup.RequestSha256)
             throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Integrity);
         return new(archiveId, result.TaskId, result.Status);
+    }
+
+    public async Task RequireRestoreAsync(WorkspaceRestoreClaim claim, CancellationToken token)
+    {
+        var current = await RequireAsync(claim.Actor, claim.Workspace.Id, token);
+        RequireRoot(current);
+        var expected = claim.Workspace;
+        if (current.Id != expected.Id || current.Version != expected.Version ||
+            current.LifecycleVersion != expected.LifecycleVersion || current.OwnerSubject != expected.OwnerSubject ||
+            current.StorageRootId != expected.StorageRootId || current.EnvironmentSha256 != expected.EnvironmentSha256 ||
+            current.State != WorkspaceStorageAllocation.Allocated || current.LifecycleState != WorkspaceLifecycle.Stopped ||
+            current.Budget != expected.Budget ||
+            await store.VerifiedTaskAsync(current, claim.Reference.Verification.ArchiveId, token) != claim.Reference.Verification)
+            throw new UnauthorizedAccessException("WORKSPACE_RESTORE_BINDING_REVOKED");
     }
 
     internal async Task RequireExecutionAsync(WorkspaceArchiveClaim claim, CancellationToken token)
