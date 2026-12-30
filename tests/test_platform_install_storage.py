@@ -403,6 +403,24 @@ class InstallerStorageBoundaries(unittest.TestCase):
             (root/'database-storage-reader.py').write_bytes(b'# changed reader\n')
             with patch.object(M,'__file__',str(fake)),self.assertRaisesRegex(M.Rejected,'READER_INVALID'):M.reader()
 
+    def test_fresh_parent_traversal_preserves_existing_permissions(self):
+        source = (ROOT/'install.sh').read_text()
+        helper = source[source.index('prepare_repository_parent() {'):source.index('canonical_repository() {')]
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)/'data'
+            code = '''set -euo pipefail
+umask 077
+install_root=$1/GitRepos
+install_owner=$(id -un)
+as_owner() { "$@"; }
+fail() { exit 2; }
+''' + helper.replace('/data', str(parent)) + 'prepare_repository_parent'
+            for expected in [0o711, 0o700]:
+                if parent.exists():
+                    parent.chmod(expected)
+                subprocess.run(['bash', '-c', code, 'test', parent], check=True, timeout=5)
+                self.assertEqual(expected, parent.stat().st_mode & 0o777)
+
     def test_source_preflight_and_immutable_target_checks_precede_docker_start(self):
         text=(ROOT/'install.sh').read_text();a=text.index("  log 'Stage 2/7:");b=text.index('\nfi\n[[ $prepare_only',a)
         with tempfile.TemporaryDirectory(prefix='wd-storage-order.') as folder:
@@ -411,7 +429,7 @@ class InstallerStorageBoundaries(unittest.TestCase):
 trace=$1; reject=$2; prepare_only=false; dependencies_only=false; registry_mirror=
 install_root=/unneeded; install_owner=root; database_repository=fixture; database_branch=main; source_repository=fixture; source_branch=dev
 database_dir=/unneeded/database-platform; source_dir=/unneeded/whale-deck
-log() { :; }; install() { :; }; id() { printf root; }; probe_url() { :; }
+log() { :; }; prepare_repository_parent() { :; }; id() { printf root; }; probe_url() { :; }
 install_base_tools() { echo base >> "$trace"; }
 resolve_repository_paths() { :; }; resolve_instance_addresses() { :; }
 resolve_install_storage() { echo storage >> "$trace"; [[ $reject == false ]]; }

@@ -382,6 +382,17 @@ as_owner() {
   if [[ $install_owner == root ]]; then "$@"; else runuser -u "$install_owner" -- "$@"; fi
 }
 
+prepare_repository_parent() {
+  # With umask 077, install -d may create /data as root-only. Grant
+  # traversal only on a newly created default ancestor, never an existing one.
+  if [[ $install_root == /data/GitRepos && ! -e /data && ! -L /data ]]; then
+    mkdir -m 0711 -- /data
+  fi
+  install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
+  as_owner test -x "$install_root" ||
+    fail 'The checkout owner cannot traverse the repository parent. Check ancestor directory permissions.'
+}
+
 canonical_repository() {
   local value=${1%.git}
   value=${value#git@github.com:}
@@ -639,7 +650,7 @@ else
   probe_url Microsoft https://packages.microsoft.com/
   [[ -n $registry_mirror ]] && probe_url RegistryMirror "$registry_mirror"
   if [[ $prepare_only == false ]]; then
-    install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
+    prepare_repository_parent
     log 'Verifying repository targets before starting Docker or creating credentials.'
     clone_or_update "$database_repository" "$database_branch" "$database_dir" database
     selected_database_revision=$(as_owner git -C "$database_dir" rev-parse HEAD)
@@ -658,7 +669,7 @@ else
 fi
 [[ $prepare_only == true ]] && { log 'Preparation completed.'; exit 0; }
 
-install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
+prepare_repository_parent
 
 if [[ $upgrade_release != true ]]; then check_running_mounts; fi
 log 'Stage 5/7: check repositories and prepare release images.'
