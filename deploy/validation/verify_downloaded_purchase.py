@@ -62,7 +62,14 @@ def restored_counts(root):
     return dict(files=files, bytes=size, namedVolumes=len(volumes))
 
 
+def require_guest():
+    if (os.uname().nodename != 'wd-restore-qa' or
+            subprocess.run(['systemd-detect-virt', '--vm', '--quiet'], check=False).returncode):
+        raise RuntimeError('Purchase validation requires the disposable QA guest')
+
+
 def verify(bundle, job, checksum, identity, expected):
+    require_guest()
     if (os.geteuid() == 0 or not re.fullmatch('[a-f0-9]{32}', job)
             or not all(re.fullmatch('[a-f0-9]{64}', value) for value in (checksum, expected))
             or not re.fullmatch('[1-9][0-9]{0,14}', identity) or bundle.name != job + '.tar'
@@ -111,6 +118,9 @@ def verify(bundle, job, checksum, identity, expected):
 
 if __name__ == '__main__':
     try:
+        if 'WHALEDECK_QA_INSTALLED_DISK' in os.environ:
+            import runpy
+            verify = runpy.run_path(str(Path(__file__).with_name('purchase_restore_vm.py')))['verify_in_vm']
         print(json.dumps(verify(Path(sys.argv[1]), *sys.argv[2:])))
     except Exception as error:
         lines = [f.lineno for f in traceback.extract_tb(error.__traceback__) if f.filename == __file__]

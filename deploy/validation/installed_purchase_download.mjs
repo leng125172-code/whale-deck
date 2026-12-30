@@ -194,7 +194,7 @@ export async function verifyInstalledPurchaseDownload({ page, read, expect, gues
     await chmod(bundle, 0o600)
     const script = fileURLToPath(new URL('./verify_downloaded_purchase.py', import.meta.url))
     const result = await run('python3', ['-IB', script, bundle, job, record.checksum,
-      String(before.listId), before.listPayloadSha256], { timeout: 360000, maxBuffer: 4096 })
+      String(before.listId), before.listPayloadSha256], { timeout: 600000, maxBuffer: 4096 })
     const restored = JSON.parse(result.stdout)
     checkRestoreInventory(trial, restored)
     assert.ok(restored.directBundle && restored.orderMatched && restored.sqliteIntegrity && restored.workbookMatched)
