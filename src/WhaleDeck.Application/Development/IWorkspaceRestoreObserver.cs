@@ -11,7 +11,7 @@ public interface IWorkspaceRestoreObserver
         WorkspaceRestoreReference restore, CancellationToken token);
 }
 
-public enum WorkspaceRestoreAction { Submit, Run, Recover }
+public enum WorkspaceRestoreAction { Submit, Run, Recover, Cancel, Cleanup, Release }
 
 public sealed record WorkspaceRestoreAcknowledgement(WorkspaceRestoreReference Reference, string SubmissionSha256,
     WorkspaceRestoreAction Action);

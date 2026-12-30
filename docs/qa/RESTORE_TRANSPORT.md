@@ -40,10 +40,18 @@ deploy/validation/validate_workspace_restore_rpc.sh "$CLOUD_IMAGE" "$CLOUD_IMAGE
 
 脚本会分别发布 `WhaleDeck.Agent` 和使用正式 `AgentGateway` 的调用程序。已有发布时，可直接给 `validate_workspace_restore_vm.py` 加 `--rpc-dir`，指向包含 `agent/WhaleDeck.Agent` 和 `client/DevelopmentRestoreRpcProbe` 的目录。三组断电测试单独运行，不传这个参数。
 
-测试只在没有网卡的来宾里创建服务账号和临时密钥。Agent 以服务账号运行，调用端以虚拟机内的 root 身份访问 Unix 套接字。提交、查询、恢复、完成后重复执行及清理后的重提走正式 RPC。初次复制由专用测试进程在第 37 字节处中断，清理和释放仍由测试适配器调用。只在全部检查通过后记录 `agentRpcPassed`。测试不覆盖面板登录、数据库调度或安装升级。
+测试只在没有网卡的来宾里创建服务账号和临时密钥。Agent 以服务账号运行，调用端以虚拟机内的 root 身份访问 Unix 套接字。提交、查询、恢复、完成后重复执行及清理后的重提走正式 RPC。初次复制由专用测试进程在第 37 字节处中断，取消、清理和释放配额也走正式 RPC。只在全部检查通过后记录 `agentRpcPassed`。测试不覆盖面板登录、数据库调度或安装升级。
 
 ### 2026-12-26 联调结果
 
 第一次启动没有生成套接字。诊断复测记录了 systemd 退出码 200 和 Permission denied。来宾的 umask 077 将程序目录和工作目录的父目录都建成了 700。修复后只允许服务组进入这两个目录，启动前用服务账号核对程序和密钥权限。自包含程序使用单独的私有解包目录。
 
 在 Ubuntu 26.04.1 断网虚拟机里，错误摘要被拒绝，正确查询依次返回 Pending、Interrupted、Succeeded 和 Cleaned。保留 37 字节后恢复到原文件，逐字节校验通过。重复执行没有改写文件，清理后重提也没有重建副本。5 个条目共 1,048,839 字节，源数据未变，配额已释放。两份发布程序和 19 份来宾脚本的摘要均与测试输入相符，临时盘已移除。证据在本机 `deploy/artifacts/restore-transport/agent-1798271684.log`。
+
+## 取消、清理和释放配额（2026-12-30）
+
+试恢复成功后，先清理副本，再释放配额。提前释放会被拒绝，副本内容保持不变。待执行的任务可以直接取消，取消后不会开始复制。旧 Agent 没有声明 `development.restore.cleanup` 时，网关拒绝这三种请求。
+
+无网卡虚拟机用正式 Agent 和 AgentGateway 验证了两条路径。重复取消、清理和释放均可安全重试。清理后重新提交原请求仍显示 Cleaned，未重新创建副本。另一次测试在取消清理刚删除第一个文件后断电，换系统盘后核对原任务摘要，拒绝未授权清理，再继续完成清理。两组均保留源数据并释放配额。
+
+首次联调在中断步骤以 2 退出。制作测试光盘时使用 `umask 077`，保留原文件权限会使受限进程无法读取脚本。改用 `genisoimage -r` 统一只读权限后，同一对发布程序复测通过。失败、复测和断电记录分别保存在本机 `deploy/artifacts/restore-transport/20261230-{rpc,retry1,cut}.log`。本轮未验证面板发起和数据库调度。

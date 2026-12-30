@@ -16,7 +16,24 @@ class PathBeneath(ctypes.Structure):
     _fields_ = [('allowed_access', ctypes.c_uint64), ('parent_fd', ctypes.c_int32)]
 
 
+REMOVE_DIR = 1 << 4
+REMOVE_FILE = 1 << 5
+
+
 def install(directories):
+    _install([(fd, WRITE_RIGHTS) for fd in directories])
+
+
+def restore_removal(journal, parent, *, release, scratch=None):
+    rules = [(journal, WRITE_RIGHTS), (parent, REMOVE_FILE if release else REMOVE_DIR)]
+    if scratch is not None:
+        if release:
+            raise ValueError('Release cannot edit a restore directory')
+        rules.append((scratch, REMOVE_DIR | REMOVE_FILE))
+    _install(rules)
+
+
+def _install(rules):
     if platform.machine() not in ('x86_64', 'aarch64') or ctypes.sizeof(ctypes.c_void_p) != 8:
         raise OSError('Archive write confinement unavailable')
     libc = ctypes.CDLL(None, use_errno=True)
@@ -27,8 +44,8 @@ def install(directories):
     if ruleset < 0:
         raise OSError(ctypes.get_errno(), 'Archive write confinement unavailable')
     try:
-        for directory in directories:
-            rule = PathBeneath(WRITE_RIGHTS, directory)
+        for directory, rights in rules:
+            rule = PathBeneath(rights, directory)
             if libc.syscall(445, ruleset, 1, ctypes.byref(rule), 0) != 0:
                 raise OSError(ctypes.get_errno(), 'Archive write confinement unavailable')
         if libc.prctl(38, 1, 0, 0, 0) != 0 or libc.syscall(446, ruleset, 0) != 0:

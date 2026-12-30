@@ -49,6 +49,9 @@ try
         "submit" => WorkspaceRestoreAction.Submit,
         "run" => WorkspaceRestoreAction.Run,
         "recover" => WorkspaceRestoreAction.Recover,
+        "cancel" => WorkspaceRestoreAction.Cancel,
+        "cleanup" => WorkspaceRestoreAction.Cleanup,
+        "release" => WorkspaceRestoreAction.Release,
         _ => throw new InvalidDataException("Unsupported restore action")
     };
     var reply = await gateway.ExecuteRestoreAsync(actor, workspace, reference, action, timeout.Token);

@@ -79,8 +79,8 @@ def exercise(run, command, receipt, data, rpc=None):
             submissionSha256=hashlib.sha256(raw).hexdigest(), status=expected)
 
 
-    def invoke(action):
-        if action in ('submit', 'run', 'recover'):
+    def invoke(action, *, reject=False):
+        if action in ('submit', 'run', 'recover', 'cleanup', 'cancel', 'release'):
             envelope = dict(submission=request)
             if action != 'submit':
                 envelope['requestSha256'] = key
@@ -89,6 +89,10 @@ def exercise(run, command, receipt, data, rpc=None):
             else:
                 result = subprocess.run([str(library / 'whaledeck-privileged'), 'development-restore-' + action, uuid.uuid4().hex],
                                         input=json.dumps(envelope), capture_output=True, text=True, timeout=120)
+            if reject:
+                assert result.returncode == (3 if rpc else 2) and not result.stdout
+                assert ('WD_RPC Unconfirmed' if rpc else 'WORKSPACE_STORAGE_ARCHIVE_TASK_RESTORE_PHASE_CHANGED') in result.stderr.splitlines()
+                return
             if result.returncode:
                 for line in result.stderr.splitlines():
                     if re.fullmatch(r'WORKSPACE_[A-Z_]{1,100}', line):
@@ -103,6 +107,8 @@ def exercise(run, command, receipt, data, rpc=None):
             if action == 'submit':
                 return token
             assert token == key
+            if action in ('cleanup', 'cancel', 'release'):
+                return
             return json.loads((JOURNALS / request['taskId'] / 'completed.json').read_bytes())['result']
 
         kind = 'archive' if action == 'verify' else 'restore'
@@ -146,13 +152,34 @@ def exercise(run, command, receipt, data, rpc=None):
     assert binary.read_bytes() == data
     original = binary.stat()
     assert invoke('run') == proof and binary.stat().st_ctime_ns == original.st_ctime_ns
-    assert invoke('cleanup') == 'Cleaned' and not scratch.exists()
-    assert invoke('release') is None
+    invoke('release', reject=True)
+    assert binary.read_bytes() == data
+    invoke('cleanup')
+    assert not scratch.exists()
+    invoke('cleanup')
+    invoke('release')
+    invoke('release')
     assert invoke('submit') == key and invoke('observe') == 'Cleaned' and not scratch.exists()
     observe(key, 'Cleaned')
     journal = JOURNALS / request['taskId']
     project = json.loads((journal / 'restore.json').read_bytes())['projectId']
     assert not (scratch.parent / f'.quota-{project}.json').exists()
+    # A new pending task must cancel independently, without running a copy.
+    request = dict(request, taskId=str(uuid.uuid4()))
+    key = invoke('submit')
+    cancelled = scratch.parent / ('.restore-' + request['taskId'])
+    assert cancelled.is_dir() and not any(cancelled.iterdir())
+    observe(key, 'Pending')
+    invoke('cancel')
+    invoke('cancel')
+    assert not cancelled.exists()
+    observe(key, 'Cancelled')
+    invoke('release')
+    invoke('release')
+    cancelled_journal = JOURNALS / request['taskId']
+    cancelled_project = json.loads((cancelled_journal / 'restore.json').read_bytes())['projectId']
+    assert not (scratch.parent / f'.quota-{cancelled_project}.json').exists()
+    assert not (cancelled_journal / 'started.json').exists()
     return project
 
 

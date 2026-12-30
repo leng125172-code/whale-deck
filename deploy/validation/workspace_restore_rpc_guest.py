@@ -59,7 +59,7 @@ def agent(run):
     key = HOME / 'key'
     policy = Path('/etc/sudoers.d/wd-restore-qa')
     with policy.open('x') as stream:
-        for action in ('submit', 'run', 'recover', 'observe'):
+        for action in ('submit', 'run', 'recover', 'observe', 'cleanup', 'cancel', 'release'):
             stream.write(f'{USER} ALL=(root) NOPASSWD: /usr/local/libexec/whaledeck-privileged development-restore-{action} *\n')
     policy.chmod(0o440)
     try:

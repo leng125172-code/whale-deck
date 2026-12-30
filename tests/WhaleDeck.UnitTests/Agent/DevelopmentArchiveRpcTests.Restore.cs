@@ -33,7 +33,8 @@ public sealed partial class DevelopmentArchiveRpcTests
         var reference = RestoreRequest();
         var command = new WorkspaceRestoreCommand { TaskId = reference.TaskId, Verification = reference.Verification };
         var digest = DevelopmentRestoreBinding.SubmissionHash(reference);
-        foreach (var method in new[] { DevelopmentRestoreBinding.Submit, DevelopmentRestoreBinding.Run, DevelopmentRestoreBinding.Recover })
+        foreach (var method in new[] { DevelopmentRestoreBinding.Submit, DevelopmentRestoreBinding.Run, DevelopmentRestoreBinding.Recover,
+            DevelopmentRestoreBinding.Cancel, DevelopmentRestoreBinding.Cleanup, DevelopmentRestoreBinding.Release })
         {
             command.RequestSha256 = method == DevelopmentRestoreBinding.Submit ? "" : reference.RequestSha256;
             Assert.True(DevelopmentRestoreBinding.IsCommand(method, command));
@@ -193,6 +194,27 @@ public sealed partial class DevelopmentArchiveRpcTests
             var replay = await Assert.ThrowsAsync<RpcException>(async () => await client.RunAsync(body, signedRun, cancellationToken: timeout.Token));
             Assert.Equal(StatusCode.PermissionDenied, replay.StatusCode);
             Assert.Equal(1, receiver.Calls);
+            // A valid signature for one operation cannot authorize another destructive step.
+            var removals = new (string Method, Func<WorkspaceRestoreCommand, Metadata, AsyncUnaryCall<WorkspaceRestoreReceipt>> Call)[]
+            {
+                (DevelopmentRestoreBinding.Cancel, (input, headers) => client.CancelAsync(input, headers, cancellationToken: timeout.Token)),
+                (DevelopmentRestoreBinding.Cleanup, (input, headers) => client.CleanupAsync(input, headers, cancellationToken: timeout.Token)),
+                (DevelopmentRestoreBinding.Release, (input, headers) => client.ReleaseAsync(input, headers, cancellationToken: timeout.Token))
+            };
+            foreach (var (method, call) in removals)
+            {
+                var changedTask = body.Clone();
+                changedTask.TaskId = Guid.NewGuid().ToString("D");
+                var denied = await Assert.ThrowsAsync<RpcException>(async () => await call(changedTask, SignCommand(method)));
+                Assert.Equal(StatusCode.PermissionDenied, denied.StatusCode);
+                foreach (var (other, _) in removals)
+                {
+                    if (method == other) continue;
+                    var wrongAction = await Assert.ThrowsAsync<RpcException>(async () => await call(body, SignCommand(other)));
+                    Assert.Equal(StatusCode.PermissionDenied, wrongAction.StatusCode);
+                }
+            }
+            Assert.Equal(1, receiver.CommandCalls);
             var initial = restore with { RequestSha256 = "" };
             Task<WorkspaceRestoreAcknowledgement> Submit() =>
                 gateway.ExecuteRestoreAsync(actor, workspace, initial, WorkspaceRestoreAction.Submit, timeout.Token);
@@ -202,7 +224,15 @@ public sealed partial class DevelopmentArchiveRpcTests
                 workspace with { LifecycleVersion = 4 }, initial, WorkspaceRestoreAction.Submit, timeout.Token));
             var accepted = await Submit();
             Assert.Equal(restore, accepted.Reference);
-            foreach (var operation in new[] { WorkspaceRestoreAction.Run, WorkspaceRestoreAction.Recover })
+            foreach (var removal in new[] { WorkspaceRestoreAction.Cancel, WorkspaceRestoreAction.Cleanup, WorkspaceRestoreAction.Release })
+            {
+                var unsupported = await Assert.ThrowsAsync<WorkspaceArchiveException>(() =>
+                    gateway.ExecuteRestoreAsync(actor, workspace, accepted.Reference, removal, timeout.Token));
+                Assert.Equal(WorkspaceArchiveFailure.Unsupported, unsupported.Failure);
+            }
+            caps.Cleanup = true;
+            foreach (var operation in new[] { WorkspaceRestoreAction.Run, WorkspaceRestoreAction.Recover,
+                WorkspaceRestoreAction.Cancel, WorkspaceRestoreAction.Cleanup, WorkspaceRestoreAction.Release })
             {
                 var receipt = await gateway.ExecuteRestoreAsync(actor, workspace, accepted.Reference, operation, timeout.Token);
                 Assert.Equal(accepted with { Action = operation }, receipt);
@@ -218,10 +248,12 @@ public sealed partial class DevelopmentArchiveRpcTests
     {
         public bool Enabled { get; set; }
         public bool Commands { get; set; }
+        public bool Cleanup { get; set; }
         public override Task<CapabilitiesResponse> GetCapabilities(Google.Protobuf.WellKnownTypes.Empty request, ServerCallContext context)
         {
             var reply = new CapabilitiesResponse { ProtocolMajor = 1, ProtocolMinor = 101 };
             reply.Capabilities.Add(DevelopmentArchiveBinding.Capability);
+            if (Cleanup) reply.Capabilities.Add(DevelopmentRestoreBinding.CleanupCapability);
             if (Commands) reply.Capabilities.Add(DevelopmentRestoreBinding.CommandCapability);
             if (Enabled) reply.Capabilities.Add(DevelopmentRestoreBinding.Capability);
             return Task.FromResult(reply);
@@ -232,6 +264,7 @@ public sealed partial class DevelopmentArchiveRpcTests
     {
         public bool Corrupt { get; set; }
         public int Calls { get; private set; }
+        public int CommandCalls { get; private set; }
         public string? LastToken { get; private set; }
         public override Task<WorkspaceRestoreReceipt> Run(WorkspaceRestoreCommand request, ServerCallContext context) =>
             Acknowledge(request, "run");
@@ -242,8 +275,18 @@ public sealed partial class DevelopmentArchiveRpcTests
         public override Task<WorkspaceRestoreReceipt> Recover(WorkspaceRestoreCommand request, ServerCallContext context) =>
             Acknowledge(request, "recover");
 
+        public override Task<WorkspaceRestoreReceipt> Cancel(WorkspaceRestoreCommand request, ServerCallContext context) =>
+            Acknowledge(request, "cancel");
+
+        public override Task<WorkspaceRestoreReceipt> Cleanup(WorkspaceRestoreCommand request, ServerCallContext context) =>
+            Acknowledge(request, "cleanup");
+
+        public override Task<WorkspaceRestoreReceipt> Release(WorkspaceRestoreCommand request, ServerCallContext context) =>
+            Acknowledge(request, "release");
+
         private Task<WorkspaceRestoreReceipt> Acknowledge(WorkspaceRestoreCommand request, string action)
         {
+            CommandCalls++;
             var observation = new WorkspaceRestoreObservationRequest { TaskId = request.TaskId,
                 Verification = request.Verification, RequestSha256 = new string('b', 64) };
             return Task.FromResult(new WorkspaceRestoreReceipt { TaskId = request.TaskId, Action = action,

@@ -78,8 +78,10 @@ python3 -Bu workspace_restore_guest.py
         compile(module.read_bytes(), module.name, 'exec')
     inputs = {file.name: digest(file) for file in sorted(probe.iterdir())}
     (probe / 'checksums').write_text(''.join(f'{sha}  {name}\n' for name, sha in inputs.items()))
+    # Normalize ISO ownership and modes. With -R, umask 077 makes the probe
+    # unreadable to the constrained guest worker (no DAC override).
     for folder, label in [(seed, 'cidata'), (probe, 'WDRESTORE')]:
-        run('genisoimage', '-quiet', '-V', label, '-J', '-R', '-o', root / (folder.name + '.iso'), folder)
+        run('genisoimage', '-quiet', '-V', label, '-J', '-r', '-o', root / (folder.name + '.iso'), folder)
     for name, identifier in [('runtime', uid), ('backup', uuid.uuid5(uid, 'backup'))]:
         disk = root / name
         with disk.open('xb') as stream:
@@ -94,13 +96,14 @@ python3 -Bu workspace_restore_guest.py
         script = seed / 'user-data'
         script.write_text(script.read_text().replace('guest.py', 'guest.py ' + cut['sha256']))
         (root / 'seed.iso').unlink()
-        run('genisoimage', '-quiet', '-V', 'cidata', '-J', '-R', '-o', root / 'seed.iso', seed)
+        run('genisoimage', '-quiet', '-V', 'cidata', '-J', '-r', '-o', root / 'seed.iso', seed)
         (root / 'os.qcow2').unlink()
     record = boot(args, root, uid, 'recover' if cut else 'normal')
     assert record['cancelCleanupResumed'] is True
     if not cut:
         assert record['agentRpcPassed'] == bool(args.rpc_dir)
         assert record['transportRetainedPrefixBytes'] == 37
+        assert record['restoreRemovalPassed'] is True
         assert record['schedulerPassed'] is True and record['restoreObserverPassed'] is True
     if cut:
         assert record['boot'] != cut['boot'] and record['journal'] == cut['sha256']

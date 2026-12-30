@@ -268,7 +268,7 @@ case "$action" in
       --property="LoadCredential=archive-task:/var/lib/whaledeck-development-archive-operations/$archive_task/request.json" \
       /usr/bin/python3 -B -I /usr/local/libexec/whaledeck-development-archive-transport.py run "$2"
     ;;
-  development-restore-submit|development-restore-run|development-restore-recover)
+  development-restore-submit|development-restore-run|development-restore-recover|development-restore-cancel|development-restore-cleanup|development-restore-release)
     [[ $# -eq 2 && "$2" =~ ^[a-f0-9]{32}$ && "$2" != 00000000000000000000000000000000 ]] || exit 2
     load_development_archive_paths
     # The operation comes only from this fixed case. The helper checks the
@@ -276,7 +276,7 @@ case "$action" in
     # Restoring the verified mode and timestamp uses fchmod and utimensat.
     # No CAP_CHOWN: fchown may only retain the private root ownership.
     restore_denied='chown lchown fchownat chmod fchmodat fchmodat2 utime utimes futimesat file_setattr setxattr lsetxattr fsetxattr setxattrat removexattr lremovexattr fremovexattr removexattrat'
-    if [[ $action == development-restore-submit ]]; then restore_denied+=' fchown fchmod utimensat'; fi
+    if [[ $action != development-restore-run && $action != development-restore-recover ]]; then restore_denied+=' fchown fchmod utimensat'; fi
     exec /usr/bin/systemd-run --quiet --wait --pipe --collect --service-type=exec \
       --unit="whaledeck-$action-$2" \
       --property=User=root --property=Group=root --property=UMask=0077 \

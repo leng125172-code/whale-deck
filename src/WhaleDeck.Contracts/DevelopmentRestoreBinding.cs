@@ -10,10 +10,14 @@ public static class DevelopmentRestoreBinding
 {
     public const string Capability = "development.restore.observe";
     public const string Service = "/whaledeck.agent.v1.DevelopmentRestoreService/";
+    public const string CleanupCapability = "development.restore.cleanup";
     public const string CommandCapability = "development.restore.execute";
     public const string Submit = Service + "Submit";
     public const string Run = Service + "Run";
     public const string Recover = Service + "Recover";
+    public const string Cancel = Service + "Cancel";
+    public const string Cleanup = Service + "Cleanup";
+    public const string Release = Service + "Release";
     public const string Observe = Service + "Observe";
     public const int MaximumRequestBytes = 4096;
     public const int MaximumReplyBytes = 512;
@@ -38,7 +42,7 @@ public static class DevelopmentRestoreBinding
         value.Verification is { Phase: "verify" } verify && DevelopmentArchiveBinding.IsValid(verify) &&
         value.TaskId != verify.TaskId && value.TaskId != verify.ArchiveId &&
         (method == Submit ? value.RequestSha256.Length == 0 :
-            method is Run or Recover && DevelopmentLifecycleBinding.Digest(value.RequestSha256));
+            method is Run or Recover or Cancel or Cleanup or Release && DevelopmentLifecycleBinding.Digest(value.RequestSha256));
 
     public static string CommandPayload(string expires, string nonce, string method, string hash) =>
         $"whaledeck-development-restore-command-v1\n{expires}.{nonce}.{method}.{hash}";
@@ -49,6 +53,7 @@ public static class DevelopmentRestoreBinding
     public static string ActionName(string method) => method switch
     {
         Submit => "submit", Run => "run", Recover => "recover",
+        Cancel => "cancel", Cleanup => "cleanup", Release => "release",
         _ => throw new ArgumentException("WORKSPACE_RESTORE_INVALID")
     };
 

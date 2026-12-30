@@ -2187,6 +2187,9 @@ service DevelopmentRestoreService {
   rpc Submit(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
   rpc Run(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
   rpc Recover(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
+  rpc Cancel(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
+  rpc Cleanup(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
+  rpc Release(WorkspaceRestoreCommand) returns (WorkspaceRestoreReceipt);
   rpc Observe(WorkspaceRestoreObservationRequest) returns (WorkspaceRestoreObservation);
 }
 message WorkspaceRestoreObservationRequest {

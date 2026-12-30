@@ -98,6 +98,40 @@ class DispatchTests(unittest.TestCase):
             self.assertFalse(any(scratch.iterdir()))
             self.assertEqual('Pending', adapter().execute(value, token, 'observe'))
 
+    def test_restore_removal_rejects_wrong_task_digest_and_early_quota_release(self):
+        with self.restore_adapter() as (adapter, value, _, journal, scratch), patch.object(transport, 'RESTORES', journal.parent):
+            key = adapter().submit(value)
+            paths, limits = Mock(), Mock()
+
+            def invoke(action, digest):
+                raw = self.engine.canonical(dict(submission=value, requestSha256=digest))
+                return transport.restore_action(io.BytesIO(raw), self.tasks, task_tests.operations,
+                                                task_tests.captures.archives, action, paths, limits)
+
+            for action in ('cancel', 'cleanup', 'release'):
+                with self.assertRaisesRegex(fixture.files.Rejected, 'DIRECTORY_CONFLICT'):
+                    invoke(action, '0' * 64)
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                invoke('release', key)
+            paths.restore_removal.assert_not_called()
+            limits.install.assert_not_called()
+            with self.assertRaisesRegex(fixture.files.Rejected, 'PHASE_CHANGED'):
+                invoke('cleanup', key)
+            self.assertTrue(scratch.is_dir())
+            limits.install.assert_called_once_with(self.quota, read_only=True)
+            project = json.loads((journal / 'restore.json').read_bytes())['projectId']
+            flags = fixture.quota_module.PROJINHERIT
+            with (patch.object(self.quota, 'PROJINHERIT', flags, create=True),
+                  patch.object(self.quota, 'REALTIME_FLAGS', fixture.quota_module.REALTIME_FLAGS, create=True),
+                  patch.object(self.quota, 'read_attributes', create=True, return_value=(flags, 0, 0, project, 0))):
+                self.assertEqual(invoke('cancel', key), invoke('cancel', key))
+            self.assertFalse(scratch.exists())
+            self.assertIn(project, self.quota.projects)
+            with patch.object(self.quota, 'release_empty', create=True, side_effect=lambda _, n, size: self.quota.projects.pop(n)):
+                self.assertEqual(invoke('release', key), invoke('release', key))
+            limits.install.assert_called_with(self.quota, release_only=True)
+            self.assertNotIn(project, self.quota.projects)
+
     def test_dispatch_once(self):
         with patch.object(transport.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as manager:
             self.assertEqual('Pending', transport.dispatch(self.tasks, self.base)['status'])
@@ -210,7 +244,7 @@ class KernelGuardTests(unittest.TestCase):
         def status(caps):
             return ''.join(name + ': ' + format(caps, '016x') + chr(10) for name in ('CapEff', 'CapPrm', 'CapBnd')) + 'NoNewPrivs: 1' + chr(10) + 'Seccomp: 2' + chr(10)
         allowed = (1 << 21) | (1 << 2)
-        for mode in ('restore-submit', 'restore-run', 'restore-recover'):
+        for mode in transport.RESTORE_MODES:
             transport.attest_runtime(mode, status(1 << 21))
             for invalid in (0, allowed, (1 << 21) | (1 << 24)):
                 with self.assertRaisesRegex(RuntimeError, 'ISOLATION_UNCONFIRMED'):
@@ -231,6 +265,34 @@ class KernelGuardTests(unittest.TestCase):
             '/var/lib/whaledeck-development': '/var/lib/whaledeck-development-disks/qa/base',
             '/data/DevSpace': '/run/qa/hdd'})
         self.assertEqual('/var/lib/whaledeck-development-disks/qa/base /var/lib/whaledeck-development-disks /run/qa/hdd/file', actual)
+
+    def test_restore_removal_guard_separates_file_unlink_from_directory_cleanup(self):
+        for release in (False, True):
+            with self.subTest(release=release), tempfile.TemporaryDirectory() as home:
+                journal, parent = Path(home) / 'journal', Path(home) / 'parent'
+                journal.mkdir()
+                parent.mkdir()
+                scratch = parent / 'scratch'
+                scratch.mkdir()
+                claim = parent / 'claim'
+                claim.write_bytes(b'claim')
+                pid = os.fork()
+                if not pid:
+                    try:
+                        guard.restore_removal(os.open(journal, os.O_RDONLY), os.open(parent, os.O_RDONLY),
+                            release=release, scratch=None if release else os.open(scratch, os.O_RDONLY))
+                        (journal / 'proof').write_bytes(b'ok')
+                        for denied in (lambda: claim.write_bytes(b'changed'), lambda: (parent / 'new').touch(),
+                                       scratch.rmdir if release else claim.unlink):
+                            with self.assertRaises(PermissionError):
+                                denied()
+                        (claim.unlink if release else scratch.rmdir)()
+                        os._exit(0)
+                    finally:
+                        os._exit(91)
+                self.assertEqual(0, os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+                self.assertEqual(release, scratch.exists())
+                self.assertEqual(not release, claim.exists())
 
     def test_actual_landlock_confines_new_file_and_truncate_unlink_rename_hardlink(self):
         with tempfile.TemporaryDirectory() as home:

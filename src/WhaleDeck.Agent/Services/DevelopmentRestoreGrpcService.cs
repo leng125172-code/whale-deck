@@ -23,6 +23,15 @@ public sealed class DevelopmentRestoreGrpcService(BoundedProcessRunner processes
     public override Task<WorkspaceRestoreReceipt> Recover(WorkspaceRestoreCommand request, ServerCallContext context) =>
         Execute(DevelopmentRestoreBinding.Recover, request, context);
 
+    public override Task<WorkspaceRestoreReceipt> Cancel(WorkspaceRestoreCommand request, ServerCallContext context) =>
+        Execute(DevelopmentRestoreBinding.Cancel, request, context);
+
+    public override Task<WorkspaceRestoreReceipt> Cleanup(WorkspaceRestoreCommand request, ServerCallContext context) =>
+        Execute(DevelopmentRestoreBinding.Cleanup, request, context);
+
+    public override Task<WorkspaceRestoreReceipt> Release(WorkspaceRestoreCommand request, ServerCallContext context) =>
+        Execute(DevelopmentRestoreBinding.Release, request, context);
+
     private async Task<WorkspaceRestoreReceipt> Execute(string method, WorkspaceRestoreCommand request, ServerCallContext context)
     {
         if (!DevelopmentRestoreBinding.IsCommand(method, request)) throw Error(StatusCode.InvalidArgument, "INVALID");

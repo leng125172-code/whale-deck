@@ -28,6 +28,9 @@ public sealed partial class AgentGateway : IWorkspaceRestoreObserver, IWorkspace
             WorkspaceRestoreAction.Submit => DevelopmentRestoreBinding.Submit,
             WorkspaceRestoreAction.Run => DevelopmentRestoreBinding.Run,
             WorkspaceRestoreAction.Recover => DevelopmentRestoreBinding.Recover,
+            WorkspaceRestoreAction.Cancel => DevelopmentRestoreBinding.Cancel,
+            WorkspaceRestoreAction.Cleanup => DevelopmentRestoreBinding.Cleanup,
+            WorkspaceRestoreAction.Release => DevelopmentRestoreBinding.Release,
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
         var request = new WorkspaceRestoreCommand
@@ -39,7 +42,9 @@ public sealed partial class AgentGateway : IWorkspaceRestoreObserver, IWorkspace
         try
         {
             var caps = await _agent.GetCapabilitiesAsync(new Empty(), deadline: DateTime.UtcNow.AddSeconds(5), cancellationToken: token);
-            if (!DevelopmentRestoreBinding.IsSupported(caps) || !caps.Capabilities.Contains(DevelopmentRestoreBinding.CommandCapability))
+            if (!DevelopmentRestoreBinding.IsSupported(caps) || !caps.Capabilities.Contains(DevelopmentRestoreBinding.CommandCapability) ||
+                (action is WorkspaceRestoreAction.Cancel or WorkspaceRestoreAction.Cleanup or WorkspaceRestoreAction.Release &&
+                 !caps.Capabilities.Contains(DevelopmentRestoreBinding.CleanupCapability)))
                 throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Unsupported);
             if (_capabilityKey is not { Length: >= 32 }) throw new WorkspaceArchiveException(WorkspaceArchiveFailure.Unconfirmed);
             var expires = DateTimeOffset.UtcNow.AddSeconds(45).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
@@ -54,6 +59,9 @@ public sealed partial class AgentGateway : IWorkspaceRestoreObserver, IWorkspace
                 WorkspaceRestoreAction.Submit => client.SubmitAsync(request, headers, deadline, token),
                 WorkspaceRestoreAction.Run => client.RunAsync(request, headers, deadline, token),
                 WorkspaceRestoreAction.Recover => client.RecoverAsync(request, headers, deadline, token),
+                WorkspaceRestoreAction.Cancel => client.CancelAsync(request, headers, deadline, token),
+                WorkspaceRestoreAction.Cleanup => client.CleanupAsync(request, headers, deadline, token),
+                WorkspaceRestoreAction.Release => client.ReleaseAsync(request, headers, deadline, token),
                 _ => throw new ArgumentOutOfRangeException(nameof(action))
             };
             var reply = await call.ResponseAsync;

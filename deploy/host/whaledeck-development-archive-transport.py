@@ -10,6 +10,8 @@ import stat
 import subprocess
 import sys
 
+RESTORE_ACTIONS = ('submit', 'run', 'recover', 'cancel', 'cleanup', 'release')
+RESTORE_MODES = tuple('restore-' + action for action in RESTORE_ACTIONS)
 RESTORES = Path('/var/lib/whaledeck-development-restore-operations')
 PRIVILEGED = '/usr/local/libexec/whaledeck-privileged'
 
@@ -22,7 +24,7 @@ def attest_runtime(mode, text=None):
     rows = [line.split(':', 1) for line in text.splitlines() if line.split(':', 1)[0] in names]
     values = {name: value.strip() for name, value in rows}
     caps = (1 << 21) | (1 << 2) if mode == 'run' else 0
-    if mode in ('restore-submit', 'restore-run', 'restore-recover'):
+    if mode in RESTORE_MODES:
         caps = 1 << 21  # Project quota checks require SYS_ADMIN, never SYS_RESOURCE.
     if (len(text) > 16384 or len(rows) != 5 or set(values) != names or values['NoNewPrivs'] != '1'
             or values['Seccomp'] != '2' or any(not re.fullmatch('[a-fA-F0-9]{16}', values[name])
@@ -152,7 +154,7 @@ def observe_restore(source, tasks, operations, archives):
 
 
 def restore_action(source, tasks, operations, archives, action, path_guard, quota_guard):
-    if action not in ('submit', 'run', 'recover'):
+    if action not in RESTORE_ACTIONS:
         tasks.refuse('RESTORE_INVALID')
     envelope = restore_envelope(source, tasks, submit=action == 'submit')
     submission = envelope['submission']
@@ -174,10 +176,31 @@ def restore_action(source, tasks, operations, archives, action, path_guard, quot
                     tasks.refuse('RESTORE_INVALID')
                 with adapter.entry(submission) as task:
                     d.read_json(task.journal, 'accepted.json', 1024, expected=dict(requestSha256=token))
-                    scratch = adapter._allocation(task, parent, config, create=False)
-                    scope.callback(os.close, scratch)
-                    path_guard.install([task.journal, scratch])
-        quota_guard.install(d.quota, read_only=action != 'submit')
+                    record = task.request(token)
+                    adapter._match(record, command, submission)
+                    if action == 'release':
+                        with task.locked(task.journal) as directory:
+                            if task.state(directory, token, record) not in ('Cancelled', 'Cleaned'):
+                                tasks.refuse('RESTORE_PHASE_CHANGED')
+                        path_guard.restore_removal(task.journal, parent, release=True)
+                    elif action in ('cancel', 'cleanup'):
+                        # After rmdir a retry can only finish the existing journal.
+                        # Never create or adopt a directory on this path.
+                        try:
+                            scratch = adapter._allocation(task, parent, config, create=False)
+                        except FileNotFoundError:
+                            scratch = None
+                        else:
+                            scope.callback(os.close, scratch)
+                        path_guard.restore_removal(task.journal, parent, release=False, scratch=scratch)
+                    else:
+                        scratch = adapter._allocation(task, parent, config, create=False)
+                        scope.callback(os.close, scratch)
+                        path_guard.install([task.journal, scratch])
+        if action == 'release':
+            quota_guard.install(d.quota, release_only=True)
+        else:
+            quota_guard.install(d.quota, read_only=action != 'submit')
         if action == 'submit':
             token = adapter.submit(submission)
         else:
@@ -199,8 +222,7 @@ def main():
                 if not re.fullmatch(r'/[A-Za-z0-9/_.-]+', root) or os.path.normpath(root) != root: raise ValueError()
                 print('WHALEDECK_DEVELOPMENT_ARCHIVE_ROOT\t' + root)
             return 0
-        if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run', 'restore-observe',
-                                                               'restore-submit', 'restore-run', 'restore-recover'):
+        if os.geteuid() != 0 or not args or args[0] not in ('start', 'observe', 'cancel', 'run', 'restore-observe', *RESTORE_MODES):
             raise PermissionError()
         mode = args[0]
         if ((mode != 'run' and len(args) != 1) or (mode == 'run' and (len(args) != 2
@@ -216,7 +238,7 @@ def main():
         engine = archives.DevelopmentArchives(driver, tree.FileTreeManifest, codec.TreeArchive,
             archives.HddArchiveStorage(driver, read_only=mode.startswith('restore-')))
         tasks = operations.ArchiveOperations(driver, engine, control.Execution(driver))
-        if mode in ('restore-submit', 'restore-run', 'restore-recover'):
+        if mode in RESTORE_MODES:
             result = restore_action(sys.stdin.buffer, tasks, operations, archives,
                                     mode.removeprefix('restore-'), path_guard, quota_guard)
             print(json.dumps(result, separators=(',', ':')))
