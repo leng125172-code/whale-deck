@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -15,6 +16,70 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('install_storage', ROOT / 'deploy/install/storage-plan.py')
 M = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(M)
 FACT = dict(mountPoint='/', filesystemUuid='11111111-1111-1111-1111-111111111111')
+
+
+class ContainerMountChecks(unittest.TestCase):
+    def inspect(self, items):
+        return subprocess.run([sys.executable, '-BI', ROOT / 'deploy/install/storage-plan.py',
+                               'check-mounts', '/srv/runtime', '/srv/backup'],
+                              input=json.dumps(items), capture_output=True, text=True, timeout=10)
+
+    def container(self, source, name='/helper', project='helper'):
+        return {'Name': name, 'Config': {'Labels': {'com.docker.compose.project': project},
+                                        'Env': ['TOKEN=secret-marker']},
+                'Mounts': [{'Source': source, 'RW': False}]}
+
+    def test_names_conflict_without_printing_paths_or_environment(self):
+        for path, reason in [('/', 'host-root'), ('/srv', 'storage-overlap'),
+                             ('/srv/runtime/private-marker', 'storage-overlap'),
+                             ('/srv/backup', 'storage-overlap')]:
+            with self.subTest(path=path):
+                result = self.inspect([self.container('/srv/other'), self.container(path)])
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('container=helper mount=' + reason, result.stderr)
+                self.assertNotIn('marker', result.stderr)
+                self.assertEqual('', result.stdout)
+
+    def test_policy_checks_compose_identity_and_path_boundaries(self):
+        owned = self.container('/srv/runtime/db', '/database-platform-postgres', 'database-platform-postgres')
+        self.assertEqual(0, self.inspect([owned, self.container('/srv/runtime-sibling')]).returncode)
+        owned['Config']['Labels'].clear()
+        self.assertEqual(2, self.inspect([owned]).returncode)
+
+    def test_invalid_metadata_cannot_inject_output(self):
+        for item in [self.container('/', '/fake\nprivate-marker'), {'Name': '/private-marker'},
+                     self.container('/' + 'private-marker' * 90000)]:
+            result = self.inspect([item])
+            self.assertEqual(2, result.returncode)
+            self.assertNotIn('marker', result.stderr)
+
+    def test_upgrade_rejects_conflict_before_ledger_or_package_install(self):
+        text = (ROOT / 'install.sh').read_text()
+        flow = text[text.index('  resolve_instance_addresses\n  if [[ $upgrade_release'):text.index("  log 'Stage 2/7: package-source")]
+        script = """set -euo pipefail
+upgrade_release=true
+resolve_instance_addresses() { :; }
+installer_root=$1; runtime_root=/srv/runtime; backup_root=/srv/backup
+source "$installer_root/deploy/install/release-install.sh"
+fail() { exit 42; }
+timeout() {
+  case "$3" in
+    ps) printf '%064d' 1 ;;
+    container) cat ;;
+    *) exit 90 ;;
+  esac
+}
+begin_release_upgrade() { exit 20; }
+log() { :; }
+install_release_packages() { exit 21; }
+if true; then
+""" + flow + '  :\nfi\n'
+        for path, status in [('/', 42), ('/srv/runtime/app', 42), ('/srv/other', 20)]:
+            result = subprocess.run(['bash', '-c', script, 'test', ROOT], timeout=5, capture_output=True,
+                                    input=json.dumps([self.container(path)]), text=True)
+            self.assertEqual(status, result.returncode, result.stderr)
+            if status == 42:
+                self.assertIn('DB_STORAGE_FOREIGN_CONTAINER container=helper', result.stderr)
 
 
 class InstallStorageTests(unittest.TestCase):

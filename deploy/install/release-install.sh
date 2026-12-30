@@ -26,6 +26,21 @@ acquire_install_lock() {
   flock -n 8 || fail 'Another Whale Deck installation is running.'
 }
 
+check_running_mounts() {
+  local ids id
+  local containers=()
+  ids=$(timeout 15 docker ps --quiet --no-trunc) || fail 'Cannot list running containers for the storage check.'
+  [[ -n $ids ]] || return 0
+  while IFS= read -r id; do
+    [[ $id =~ ^[0-9a-f]{64}$ ]] || fail 'Invalid container ID during storage check.'
+    containers+=("$id")
+  done <<< "$ids"
+  (( ${#containers[@]} <= 2048 )) || fail 'Too many running containers for the database storage check.'
+  timeout 30 docker container inspect "${containers[@]}" |
+    python3 -B -I "$installer_root/deploy/install/storage-plan.py" check-mounts "$runtime_root" "$backup_root" ||
+    fail 'Container storage check failed. No containers were stopped.'
+}
+
 validate_release_storage() {
   resolve_install_storage
 }

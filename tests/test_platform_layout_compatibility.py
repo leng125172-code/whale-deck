@@ -169,6 +169,7 @@ check_resource_support() { :; } # Resource profile admission has its own real bo
 resolve_instance_addresses() { :; }
 log() { :; }
 fail() { echo "$1" >&2; exit 2; }
+check_running_mounts() { :; } # Covered by ContainerMountChecks with isolated Docker output.
 begin_release_upgrade() { touch "$release_directory/ledger-write"; }
 install_release_packages() { touch "$release_directory/service-write"; }
 ''' + text[begin:end] + '\n')
@@ -518,6 +519,7 @@ check_resource_support() { :; } # Resource profile admission has its own real bo
 resolve_instance_addresses() { :; }
 log() { :; }
 fail() { echo "$1" >&2; exit 2; }
+check_running_mounts() { :; } # Covered by ContainerMountChecks with isolated Docker output.
 begin_release_upgrade() { touch "$release_directory/ledger-write"; }
 install_release_packages() { touch "$release_directory/service-write"; }
 recover_previous_release() { touch "$release_directory/recovery-write"; }

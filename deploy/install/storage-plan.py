@@ -179,7 +179,40 @@ def plan(repository, source, managed, runtime=None, backup=None, mode=None, *, i
                 runtime=selected['runtime'], backup=selected['backup'], capacity=budgets)
 
 
+def check_mounts(stream, runtime, backup):
+    db = reader()
+    roots = dict(runtimeRoot=db.path(runtime), backupRoot=db.path(backup))
+    limit = 1024 * 1024
+    raw = stream.read(limit + 1)
+    require(len(raw) <= limit, 'DB_STORAGE_CONTAINER_METADATA_LIMIT')
+    containers = json.loads(raw, object_pairs_hook=db.unique)
+    try:
+        db.check_containers(roots, containers)
+    except db.Rejected as error:
+        if str(error) != 'DB_STORAGE_FOREIGN_CONTAINER':
+            raise
+        # Reuse the database policy for attribution. Never log inspect data,
+        # labels, environment, or arbitrary bind paths.
+        for container in containers:
+            try:
+                db.check_containers(roots, [container])
+            except db.Rejected as cause:
+                if str(cause) != 'DB_STORAGE_FOREIGN_CONTAINER':
+                    continue
+                name = container.get('Name')
+                if re.fullmatch(r'/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}', name):
+                    kind = 'host-root' if any(isinstance(m, dict) and m.get('Source') == '/'
+                                              for m in container['Mounts']) else 'storage-overlap'
+                    print(f'DB_STORAGE_FOREIGN_CONTAINER container={name[1:]} mount={kind}', file=sys.stderr)
+                break
+        raise
+
+
 def main():
+    if sys.argv[1:2] == ['check-mounts']:
+        require(len(sys.argv) == 4)
+        check_mounts(sys.stdin.buffer, *sys.argv[2:])
+        return
     if sys.argv[1:2] == ['check-storage']:
         try:
             report = check_storage(sys.argv[2:])
@@ -214,6 +247,8 @@ def main():
 def rejection_message(error):
     # Do not print raw exceptions: paths, environment values and OS errors may contain private data.
     messages = {
+        'DB_STORAGE_FOREIGN_CONTAINER': 'A running container outside the database stack mounts database storage or a parent directory. Review its mounts before retrying.',
+        'DB_STORAGE_CONTAINER_METADATA_LIMIT': 'Running container inspection exceeds the database metadata limit (1 MiB).',
         'DB_STORAGE_INITIALIZATION_REQUIRED': 'Existing database paths are not registered. Verify backups and paths before using --initialize-existing-storage.',
         'INSTALL_STORAGE_CONFIGURATION_MISSING': 'Storage registration is missing but a boot helper exists. Restore the original registration.',
         'INSTALL_STORAGE_PRIVATE_PAIR_INCOMPLETE': 'Database environment and image metadata must both be present.',

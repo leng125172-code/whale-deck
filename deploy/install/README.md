@@ -136,6 +136,14 @@ sudo bash whaledeck-install.sh --online "$release_url" --release-sha256 "$releas
 sudo bash whaledeck-install.sh --offline /path/to/whaledeck-release.tar --release-sha256 "$release_checksum" --host "$panel_host"
 ```
 
+An upgrade checks running container mounts before recording a pending revision.
+`DB_STORAGE_FOREIGN_CONTAINER` means a container outside the database stack
+mounts part of the storage tree or one of its parent directories. A
+`mount=host-root` warning means it mounts the entire host root. Review the
+container with its operator before retrying. The installer leaves it running.
+Database setup checks again in stage 6 because containers can start during
+an upgrade. Healthy database containers alone cannot rule out a mount conflict.
+
 Both release modes keep installed system packages at the bundled version or newer.
 The installer compares Debian versions by package and architecture. It asks APT
 to install missing or older packages from the archive with external sources

@@ -614,7 +614,10 @@ if [[ $release_mode == true ]]; then
     exit 0
   fi
   resolve_instance_addresses
-  if [[ $upgrade_release == true ]]; then begin_release_upgrade; fi
+  if [[ $upgrade_release == true ]]; then
+    check_running_mounts
+    begin_release_upgrade
+  fi
   log 'Stages 2–4/7: bundled prerequisites and Docker.'
   install_release_packages
 else
@@ -649,6 +652,7 @@ fi
 
 install -d -o "$install_owner" -g "$(id -gn "$install_owner")" -m 0755 "$install_root"
 
+if [[ $upgrade_release != true ]]; then check_running_mounts; fi
 log 'Stage 5/7: check repositories and prepare release images.'
 if [[ $release_mode == true ]]; then
   if [[ $upgrade_release == true ]]; then
